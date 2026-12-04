@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 116, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-CAS-01` A1 (branch `feat/feat-cas-01-a1-open-read-case`, PASSed, not yet merged), which provides the `finding_cases` table, the open/read operations and the case scope rule. |
-| Assigned author | `CLAUDE` (Slice A1, 2026-12-04, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Slice A1 and Slice B, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or rounded amount misstates money owed or recovered; a leaked or foreign write changes another shop's case. No carrier call and no money movement. |
-| Allowed paths | `apps/api/src/finding-cases/**`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1110-finding-case-money.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/features/finding-cases/**`, the method type of `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-money-*.test.ts`, `apps/web/e2e/finding-case-money.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1110-finding-case-money.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-02-a1` |
-| Implementation checkout | `.worktrees/cas02`, stacked on the FEAT-CAS-01 head `6ae1095d`. |
-| Pull Request | Pending. Proposed title `[FEAT-CAS-02] Slice A1: record the verified, accepted and received money of a case`. |
+| Branch | `feat/feat-cas-02-a1` (A1, merged #957); `feat/feat-cas-02-b` (Slice B) |
+| Implementation checkout | A1: `.worktrees/cas02`, stacked on the FEAT-CAS-01 head `6ae1095d`. Slice B: `.worktrees/cas02b` from main `757982c4` (FEAT-CAS-01 Slice B merged). |
+| Pull Request | A1 merged as #957. Slice B pending, proposed title `[FEAT-CAS-02] Slice B: finance staff record the verified and accepted money of a case on its panel`. |
 
 ## Business outcome
 
@@ -90,14 +90,36 @@ New operation `updateFindingCaseMoney` with request schema `FindingCaseMoneyUpda
 
 ## UI states
 
-No UI in A1. The case panel of FEAT-CAS-01 Slice B shows the four levels.
+No UI in A1. FEAT-CAS-01 Slice B shows the four levels read-only. Slice B adds the entry form for the two recordable levels inside the "Số tiền" section: idle, field error (nothing sent), saving (button busy, a second press sends nothing), saved, closed case (no form), and the answers of D13 below.
+
+## Slice B — Record money on the case panel
+
+Status: IN_PROGRESS on `feat/feat-cas-02-b` (author Claude, 2026-12-04). Consumes the merged `updateFindingCaseMoney` (A1) and the FEAT-CAS-01 Slice B panel unchanged in its states; no API, contract or migration change.
+
+Scope: on `/reconciliation/findings/{id}` the "Số tiền" section (FEAT-CAS-01 D10, `CASE_SECTIONS`) keeps the four read-only levels and gains a form to record the verified (`verified_vnd`) and carrier-accepted (`accepted_vnd`) amounts. The received amount is never editable (D9, BR-BNK-04); the section says it comes only from bank or payment evidence.
+
+Decisions (author, 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any):
+
+10. **D10 — Section actions.** A section body receives the decoded case and the panel's actions. The panel's `useFindingCase` gains `recordMoney`, which sends the PATCH through the same owner-bound `sessionRequest` (FEAT-CAS-01 D11, now also allowing `PATCH`) and settles it like a read: a 200 case replaces the panel's case, a 401 for the stored session signs out through the existing 401 handoff (`session-handoff.ts`, so the lookup code survives AppShell's remount), and an answer for a replaced session shows the replaced state. No other panel state changes.
+11. **D11 — Input.** Each field takes whole VND, plain (`1250000`) or grouped with `.` or spaces (`1.250.000`), optionally ending in `đ`; anything else (a fraction, a sign, letters) is a field error, as is a value above 9007199254740991. A field left empty for a level never recorded is not sent; emptying a recorded level is a field error (A1: a level cannot be cleared, a correction records the right amount). Only levels whose value differs from the case are sent; if none differs, "Không có thay đổi" and nothing is sent. Amounts are sent as JSON integers, never strings or floats.
+12. **D12 — Closed case.** In DISMISSED, CLOSED_RECOVERED and CLOSED_UNRECOVERED the form is not shown (A1 D5); the section says the money of a closed case cannot change.
+13. **D13 — Answers.** 200: the section shows the stored levels and "Đã lưu" with the lookup code. 409 `CASE_CLOSED`: the case was closed meanwhile, nothing was written, reload. 403: this account lacks the permission to record money (`claim:verify_submit`), nothing was written; the read view stays. 404: the finding is outside the account's write scope or gone. 400 or 413: refused, nothing written. Any other 409, 5xx, a network failure or an off-contract answer: the outcome is unknown, and saving again is safe because the same amounts change nothing (A1 D6). Only `error.code` is read; server text is never shown.
+
+Deferred: recording `received_vnd` (needs bank/payment evidence; FEAT-CAS-03 recovery / BNK allocations), a money history view (needs a case timeline read; FEAT-CAS-01 A3), and hiding the form for accounts without `claim:verify_submit` (the web session carries no permission list; the 403 answer says so instead).
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-02-06 | B. Finance enters a verified and an accepted amount and saves. | One PATCH with only the changed levels as JSON integers and the bearer token; 200 shows the stored levels and "Đã lưu" with the lookup code; a second press while saving sends nothing. | web unit + e2e (stubbed HTTP) |
+| AC-CAS-02-07 | B. A fraction, letters, a negative or unsafe amount, an emptied recorded level, nothing changed; a closed case. | Field error or "Không có thay đổi"; nothing sent. A closed case shows no form. `received_vnd` is never an input. | web unit + e2e |
+| AC-CAS-02-08 | B. 409 `CASE_CLOSED`, 403, 404, 400, 413, other 409, 5xx, network failure, off-contract 200. | Dedicated notice per answer with the lookup code, never server text; the read view stays; the unknown outcome allows saving again. | web unit + e2e |
+| AC-CAS-02-09 | B. A 401 on save, and an answer for a session another tab replaced. | Signs out and shows sign-in with the lookup code; a replaced session's answer is not used and does not sign out. | web unit + e2e |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Money levels (this branch) | Columns, record operation, view, contract, AC-01…05. About 300 production lines incl. contract. |
-| B — Screen | The four levels and their entry form in the case panel. |
+| B — Screen (`feat/feat-cas-02-b`) | The entry form for the verified and accepted levels in the case panel (D10–D13, AC-06…09). The four read-only levels shipped with FEAT-CAS-01 Slice B. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
