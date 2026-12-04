@@ -74,6 +74,9 @@ export const FAILURE_TEXT: Record<Exclude<FailureKind, 'invalid'>, string> = {
 
 /** D33: one fixed message per `field:code`; server text is never shown. */
 const FIELD_CODES: Record<string, string> = {
+  'body:INVALID_TYPE': 'Yêu cầu tải lên không đúng dạng. Tải lại trang rồi thử lại.',
+  'body:UNKNOWN_FIELD': 'Yêu cầu tải lên có trường không được hỗ trợ. Tải lại trang rồi thử lại.',
+  'body:INVALID_JSON': 'Yêu cầu tải lên bị hỏng khi gửi. Tải lại trang rồi thử lại.',
   'carrier_account_id:NOT_FOUND':
     'Không tìm thấy tài khoản hãng này trong phạm vi của bạn (hoặc tài khoản chưa kết nối).',
   'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng phải là UUID.',

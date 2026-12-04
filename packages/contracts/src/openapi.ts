@@ -3044,6 +3044,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/tracking-status-mappings/unmapped-statuses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the carrier raw statuses no mapping version has read (FEAT-TRK-03 A3)
+     * @description Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the same snapshot as the queue, and the query is validated only after authorization. One row per carrier and raw status that ingestion met unmapped (BR-TRK-03), newest last_seen_at first, then id. Each row carries `current`, its reading at the request time through the carrier's version in force then, so a status a later version maps shows MAPPED with that version. Platform data only: no shop, shipment or payload. Read-only; any request body is refused before authentication. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listTrackingUnmappedStatuses'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -5938,6 +5958,35 @@ export interface components {
     TrackingStatusMappingVersionPublishResponse: {
       data: components['schemas']['TrackingStatusMappingVersionPublished'];
       meta: components['schemas']['Meta'];
+    };
+    TrackingUnmappedStatus: {
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description The raw status exactly as the carrier sent it. */
+      raw_status: string;
+      /** Format: date-time */
+      first_seen_at: string;
+      /** Format: date-time */
+      last_seen_at: string;
+      /** @description Ingestion answers that held this raw status unmapped. */
+      seen_count: number;
+      /**
+       * @description Reason recorded the last time it was seen.
+       * @enum {string}
+       */
+      last_reason: 'NO_EFFECTIVE_VERSION' | 'RAW_STATUS_NOT_MAPPED';
+      current: components['schemas']['TrackingStatusResolution'];
+    };
+    TrackingUnmappedStatusListResponse: {
+      data: components['schemas']['TrackingUnmappedStatus'][];
+      meta: {
+        correlation_id: string;
+        /** @description The canonical carrier filter applied, or null for every carrier. */
+        carrier_code: components['schemas']['CarrierCode'] | null;
+        page: number;
+        page_size: number;
+        /** @description Queue rows matching the filter. */
+        total: number;
+      };
     };
     CarrierAddressLevelMapping: {
       canonical_code: string;
@@ -18459,6 +18508,60 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      /** @description Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  listTrackingUnmappedStatuses: {
+    parameters: {
+      query?: {
+        /** @description Canonical code or boundary alias VTP or JT_EXPRESS; omitted lists every carrier. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the queue with today's reading of every row */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingUnmappedStatusListResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields carry INVALID_TYPE (repeated), INVALID_FORMAT or UNKNOWN_FIELD (one query entry, no names), or body/NOT_ALLOWED before authentication when a request body is sent. Submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       /** @description Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail */
       503: {
         headers: {

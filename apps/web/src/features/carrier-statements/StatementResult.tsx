@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { CarrierStatementImport } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { CONTROL_TEXT, SEVERITY_TEXT, STATUS_TEXT, issueCodeText, vnd } from './labels';
@@ -15,15 +15,16 @@ export function StatementResult({
   duplicate: boolean;
   correlationId: string | null;
 }) {
+  const headingId = useId();
   const status = STATUS_TEXT[data.status];
   return (
     <section
-      aria-labelledby="statement-result-heading"
+      aria-labelledby={headingId}
       data-testid="statement-result"
       className="modern-card space-y-4 p-5"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="statement-result-heading" className="text-base font-semibold">
+        <h2 id={headingId} className="text-base font-semibold">
           Bảng kê bản {data.revision}
         </h2>
         <span data-testid="statement-status" className={status.badge}>
