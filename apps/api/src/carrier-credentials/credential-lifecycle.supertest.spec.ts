@@ -323,6 +323,7 @@ test('carrier credential lifecycle', async (t) => {
       const [opening] = await rows();
       const incident = (opening.payload as { payload: { incident_id: string } }).payload
         .incident_id;
+      assert.ok(opening.idempotency_key !== null);
       assert.ok(opening.idempotency_key.endsWith(`:notify:${id}:expiring:${incident}`));
       assert.equal((await audits(id, 'carrier.credential.expired')).length, 1);
       // EXPIRED and never rotated: the open incident cannot resolve yet, so it is no candidate.
@@ -337,6 +338,7 @@ test('carrier credential lifecycle', async (t) => {
       await passTest();
       assert.deepEqual(await sweep(), { expired: 0, resolved: 1, failed: 0 });
       const resolution = (await rows())[1];
+      assert.ok(resolution.idempotency_key !== null);
       assert.ok(
         resolution.idempotency_key.includes(`:resolve:${id}:expiring:${incident}:${incident}`)
       );
