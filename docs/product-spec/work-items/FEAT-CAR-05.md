@@ -72,7 +72,7 @@ Claude authors Plan + A1 + A2; an independent reviewer reviews each exact head. 
 
 `apps/api/src/carrier-accounts/**` is not modified.
 
-Allowed paths for A2: `apps/api/src/carrier-credentials/**` (expiry input, sweep, incident producer, maintenance timer, module wiring, unit and supertest specs), `apps/api/test-manifest/390-carrier-credentials.txt`, `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261204100000_feat_car_05_credential_expiry/`, the rotate request schema in `docs/product-spec/contracts/openapi.yaml` and the generated `packages/contracts/src/openapi.ts`, and the planning files. `apps/api/src/carrier-accounts/**`, CAR-04 and the notification consumer are not modified.
+Allowed paths for A2: `apps/api/src/carrier-credentials/**` (expiry input, sweep, incident producer, maintenance timer, module wiring, unit and supertest specs), `apps/api/test-manifest/390-carrier-credentials.txt`, `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261205130000_feat_car_05_credential_expiry/`, the rotate request schema in `docs/product-spec/contracts/openapi.yaml` and the generated `packages/contracts/src/openapi.ts`, and the planning files. `apps/api/src/carrier-accounts/**`, CAR-04 and the notification consumer are not modified.
 
 ### Out of scope
 
@@ -124,7 +124,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 
 - [x] T01 Write the A1 unit tests and capture RED.
 - [x] T02 Implement A1 and the contract; unit tests GREEN; supertests written for the isolated gate.
-- [ ] T03 A2 expiry and notification producer.
+- [x] T03 A2 expiry and notification producer (unit GREEN; the AC-06 HTTP + PostgreSQL subtest is written for the isolated gate).
 - [ ] T04 B screen with browser evidence.
 
 ## Constitution check
@@ -145,6 +145,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-c
 - RED (2026-12-02), by mutating the filter to answer 503 for non-HTTP errors and dropping the `credential` missing-name check: pass 0, fail 2 (AC-05 expected 500, got 503; expected `['Idempotency-Key', 'credential']`, got `['Idempotency-Key']`).
 - GREEN: pass 2, fail 0.
 - Supertests (`credential-lifecycle.supertest.spec.ts`, AC-01–04) are written but not run by the writer; the controller runs them against isolated PostgreSQL.
+- A2 (2026-12-04), from `apps/api`: `bun test ./src/carrier-credentials/credential-expiry.unit.spec.ts`. RED by mutating `shouldResolve` to resolve while the account is still TESTING: pass 3, fail 1 (AC-06 cycle test). GREEN: pass 4, fail 0; the A1 unit file stays pass 2. The AC-06 HTTP + PostgreSQL subtest (appended to `credential-lifecycle.supertest.spec.ts`) runs the real sweep against the database; it stands in for the CAR-04 probe with the same conditional TESTING → ACTIVE update CAR-04 commits, because the A1 harness does not stub the GHN probe. It is written, not run by the writer.
 
 ## Verification commands
 

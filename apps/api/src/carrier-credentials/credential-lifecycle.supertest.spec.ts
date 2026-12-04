@@ -275,4 +275,70 @@ test('carrier credential lifecycle', async (t) => {
       assert.ok(!sink.includes(original));
     }
   });
+
+  await t.test(
+    'AC-CAR-05-06 declared expiry expires once and resolves after a tested rotation',
+    async () => {
+      const { sweepCredentialExpiry } = await import('./credential-expiry.js');
+      const prefix = `com09:outbox:${shop}:EVT-COM-09-02:`;
+      t.after(() =>
+        db.outboxEvent.deleteMany({ where: { idempotency_key: { startsWith: prefix } } })
+      );
+      const id = await account();
+      const rotate = (expires_at: string) =>
+        request(app.getHttpServer())
+          .post(`${base}/${id}/credential/rotate`)
+          .set('Authorization', `Bearer ${owner.token}`)
+          .set('Idempotency-Key', `rotate-${randomUUID()}`)
+          .send({ credential: { token: `v-${randomUUID()}` }, expires_at });
+      const past = new Date(Date.now() - 60000);
+      assert.equal(
+        (await rotate(past.toISOString()).expect(400)).body.error.fields[0].field,
+        'expires_at'
+      );
+      const ahead = new Date(Date.now() + 3600000).toISOString();
+      await rotate(ahead).expect(200);
+      // CAR-04 success (TESTING -> ACTIVE while the tested version is current), then time passes.
+      const passTest = () =>
+        db.$executeRaw`UPDATE carrier_accounts SET status = 'ACTIVE' WHERE merchant_id = ${shop}::uuid AND id = ${id}::uuid AND status = 'TESTING'`;
+      await passTest();
+      await db.carrierCredentialVersion.updateMany({
+        where: { merchant_id: shop, account_id: id, status: 'CURRENT' },
+        data: { expires_at: past },
+      });
+      const sweep = () => sweepCredentialExpiry(db, { merchants: [shop] });
+      assert.equal((await sweep()).expired, 1);
+      assert.equal((await sweep()).expired, 0);
+      const state = () => db.carrierAccount.findFirstOrThrow({ where: { id, merchant_id: shop } });
+      assert.equal((await state()).status, 'EXPIRED');
+      const rows = () =>
+        db.outboxEvent.findMany({
+          where: { idempotency_key: { startsWith: prefix } },
+          orderBy: { created_at: 'asc' },
+        });
+      const [opening] = await rows();
+      const incident = (opening.payload as { payload: { incident_id: string } }).payload
+        .incident_id;
+      assert.ok(opening.idempotency_key.endsWith(`:notify:${id}:expiring:${incident}`));
+      assert.equal((await audits(id, 'carrier.credential.expired')).length, 1);
+      // The worker published the opening; rotation alone does not resolve, the passed test does.
+      await db.outboxEvent.update({ where: { id: opening.id }, data: { status: 'PUBLISHED' } });
+      await rotate(ahead).expect(200);
+      assert.equal((await sweep()).resolved, 0);
+      await passTest();
+      assert.deepEqual(await sweep(), { expired: 0, resolved: 1, failed: 0 });
+      const resolution = (await rows())[1];
+      assert.ok(
+        resolution.idempotency_key.includes(`:resolve:${id}:expiring:${incident}:${incident}`)
+      );
+      // A later expiry of the new version opens a new incident.
+      await db.carrierCredentialVersion.updateMany({
+        where: { merchant_id: shop, account_id: id, status: 'CURRENT' },
+        data: { expires_at: past },
+      });
+      assert.equal((await sweep()).expired, 1);
+      const next = (await rows())[2].payload as { payload: { incident_id: string } };
+      assert.notEqual(next.payload.incident_id, incident);
+    }
+  );
 });

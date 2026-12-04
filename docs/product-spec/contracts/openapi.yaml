@@ -2792,7 +2792,8 @@ paths:
         with connect permission and fresh MFA. The same Idempotency-Key and body replay the original
         result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING,
         ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409
-        CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not
+        CARRIER_ACCOUNT_STATE_CONFLICT. An invalid or past expires_at returns 400 VALIDATION_ERROR
+        naming the field. The credential is never returned or logged. A body that is not
         UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -9839,6 +9840,14 @@ components:
               minLength: 1
               maxLength: 4096
               writeOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          description: >-
+            FEAT-CAR-05 A2. Optional owner-declared expiry of the new token (RFC 3339 with offset,
+            in the future, at most 10 years ahead). Once it passes on an ACTIVE or DEGRADED account
+            the account becomes EXPIRED and EVT-COM-09-02 is published; the notice resolves after a
+            newer token is rotated in and tested. Bound into the Idempotency-Key receipt.
     CarrierCredentialLifecycleResult:
       type: object
       additionalProperties: false
