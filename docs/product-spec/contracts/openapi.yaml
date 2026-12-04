@@ -4346,6 +4346,12 @@ paths:
         (account and exact service code) is selected instead; any other override is REJECTED with
         OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
         reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+        Slice A2: without strategy the shop's routing policy (getRoutingPolicy) decides when it is
+        enabled, else 409 AUTO_ROUTING_DISABLED naming strategy with no carrier called; the
+        BALANCED badge is scored with the shop's recommendation weights (cost and speed,
+        renormalised; reliability is not applied without a performance source). Policy and
+        weights are read in the eligibility snapshot and echoed in decision.policy and
+        decision.weights.
       requestBody:
         required: true
         content:
@@ -4365,6 +4371,13 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            AUTO_ROUTING_DISABLED: no strategy was sent and the shop's routing policy is not
+            enabled. No carrier is called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '413':
           $ref: '#/components/responses/Error'
         '500':
@@ -5569,7 +5582,7 @@ paths:
     get:
       tags: [Reconciliation]
       operationId: getShipmentExpectedFee
-      summary: Calculate one shipment's expected base freight from the shop's rate card
+      summary: Calculate one shipment's expected freight from its approved rate version or rate card
       description: >-
         FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and
         reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in
@@ -5582,8 +5595,14 @@ paths:
         volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above
         weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started
         step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND).
-        authoritative is always false: rate card approval is not recorded yet, so the result
-        cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private,
+        A foundation rate card result is never authoritative (BR-RATE-01). Slice A2: when the
+        caller's carrier account grant covers the shipment's account, the service is the one
+        service code of the order's quote snapshots for that account, and an APPROVED rate version
+        of that account and service covers the Vietnam date, the result is computed from that
+        version alone (FEAT-RATE-05 calculation; zone INTRA_PROVINCE for a same-province route,
+        else ZONE_UNRESOLVED) with BASE_FREIGHT and VAT components, rate_card null and
+        authoritative true when CALCULATED. Otherwise the rate card result is returned and
+        rate_version_status says why no approved version applied. Responses are Cache-Control private,
         no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -9652,6 +9671,67 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipping-options/routing-policy:
+    get:
+      tags: [Shipping]
+      operationId: getRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. The session shop's current auto-routing policy, or the default (version 0,
+        source DEFAULT, disabled, BALANCED) when the shop has not saved one. Requires
+        shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private,
+        no-store and no ETag.
+      responses:
+        '200':
+          description: Current routing policy of the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Shipping]
+      operationId: saveRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. Saves the next version of the shop's auto-routing policy (enable or disable
+        it, choose its strategy). Applies only when expected_version equals the current version (0
+        before the first save); otherwise 409 CONFLICT and nothing is written. Requires
+        iam:shop_config (Owner, ops manager). Each save writes an audit row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingPolicyInput'
+      responses:
+        '201':
+          description: New routing policy version saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -13403,8 +13483,10 @@ components:
     RoutingDecisionRequest:
       type: object
       additionalProperties: false
-      description: The LiveQuoteRequest body plus the routing policy and an optional override.
-      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      description: >-
+        The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy
+        the shop's enabled routing policy decides (FEAT-SEL-03 A2).
+      required: [origin, destination, parcel, cod_amount_vnd]
       properties:
         origin: { $ref: '#/components/schemas/AdministrativeCodes' }
         destination: { $ref: '#/components/schemas/AdministrativeCodes' }
@@ -13464,9 +13546,11 @@ components:
     RoutingDecision:
       type: object
       additionalProperties: false
-      required: [strategy, source, selected, fallback, override, reason_code]
+      required: [strategy, source, selected, fallback, override, reason_code, policy, weights]
       properties:
         strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        policy: { $ref: '#/components/schemas/RoutingPolicyUsed' }
+        weights: { $ref: '#/components/schemas/RoutingWeightsUsed' }
         source:
           type: string
           enum: [POLICY, FALLBACK, OVERRIDE, NONE]
@@ -13492,6 +13576,77 @@ components:
           description: >-
             NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise
             null.
+    RoutingPolicyUsed:
+      type: object
+      additionalProperties: false
+      required: [source, version]
+      description: REQUEST when the body named the strategy; SHOP when the shop's policy decided.
+      properties:
+        source: { type: string, enum: [REQUEST, SHOP] }
+        version:
+          type: [integer, 'null']
+          minimum: 1
+          description: The routing policy version used; null for REQUEST.
+    RoutingWeightsUsed:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, version, source, cost_weight, speed_weight, reliability_weight, reliability_applied]
+      description: >-
+        The recommendation weight version the BALANCED score used. Cost and speed are renormalised
+        to 100 (50/50 when both are 0); reliability is not applied until a carrier performance
+        source exists.
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version: { type: integer, minimum: 0 }
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        cost_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        speed_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_applied: { type: boolean, enum: [false] }
+    RoutingPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version, enabled, strategy]
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The version last read; 0 when the shop still has the default policy.
+        enabled:
+          type: boolean
+          description: When true, a routing decision without strategy uses this policy.
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+    RoutingPolicy:
+      type: object
+      additionalProperties: false
+      required: [id, version, source, enabled, strategy, created_by, created_at]
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          minimum: 0
+          description: 0 for the default policy (disabled, BALANCED), which is never stored.
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        enabled: { type: boolean }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: [string, 'null']
+          format: date-time
+    RoutingPolicyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RoutingPolicy' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionResponse:
       type: object
       required: [data, meta]
@@ -20327,10 +20482,16 @@ components:
                 TIER_OVERLAP,
                 TIER_INVALID,
                 TOO_MANY_TIERS,
+                ZONE_UNRESOLVED,
+                ZONE_NOT_PRICED,
+                ABOVE_LAST_BRACKET,
+                AMOUNT_OUT_OF_RANGE,
               ]
         authoritative:
           type: boolean
-          const: false
+          description: >-
+            True only for a CALCULATED result from an approved effective rate version (FEAT-AUD-01
+            A2); a foundation rate card result is never authoritative.
         rate_card:
           oneOf:
             - type: 'null'
@@ -20362,29 +20523,89 @@ components:
             volumetric_g: { type: [integer, 'null'], minimum: 1 }
         components:
           type: array
-          maxItems: 1
+          maxItems: 2
           items:
-            type: object
-            additionalProperties: false
-            required: [code, amount, tier]
-            properties:
-              code: { type: string, enum: [BASE_FREIGHT] }
-              amount: { type: integer, minimum: 0 }
-              tier:
-                type: object
+            oneOf:
+              - type: object
+                description: Base freight from a foundation rate card tier (Slice A1).
                 additionalProperties: false
-                required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                required: [code, amount, tier]
                 properties:
-                  weight_from_g: { type: integer, minimum: 0 }
-                  weight_to_g: { type: integer, minimum: 1 }
-                  base_fee: { type: integer, minimum: 0 }
-                  step_fee: { type: integer, minimum: 0 }
-                  step_weight_g: { type: integer, minimum: 0 }
-                  steps: { type: integer, minimum: 0 }
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  tier:
+                    type: object
+                    additionalProperties: false
+                    required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                    properties:
+                      weight_from_g: { type: integer, minimum: 0 }
+                      weight_to_g: { type: integer, minimum: 1 }
+                      base_fee: { type: integer, minimum: 0 }
+                      step_fee: { type: integer, minimum: 0 }
+                      step_weight_g: { type: integer, minimum: 0 }
+                      steps: { type: integer, minimum: 0 }
+              - type: object
+                description: >-
+                  Pre-tax base freight from an approved rate version (Slice A2). price_vnd is the
+                  contract price (bracket plus extra steps); amount excludes VAT.
+                additionalProperties: false
+                required: [code, amount, price_vnd, rounded_g, bracket, extra_steps]
+                properties:
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  price_vnd: { type: integer, minimum: 0 }
+                  rounded_g: { type: integer, minimum: 1 }
+                  bracket:
+                    $ref: '#/components/schemas/RateBracket'
+                  extra_steps:
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [step_g, fee_vnd, count]
+                        properties:
+                          step_g: { type: integer, minimum: 1 }
+                          fee_vnd: { type: integer, minimum: 0 }
+                          count: { type: integer, minimum: 1 }
+                      - type: 'null'
+              - type: object
+                description: VAT on the base freight from an approved rate version (Slice A2).
+                additionalProperties: false
+                required: [code, amount, vat_rate_bps, prices_include_vat, vat_rounding]
+                properties:
+                  code: { type: string, enum: [VAT] }
+                  amount: { type: integer, minimum: 0 }
+                  vat_rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+                  prices_include_vat: { type: boolean }
+                  vat_rounding: { type: string, enum: [HALF_UP, UP, DOWN] }
         uncovered_components:
           type: array
           items: { type: string }
         expected_total: { type: [integer, 'null'], minimum: 0 }
+        rate_version_status:
+          type: string
+          description: >-
+            Slice A2: APPLIED when an approved version priced the shipment; otherwise why the
+            foundation rate card result is shown. Absent in FEAT-AUD-03 and FEAT-AUD-08 results.
+          enum: [APPLIED, NOT_GRANTED, SERVICE_UNRESOLVED, SERVICE_AMBIGUOUS, UNCOVERED]
+        rate_version:
+          description: The approved rate version used (Slice A2); null when none was applied.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, service_code, effective_from, effective_to, zone]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                service_code: { type: string }
+                effective_from: { type: string, format: date }
+                effective_to:
+                  type: [string, 'null']
+                  format: date
+                zone:
+                  oneOf:
+                    - $ref: '#/components/schemas/RateZone'
+                    - type: 'null'
     ShipmentExpectedFeeResponse:
       type: object
       required: [data, meta]
