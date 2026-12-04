@@ -1518,6 +1518,9 @@ export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
 export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyResponse'];
+// FEAT-AUD-08: immutable audit runs.
+export type AuditRun = components['schemas']['AuditRun'];
+export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];

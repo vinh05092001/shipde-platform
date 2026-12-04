@@ -136,5 +136,6 @@
 | FEAT-PUP-02  | UC-SHIP-04 | BR-IDEM-01, D1–D7 (FEAT-PUP-02.md) | Pickup handover screen (Slice B) | POST /pickup-requests/{id}/handover, GET /pickup-requests/{id}/handover | ENT-PICKUP-REQUEST, ENT-SHIPMENT | ST-SHIPMENT | AC-PUP-02-01…07 (Slice A1) | EPIC-SHIP |
 | FEAT-RET-03  | UC-RET-01  | BR-IDEM-01, D1–D8 (FEAT-RET-03.md) | SCR-RET-01 (Slice B) | POST /returns/scans/{receipt_id}/condition | ENT-RETURN-RECEIPT | ST-RETURN | AC-RET-03-01…05 (Slice A1) | EPIC-RETURN |
 | FEAT-SHP-07  | UC-SHIP-03 | BR-SHP-01, BR-LBL-01 (A2), D1–D9 (FEAT-SHP-07.md) | SCR-SHIP-01 (Slice B) | GET /shipments/{id}/carrier-switch | ENT-SHIPMENT, ENT-TRACK-EVENT | ST-SHIPMENT | AC-SHP-07-01…06 (Slice A1) | EPIC-SHIP |
+| FEAT-AUD-08  | UC-AUD-01  | BR-AUD-02, BR-RATE-02, D1–D9 (FEAT-AUD-08.md) | SCR-AUD-01 (later slice) | POST /shipments/{id}/audit-runs, GET /audit-runs/{id} | ENT-AUDIT-RUN (audit_runs) | — | AC-AUD-08-01…06 (Slice A1) | EPIC-AUDIT |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.

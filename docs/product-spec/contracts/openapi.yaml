@@ -5393,6 +5393,108 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/audit-runs:
+    post:
+      tags: [Reconciliation]
+      operationId: createShipmentAuditRun
+      summary: Run an immutable audit of one shipment's expected fee
+      description: >-
+        FEAT-AUD-08 A1. The run stores the inputs (shipment weights, dimensions, origin and
+        destination provinces, route) and rules (rule set and version, rate date, rate cards and
+        tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored
+        run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is
+        the shipment's next number and previous_run_id links the latest earlier run. The request
+        is checked in this order: 1. a request with a body is 400 VALIDATION_ERROR, unread (D9);
+        2. the session and both reconciliation:run_review_audit and
+        reconciliation:view_contract_rates are re-read under the actor locks with every session
+        rule in one snapshot (401 / 403); 3. the shipment in this request is resolved by the order
+        read rule (as getShipmentExpectedFee): a foreign, missing, out-of-scope or malformed id is
+        the same audited 404 RESOURCE_NOT_FOUND whatever the Idempotency-Key, absent or invalid
+        included; 4. the Idempotency-Key is validated (400 VALIDATION_ERROR); 5. a key already
+        used replays its run with 200 when it names this shipment, and is 409
+        IDEMPOTENCY_CONFLICT when it names a different shipment; 6. otherwise a new run is
+        created with 201, and losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT
+        (retryable).
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[!-~]{16,128}$'
+      responses:
+        '200':
+          description: The run this Idempotency-Key already created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRunResponse'
+        '201':
+          description: A new run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRunResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          description: >-
+            RESOURCE_NOT_FOUND (step 3) when the shipment id in this request is foreign, missing,
+            out-of-scope or malformed, whatever the Idempotency-Key (absent, invalid or already
+            used); the denial is audited
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT (step 5) when the key was used for a different shipment; reached
+            only after the shipment in this request resolved in scope (step 3) and the key is valid
+            (step 4); AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-runs/{id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getAuditRun
+      summary: Read one stored audit run exactly as it ran
+      description: >-
+        FEAT-AUD-08 A1, read-only. Same permissions as createShipmentAuditRun, re-read with the
+        session and grants in one snapshot; the run is visible only while its shipment is in the
+        actor's order read scope. Foreign, missing, out-of-scope and malformed ids return the same
+        404. A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private,
+        no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The stored run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditRunResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/fee-discrepancies:
     get:
       tags: [Reconciliation]
@@ -19371,6 +19473,143 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    AuditRun:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          shipment_id,
+          run_number,
+          previous_run_id,
+          rule_set,
+          rule_version,
+          input_snapshot_hash,
+          created_by,
+          created_at,
+          inputs,
+          rules,
+          result,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        shipment_id: { type: string, format: uuid }
+        run_number: { type: integer, minimum: 1 }
+        previous_run_id:
+          type: [string, 'null']
+          format: uuid
+        rule_set: { type: string, enum: [EXPECTED_BASE_FREIGHT] }
+        rule_version: { type: integer, enum: [1] }
+        input_snapshot_hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        inputs:
+          type: object
+          additionalProperties: false
+          required: [shipment, origin, destination, route_type]
+          properties:
+            shipment:
+              type: object
+              additionalProperties: false
+              required:
+                [
+                  id,
+                  tracking_code,
+                  carrier_code,
+                  carrier_account_id,
+                  created_at,
+                  declared_weight_g,
+                  charged_weight_g,
+                  dimensions,
+                ]
+              properties:
+                id: { type: string, format: uuid }
+                tracking_code: { type: string }
+                carrier_code:
+                  $ref: '#/components/schemas/CarrierCode'
+                carrier_account_id: { type: string, format: uuid }
+                created_at: { type: string, format: date-time }
+                declared_weight_g: { type: integer }
+                charged_weight_g: { type: [integer, 'null'] }
+                dimensions:
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      additionalProperties: false
+                      required: [length, width, height]
+                      properties:
+                        length: { type: [number, 'null'] }
+                        width: { type: [number, 'null'] }
+                        height: { type: [number, 'null'] }
+            origin:
+              type: object
+              additionalProperties: false
+              required: [warehouse_id, province]
+              properties:
+                warehouse_id: { type: [string, 'null'] }
+                province: { type: [string, 'null'] }
+            destination:
+              type: object
+              additionalProperties: false
+              required: [order_id, province]
+              properties:
+                order_id: { type: string, format: uuid }
+                province: { type: [string, 'null'] }
+            route_type:
+              type: [string, 'null']
+              enum: [INTRA_PROVINCE, INTER_PROVINCE, null]
+        rules:
+          type: object
+          additionalProperties: false
+          required: [rule_set, rule_version, rate_date, rate_cards, tiers]
+          properties:
+            rule_set: { type: string, enum: [EXPECTED_BASE_FREIGHT] }
+            rule_version: { type: integer, enum: [1] }
+            rate_date: { type: string, format: date }
+            rate_cards:
+              type: array
+              maxItems: 2
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, version, effective_from, effective_to, volumetric_divisor]
+                properties:
+                  id: { type: string, format: uuid }
+                  version: { type: integer }
+                  effective_from: { type: string, format: date }
+                  effective_to:
+                    type: [string, 'null']
+                    format: date
+                  volumetric_divisor: { type: integer }
+            tiers:
+              type: array
+              maxItems: 201
+              items:
+                type: object
+                additionalProperties: false
+                required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g]
+                properties:
+                  weight_from_g: { type: integer }
+                  weight_to_g: { type: integer }
+                  base_fee: { type: integer }
+                  step_fee: { type: integer }
+                  step_weight_g: { type: integer }
+        result:
+          $ref: '#/components/schemas/ShipmentExpectedFee'
+    AuditRunResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditRun'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     FeeDiscrepancyReport:
       type: object
       additionalProperties: false
