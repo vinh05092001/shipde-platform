@@ -3,6 +3,19 @@ import type { FindingCase } from '@shipde/contracts';
 import { CaseDecisionSection } from './CaseDecisionSection';
 import { formatVietnamTime } from '../exceptions/timestamp';
 import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL, formatVnd } from './case-labels';
+import { CaseMoneyForm } from './CaseMoneyForm';
+import type { MoneyLevels, MoneyOutcome } from './case-money';
+
+/** What a section may do to the case through the panel (FEAT-CAS-02 Slice B, D10). */
+export interface CaseActions {
+  recordMoney: (levels: MoneyLevels) => Promise<MoneyOutcome>;
+}
+
+/** The props of a section body: the decoded case and the panel's actions. */
+export interface CaseSectionProps {
+  findingCase: FindingCase;
+  actions: CaseActions;
+}
 
 /**
  * One section of the case panel (D10): a title and a body over the decoded case. Later slices
@@ -11,7 +24,7 @@ import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL, formatVnd } from './case-labe
 export interface CaseSection {
   id: string;
   title: string;
-  Body: (props: { findingCase: FindingCase }) => React.ReactElement;
+  Body: (props: CaseSectionProps) => React.ReactElement;
 }
 
 /** One row: label, text, optional test id, and whether the text is an id or code (monospace). */
@@ -47,17 +60,23 @@ function FindingBody({ findingCase }: { findingCase: FindingCase }) {
   );
 }
 
-/** BR-CAS-02: the four levels stay separate; each is shown as stored, never derived. */
-function MoneyBody({ findingCase }: { findingCase: FindingCase }) {
+/**
+ * BR-CAS-02: the four levels stay separate; each is shown as stored, never derived. FEAT-CAS-02
+ * Slice B adds the form that records the verified and accepted levels.
+ */
+function MoneyBody({ findingCase, actions }: CaseSectionProps) {
   return (
-    <Rows
-      rows={[
-        ['Nghi ngờ', formatVnd(findingCase.suspected_vnd), 'case-suspected'],
-        ['Đã xác minh nội bộ', formatVnd(findingCase.verified_vnd), 'case-verified'],
-        ['Hãng chấp nhận', formatVnd(findingCase.accepted_vnd), 'case-accepted'],
-        ['Đã nhận', formatVnd(findingCase.received_vnd), 'case-received'],
-      ]}
-    />
+    <>
+      <Rows
+        rows={[
+          ['Nghi ngờ', formatVnd(findingCase.suspected_vnd), 'case-suspected'],
+          ['Đã xác minh nội bộ', formatVnd(findingCase.verified_vnd), 'case-verified'],
+          ['Hãng chấp nhận', formatVnd(findingCase.accepted_vnd), 'case-accepted'],
+          ['Đã nhận', formatVnd(findingCase.received_vnd), 'case-received'],
+        ]}
+      />
+      <CaseMoneyForm findingCase={findingCase} recordMoney={actions.recordMoney} />
+    </>
   );
 }
 
