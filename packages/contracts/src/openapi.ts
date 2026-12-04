@@ -3317,6 +3317,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/match-suggestions/decisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-02 A2. A person confirms one suggested carrier batch for one inbound transaction of a STAGED bank statement import, which creates a link of kind SUGGESTED, or rejects it with a reason, which hides that candidate from the suggestion read. Only a current suggestion (A1 rules, recomputed under the shop lock) can be decided; 409 SUGGESTION_NOT_AVAILABLE otherwise. The same decision again is answered 200 with replayed true and writes nothing; a line linked otherwise is 409 LINE_ALREADY_LINKED, a rejected candidate confirmed or rejected with another reason is 409 SUGGESTION_REJECTED. An account outside the caller's grants is the same 404 as an unknown one. Requires reconciliation:allocate_bank_receipt and a shop session. */
+    post: operations['decideBankMatchSuggestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bank-statements/imports': {
     parameters: {
       query?: never;
@@ -3688,7 +3705,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-AUD-02 A2. Every stored COD result of one checked STAGED statement import, in row order, one per line: MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT or UNVERIFIABLE. outcome filters on one of them. The expected COD, difference and suspected amount are present only on a compared outcome (MATCHED, COD_SHORT, COD_OVER) and null otherwise; a stored compared result whose status or arithmetic does not hold is listed as UNVERIFIABLE without amounts and never under a COD filter, so a filtered page can hold fewer items than limit. Requires reconciliation:run_review_audit, the carrier account scope and the order read scope over every stored shipment of the import (403 otherwise, as on the check's replay). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED and an import never checked 409 COD_CHECK_NOT_RUN. Every query parameter may appear at most once; an unknown or repeated parameter is 400. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementCodFindings'];
     put?: never;
     /** @description FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement import with the expected source COD of the shipment matched on the import's carrier account and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
     post: operations['checkCarrierStatementCod'];
@@ -7678,6 +7696,51 @@ export interface components {
       data: components['schemas']['BankMatchSuggestionList'];
       meta: components['schemas']['Meta'];
     };
+    /** @description reason_code is required for REJECT and must be absent for CONFIRM. */
+    BankMatchSuggestionDecisionRequest: {
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /** @enum {string} */
+      decision: 'CONFIRM' | 'REJECT';
+      /** @enum {string} */
+      reason_code?: 'WRONG_BATCH' | 'WRONG_PAYER' | 'NOT_A_SETTLEMENT' | 'OTHER';
+    };
+    BankMatchSuggestionDecision: {
+      /** @enum {string} */
+      decision: 'CONFIRM' | 'REJECT';
+      /** @description True when the same decision was already stored and nothing was written. */
+      replayed: boolean;
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The SUGGESTED link for CONFIRM, null for REJECT.
+       */
+      match_id: string | null;
+      /**
+       * Format: uuid
+       * @description The stored rejection for REJECT, null for CONFIRM.
+       */
+      rejection_id: string | null;
+      /** @enum {string|null} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_PAYER' | 'NOT_A_SETTLEMENT' | 'OTHER' | null;
+      /** Format: uuid */
+      decided_by: string;
+      /** Format: date-time */
+      decided_at: string;
+    };
+    BankMatchSuggestionDecisionResponse: {
+      data: components['schemas']['BankMatchSuggestionDecision'];
+      meta: components['schemas']['Meta'];
+    };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
       file_name: string;
@@ -8025,7 +8088,7 @@ export interface components {
       carrier_statement_import_id: string;
       batch_ref: string;
       /** @enum {string} */
-      match_kind: 'EXACT_REFERENCE';
+      match_kind: 'EXACT_REFERENCE' | 'SUGGESTED';
       /** Format: uuid */
       matched_by: string;
       /** Format: date-time */
@@ -8057,7 +8120,7 @@ export interface components {
       carrier_statement_import_id: string;
       batch_ref: string;
       /** @enum {string} */
-      match_kind: 'EXACT_REFERENCE';
+      match_kind: 'EXACT_REFERENCE' | 'SUGGESTED';
       /** Format: uuid */
       matched_by: string;
       /** Format: date-time */
@@ -8580,6 +8643,43 @@ export interface components {
     };
     CodCheckResponse: {
       data: components['schemas']['CodCheck'];
+      meta: components['schemas']['Meta'];
+    };
+    CodResultItem: {
+      row_number: number;
+      waybill: string;
+      /**
+       * Format: uuid
+       * @description Null for NO_SHIPMENT.
+       */
+      shipment_id: string | null;
+      /** @description The shipment status when the check ran; null for NO_SHIPMENT. */
+      shipment_status: string | null;
+      /** @enum {string} */
+      outcome: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE';
+      carrier_cod_vnd: number;
+      /** @description Null unless the outcome is MATCHED, COD_SHORT or COD_OVER. */
+      expected_cod_vnd: number | null;
+      /** @description Carrier COD minus expected COD, integer VND; null when not compared. */
+      difference_vnd: number | null;
+      /** @description The absolute difference, a suspected amount only; null when not compared. */
+      suspected_amount_vnd: number | null;
+    };
+    CodResultPage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /**
+       * @description The outcome filter of this listing; null when unfiltered.
+       * @enum {string|null}
+       */
+      outcome: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE' | null;
+      items: components['schemas']['CodResultItem'][];
+      next_cursor: string | null;
+    };
+    CodResultPageResponse: {
+      data: components['schemas']['CodResultPage'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -18612,6 +18712,41 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  decideBankMatchSuggestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankMatchSuggestionDecisionRequest'];
+      };
+    };
+    responses: {
+      /** @description The decision recorded now, or the stored decision of the same request */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankMatchSuggestionDecisionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listBankStatementImports: {
     parameters: {
       query?: {
@@ -19670,6 +19805,40 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierStatementCodFindings: {
+    parameters: {
+      query?: {
+        outcome?: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE';
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import and outcome filter; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the stored COD results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodResultPageResponse'];
         };
       };
       400: components['responses']['Error'];
