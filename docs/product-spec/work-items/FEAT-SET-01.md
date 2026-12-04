@@ -148,7 +148,8 @@ No UI in A1-A3. B1 (`/reconciliation/rates/settlement`): loading, empty (first p
 - [x] T10 — Implement the A3 resolver and loader; unit rows GREEN.
 - [ ] T11 — Run the A3 PostgreSQL loader spec in CI.
 - [x] T12 — Record D15-D17 and the B1 matrix.
-- [ ] T13 — Implement the B1 tab and review actions; unit rows GREEN; interaction specs run in CI.
+- [x] T13 — Implement the B1 tab and review actions; unit rows GREEN.
+- [ ] T14 — Run the B1 interaction specs in CI.
 
 ## Constitution check
 
@@ -180,6 +181,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-SET-01-15 | `apps/api/src/settlement-policies/effective-settlement-policy.unit.spec.ts`, `effective-settlement-policy.integration.spec.ts` | Unit query shape GREEN; the PostgreSQL spec is written and type-checked, not run locally (no database by rule); runs in CI from `apps/api/test-manifest/1645-effective-settlement-policy.txt`. |
 | AC-SET-01-07…12 | `apps/api/src/settlement-policies/settlement-policy-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in CI from `apps/api/test-manifest/1640-settlement-policy-review.txt`. |
 | AC-SET-01-01…05 | `apps/api/src/settlement-policies/settlement-policies.supertest.spec.ts` | Written, not run locally (no database by rule). Run: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-policies/settlement-policies.supertest.spec.ts` with an injected DATABASE_URL in the isolated gate. |
+| AC-SET-01-16, 17 | `apps/web/src/tests/settlement-policies-decode.test.ts` | B1. `bun test` from `apps/web`: a stored version and list page decode; an extra or missing key, unknown status, weekday 8, empty or duplicate weekdays, cutoff 24:00, out-of-range days, impossible holiday, non-UUID account, bad timestamp, wrong page, page size or empty correlation id give null. GREEN: pass. |
+| AC-SET-01-18 | `apps/web/src/tests/settlement-policies-review.test.ts`, `settlement-policies-access.test.ts` | B1. RED with the self-review rule removed (`review: true`): the submitter is offered approve (`actual: true, expected: false`). GREEN: pass. `loadAuthorAccess` with the approve code answers from the role; its default stays the author code. |
+| AC-SET-01-19 | `apps/web/src/tests/settlement-policies-review.test.ts` | B1. RED with the 403 code ignored: SELF_REVIEW_FORBIDDEN maps to `forbidden`, expected `self`. GREEN: every answer has its kind, reload decision and correlation id, and no server message. Reason rules (blank, control character, newline, 501 code points; 500 after NFC passes). |
+| AC-SET-01-16…19 | `apps/web/e2e/settlement-policies.interactions.spec.ts`, `settlement-policies-review.interactions.spec.ts` | B1. Stubbed Chromium interaction specs with axe; written and type-checked, not run locally (no Playwright by rule); picked up by name in CI. |
 
 ## Verification commands
 
