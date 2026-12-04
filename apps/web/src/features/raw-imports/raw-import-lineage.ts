@@ -133,7 +133,12 @@ export async function supersedeRawImport(
     throw new RawImportApiError('unconfirmed', metaId(body) || header || clientRequestId());
   }
   const { replayed, ...view } = data;
-  if (replayed !== expected || !isLineageView(view, replacementId) || !view.is_current) {
+  // A 201 is always current (both rows locked in one transaction); a 200 replay may be stale if the chain moved on.
+  if (
+    replayed !== expected ||
+    !isLineageView(view, replacementId) ||
+    (!expected && !view.is_current)
+  ) {
     throw new RawImportApiError('unconfirmed', metaId(body) || header || clientRequestId());
   }
   return { view, replayed: expected };

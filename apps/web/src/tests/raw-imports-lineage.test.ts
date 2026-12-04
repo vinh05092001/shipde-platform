@@ -110,6 +110,11 @@ test('AC-IMP-01-26: replace sends exactly the replacement id; 201 new link, 200 
   assert.deepEqual(created, { view: view(2, 2), replayed: false });
   answer(200, ok({ ...view(2, 2), replayed: true }));
   assert.equal((await supersedeRawImport('session-token', id(1), id(2))).replayed, true);
+  // A replay after the chain moved on (B was later replaced by C) is still a valid replay.
+  answer(200, ok({ ...view(3, 2), replayed: true }));
+  const stale = await supersedeRawImport('session-token', id(1), id(2));
+  assert.equal(stale.replayed, true);
+  assert.equal(stale.view.is_current, false);
 });
 
 test('AC-IMP-01-27: refusals map to fixed kinds; an off-contract 2xx claims no success', async () => {
