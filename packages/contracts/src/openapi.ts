@@ -2267,7 +2267,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List one pickup date's pickup requests (FEAT-PUP-01 A2)
+     * @description Requires shipment:print_handover. Returns the shop's requests for one pickup date in window start and id order, optionally narrowed by warehouse and status, only those whose pickup warehouse and carrier account are in the actor's read scope (tenant-wide search widens; an empty scope returns an empty list). Every parameter may appear at most once; unknown, repeated or malformed parameters are one 400 listing every field, and an unknown parameter is reported as query without its name. The request takes no body (400). Responses are not cacheable.
+     */
+    get: operations['listPickupRequests'];
     put?: never;
     /**
      * Request a pickup for a batch of shipments (FEAT-PUP-01)
@@ -2294,6 +2298,26 @@ export interface paths {
     get: operations['getPickupRequest'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/pickup-requests/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel a pickup request before the courier comes and release its shipments (FEAT-PUP-01 A2)
+     * @description Requires shipment:print_handover, read scope over the request's warehouse and carrier account (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403); tenant-wide search does not grant a write. A REQUESTED request becomes CANCELLED and every shipment in it is released, so it can be booked again. Cancelling a CANCELLED request returns it unchanged. A HANDED_OVER request is refused. The request takes no body and no Idempotency-Key (400 for a body). Responses are not cacheable.
+     */
+    post: operations['cancelPickupRequest'];
     delete?: never;
     options?: never;
     head?: never;
@@ -7086,11 +7110,22 @@ export interface components {
       data: components['schemas']['PickupRequest'];
       meta: components['schemas']['Meta'];
     };
+    PickupRequestListEnvelope: {
+      data: components['schemas']['PickupRequest'][];
+      meta: {
+        correlation_id: string;
+        /** @description Pass as cursor for the next page; null on the last page. */
+        next_cursor: string | null;
+      };
+    };
     PickupRequest: {
       /** Format: uuid */
       id: string;
-      /** @enum {string} */
-      status: 'REQUESTED';
+      /**
+       * @description REQUESTED until a handover is recorded (HANDED_OVER) or the request is cancelled (CANCELLED); both are final. shipment_ids keeps every shipment the request held.
+       * @enum {string}
+       */
+      status: 'REQUESTED' | 'HANDED_OVER' | 'CANCELLED';
       /** Format: uuid */
       carrier_account_id: string;
       /** @enum {string} */
@@ -7110,6 +7145,10 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: date-time */
+      cancelled_at: string | null;
+      /** Format: uuid */
+      cancelled_by: string | null;
     };
     PickupHandoverCreateInput: {
       /** @description The request's shipments the courier took; an empty list records that none were taken */
@@ -16449,6 +16488,38 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listPickupRequests: {
+    parameters: {
+      query: {
+        pickup_date: string;
+        warehouse_id?: string;
+        status?: 'REQUESTED' | 'HANDED_OVER' | 'CANCELLED';
+        limit?: number;
+        /** @description next_cursor of the previous page; any other value is 400. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of pickup requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestListEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createPickupRequest: {
     parameters: {
       query?: never;
@@ -16515,6 +16586,43 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  cancelPickupRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The cancelled pickup request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description PICKUP_CANCEL_NOT_ALLOWED when the request was already handed over */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

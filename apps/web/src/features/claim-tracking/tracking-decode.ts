@@ -52,7 +52,7 @@ const isReference = (v: unknown) => typeof v === 'string' && v !== '';
  * carries a reference only and leaves the claim IN_REVIEW; a response carries an outcome and an
  * accepted total and leaves it ACCEPTED or REJECTED; a supplement carries neither and re-files it.
  */
-function isEvent(v: unknown, claimId: string): v is ClaimTrackingEvent {
+export function isEvent(v: unknown, claimId: string): v is ClaimTrackingEvent {
   if (!isRecord(v) || !hasExactly(v, EVENT_KEYS)) return false;
   const common =
     isUuid(v.event_id) &&

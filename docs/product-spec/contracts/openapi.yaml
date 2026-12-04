@@ -4719,6 +4719,63 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /pickup-requests:
+    get:
+      tags: [Shipping]
+      operationId: listPickupRequests
+      summary: List one pickup date's pickup requests (FEAT-PUP-01 A2)
+      description: >-
+        Requires shipment:print_handover. Returns the shop's requests for one pickup date in window
+        start and id order, optionally narrowed by warehouse and status, only those whose pickup
+        warehouse and carrier account are in the actor's read scope (tenant-wide search widens; an
+        empty scope returns an empty list). Every parameter may appear at most once; unknown,
+        repeated or malformed parameters are one 400 listing every field, and an unknown parameter is
+        reported as query without its name. The request takes no body (400). Responses are not
+        cacheable.
+      parameters:
+        - name: pickup_date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: warehouse_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [REQUESTED, HANDED_OVER, CANCELLED]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: next_cursor of the previous page; any other value is 400.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of pickup requests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestListEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Shipping]
       operationId: createPickupRequest
@@ -4795,6 +4852,43 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /pickup-requests/{id}/cancel:
+    post:
+      tags: [Shipping]
+      operationId: cancelPickupRequest
+      summary: Cancel a pickup request before the courier comes and release its shipments (FEAT-PUP-01 A2)
+      description: >-
+        Requires shipment:print_handover, read scope over the request's warehouse and carrier account
+        (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403);
+        tenant-wide search does not grant a write. A REQUESTED request becomes CANCELLED and every
+        shipment in it is released, so it can be booked again. Cancelling a CANCELLED request returns
+        it unchanged. A HANDED_OVER request is refused. The request takes no body and no
+        Idempotency-Key (400 for a body). Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The cancelled pickup request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: PICKUP_CANCEL_NOT_ALLOWED when the request was already handed over
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '500':
           $ref: '#/components/responses/Error'
         '503':
@@ -15487,18 +15581,40 @@ components:
           $ref: '#/components/schemas/PickupRequest'
         meta:
           $ref: '#/components/schemas/Meta'
+    PickupRequestListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PickupRequest'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, next_cursor]
+          properties:
+            correlation_id:
+              type: string
+            next_cursor:
+              type: [string, 'null']
+              description: Pass as cursor for the next page; null on the last page.
     PickupRequest:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, status, carrier_account_id, carrier_code, warehouse_id, pickup_date, shift, window_start, window_end, shipment_ids, created_by, created_at]
+      required: [id, status, carrier_account_id, carrier_code, warehouse_id, pickup_date, shift, window_start, window_end, shipment_ids, created_by, created_at, cancelled_at, cancelled_by]
       properties:
         id:
           type: string
           format: uuid
         status:
           type: string
-          enum: [REQUESTED]
+          description: >-
+            REQUESTED until a handover is recorded (HANDED_OVER) or the request is cancelled
+            (CANCELLED); both are final. shipment_ids keeps every shipment the request held.
+          enum: [REQUESTED, HANDED_OVER, CANCELLED]
         carrier_account_id:
           type: string
           format: uuid
@@ -15533,6 +15649,12 @@ components:
         created_at:
           type: string
           format: date-time
+        cancelled_at:
+          type: [string, 'null']
+          format: date-time
+        cancelled_by:
+          type: [string, 'null']
+          format: uuid
     PickupHandoverCreateInput:
       type: object
       additionalProperties: false
