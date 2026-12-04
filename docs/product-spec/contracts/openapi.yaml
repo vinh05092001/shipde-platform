@@ -5117,6 +5117,61 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /bank-allocations:
+    post:
+      tags: [Reconciliation]
+      operationId: allocateBankLine
+      description: >-
+        FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT
+        line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of
+        the carrier account's latest STAGED carrier statement revision that carries it. A line may be
+        split across batches and a batch paid by several lines; each link keeps its own amount in
+        integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a
+        batch never exceeds its net transfer (COD minus fees). The same link with the same amount
+        returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
+        reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
+        found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankLineAllocationInput'
+      responses:
+        '200':
+          description: The same link with the same amount already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '201':
+          description: Allocation confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
+            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /batches/{id}/bank-allocations:
     post:
       tags: [Reconciliation]
@@ -5560,6 +5615,66 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/late-delivery-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementLateDelivery
+      description: >-
+        FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the
+        import's carrier account and waybill and measures its tracked transit time, from the first
+        IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives.
+        Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always
+        evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause
+        evidence exists yet, and it carries no money. A shipment that is not DELIVERED is
+        NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored,
+        immutable result per reference; the first request for a reference runs the check (201) and
+        later requests with the same reference return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no
+        other query parameter or body is accepted (400). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reference_hours
+          in: query
+          required: true
+          description: Reference transit time in whole hours (not a verified carrier policy).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 720
+      responses:
+        '200':
+          description: The check had already run for this reference; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -6311,6 +6426,53 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/submit:
+    post:
+      tags: [Claims]
+      operationId: submitClaim
+      description: >-
+        FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires
+        claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any
+        branch or warehouse the claim names (tenant-wide search does not grant a write). The body
+        must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is
+        recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key
+        for the same claim replays the recorded submission (meta.replayed true); for another claim
+        it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409
+        CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a
+        requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or
+        CLAIM_INCOMPLETE. Automatic submission is not offered.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimSubmitInput'
+      responses:
+        '200':
+          description: Claim submitted, or the recorded submission replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimSubmissionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /returns/{return_id}/issue-cases:
     post:
       tags: [Attachments]
@@ -6403,6 +6565,58 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/{return_id}/direct-evidence:
+    post:
+      tags: [Attachments]
+      summary: Capture direct return evidence (FEAT-RET-04)
+      description: >-
+        Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct
+        evidence of the return. The server fixes the waybill (the return's tracking code), the
+        actor, the capture time and the SHA-256 of the stored bytes; the body carries the media
+        only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or
+        branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: captureReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureReturnEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence captured, or the stored evidence of a replayed key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -10816,6 +11030,102 @@ components:
           $ref: '#/components/schemas/BankExactMatchRun'
         meta:
           $ref: '#/components/schemas/Meta'
+    BankLineAllocationInput:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, carrier_account_id, batch_ref, amount_vnd]
+      properties:
+        bank_line_id:
+          type: string
+          format: uuid
+          description: A line of a FEAT-IMP-05 bank statement import of the session shop.
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+          description: The carrier statement's batch reference, compared exactly.
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Whole VND written as a plain integer literal (no fraction or exponent).
+    BankAllocation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bank_line_id
+        - transaction_id
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - amount_vnd
+        - allocated_by
+        - created_at
+        - line_amount_vnd
+        - line_allocated_vnd
+        - line_remaining_vnd
+        - batch_net_vnd
+        - batch_allocated_vnd
+        - batch_remaining_vnd
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_line_id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The carrier statement revision whose batch net was checked.
+        amount_vnd:
+          type: integer
+          minimum: 1
+        allocated_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        line_amount_vnd:
+          type: integer
+          minimum: 1
+        line_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated from the bank line to every batch, this link included.
+        line_remaining_vnd:
+          type: integer
+          minimum: 0
+        batch_net_vnd:
+          type: integer
+          description: COD minus fees of the batch in its latest STAGED revision; may be zero or less.
+        batch_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated to the batch from every bank line, this link included.
+        batch_remaining_vnd:
+          type: integer
+          description: Negative only when a later carrier revision lowered the batch net.
+    BankAllocationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankAllocation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankAllocationInput:
       type: object
       required: [bank_transaction_id, allocated_amount_vnd]
@@ -11259,6 +11569,118 @@ components:
           $ref: '#/components/schemas/CarrierStatementImport'
         meta:
           $ref: '#/components/schemas/Meta'
+    LateDeliveryFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, outcome, evidence_level, picked_up_at, delivered_at, transit_minutes, over_minutes, delivery_attempts]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [LATE_SUSPECTED]
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        picked_up_at:
+          type: string
+          format: date-time
+          description: The first IN_TRANSIT tracking event.
+        delivered_at:
+          type: string
+          format: date-time
+          description: The first DELIVERED tracking event.
+        transit_minutes:
+          type: integer
+          minimum: 0
+          description: Whole minutes from picked_up_at to delivered_at.
+        over_minutes:
+          type: integer
+          minimum: 1
+          description: Transit minutes beyond the reference; a suspicion only, no money.
+        delivery_attempts:
+          type: integer
+          minimum: 0
+          description: OUT_FOR_DELIVERY tracking events; a possible cause, not verified.
+    LateDeliveryCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [ON_TIME, LATE_SUSPECTED, NOT_DELIVERED, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        ON_TIME:
+          type: integer
+          minimum: 0
+        LATE_SUSPECTED:
+          type: integer
+          minimum: 0
+        NOT_DELIVERED:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    LateDeliveryCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, reference_hours, evidence_level, unverified_evidence, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        reference_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        unverified_evidence:
+          type: array
+          description: Evidence that would be needed before any result could be verified.
+          items:
+            type: string
+            enum: [DELIVERY_POLICY, DELAY_CAUSE]
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/LateDeliveryCheckCounts'
+        findings:
+          type: array
+          description: The first 100 LATE_SUSPECTED results, in row order.
+          items:
+            $ref: '#/components/schemas/LateDeliveryFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    LateDeliveryCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/LateDeliveryCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierStatementImportSummary:
       type: object
       additionalProperties: false
@@ -11585,6 +12007,41 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimSubmitInput:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          const: true
+    ClaimSubmission:
+      type: object
+      additionalProperties: false
+      required:
+        [submission_id, claim_id, claim_status, mode, carrier_status, submitted_by, submitted_at]
+      properties:
+        submission_id: { type: string, format: uuid }
+        claim_id: { type: string, format: uuid }
+        claim_status: { type: string, enum: [SUBMITTED] }
+        mode: { type: string, enum: [CONFIRMED] }
+        carrier_status: { type: string, enum: [MANUAL_REQUIRED] }
+        submitted_by: { type: string, format: uuid }
+        submitted_at: { type: string, format: date-time }
+    ClaimSubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimSubmission'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id: { type: string }
+            replayed: { type: boolean }
     CodLedgerState:
       type: string
       enum: [AWAITING_CARRIER_REPORT, MATCHED, SHORT, OVER, MULTIPLE_STATEMENTS]
@@ -14960,6 +15417,47 @@ components:
           properties:
             correlation_id:
               type: string
+    CaptureReturnEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [file_name, mime_type, content_base64]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        mime_type: { type: string, enum: [image/png] }
+        content_base64: { type: string, minLength: 1, description: Base64 of the original PNG bytes }
+        checksum_sha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+          description: Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH
+    ReturnDirectEvidence:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, attachment_id, waybill, actor_user_id, server_captured_at, checksum_sha256, file_size, mime_type]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        attachment_id: { type: string, format: uuid, description: FEAT-COM-06 attachment holding the original bytes }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code at capture }
+        actor_user_id: { type: string, format: uuid }
+        server_captured_at: { type: string, format: date-time }
+        checksum_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_size: { type: integer, minimum: 1 }
+        mime_type: { type: string, enum: [image/png] }
+    ReturnDirectEvidenceResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     UploadAttachmentRequest:
       type: object
       required:
