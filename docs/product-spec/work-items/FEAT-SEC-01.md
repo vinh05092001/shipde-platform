@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A later deletion job will act on these periods, so a wrong or foreign value would remove a shop's data too early; a leaked value tells another shop nothing sensitive. |
-| Allowed paths | `apps/api/src/privacy/**`, one import line in `apps/api/src/app.module.ts`, the retention body reader registration in `apps/api/src/body-parsers.ts`, `PUT` in the web CORS methods (`apps/api/src/cors.ts`, `apps/api/src/cors.supertest.spec.ts`), `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261203140300_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/privacy/**`, one import line in `apps/api/src/app.module.ts`, the retention body reader registration in `apps/api/src/body-parsers.ts`, `PUT` in the web CORS methods (`apps/api/src/cors.ts`, `apps/api/src/cors.supertest.spec.ts`), `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206420000_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-sec-01-a1-retention` |
 | Implementation checkout | `.worktrees/sec01-a1` from main `2c1042bb`. |
@@ -76,7 +76,7 @@ New table `retention_policies` (additive migration, unique `(merchant_id, data_c
 - `apps/api/src/privacy/retention-body-parser.ts:64` — route-scoped body reader that flags body problems for the controller, registered in `applyBodyParsers`.
 - `apps/api/src/cors.ts:17` — `PUT` allowed for the web origin.
 - `apps/api/src/privacy/retention.filter.ts:46` — catch-all canonical error envelope.
-- `prisma/migrations/20261203140300_feat_sec_01_retention_policies/migration.sql:1` — table, unique index, CHECK constraint.
+- `prisma/migrations/20261206420000_feat_sec_01_retention_policies/migration.sql:1` — table, unique index, CHECK constraint.
 
 ## Acceptance matrix
 

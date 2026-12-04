@@ -12,7 +12,14 @@ import {
 } from './carrier-quote-client';
 import { fanOutQuotes, type AccountQuoteResult } from './quote-fanout';
 import { liveQuoteInput } from './quote-input';
+import type { QuoteAddress } from './quote-address';
 import { QuotesErrorFilter } from './quotes-error.filter';
+
+/** FEAT-ADR-02 D10: these specs exercise the fan-out with every carrier's address resolved. */
+const ids = { mapping_version: 'synthetic', province: 'P', district: 'D', ward: 'W' };
+const everyCarrierMapped = {
+  get: () => ({ ids: { origin: ids, destination: ids } }),
+} as unknown as ReadonlyMap<string, QuoteAddress>;
 
 const address = { province_code: '79', district_code: '760', ward_code: '26734' };
 const body = {
@@ -67,7 +74,8 @@ test('AC-QTE-01-01 a slow account times out alone while the others answer in par
     [fast, slow, down],
     request,
     { accountTimeoutMs: 1000, budgetMs: 8000 },
-    0
+    0,
+    everyCarrierMapped
   ).then((r) => ((done = true), r));
   await Promise.resolve();
   await Promise.resolve();
@@ -88,7 +96,7 @@ test('AC-QTE-01-01 a slow account times out alone while the others answer in par
   assert.equal(byId(results, fast.id).availability, 'AVAILABLE');
   assert.equal(byId(results, fast.id).latency_ms, 100);
   assert.deepEqual(byId(results, fast.id).options, [
-    { service_code: 'STANDARD', total_fee_vnd: 32000, expires_at: null },
+    { service_code: 'STANDARD', total_fee_vnd: 32000, expires_at: null, sla_days: null },
   ]);
   assert.deepEqual(
     { ...byId(results, slow.id), carrier_account_id: '' },
@@ -116,13 +124,20 @@ test('AC-QTE-01-02 the overall budget caps every account timeout and an exhauste
   const { client, calls } = stub(new Map([[slow.id, never]]));
   const limits = { accountTimeoutMs: 6000, budgetMs: 8000 };
   // 7.5 s of the 8 s budget is already spent before the fan-out starts.
-  const pending = fanOutQuotes(client, [slow], request, limits, 10_000 - 7500);
+  const pending = fanOutQuotes(client, [slow], request, limits, 10_000 - 7500, everyCarrierMapped);
   t.mock.timers.tick(500);
   const [late] = await pending;
   assert.equal(late.reason_code, 'TIMEOUT');
   assert.equal(late.latency_ms, 500);
 
-  const spent = fanOutQuotes(client, [slow], request, limits, Date.now() - 9000);
+  const spent = fanOutQuotes(
+    client,
+    [slow],
+    request,
+    limits,
+    Date.now() - 9000,
+    everyCarrierMapped
+  );
   t.mock.timers.tick(0);
   const [none] = await spent;
   assert.equal(none.reason_code, 'TIMEOUT');
@@ -162,7 +177,8 @@ test('AC-QTE-01-03 carrier answers map to canonical availability without guessin
       [a],
       input,
       { accountTimeoutMs: 50, budgetMs: 80 },
-      Date.now()
+      Date.now(),
+      everyCarrierMapped
     );
     assert.deepEqual([r.availability, r.reason_code], [availability, reason]);
     if (availability !== 'AVAILABLE') assert.deepEqual(r.options, []);

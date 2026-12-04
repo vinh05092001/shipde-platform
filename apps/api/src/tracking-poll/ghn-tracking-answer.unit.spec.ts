@@ -63,17 +63,12 @@ test('AC-TRK-02-10 review round 3 repro: lowercase t/z (RFC 3339 §5.6) stores t
   };
   assert.deepEqual(ghnAnswer(body, 'LBK7XQ'), {
     kind: 'EVENTS',
-    events: [
-      {
-        raw_status: 'delivered',
-        status: 'DELIVERED',
-        occurred_at: new Date('2026-12-01T01:02:03Z'),
-      },
-    ],
+    events: [{ raw_status: 'delivered', occurred_at: new Date('2026-12-01T01:02:03Z') }],
   });
   const fake = fakeDb([shipment(randomUUID(), 'LBK7XQ')]);
   const src = source((target) => Promise.resolve(ghnAnswer(body, target.tracking_code)));
   const { outcomes } = await poller(src, fake.db).poller.run();
   assert.deepEqual(outcomes, { SUCCEEDED: 1 });
   assert.equal(fake.inserts.length, 1);
+  assert.equal(fake.inserts[0].data[0].normalized_status, 'DELIVERED', 'mapped by the version');
 });

@@ -18,7 +18,7 @@ type Tx = Prisma.TransactionClient;
  * take the row locks `lockAndAuthorizeActor` takes, which would queue every reader behind role edits.
  * Inside the caller's repeatable-read transaction these reads and the order rows share one snapshot.
  */
-async function readActor(tx: Tx, rbac: RbacService, actor: ActorContext) {
+export async function readActor(tx: Tx, rbac: RbacService, actor: ActorContext) {
   if (actor.sessionId) {
     const session = await tx.deviceSession.findFirst({
       where: { id: actor.sessionId, user_id: actor.userId },

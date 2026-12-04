@@ -104,6 +104,7 @@ test('AC-BNK-01-04 a batch outside the caller scope is NO_MATCH; a linked transa
     eligible_count: 3,
     matched_count: 1,
     already_matched_count: 1,
+    unlinked_count: 0,
     ambiguous_count: 0,
     no_match_count: 1,
   });
@@ -140,6 +141,7 @@ function fakeService(opts: { status?: string | null; lines?: unknown[]; hits?: B
       findMany: async () => [],
       createMany: async (args: unknown) => void calls.push({ op: 'create', args }),
     },
+    bankReferenceUnlink: { findMany: async () => [] },
     auditLog: { create: async (args: unknown) => void calls.push({ op: 'audit', args }) },
   };
   const db = {

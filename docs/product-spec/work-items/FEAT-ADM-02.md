@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 131, S11, EPIC-REPORT (Reporting, billing and administration) |
 | Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged outbox (`outbox_events`, TASK-FOUND-04), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-03; Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — cross-tenant platform data; A1 read-only; A2 changes one outbox row per audited operator command, no payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-02-a2-requeue-discard` |
-| Pull Request | Not yet opened. Proposed title `[FEAT-ADM-02] Let platform operators inspect the outbox queue and its dead letters`. |
+| Branch | `feat/feat-adm-02-b` |
+| Pull Request | A1 merged (#738); A2 merged from `feat/feat-adm-02-a2-requeue-discard` (#841). Slice B not yet opened; proposed title `[FEAT-ADM-02] Slice B: platform operators read the outbox queue and its dead letters at /admin/jobs`. |
 
 Authored in `.worktrees/adm02-a1` on base `d5d495ed` (origin/main). A2 authored in `.worktrees/adm02a2` on base `7279d0f3` (origin/main); A1 merged from `feat/feat-adm-02-a1` in #738.
 
@@ -64,7 +64,7 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `version` column and its trigger (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/**` and its tests.
+A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `version` column and its trigger (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/page.tsx`, `apps/web/src/features/admin-jobs/**`, `apps/web/e2e/admin-jobs*.ts`, the test match in `apps/web/playwright.interactions.config.ts`, and this Work Item, its register row and traceability row.
 
 ## Slice sizing rule
 
@@ -102,6 +102,17 @@ Editing an event or its payload; bulk requeue; requeue of notification events (F
 
 Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter list with local times, forbidden for non-operators, session-expired sign-in, 503 retry with correlation ID.
 
+## Slice B — Job/queue screen (2026-12-03)
+
+Base `ac11a2e6` (origin/main, A1 merged in #738). Read only: no button changes an event.
+
+- **B1 Access.** The screen does not guess access from the login profile: a PLATFORM_ADMIN has no shop permission for the shell to resolve, so the API (D1) decides and the screen shows its answer. 403 shows the forbidden panel with the correlation ID and a "Kiểm tra lại quyền" re-read. No navigation entry is added: `getNavigation` hides every target from a session without shop permissions, so the existing "Job/queue" link stays as it is and the page links to the notification recovery screen.
+- **B2 Status first.** 401 and 403 are decided on the status line, without reading the body (the exposed `x-correlation-id` header gives the ID). They apply even when the request was superseded or aborted after its status arrived, clear the list and the counts at once, and lock until a re-read. The lock is set synchronously with the denial and every denial or "Kiểm tra lại quyền" starts a new epoch: a 200 still in flight from before (even for a newer query) is dropped, so no count or row reappears until the recheck's own read answers.
+- **B3 Session.** A 401 logs out only when the stored token is still the one that asked; a stale tab's 401 never wipes a newer login. The list is keyed to the stored token (re-read on `storage` events), so a sign-in elsewhere drops the previous answers. Nothing about the 401 is kept in memory, so an AppShell remount loses nothing. The sign-in link calls `logout()` (when no newer token is stored) before navigating. When another tab has stored a newer token, the link makes a full page load of `/` instead of a client-side navigation, because `AuthProvider` reads storage only on mount and would otherwise reopen the old account.
+- **B4 Strict decode.** Items and `meta` are closed; `meta.status`, `page` and `page_size` must echo the request, `total` must equal the count for the status, every item status must match, the page holds exactly `min(50, max(0, total − (page − 1) × 50))` rows (D2: one snapshot), `event_type` is null or a plain name matching the API's own pattern (D4), date-times are RFC 3339 on a real calendar day with seconds below 60 and any four-digit year (0000–9999), `correlation_id` is a UUID or null, `version` (added by A2) is a safe integer ≥ 0. Anything else is the 503-style error, never partial data.
+- **B5 Display.** Counts per status as toggle buttons (`aria-pressed`), FAILED first and default. Times in Asia/Ho_Chi_Minh. A null `event_type` or `correlation_id` shows a plain "not shown"/"no valid ID" text. `has_error` shows "Có lỗi (ẩn nội dung)"; error text never reaches the browser. Paging by `total`; a page past the end offers "Về trang đầu". A 400 offers "Về danh sách mặc định".
+- **B6 AC-08 evidence (round 1, 2026-12-03).** AC-08 requires a browser journey against the live API. This slice proves the screen in Chromium with stubbed HTTP answers (the route path, query and bearer header are asserted by the stub) and the live route by the A1 HTTP + PostgreSQL Supertests (AC-01 to AC-03). The browser + live API journey is not part of this slice: GitHub CI does not run the `e2e/live` suite (no workflow invokes `test:live`) and it needs its own PostgreSQL, Redis and built apps, so it is tracked as `T05` and AC-08 stays open until it runs.
+
 ## API, event and data impact
 
 - `GET /api/v1/admin/jobs/outbox-events?status&page&page_size` → `data[]` of `OutboxEventSummary`, `meta { correlation_id, status, page, page_size, total, counts { PENDING, PROCESSING, FAILED } }`. 400, 401, 403, 503. Additive.
@@ -129,7 +140,8 @@ Slice B at `/admin/jobs`: loading, empty queue, counts per status, dead-letter l
 - [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-04).
 - [x] `T02` Implement module, service, filter and contract to pass `T01`.
 - [x] `T03` A2: failing test for AC-07, AC-09 and AC-10, then the requeue and discard commands and audit.
-- [ ] `T04` B: failing journey for AC-08, then the Job/queue screen; run the full verification suite.
+- [x] `T04` B: failing journey for AC-08, then the Job/queue screen (stubbed browser answers plus web unit decode tests; not the live-API journey, see B6).
+- [ ] `T05` AC-08 live journey: a `*.live.ts` spec on `e2e/live/live-stack.ts` (operator with seeded dead letters, then a suspended operator) once a CI stage runs `test:live`.
 
 ## Author checklist
 
@@ -146,6 +158,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-job
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/outbox-command.supertest.spec.ts
+pnpm --filter @shipde/web exec tsx src/tests/admin-jobs-outbox-decode.test.ts
 pnpm lint
 pnpm format:check
 pnpm typecheck
@@ -167,6 +180,10 @@ git diff --check
 - A2: `apps/api/src/admin-jobs/outbox-command-body.ts:81` — D9 reader and id rewrite.
 - A2: `prisma/migrations/20261205090000_feat_adm_02_outbox_discarded/migration.sql` — D8 status.
 - A2: `prisma/migrations/20261205090100_feat_adm_02_outbox_version/migration.sql` — D8 version column and trigger; projection at `apps/api/src/admin-jobs/outbox-view.ts:92`, safe-integer guard at `:74`.
+- `apps/web/src/features/admin-jobs/outbox-api.ts` — B2 status-first fetch, B4 strict decode.
+- `apps/web/src/features/admin-jobs/useOutboxEvents.ts` — B2 lock and B3 stored-token guard.
+- `apps/web/src/features/admin-jobs/OutboxQueue.tsx`, `OutboxRow.tsx` — B5 states and table.
+- `apps/web/src/app/admin/jobs/page.tsx` — B3 logout only for the current token.
 
 ## Verify & RED
 
@@ -188,13 +205,27 @@ A2 Supertest `src/admin-jobs/outbox-command.supertest.spec.ts` (manifest `1670-a
 
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-jobs/admin-jobs.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
 
+Slice B, from `apps/web`: `pnpm test:interactions --workers=1` runs `admin-jobs.interactions.spec.ts` and `admin-jobs-access.interactions.spec.ts` (9 tests) with the other stubbed suites. RED (2026-12-03): with the stale-session guards removed from the hook and the page, and the total-versus-count check removed from the decoder, 2 of 9 fail (the newer-login test and the off-contract test); GREEN 9/9, full suite 92 passed, 0 failed, 0 skipped.
+
+Round 1 fixes, from `apps/web`: `tsx src/tests/admin-jobs-outbox-decode.test.ts` (B4 decode, also in `pnpm test`).
+
+| Fix | RED (fix reverted alone) | GREEN |
+|---|---|---|
+| `event_type` limited to the API's plain-name pattern | `AssertionError: recipient: Jane Doe` | all assertions pass |
+| Row count must match `total` and `page` | `AssertionError: count 1 with an empty first page` | all assertions pass |
+| Year set with `setUTCFullYear` | `AssertionError: 0099-12-02T03:05:00Z` | all assertions pass |
+
+The hook lock/epoch (B2) and the full-load sign-in (B3) depend on React effect timing and on `AuthProvider` state across a Next client navigation, which the stubbed harness (no Next router, abort before any stubbed status) cannot order; they are covered by web typecheck and review.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
-| 1 | `a525e73a` | CHANGES_REQUIRED | P1: a requeue kept `attempts`, but the worker overwrites it with the new job's `attemptsMade`, so after three failures the event was FAILED/3 again and the replayed `{"expected_attempts":3}` applied a second time. Fixed: `prior_attempts` column carries the count, the operator count is `prior_attempts + attempts`, and the compare-and-set matches the exact stored pair (D7, D8); unit and Supertest repro. |
-| 2 | `54232284` | CHANGES_REQUIRED | P1: the `prior_attempts + attempts` count could fall and undercount, because the dispatchers increment `attempts` and the worker overwrites it (requeue at 3, two enqueue failures report 5, a worker failure then reports 4). Fixed by D8 rewrite: drop `prior_attempts`; `version` bumped by a `BEFORE UPDATE` trigger on every update; the command body is `{"expected_version": n}` and the compare-and-set is FAILED at that version; `attempts` is the stored per-round count; unit and Supertest repro of r1 and r2. |
-| 3 | pending | pending | pending |
+| A2 r1 | `a525e73a` | CHANGES_REQUIRED | P1: a requeue kept `attempts`, but the worker overwrites it with the new job's `attemptsMade`, so after three failures the event was FAILED/3 again and the replayed `{"expected_attempts":3}` applied a second time. Fixed: `prior_attempts` column carries the count, the operator count is `prior_attempts + attempts`, and the compare-and-set matches the exact stored pair (D7, D8); unit and Supertest repro. |
+| A2 r2 | `54232284` | CHANGES_REQUIRED | P1: the `prior_attempts + attempts` count could fall and undercount, because the dispatchers increment `attempts` and the worker overwrites it (requeue at 3, two enqueue failures report 5, a worker failure then reports 4). Fixed by D8 rewrite: drop `prior_attempts`; `version` bumped by a `BEFORE UPDATE` trigger on every update; the command body is `{"expected_version": n}` and the compare-and-set is FAILED at that version; `attempts` is the stored per-round count; unit and Supertest repro of r1 and r2. |
+| A2 r3 | merged (#841) | — | — |
+| B r1 | `9503b255` | CHANGES_REQUIRED (6 P1) | Late 200 after a denial (lock + epoch, B2); stale-tab sign-in reopened the old account (full page load, B3); `event_type` plain name, row count versus total, years below 100 (B4, unit RED/GREEN); AC-08 live coverage claim corrected (B6, `T05`). |
+| B r2 | pending | pending | pending |
 
 ## PR receipt metrics
 
@@ -205,7 +236,9 @@ Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test s
 
 ## Residual limitations
 
-- The screen is B (AC-08); A2 commands are API only until B adds buttons. Owner: this Work Item.
+- The screen (B) only reads; the A2 requeue and discard commands are API only, with no buttons yet. Owner: this Work Item.
+- A 403 whose request is superseded after its status arrived is applied by the hook (B2), but `page.route` cannot deliver a status before an abort, so no stubbed test drives that order. Owner: this Work Item.
+- AC-08 is proven against stubbed HTTP answers in Chromium plus the A1 live-route Supertests; the browser + live API journey (`T05`) is not written or run, because no CI stage runs `test:live`. AC-08 stays open until it does. Owner: this Work Item.
 - Only the queue smoke event is requeueable; notification events need FEAT-COM-09 recovery. A new type joins `REQUEUEABLE_EVENT_TYPES` once its worker is proven idempotent. Owner: the feature adding the event type.
 - No bulk requeue or discard. Owner: A3 if dead letters grow.
 - `last_error` text is withheld entirely; a sanitized error class needs the dispatcher to store one. Owner: A2.
