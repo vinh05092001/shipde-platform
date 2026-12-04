@@ -13,10 +13,10 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong status sends a parcel's charge or COD down the wrong audit path (for example a carrier-only line treated as matched). A1 is read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/src/manual-matching/manual-queue.service.ts` (the order-scope check extracted as `readableShipments`, unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-04-a2` (A1 `feat/feat-mat-04-a1`, merged #887) |
-| Implementation checkout | A2: `.worktrees/mat04a2` from `origin/main` `de3507eb2`. A1: `.worktrees/mat04`. |
+| Branch | `feat/feat-mat-04-a2` |
+| Implementation checkout | A2: `.worktrees/mat04a2` from `origin/main` `de3507eb2`. A1 (branch `feat/feat-mat-04-a1`, merged #887): `.worktrees/mat04`. |
 | Pull Request | A1: #887 (merged). A2: pending, proposed title `[FEAT-MAT-04] Slice A2: list one processing status per waybill of a carrier statement from its stored match snapshot`. |
 
 ## Business outcome
@@ -87,6 +87,12 @@ A2: new operation `listStatementWaybillProcessingStatuses` with schemas `Stateme
 - `apps/api/src/waybill-matching/waybill-status.controller.ts:21` — route, guards, permission, no-ETag response (D6).
 - `apps/api/src/waybill-matching/waybill-match-body-guard.ts:7` — status-route body mark, drained unread (D6).
 - `apps/api/src/waybill-matching/waybill-status.controller.ts:40` — body refusal raised after the shop check (D6).
+- `apps/api/src/waybill-matching/statement-status.ts:27` — A2 per-waybill rule over a statement snapshot (D8).
+- `apps/api/src/waybill-matching/statement-status.service.ts:32` — A2 grouping query over match results and active links (D8, D10).
+- `apps/api/src/waybill-matching/statement-status.service.ts:115` — A2 not-matched-yet refusal (D9).
+- `apps/api/src/waybill-matching/statement-status.controller.ts:27` — A2 route, shop check, path id, body refusal (D11).
+- `apps/api/src/manual-matching/manual-queue-guard.ts:10` — the queue guard's route list now includes the A2 list (D11).
+- `apps/api/src/manual-matching/manual-queue.service.ts:41` — shared order-scope check of named shipments (D10).
 
 ## Acceptance matrix
 
@@ -120,8 +126,8 @@ No UI in A1.
 - [x] T03 — Implement the route and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D7–D11 and the A2 matrix.
-- [ ] T06 — Write the A2 unit tests and observe RED.
-- [ ] T07 — Implement the A2 route and contract; unit rows GREEN.
+- [x] T06 — Write the A2 unit tests and observe RED.
+- [x] T07 — Implement the A2 route and contract; unit rows GREEN.
 
 ## Constitution check
 
@@ -140,6 +146,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-04-03 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | RED with the account filter removed from the evidence read: the query-shape assertion failed. GREEN: pass. |
 | AC-MAT-04-05 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | Round 1 fix (body before 401/403). RED with the guard still answering the status route itself: the guard row got `[passed, answered, marked] = [false, true, false]` and the controller row reported "Missing expected rejection". GREEN: pass. |
 | AC-MAT-04-01…05 | `apps/api/src/waybill-matching/waybill-status.unit.spec.ts` | GREEN: 6 of 6 pass; FEAT-MAT-01 unit spec still 6 of 6 after the extraction. |
+| AC-MAT-04-07 | `apps/api/src/waybill-matching/statement-status.unit.spec.ts` | A2 RED with the one-shipment rule moved before the ambiguity rule: a linked line next to a still-ambiguous line of the same waybill returned MATCHED. GREEN: AMBIGUOUS. |
+| AC-MAT-04-08 | same | A2 RED with the not-matched-yet check removed: a STAGED statement without stored results returned an empty page instead of 409 `WAYBILL_MATCH_NOT_RUN`. GREEN: 409. |
+| AC-MAT-04-09 | same | A2 RED with the shipment id always returned: the out-of-scope shipment id appeared in the item. GREEN: id null, in_scope false. |
+| AC-MAT-04-06…09 | `statement-status.unit.spec.ts`, plus `manual-queue.unit.spec.ts` and `manual-queue-http.unit.spec.ts` (shared guard and scope check) | GREEN: `bun test` from `apps/api`, 15 of 15 pass. Listed in `apps/api/test-manifest/1325-statement-processing-statuses.txt`. |
 | AC-MAT-04-01, 03…05 | `apps/api/src/waybill-matching/waybill-status.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1050-waybill-processing-status.txt` for the isolated gate. |
 
 ## Verification commands
@@ -167,3 +177,5 @@ git diff --check
 ## Residual limitations
 
 A1 answers one waybill at a time and stores nothing; "per waybill snapshot" is the live state of the account's shipments and statement imports at read time until A2 persists audit-run snapshots. A shipment with no statement line is SOURCE_ONLY regardless of whether its statement is due yet; the missing-statement classification is FEAT-MIS-01. The evidence read uses the existing `(merchant_id, waybill)` line index. The HTTP + PostgreSQL suite was not executed locally. Merges only after FEAT-MAT-01.
+
+A2 lists statuses per statement only: SOURCE_ONLY (shipments of a period no statement billed) and per-audit-run persistence are A3. A2 is proved by unit tests over the query shape and a stand-in transaction; the grouping SQL has no HTTP + PostgreSQL test yet. Lines of a BLOCKED statement without a waybill are not listed.
