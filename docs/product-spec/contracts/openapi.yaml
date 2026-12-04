@@ -4310,6 +4310,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/labels/print:
+    post:
+      tags: [Shipping]
+      operationId: printShipmentLabels
+      summary: Print or reprint the labels of one or many shipments
+      description: >-
+        FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session,
+        permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct
+        shipment ids; each label is built exactly as getShipmentLabel builds it, in request order,
+        and the first shipment that cannot be printed decides the whole request (nothing is
+        recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field
+        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one
+        without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field
+        shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded
+        with the next print number of its shipment (1 is the first print; reprint is true after
+        that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested
+        one, else the sender warehouse's printer default, else A6; dpi and printer_name come from
+        the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS
+        (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one
+        over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentLabelPrintRequest'
+      responses:
+        '200':
+          description: Labels recorded as printed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentLabelPrintResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/redelivery:
     post:
       tags: [Shipping]
@@ -13938,6 +13987,71 @@ components:
           properties:
             correlation_id: { type: string }
             generated_at: { type: string, format: date-time }
+    ShipmentLabelPrintRequest:
+      type: object
+      additionalProperties: false
+      required: [shipment_ids]
+      properties:
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        paper_size:
+          type: string
+          enum: [A6, A5, A4, K80]
+          description: Overrides the sender warehouse's printer default for every label.
+    ShipmentLabelPrintItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          print_number,
+          reprint,
+          paper_size,
+          paper_size_source,
+          dpi,
+          printer_name,
+          label,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        print_number: { type: integer, minimum: 1, description: 1 is the shipment's first print }
+        reprint: { type: boolean }
+        paper_size: { type: string, enum: [A6, A5, A4, K80] }
+        paper_size_source:
+          type: string
+          enum: [REQUEST, WAREHOUSE, DEFAULT]
+        dpi: { type: integer, enum: [203, 300] }
+        printer_name:
+          type: [string, 'null']
+          description: The sender warehouse's printer, if one is set
+        label:
+          $ref: '#/components/schemas/ShipmentLabel'
+    ShipmentLabelPrintResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items:
+              type: array
+              description: In request order
+              items:
+                $ref: '#/components/schemas/ShipmentLabelPrintItem'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, printed_at]
+          properties:
+            correlation_id: { type: string }
+            printed_at: { type: string, format: date-time }
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
