@@ -14,11 +14,17 @@ export const BEFORE_PICKUP: ReadonlySet<ShipmentStatusEnum> = new Set(['DRAFT', 
 
 /**
  * D3: the switch stage from every status known for the shipment (the stored row and the status the
- * latest event reports, as /tracking derives it). Any final status closes the shipment; the switch
- * is open only when every known status is still before pickup, so a stale row never reopens it.
+ * latest event reports, as /tracking derives it) and whether the shop recorded the parcel as handed
+ * to the courier (a FEAT-PUP-02 HANDED_OVER handover item, which moves neither the status nor the
+ * events). Any final status closes the shipment; the switch is open only when the parcel was not
+ * handed over and every known status is still before pickup, so a stale row never reopens it.
  */
-export function switchStage(statuses: readonly ShipmentStatusEnum[]): SwitchStage {
+export function switchStage(
+  statuses: readonly ShipmentStatusEnum[],
+  handedOver: boolean
+): SwitchStage {
   if (statuses.some((s) => FINAL.has(s))) return 'CLOSED';
+  if (handedOver) return 'AFTER_PICKUP';
   if (statuses.length > 0 && statuses.every((s) => BEFORE_PICKUP.has(s))) return 'BEFORE_PICKUP';
   return 'AFTER_PICKUP';
 }

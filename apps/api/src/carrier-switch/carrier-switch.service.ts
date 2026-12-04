@@ -58,7 +58,8 @@ export class CarrierSwitchService {
 
   /**
    * D2: one RepeatableRead snapshot of ordinary reads (no FOR UPDATE on a read route): session,
-   * user, permissions and grants first, then the shipment, its latest event and the accounts.
+   * user, permissions and grants first, then the shipment, its latest event, its handover record
+   * and the accounts.
    */
   private async snapshot(tx: Tx, actor: ActorContext, id: string) {
     const merchant_id = actor.merchantId;
@@ -102,8 +103,14 @@ export class CarrierSwitchService {
         source: true,
       },
     });
+    // D3: a FEAT-PUP-02 handover records the parcel as taken by the courier without moving the
+    // status or adding an event, so a HANDED_OVER item of this shop's shipment closes the switch.
+    const handover = await tx.pickupHandoverItem.findFirst({
+      where: { shipment_id: shipment.id, merchant_id, outcome: 'HANDED_OVER' },
+      select: { id: true },
+    });
     const status = currentState(shipment.current_status, latest ?? undefined).status;
-    const stage = switchStage([shipment.current_status, status]);
+    const stage = switchStage([shipment.current_status, status], handover !== null);
     const writable = access === 'write';
     const accounts =
       stage === 'BEFORE_PICKUP' && writable ? await this.accounts(tx, live, shipment) : [];

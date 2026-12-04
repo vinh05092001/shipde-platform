@@ -4,19 +4,29 @@ import { accountOutcome, switchDecision, switchStage } from './carrier-switch-pl
 import { hasBody, rewriteSwitchPath } from './carrier-switch-route-guard';
 
 test('AC-SHP-07-01: the switch is open only while every known status is before pickup', () => {
-  assert.equal(switchStage(['DRAFT', 'DRAFT']), 'BEFORE_PICKUP');
-  assert.equal(switchStage(['PICKING', 'PICKING']), 'BEFORE_PICKUP');
-  assert.equal(switchStage(['DRAFT', 'PICKING']), 'BEFORE_PICKUP');
+  assert.equal(switchStage(['DRAFT', 'DRAFT'], false), 'BEFORE_PICKUP');
+  assert.equal(switchStage(['PICKING', 'PICKING'], false), 'BEFORE_PICKUP');
+  assert.equal(switchStage(['DRAFT', 'PICKING'], false), 'BEFORE_PICKUP');
   // A stored PICKING row with a later in-transit scan is past pickup, and the reverse too.
-  assert.equal(switchStage(['PICKING', 'IN_TRANSIT']), 'AFTER_PICKUP');
-  assert.equal(switchStage(['IN_TRANSIT', 'PICKING']), 'AFTER_PICKUP');
+  assert.equal(switchStage(['PICKING', 'IN_TRANSIT'], false), 'AFTER_PICKUP');
+  assert.equal(switchStage(['IN_TRANSIT', 'PICKING'], false), 'AFTER_PICKUP');
   for (const s of ['OUT_FOR_DELIVERY', 'RETURNING'] as const)
-    assert.equal(switchStage([s, s]), 'AFTER_PICKUP');
+    assert.equal(switchStage([s, s], false), 'AFTER_PICKUP');
   for (const s of ['DELIVERED', 'RETURNED', 'CANCELLED', 'LOST', 'DAMAGED'] as const) {
-    assert.equal(switchStage([s, s]), 'CLOSED');
-    assert.equal(switchStage(['PICKING', s]), 'CLOSED');
+    assert.equal(switchStage([s, s], false), 'CLOSED');
+    assert.equal(switchStage(['PICKING', s], false), 'CLOSED');
   }
-  assert.equal(switchStage([]), 'AFTER_PICKUP');
+  assert.equal(switchStage([], false), 'AFTER_PICKUP');
+});
+
+test('AC-SHP-07-01: a parcel recorded as handed over is past pickup whatever its status', () => {
+  // FEAT-PUP-02 records the handover without moving the status or adding an event.
+  assert.equal(switchStage(['DRAFT', 'DRAFT'], true), 'AFTER_PICKUP');
+  assert.equal(switchStage(['PICKING', 'PICKING'], true), 'AFTER_PICKUP');
+  assert.equal(switchStage(['IN_TRANSIT', 'IN_TRANSIT'], true), 'AFTER_PICKUP');
+  // A final status still closes the shipment.
+  assert.equal(switchStage(['DRAFT', 'CANCELLED'], true), 'CLOSED');
+  assert.equal(switchStage(['DELIVERED', 'DELIVERED'], true), 'CLOSED');
 });
 
 test('AC-SHP-07-02: after pickup or closed is never switchable; scope and accounts follow', () => {

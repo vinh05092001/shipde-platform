@@ -75,6 +75,8 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
   t.after(async () => {
     try {
       const merchant_id = { in: merchants };
+      // Handover items hold their shipment with NO ACTION; the request cascade removes them first.
+      await db.pickupRequest.deleteMany({ where: { merchant_id } });
       await db.shipment.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });
       await db.order.deleteMany({ where: { merchant_id } });
@@ -152,6 +154,37 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
         },
       });
     return row.id;
+  }
+
+  /** FEAT-PUP-02: a pickup request of `shipment_id` whose handover recorded `outcome` for it. */
+  async function handover(
+    merchant_id: string,
+    warehouse_id: string,
+    carrier_account_id: string,
+    shipment_id: string,
+    outcome: 'HANDED_OVER' | 'MISSING'
+  ) {
+    const start = Date.now() - 86_400_000;
+    const digest = () => createHash('sha256').update(randomUUID()).digest('hex');
+    const req = await db.pickupRequest.create({
+      data: {
+        ...{ merchant_id, carrier_account_id, carrier_code: 'GHN', warehouse_id },
+        ...{ pickup_date: new Date(start), shift: 'MORNING' },
+        ...{ window_start: new Date(start), window_end: new Date(start + 4 * 3_600_000) },
+        ...{ idempotency_key: `fixture-${randomUUID()}`, request_hash: digest() },
+        created_by: randomUUID(),
+        items: { create: [{ shipment_id }] },
+      },
+    });
+    const handed = outcome === 'HANDED_OVER' ? 1 : 0;
+    await db.pickupHandover.create({
+      data: {
+        ...{ merchant_id, pickup_request_id: req.id, expected_count: 1, handed_over_count: handed },
+        ...{ status: handed ? 'COMPLETE' : 'PARTIAL', recorded_by: randomUUID() },
+        ...{ idempotency_key: `fixture-${randomUUID()}`, request_hash: digest() },
+        items: { create: [{ merchant_id, shipment_id, outcome }] },
+      },
+    });
   }
 
   async function member(
@@ -249,6 +282,27 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
       const { status: s, stage: g, switchable, blocked_reason, accounts: a } = res.body.data;
       assert.deepEqual([s, g, switchable, blocked_reason, a], [status, stage, false, reason, []]);
     }
+  });
+
+  await t.test('AC-SHP-07-01: a parcel handed over in a pickup request is past pickup', async () => {
+    const plan = async (id: string) => {
+      const res = await ownerA.read(id).expect(200);
+      const { status, stage, switchable, blocked_reason, accounts: a } = res.body.data;
+      return [status, stage, switchable, blocked_reason, a.length];
+    };
+    // FEAT-PUP-02 keeps the DRAFT status and adds no event; the handover record alone closes it.
+    const handed = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+    await handover(A.merchantId, A.w1, current, handed, 'HANDED_OVER');
+    assert.deepEqual(await plan(handed), ['DRAFT', 'AFTER_PICKUP', false, 'AFTER_PICKUP', 0]);
+    // A parcel the courier did not take stays open, and so does one another shop recorded.
+    const missing = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+    await handover(A.merchantId, A.w1, current, missing, 'MISSING');
+    assert.deepEqual(await plan(missing), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
+    const C = await shop();
+    const otherAccount = await account(C.merchantId, 'GHN', 'ACTIVE');
+    const foreign = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+    await handover(C.merchantId, C.w1, otherAccount, foreign, 'HANDED_OVER');
+    assert.deepEqual(await plan(foreign), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
   });
 
   await t.test(
