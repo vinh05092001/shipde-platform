@@ -90,7 +90,7 @@ export function renderTask(templateName, workItemRef, options = {}) {
     WORK_ITEM: meta.workItemId !== 'UNKNOWN' ? meta.workItemId : workItemRef || 'UNKNOWN',
     PR: options.pr || meta.pullRequest || 'UNKNOWN',
     FILES: options.files || meta.allowedPaths || 'UNKNOWN',
-    TEST_CMD: options.testCmd || 'pnpm test',
+    TEST_CMD: options.testCmd || 'bun run test',
     FINDINGS: findingsText,
     TENANT_RBAC_REQUIREMENT: scopeEval.tenantRbacRequirement,
     GITHUB_SCOPE_RULE: scopeEval.githubScopeRule,

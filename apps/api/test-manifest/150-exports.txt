@@ -1,4 +1,4 @@
 # Exports
-tsx --tsconfig tsconfig.json --test src/exports/exports-dto.unit.spec.ts src/exports/user-export.unit.spec.ts src/exports/export-idempotency.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/exports/export-download.supertest.spec.ts
-tsx --tsconfig tsconfig.json --test src/exports/export-access.supertest.spec.ts
+bun test ./src/exports/exports-dto.unit.spec.ts && bun test ./src/exports/user-export.unit.spec.ts && bun test ./src/exports/export-idempotency.unit.spec.ts
+bun test ./src/exports/export-download.supertest.spec.ts
+bun test ./src/exports/export-access.supertest.spec.ts

@@ -96,3 +96,37 @@ test('AC-AUD-01-04 D8 a missing card never hides a weight or dimensions that are
   const dims = { ...none, dimensions: { length: 30, width: 20, height: 20 } };
   assert.deepEqual(run({ cards: [], shipment: dims }), ['NO_RATE', 'NO_RATE_CARD']);
 });
+
+test('AC-AUD-01-04 D7/D8 an earlier failure never hides an invalid tier table of the route', () => {
+  const none = { ...shipment, declared_weight_g: 0 };
+  const v = expectedFeeView({
+    shipment: none,
+    cards: [card],
+    route: 'INTRA_PROVINCE',
+    tiers: [tier(500, 500, 1n)],
+  });
+  assert.deepEqual([v.status, ...v.reasons], ['DATA_INCOMPLETE', 'WEIGHT_MISSING', 'TIER_INVALID']);
+  assert.deepEqual([v.expected_total, v.components], [null, []]);
+  const many = Array.from({ length: 201 }, (_, i) => tier(i * 10, i * 10 + 10, 1n));
+  assert.deepEqual(run({ shipment: none, tiers: many }), [
+    'DATA_INCOMPLETE',
+    'WEIGHT_MISSING',
+    'TOO_MANY_TIERS',
+  ]);
+  // Review mq2: 201 tiers with an empty band report both table faults, not only the count.
+  assert.deepEqual(run({ shipment: none, tiers: [...many.slice(1), tier(500, 500, 1n)] }), [
+    'DATA_INCOMPLETE',
+    'WEIGHT_MISSING',
+    'TOO_MANY_TIERS',
+    'TIER_INVALID',
+  ]);
+  const dimensions = { length: 30, width: 20, height: 20 };
+  assert.deepEqual(
+    run({
+      shipment: { ...shipment, dimensions },
+      cards: [{ ...card, volumetric_divisor: 0 }],
+      tiers: [tier(800, 600, 1n)],
+    }),
+    ['RATE_AMBIGUOUS', 'RATE_CARD_INVALID', 'TIER_INVALID']
+  );
+});

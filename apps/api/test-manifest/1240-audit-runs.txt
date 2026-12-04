@@ -1,2 +1,4 @@
 # Immutable audit runs (FEAT-AUD-08)
-tsx --tsconfig tsconfig.json --test src/audit-runs/audit-runs.unit.spec.ts src/audit-runs/audit-run-snapshot.unit.spec.ts src/audit-runs/audit-runs.supertest.spec.ts
+bun test ./src/audit-runs/audit-runs.unit.spec.ts
+bun test ./src/audit-runs/audit-run-snapshot.unit.spec.ts
+bun test ./src/audit-runs/audit-runs.supertest.spec.ts

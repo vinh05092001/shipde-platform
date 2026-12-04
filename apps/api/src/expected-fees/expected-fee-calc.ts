@@ -165,9 +165,30 @@ export function vnd(amount: bigint): number {
   return Number(amount);
 }
 
+type TierFault = { ok: false; status: FeeStatus; reason: FeeReason };
+
+/**
+ * D7: faults of the route's tier table as a whole. They need no weight, so they are reported even
+ * when an earlier input (weight, divisor) already failed (D8: every reason found is listed).
+ */
+export function tierTableFaults(tiers: readonly TierRow[]): TierFault[] {
+  const faults: TierFault[] = [];
+  if (tiers.length > MAX_TIERS)
+    faults.push({ ok: false, status: 'RATE_AMBIGUOUS', reason: 'TOO_MANY_TIERS' });
+  // Every loaded tier is checked even when there are too many: both faults are reported (D8).
+  if (!tiers.every(tierValid))
+    faults.push({ ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' });
+  return faults;
+}
+
+/** The first fault of the route's tier table, or null when the table is usable. */
+export function tierTableFault(tiers: readonly TierRow[]): TierFault | null {
+  return tierTableFaults(tiers)[0] ?? null;
+}
+
 export type TierPick =
   | { ok: true; tier: TierRow; base_fee: number; step_fee: number; steps: number; amount: number }
-  | { ok: false; status: FeeStatus; reason: FeeReason };
+  | TierFault;
 
 /**
  * D7: a tier covers weights above `weight_from_g` up to and including `weight_to_g`. Its fee is
@@ -176,10 +197,8 @@ export type TierPick =
  * route's table ambiguous: an empty or reversed band covers no weight, so it is checked first.
  */
 export function pickTier(tiers: readonly TierRow[], grams: number): TierPick {
-  if (tiers.length > MAX_TIERS)
-    return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TOO_MANY_TIERS' };
-  if (!tiers.every(tierValid))
-    return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_INVALID' };
+  const table = tierTableFault(tiers);
+  if (table) return table;
   const hits = tiers.filter((t) => t.weight_from_g < grams && grams <= t.weight_to_g);
   if (hits.length === 0) return { ok: false, status: 'NO_RATE', reason: 'NO_TIER' };
   if (hits.length > 1) return { ok: false, status: 'RATE_AMBIGUOUS', reason: 'TIER_OVERLAP' };
