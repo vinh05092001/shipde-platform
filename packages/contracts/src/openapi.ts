@@ -1896,6 +1896,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/comparison': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
+    post: operations['compareQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts': {
     parameters: {
       query?: never;
@@ -2038,6 +2055,26 @@ export interface paths {
      * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (the Owner, or the account in the user's carrier account grants; an account bound to a warehouse ships only from it). `version` must be the draft's current version. One Idempotency-Key names one command of this shop: the same key and body return the command's current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose outcome is unknown first looks the order up at the carrier by client_reference; create is sent again only after a verified not-found once the reconciliation window has passed, never blindly. Every recorded command state, unknown included, is a 200 with the state in the body. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
      */
     post: operations['createShipmentFromDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/{id}/update': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send a carrier update for a created shipment (FEAT-SHP-05)
+     * @description Updates the content of a shipment the carrier created (status CREATED), addressed by its draft id. Requires shipment:create_update, write scope over the source order and use of the shipment's carrier account (the Owner, or the account in the user's carrier account grants). `version` must be the shipment's current content version. The carrier account needs a wired update adapter and UPDATE capability evidence, and UPDATE_COD as well when cod_vnd changes; otherwise 422 with nothing written. A change to weight, dimensions, COD, declared value or fee payer is price-affecting: without `confirm_requote: true` it is 409 REQUOTE_REQUIRED and nothing is sent; with it, the update result carries the carrier's recomputed fee or marks the shipment REQUOTE_REQUIRED, never keeping the old fee silently. One Idempotency-Key names one update of this shop: the same key and body return its stored state without calling the carrier, another body IDEMPOTENCY_CONFLICT. A timed-out update is UPDATE_OUTCOME_UNKNOWN and blocks further updates until it is reconciled. Responses are not cacheable.
+     */
+    post: operations['updateCreatedShipment'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4679,6 +4716,13 @@ export interface components {
       total_fee_vnd: number;
       /** Format: date-time */
       expires_at: string | null;
+      /** @description The carrier's delivery promise in whole days; null when it states none. */
+      sla_days: components['schemas']['QuoteSlaDays'] | null;
+    };
+    /** @description min_days <= max_days. */
+    QuoteSlaDays: {
+      min_days: number;
+      max_days: number;
     };
     LiveQuoteResult: {
       /** Format: uuid */
@@ -4697,6 +4741,42 @@ export interface components {
         results: components['schemas']['LiveQuoteResult'][];
         /** @description True when more than 25 accounts were eligible and only the first 25 were asked. */
         truncated: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ComparedQuoteOption: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      service_code: string;
+      total_fee_vnd: number;
+      sla_days: components['schemas']['QuoteSlaDays'] | null;
+      /** Format: date-time */
+      expires_at: string | null;
+      /** @description Null when the option states no SLA. */
+      balanced_score: number | null;
+      badges: ('CHEAPEST' | 'FASTEST' | 'BALANCED')[];
+      /** @description No carrier performance source is connected yet (see history). */
+      historical_performance: null;
+    };
+    QuoteComparisonResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        truncated: boolean;
+        /**
+         * Format: date-time
+         * @description Options expiring at or before this instant are left out of options.
+         */
+        compared_at: string;
+        /** @description Bookable options in account creation and carrier order. */
+        options: components['schemas']['ComparedQuoteOption'][];
+        history: {
+          /** @constant */
+          available: false;
+          /** @enum {string} */
+          reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE';
+        };
       };
       meta: components['schemas']['Meta'];
     };
@@ -5135,6 +5215,77 @@ export interface components {
         | 'MANUAL_RECONCILIATION'
         | 'CREATE_NEW_DRAFT'
         | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    /** @description The version the update starts from, at least one content field (dimensions all three together) and, for a price-affecting change, confirm_requote true. */
+    ShipmentUpdateInput: components['schemas']['ShipmentDraftContent'] & {
+      /** @description The shipment's current content version. */
+      version: number;
+      /** @description The operator accepts that the fee is recomputed for a price-affecting change. */
+      confirm_requote?: boolean;
+    };
+    /** @description 409 on a shipment update, with the facts the code names. */
+    ShipmentUpdateConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+        price_affecting_fields?: (
+          | 'weight_gram'
+          | 'length_cm'
+          | 'width_cm'
+          | 'height_cm'
+          | 'declared_value_vnd'
+          | 'cod_vnd'
+          | 'fee_payer'
+        )[];
+      };
+    };
+    ShipmentUpdateCommandEnvelope: {
+      data: components['schemas']['ShipmentUpdateCommand'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentUpdateCommand: {
+      /** Format: uuid */
+      command_id: string;
+      /** Format: uuid */
+      draft_id: string;
+      base_version: number;
+      /** @description The content version this update writes; current only once status is UPDATED. */
+      new_version: number;
+      /** @enum {string} */
+      status: 'UPDATING' | 'UPDATED' | 'UPDATE_FAILED' | 'UPDATE_OUTCOME_UNKNOWN';
+      changed_fields: (
+        | 'weight_gram'
+        | 'length_cm'
+        | 'width_cm'
+        | 'height_cm'
+        | 'declared_value_vnd'
+        | 'cod_vnd'
+        | 'fee_payer'
+        | 'note'
+      )[];
+      price_affecting: boolean;
+      /**
+       * @description NOT_NEEDED for a note-only change; PENDING until a price-affecting update is applied; REQUOTED when the carrier returned the new fee; REQUOTE_REQUIRED when it did not.
+       * @enum {string}
+       */
+      requote_status: 'NOT_NEEDED' | 'PENDING' | 'REQUOTED' | 'REQUOTE_REQUIRED';
+      /** @description The carrier's recomputed total fee in integer VND, when requote_status is REQUOTED. */
+      fee_vnd: number | null;
+      /** @enum {string|null} */
+      failure_code:
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_AUTH_REQUIRED'
+        | 'CARRIER_UNSUPPORTED'
+        | 'CARRIER_UNAVAILABLE'
+        | null;
+      /**
+       * @description WAIT_FOR_RESULT while the call runs; MANUAL_RECONCILIATION when the outcome is unknown (or the call was abandoned); REQUOTE when the applied update needs a new quote; else null.
+       * @enum {string|null}
+       */
+      next_action: 'WAIT_FOR_RESULT' | 'MANUAL_RECONCILIATION' | 'REQUOTE' | null;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -11638,6 +11789,44 @@ export interface operations {
       };
     };
   };
+  compareQuotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LiveQuoteRequest'];
+      };
+    };
+    responses: {
+      /** @description The live-quote results plus the compared options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteComparisonResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   listShipmentDraftsForOrder: {
     parameters: {
       query: {
@@ -11981,6 +12170,58 @@ export interface operations {
       };
       413: components['responses']['Error'];
       /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent and the draft is unchanged. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      503: components['responses']['Error'];
+    };
+  };
+  updateCreatedShipment: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description The update command in its current state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentUpdateCommandEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version) for a stale version; IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED; SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome; REQUOTE_REQUIRED (with price_affecting_fields) for an unconfirmed price-affecting change */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentUpdateConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      /** @description CARRIER_UNSUPPORTED when no confirmed update capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent or written. */
       422: {
         headers: {
           [name: string]: unknown;
