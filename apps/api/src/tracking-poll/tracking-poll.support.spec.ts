@@ -55,8 +55,43 @@ const flat = (values: unknown[]): unknown[] =>
       : [v]
   );
 
+/** A FEAT-TRK-03 version as the fake database stores it. */
+export type FakeVersion = {
+  carrier?: string;
+  version: string;
+  effectiveFrom: Date;
+  entries: Record<string, string>;
+};
+
+/** The FEAT-TRK-03 A2 golden GHN crosswalk, in force from 0001-01-01 (FEAT-TRK-03 D13). */
+export const GOLDEN_GHN: FakeVersion = {
+  version: 'CAR-01-2026-10-31',
+  effectiveFrom: new Date('0001-01-01T00:00:00Z'),
+  entries: {
+    ready_to_pick: 'READY_TO_PICK',
+    picking: 'PICKING',
+    money_collect_picking: 'PICKING',
+    picked: 'PICKED',
+    storing: 'IN_TRANSIT',
+    sorting: 'IN_TRANSIT',
+    transporting: 'IN_TRANSIT',
+    delivering: 'OUT_FOR_DELIVERY',
+    money_collect_delivering: 'OUT_FOR_DELIVERY',
+    delivered: 'DELIVERED',
+    delivery_fail: 'DELIVERY_FAILED',
+    waiting_to_return: 'RETURNING',
+    return: 'RETURNING',
+    returned: 'RETURNED',
+    cancel: 'CANCELLED',
+    lost: 'LOST',
+    damage: 'DAMAGED',
+  },
+};
+
 type FakeOptions = {
   latest?: string | null;
+  /** FEAT-TRK-03 versions; GHN golden crosswalk by default. */
+  versions?: FakeVersion[];
   /** False when another run took the lease over before this one saves. */
   held?: boolean;
   /** Shipments whose carrier account belongs to another shop. */
@@ -65,10 +100,16 @@ type FakeOptions = {
   batches?: PollShipment[][];
 };
 
-/** A database double: claims the given shipments and records every event insert and schedule. */
+/**
+ * A database double: claims the given shipments, answers the mapping reads and records every
+ * event insert, queue upsert (bound values), mapping read and schedule.
+ */
 export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
   const inserts: { data: Record<string, unknown>[]; skipDuplicates: boolean }[] = [];
   const schedules: unknown[][] = [];
+  const queued: unknown[][] = [];
+  const keyReads: string[][] = [];
+  const versions = (options.versions ?? [GOLDEN_GHN]).map((v, i) => ({ ...v, id: `v${i}` }));
   const claims: unknown[][] = [];
   const batches = options.batches ?? [rows];
   const all = new Map(batches.flat().map((r) => [r.id, r]));
@@ -82,8 +123,40 @@ export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
       findFirst: () =>
         Promise.resolve(options.latest ? { normalized_status: options.latest } : null),
     },
-    $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
-      schedules.push(flat(values));
+    trackingStatusMappingVersion: {
+      findMany: (args: { where: { carrierCode: string; effectiveFrom: { lte: Date } } }) =>
+        Promise.resolve(
+          versions
+            .filter(
+              (v) =>
+                (v.carrier ?? 'GHN') === args.where.carrierCode &&
+                v.effectiveFrom <= args.where.effectiveFrom.lte
+            )
+            .sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime())
+        ),
+    },
+    trackingStatusMapping: {
+      findMany: (args: { where: { versionId: { in: string[] }; rawStatus: { in: string[] } } }) => {
+        keyReads.push(args.where.rawStatus.in);
+        return Promise.resolve(
+          versions
+            .filter((v) => args.where.versionId.in.includes(v.id))
+            .flatMap((v) =>
+              Object.entries(v.entries)
+                .filter(([raw]) => args.where.rawStatus.in.includes(raw))
+                .map(([rawStatus, canonicalStatus]) => ({
+                  versionId: v.id,
+                  rawStatus,
+                  canonicalStatus,
+                }))
+            )
+        );
+      },
+    },
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      (strings.join('?').includes('tracking_unmapped_statuses') ? queued : schedules).push(
+        flat(values)
+      );
       return Promise.resolve(1);
     },
   };
@@ -115,7 +188,7 @@ export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
     },
     $transaction: (run: (t: typeof tx) => unknown) => run(tx),
   };
-  return { db: db as unknown as PrismaService, inserts, schedules, claims };
+  return { db: db as unknown as PrismaService, inserts, schedules, claims, queued, keyReads };
 }
 
 export function poller(src: TrackingSource, db: PrismaService, policy = {}) {

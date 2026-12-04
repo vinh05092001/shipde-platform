@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import { loadAuthorAccess } from '@/features/claim-policies/create-draft-api';
 import type { SessionOwner } from '@/features/claim-policies/session-request';
+import { loadAccountNames, type AccountName } from './account-names';
 import {
   APPROVE_PERMISSION,
   outcomeOf,
@@ -18,7 +19,7 @@ import {
   type SettlementPolicyPage,
 } from './settlement-policies-api';
 
-type Query = { page: number };
+type Query = { page: number; account: string | null };
 type Result = {
   query: Query;
   page: SettlementPolicyPage | null;
@@ -34,7 +35,8 @@ export function useSettlementPolicies(
   owner: SessionOwner | null,
   onSessionInvalid: (correlationId: string) => void
 ) {
-  const [query, setQuery] = useState<Query>({ page: 1 });
+  const [query, setQuery] = useState<Query>({ page: 1, account: null });
+  const [names, setNames] = useState<AccountName[] | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [access, setAccess] = useState<ReviewAccess>({ author: false, approve: false });
   const [busy, setBusy] = useState(false);
@@ -53,7 +55,7 @@ export function useSettlementPolicies(
 
   useEffect(() => {
     const abort = new AbortController();
-    fetchSettlementPolicies(owner, query.page, abort.signal).then(
+    fetchSettlementPolicies(owner, query.page, abort.signal, query.account).then(
       (page) => {
         if (!abort.signal.aborted) setResult({ query, page, error: null });
       },
@@ -88,8 +90,27 @@ export function useSettlementPolicies(
     return () => abort.abort();
   }, [owner]);
 
+  // Best-effort names (D18): a failure keeps ids and never blocks the list or the form.
+  useEffect(() => {
+    const abort = new AbortController();
+    loadAccountNames(owner, abort.signal).then(
+      (answer) => {
+        if (abort.signal.aborted) return;
+        if (answer.kind === 'session') sessionInvalid.current(answer.correlationId);
+        setNames(answer.kind === 'names' ? answer.names : null);
+      },
+      () => {}
+    );
+    return () => abort.abort();
+  }, [owner]);
+
   const retry = useCallback(() => setQuery((previous) => ({ ...previous })), []);
-  const setPage = useCallback((page: number) => setQuery({ page }), []);
+  const setPage = useCallback(
+    (page: number) => setQuery((previous) => ({ ...previous, page })),
+    []
+  );
+  /** A new filter starts at page 1; an answer for the previous filter is dropped (D19). */
+  const setAccount = useCallback((account: string | null) => setQuery({ page: 1, account }), []);
 
   /** One action at a time: a second call while one is in flight sends nothing (D16). */
   const review = useCallback(
@@ -122,6 +143,9 @@ export function useSettlementPolicies(
   return {
     page: query.page,
     setPage,
+    account: query.account,
+    setAccount,
+    names,
     retry,
     loading: current === null,
     data: current?.page ?? null,
