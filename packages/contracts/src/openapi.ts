@@ -1302,6 +1302,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/source-orders/profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
+     * @description Requires a shop session with order:view_create. Reads the file against template v1 and returns per-field completeness, row counts, the expected COD total of valid cells and the first 200 issues in row order; nothing is stored. An issue names the row, the field and a code, never the submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a file above the import size limit 413, all in the canonical envelope. Session and access are decided first: 401 and 403 are answered before any problem with the body.
+     */
+    post: operations['profileSourceOrderImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/imports': {
     parameters: {
       query?: never;
@@ -1813,7 +1833,7 @@ export interface paths {
     put?: never;
     /**
      * Create a manual source order for the authenticated shop (FEAT-SRC-01)
-     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address is stored as entered. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT. Since FEAT-SRC-03 Slice A2 the body must carry prohibited_goods_acknowledged true; the acknowledging user and time are stored on the order and in its audit entry.
+     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address text is stored as entered. FEAT-ADR-01 A2: the text is matched against the active reference version. One candidate is stored as its canonical codes; several are refused with 400 VALIDATION_ERROR (address.canonical / CONFIRMATION_REQUIRED) unless address.canonical names one of them; no match stores the text only. A choice for an older version is REFERENCE_CHANGED and one that is not a candidate for the text is NOT_A_CANDIDATE. A 503 SERVICE_UNAVAILABLE (retryable) means the reference data could not be read. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT. Since FEAT-SRC-03 Slice A2 the body must carry prohibited_goods_acknowledged true; the acknowledging user and time are stored on the order and in its audit entry.
      */
     post: operations['createOrder'];
     delete?: never;
@@ -1942,6 +1962,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
     post: operations['compareQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipping-options/routing-decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    post: operations['decideRoute'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2276,6 +2313,26 @@ export interface paths {
      * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). authoritative is always false: rate card approval is not recorded yet, so the result cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentExpectedFee'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipments/{id}/fee-discrepancies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare each fee component a carrier statement charged for one shipment with the expected fee
+     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getShipmentFeeDiscrepancies'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3417,6 +3474,13 @@ export interface components {
       /** @description Optional; null is rejected. */
       ward?: string;
     };
+    /** @description FEAT-ADR-01 A2. The candidate the user confirmed in the address preview, with the preview's reference_version. On save the server matches the typed text again and accepts the choice only when it is one of the candidates of the active version. Not accepted on /orders/ingestions. */
+    CanonicalAddressChoice: {
+      reference_version: string;
+      province_code: string;
+      district_code?: string | null;
+      ward_code?: string | null;
+    };
     AddressUnitRef: {
       code: string;
       /** @description Official name including the unit type, e.g. "Phường Bến Nghé". */
@@ -4273,6 +4337,8 @@ export interface components {
       city: string;
       postal_code?: string | null;
       address_json: Record<string, never>;
+      /** @description FEAT-ADR-01 A2. Canonical codes of the pickup address (city, district, ward) and their reference version; null when nothing was matched or confirmed. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -4316,6 +4382,8 @@ export interface components {
       district: string;
       city: string;
       postal_code?: string | null;
+      /** @description FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED); one match is stored without it. On update the address is matched again only when this is sent or the city, district or ward text changes. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address?: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -4349,6 +4417,8 @@ export interface components {
       district?: string;
       city?: string;
       postal_code?: string | null;
+      /** @description FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED); one match is stored without it. On update the address is matched again only when this is sent or the city, district or ward text changes. */
+      canonical_address?: components['schemas']['CanonicalAddressChoice'] | null;
       use_different_return_address?: boolean;
       return_contact_name?: string | null;
       return_contact_phone?: string | null;
@@ -4798,6 +4868,73 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    /** @description The LiveQuoteRequest body plus the routing policy and an optional override. */
+    RoutingDecisionRequest: {
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+      service_codes?: string[];
+      account_ids?: string[];
+      strategy: components['schemas']['RoutingStrategy'];
+      override?: components['schemas']['RoutingOverride'] | null;
+    };
+    /** @enum {string} */
+    RoutingStrategy: 'CHEAPEST' | 'FASTEST' | 'BALANCED';
+    RoutingOverride: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+    };
+    RoutingOverrideOutcome: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      /** @enum {string} */
+      status: 'APPLIED' | 'REJECTED';
+      /**
+       * @description OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+       * @enum {string|null}
+       */
+      reason_code: 'OPTION_NOT_ELIGIBLE' | null;
+    };
+    RoutingDecision: {
+      strategy: components['schemas']['RoutingStrategy'];
+      /**
+       * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
+       * @enum {string}
+       */
+      source: 'POLICY' | 'FALLBACK' | 'OVERRIDE' | 'NONE';
+      selected: components['schemas']['ComparedQuoteOption'] | null;
+      /** @description Every other eligible option, in the order a booking falls back to them. */
+      fallback: components['schemas']['ComparedQuoteOption'][];
+      override: components['schemas']['RoutingOverrideOutcome'] | null;
+      /**
+       * @description NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise null.
+       * @enum {string|null}
+       */
+      reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
+    };
+    RoutingDecisionResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        truncated: boolean;
+        /**
+         * Format: date-time
+         * @description Options expiring at or before this instant are not eligible.
+         */
+        compared_at: string;
+        decision: components['schemas']['RoutingDecision'];
+      };
+      meta: components['schemas']['Meta'];
+    };
     /** @enum {string} */
     CarrierCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
     CarrierCircuit: {
@@ -4931,6 +5068,36 @@ export interface components {
       parcels: components['schemas']['ParcelInput'][];
       note?: string | null;
     };
+    /** @description One order as an OMS sends it (FEAT-SRC-02): the SourceOrderInput fields without address.canonical. No user confirmed a candidate, so a row that carries the field, even as null, is refused (FEAT-ADR-01 D12.5). */
+    IngestedOrderInput: {
+      /** @description Unique within the shop across all sources. */
+      source_order_code: string;
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
+      warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      recipient: {
+        name: string;
+        /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
+        phone: string;
+      };
+      /** @description Text is stored as entered; an ingested order stores no canonical codes. */
+      address: {
+        line1: string;
+        province: string;
+        district: string;
+        ward: string;
+      };
+      items: components['schemas']['SourceOrderItemInput'][];
+      expected_cod_vnd: number;
+      fee_payer: components['schemas']['FeePayer'];
+      /** @description FEAT-SRC-01 Slice A1 accepts exactly one parcel. */
+      parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
+    };
     /** @description FEAT-SRC-03 Slice A2. The SourceOrderInput fields plus the prohibited-goods acknowledgement, which must be the JSON value true. Absent, false or any other value is a 400 VALIDATION_ERROR whose fields include prohibited_goods_acknowledged with code PROHIBITED_GOODS_ACK_REQUIRED, reported together with every other field error, including a missing sender warehouse or branch (NOT_FOUND); nothing is stored. */
     SourceOrderCreateInput: {
       /** @description Unique within the shop across all sources. */
@@ -4960,8 +5127,9 @@ export interface components {
       /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
       phone: string;
     };
-    /** @description Stored as entered. Canonical matching is a later slice. */
+    /** @description Text is stored as entered; canonical codes are decided on save (FEAT-ADR-01 A2). */
     SourceOrderAddressInput: {
+      canonical?: components['schemas']['CanonicalAddressChoice'];
       line1: string;
       province: string;
       district: string;
@@ -4992,7 +5160,7 @@ export interface components {
     OrderValidationIssue: {
       /** @description Field path such as recipient.phone or parcels[0]. Never the submitted value. */
       field: string;
-      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning. */
+      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED, DUPLICATE_ORDER_CODE, CONFIRMATION_REQUIRED, NOT_A_CANDIDATE or REFERENCE_CHANGED (FEAT-ADR-01 A2) when blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning. */
       code: string;
       message: string;
     };
@@ -5026,6 +5194,8 @@ export interface components {
         phone: string;
       };
       address: {
+        /** @description Canonical codes stored on save with the reference version they come from; null when the text matched nothing or only the built-in seed was active. Never rewritten when another reference version is activated. */
+        canonical: components['schemas']['CanonicalAddressChoice'] | null;
         /** @description Three asterisks unless the reader holds pii:unmask. */
         line1: string;
         province: string;
@@ -5515,7 +5685,7 @@ export interface components {
     OrderIngestionRowInput: {
       /** @description The order's immutable id in the source system; visible ASCII only. */
       external_order_id: string;
-      order: components['schemas']['SourceOrderInput'];
+      order: components['schemas']['IngestedOrderInput'];
     };
     OrderIngestionEnvelope: {
       data: components['schemas']['OrderIngestionResult'];
@@ -6736,6 +6906,72 @@ export interface components {
     Meta: {
       correlation_id: string;
     };
+    /**
+     * @description Template v1 canonical source-order column (FEAT-IMP-03 D3).
+     * @enum {string}
+     */
+    SourceOrderImportField:
+      | 'source_order_id'
+      | 'expected_cod_vnd'
+      | 'carrier_code'
+      | 'waybill'
+      | 'delivery_status'
+      | 'status_as_of'
+      | 'created_on'
+      | 'delivered_on'
+      | 'declared_weight_g'
+      | 'declared_value_vnd'
+      | 'fee_payer';
+    SourceOrderImportFieldMetric: {
+      field: components['schemas']['SourceOrderImportField'];
+      /** @description False when the file has no column for the field; every row then counts as missing. */
+      column_present: boolean;
+      /** @description Rows with a non-empty cell. */
+      filled: number;
+      /** @description Rows with an empty or absent cell. */
+      missing: number;
+      /** @description Non-empty cells that fail the field format. */
+      invalid: number;
+    };
+    SourceOrderImportIssue: {
+      /** @description Data record number after the header. */
+      row: number;
+      /** @description A template field, or row for a problem of the whole record. */
+      field: components['schemas']['SourceOrderImportField'] | 'row';
+      /**
+       * @description ERROR codes REQUIRED, INVALID, DUPLICATE (a source_order_id repeated in the file) and EXTRA_CELLS; WARNING code DATA_INCOMPLETE.
+       * @enum {string}
+       */
+      code: 'REQUIRED' | 'INVALID' | 'DUPLICATE' | 'EXTRA_CELLS' | 'DATA_INCOMPLETE';
+      /** @enum {string} */
+      severity: 'ERROR' | 'WARNING';
+    };
+    SourceOrderImportProfile: {
+      file_sha256: string;
+      file_bytes: number;
+      /** @enum {integer} */
+      template_version: 1;
+      /** @description True when any row has an ERROR issue; such a file must not be promoted. */
+      blocked: boolean;
+      row_count: number;
+      /** @description Rows without any issue. */
+      valid_row_count: number;
+      /** @description Rows with warnings only. */
+      warning_row_count: number;
+      /** @description Rows with at least one ERROR. */
+      error_row_count: number;
+      /** @description Sum in whole VND of every valid expected_cod_vnd cell. */
+      expected_cod_total_vnd: number;
+      /** @description One metric per template field, in template order. */
+      fields: components['schemas']['SourceOrderImportFieldMetric'][];
+      issue_count: number;
+      issues: components['schemas']['SourceOrderImportIssue'][];
+      issues_truncated: boolean;
+    };
+    SourceOrderImportProfileEnvelope: {
+      data: components['schemas']['SourceOrderImportProfile'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierHealth: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -7015,6 +7251,73 @@ export interface components {
     };
     ShipmentExpectedFeeResponse: {
       data: components['schemas']['ShipmentExpectedFee'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    FeeDiscrepancyReport: {
+      /** Format: uuid */
+      shipment_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      shipment_status: components['schemas']['ShipmentStatus'];
+      /** @constant */
+      authoritative: false;
+      lines: components['schemas']['FeeDiscrepancyLine'][];
+      lines_truncated: boolean;
+      counts: {
+        MATCHED: number;
+        OVERCHARGED: number;
+        UNDERCHARGED: number;
+        UNVERIFIABLE: number;
+      };
+      suspected_overcharge_vnd: number;
+      suspected_undercharge_vnd: number;
+    };
+    FeeDiscrepancyLine: {
+      /** Format: uuid */
+      import_id: string;
+      import_revision: number;
+      row_number: number;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      charged_weight_g: number | null;
+      expected_fee: {
+        /** @enum {string} */
+        status: 'CALCULATED' | 'DATA_INCOMPLETE' | 'NO_RATE' | 'RATE_AMBIGUOUS';
+        reasons: (
+          | 'WEIGHT_MISSING'
+          | 'DIMENSIONS_INVALID'
+          | 'ROUTE_UNRESOLVED'
+          | 'NO_RATE_CARD'
+          | 'RATE_CARD_OVERLAP'
+          | 'RATE_CARD_INVALID'
+          | 'NO_TIER'
+          | 'TIER_OVERLAP'
+          | 'TIER_INVALID'
+          | 'TOO_MANY_TIERS'
+        )[];
+        /** @enum {string|null} */
+        weight_basis: 'CARRIER_CHARGED' | 'SHOP_DECLARED' | 'VOLUMETRIC' | null;
+        chargeable_g: number | null;
+      };
+      components: {
+        /** @enum {string} */
+        component: 'FREIGHT' | 'SURCHARGE' | 'COD_FEE' | 'INSURANCE' | 'RETURN' | 'VAT';
+        charged_vnd: number | null;
+        expected_vnd: number | null;
+        difference_vnd: number | null;
+        /** @enum {string} */
+        outcome: 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
+        /** @enum {string|null} */
+        reason: 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | null;
+      }[];
+    };
+    FeeDiscrepancyResponse: {
+      data: components['schemas']['FeeDiscrepancyReport'];
       meta: {
         correlation_id: string;
         /** Format: date-time */
@@ -10482,6 +10785,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getWarehouseById: {
@@ -10562,6 +10866,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   setDefaultWarehouse: {
@@ -10662,6 +10967,38 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  profileSourceOrderImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'text/csv': string;
+      };
+    };
+    responses: {
+      /** @description Profile of the file; blocked is true when any row has an ERROR issue */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderImportProfileEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listImports: {
@@ -11950,6 +12287,44 @@ export interface operations {
       };
     };
   };
+  decideRoute: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingDecisionRequest'];
+      };
+    };
+    responses: {
+      /** @description The live-quote results plus the routing decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingDecisionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   listShipmentDraftsForOrder: {
     parameters: {
       query: {
@@ -12588,6 +12963,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentExpectedFeeResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentFeeDiscrepancies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Per-line, per-component fee comparison */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeeDiscrepancyResponse'];
         };
       };
       400: components['responses']['Error'];
