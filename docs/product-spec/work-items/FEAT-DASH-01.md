@@ -15,8 +15,8 @@
 | Risk | MEDIUM. A count that includes another shop's or an ungranted warehouse's orders leaks business volume; a wrong day boundary shows yesterday's work as today's. Read-only: no write, no external call, no money field. |
 | Allowed paths | `apps/api/src/reports/**`, the shop predicate on the expiry write in `apps/api/src/session/session.service.ts` (review mq3), one import line and one module entry in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the additive `orderOrigins` export in `apps/api/src/orders/order-scope.ts`, the optional denial message and the tenant-pinned permission re-read in `apps/api/src/tracking/tracking-actor.ts`, the opt-in `tenantPinned` option of `getActorPermissions` in `apps/api/src/rbac/rbac.service.ts` (default unchanged), the `hasBody` export in `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`; Slice A2: `apps/api/src/reports/**` and `apps/api/test-manifest/821-role-dashboard-sections.txt` only (it imports the merged `exceptions-scope.ts`, `exceptions-input.ts`, `returns-scope.ts` and `returns-view.ts` without changing them), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | Slice A1 `feat/feat-dash-01-a1-role-dashboard` (merged #782); Slice A2 `feat/feat-dash-01-a2` |
-| Implementation checkout | A1 `.worktrees/dash01` from main `2aaac0b7`; A2 `.worktrees/dash01a2` from main `84761547`. |
+| Branch | `feat/feat-dash-01-a2` |
+| Implementation checkout | A1 (branch `feat/feat-dash-01-a1-role-dashboard`, merged #782) `.worktrees/dash01` from main `2aaac0b7`; A2 `.worktrees/dash01a2` from main `84761547`. |
 | Pull Request | A1 #782 (merged). A2 pending, proposed title `[FEAT-DASH-01] Slice A2: the dashboard adds open and overdue exception cases and expected and received returns for staff who handle them`. |
 
 ## Business outcome
