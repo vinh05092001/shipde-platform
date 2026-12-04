@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 99, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04`, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`, `orders/order-scope.ts`), the carrier account scope of `FEAT-CAR-01` and the foundation `shipments` table. It does not need `FEAT-AUD-01` (no shared model; that branch adds no table). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and COD; a wrong outcome could make Finance chase a carrier for COD it paid correctly. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/cod-check*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/cod-check*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-02-a1` |
-| Implementation checkout | `.worktrees/aud02` from main `539302b1`. |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-02] Slice A1: find COD differences between a staged carrier statement and the shop's shipments`. |
+| Branch | `feat/feat-aud-02-a2` |
+| Implementation checkout | `.worktrees/aud02a2` from main `ae74d1ba` (A1 from `539302b1`). |
+| Pull Request | A1 #876 (merged from `feat/feat-aud-02-a1`). A2 pending, proposed title `[FEAT-AUD-02] Slice A2: page through every COD result of a checked carrier statement, filtered by outcome`. |
 
 ## Business outcome
 
@@ -50,11 +50,20 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Response and audit.** Counts per outcome and the first 100 `COD_SHORT`/`COD_OVER` findings in row order (`findings_truncated`); paging the full list is a later slice. One audit row per run with counts only (no waybill, shipment or amount) and the correlation id only when it is a UUID.
 8. **D8 — HTTP.** The request takes no body: a route guard registered before the global JSON parser answers any body with the canonical 400 unread, and rewrites an undecodable import id (`%FF`) to a fixed unknown id so it reaches the canonical 404. Responses use `res.end` with `Cache-Control: private, no-store` (no ETag); errors go through the FEAT-IMP-04 canonical filter.
 
+### Slice A2 decisions (2026-12-04)
+
+9. **D9 — A2 is the findings list.** `GET /api/v1/carrier-statements/imports/{id}/cod-findings` lists every stored result of one checked import (all five outcomes, not only the first 100 COD findings of D7), in row order. `outcome` (optional, one of the D3 outcomes) filters; page size 1–100 (default 50); `next_cursor` is the FEAT-IMP-04 A2 opaque cursor bound to the listing, the shop, the import and the filter, keyed on the row number. Every parameter appears at most once; an unknown or repeated parameter, another outcome or a cursor of another listing is 400 naming only the field (the FEAT-IMP-04 A2 query reader is reused). Each item carries the waybill, the matched shipment and status, the carrier COD and, for a compared outcome only, the expected COD, the difference and the suspected amount (null otherwise).
+10. **D10 — Same reader as the replay.** `reconciliation:run_review_audit`; one RepeatableRead snapshot with ordinary reads (no lock, nothing written): the session, user and role are re-read with the shop bound (FEAT-IMP-04 A2 `readStatementActorPermissions`), then the query string, the import under the carrier account rule (the same 404 for foreign, missing, malformed and out-of-scope ids), BLOCKED is 409 `IMPORT_NOT_STAGED`, an import never checked is 409 `COD_CHECK_NOT_RUN` (run the A1 POST first). The D1 order read rule is applied exactly as on the A1 replay, over every stored shipment of the import (not only the page), so a reader who could not replay the check cannot page it either: 403 and nothing shown. The rule is moved into one shared helper used by both.
+11. **D11 — Fail closed, as D4.** An item is listed under the outcome the A1 view reports: a stored compared row whose status or arithmetic does not hold (impossible under the CHECK) is listed as `UNVERIFIABLE` with no amounts. The `outcome` filter selects on the stored outcome and then keeps only items whose reported outcome equals it, so such a row never appears under a COD amount filter. Money leaves BigInt only inside the safe range (D4).
+12. **D12 — HTTP.** The A1 route guard now also answers a GET or HEAD carrying a body with the canonical 400 unread (same as the POST, before the session guards); `%FF` is already rewritten for every method. Responses use `res.end` with `Cache-Control: private, no-store` (no ETag).
+
 ## Author boundary and scope
 
 In scope: `POST /api/v1/carrier-statements/imports/{id}/cod-findings`; the `cod_findings` table and migration; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
 Out of scope: audit runs and reruns (FEAT-AUD-08), fee, weight and duplicate findings, the processing status of each waybill, case creation, a paged findings list and the SCR-AUD-01 screen.
+
+In scope for A2: the paged findings list (D9–D12), OpenAPI and generated types, unit and HTTP + PostgreSQL tests. No migration. Out of scope for A2: the SCR-AUD-01 screen (Slice B), totals over a filter, sorting other than row order.
 
 ## Business rules and edge cases
 
@@ -64,7 +73,7 @@ Out of scope: audit runs and reruns (FEAT-AUD-08), fee, weight and duplicate fin
 
 ## API, event and data impact
 
-New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCounts`, `CodFinding` and `CodCheckResponse`; generated types exported from `@shipde/contracts`. New table `cod_findings` (migration `20261203162000_feat_aud_02_cod_findings`) with closed-vocabulary and arithmetic CHECKs. No event.
+New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCounts`, `CodFinding` and `CodCheckResponse`; generated types exported from `@shipde/contracts`. New table `cod_findings` (migration `20261203162000_feat_aud_02_cod_findings`) with closed-vocabulary and arithmetic CHECKs. No event. A2: new operation `listCarrierStatementCodFindings` on the same path, schemas `CodResultItem`, `CodResultPage` and `CodResultPageResponse`; no table or migration.
 
 ## WHERE (key files)
 
@@ -85,6 +94,9 @@ New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCount
 | AC-AUD-02-03 | A1. An accountant checks a staged import. | 201, one stored result per line, matched on the import's carrier account; masked audit row; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-AUD-02-04 | A1. A second request; a BLOCKED import; another shop's, unknown and malformed ids. | 200 with the stored results unchanged and nothing rewritten; 409 IMPORT_NOT_STAGED; the same 404. | unit + integration |
 | AC-AUD-02-05 | A1. A shipment outside the actor's warehouse grant; a role without the permission; no session; a body; `%FF`. | 403 with nothing stored (also on replay); 403; 401; 400 VALIDATION_ERROR; 404; all with meta.correlation_id. | unit + integration |
+| AC-AUD-02-06 | A2. A checked import holding every outcome; `outcome=COD_SHORT`; pages with `limit=1`. | Every result in row order with amounts only on compared outcomes; the filter lists only that outcome; the cursor walks every page once and ends with null; a broken stored compared row is listed UNVERIFIABLE without amounts and never under a COD filter. | unit + integration |
+| AC-AUD-02-07 | A2. An unknown, repeated or bad `outcome`/`limit`/`cursor`, a cursor of another filter; a body on the GET; a BLOCKED import; an import not checked yet; a foreign, missing, malformed or `%FF` id. | 400 naming the field only; 400 VALIDATION_ERROR unread; 409 IMPORT_NOT_STAGED; 409 COD_CHECK_NOT_RUN; the same 404. | unit + integration |
+| AC-AUD-02-08 | A2. A reader whose order scope excludes one stored shipment (on another page); a role without the permission; no session. | 403 with nothing listed; 403; 401; no-store, no ETag, nothing written. | unit + integration |
 
 ## UI states
 
@@ -95,13 +107,16 @@ No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged,
 | Slice | Deliverable |
 |---|---|
 | A1 — COD check (this branch) | Stored per-line COD results for a staged import, contract, AC-01…05. |
-| A2 — Findings list | Paged, filterable read of every result of an import. |
+| A2 — Findings list (this branch) | Paged, filterable read of every result of an import (D9–D12, AC-06…08). No migration. |
 | B — Screen | COD findings in SCR-AUD-01. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D9–D12 and the A2 matrix.
+- [ ] T06 — Write the A2 tests and implement the list; unit rows GREEN; causal RED recorded.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -150,6 +165,7 @@ git diff --check
 - Review round 2 at `739a8e2e`: CHANGES_REQUIRED (two P1). (1) A negative stored COD was unusable only for DELIVERED; RETURNED/CANCELLED compared it against zero. Fixed: a negative stored COD is `UNVERIFIABLE` for every status. (2) The compared-outcome CHECK accepted `difference_vnd` NULL (NULL arithmetic passes a CHECK) and the reader then returned 500. Fixed: the CHECK names `shipment_id`, `shipment_status`, `expected_cod_vnd` and `difference_vnd` `IS NOT NULL`; the reader verifies each stored compared row and counts a broken one `UNVERIFIABLE` without listing it.
 - Review round mq2 at `01a663ac`: CHANGES_REQUIRED (one P1). The CHECK and the replay reader accepted a compared row with a non-final status (IN_TRANSIT), which the API then listed, against D2 and the OpenAPI status enum. Fixed: the compared branch requires `shipment_status IN ('DELIVERED', 'RETURNED', 'CANCELLED')` and zero expected COD unless DELIVERED; the reader counts any other compared row UNVERIFIABLE and does not list it.
 - Review round mq3: pending.
+- Slice A2: independent Claude subagent review pending.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
