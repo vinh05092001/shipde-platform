@@ -58,7 +58,6 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
- * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -72,6 +71,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * undecodable import id), then the global JSON parser.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
