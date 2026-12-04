@@ -83,6 +83,9 @@ New operation `checkCarrierStatementWeight` with schemas `WeightCheck`, `WeightC
 - `apps/api/src/carrier-statements/weight-check-rules.ts:34` — outcome and excess weight (D2–D5).
 - `apps/api/src/carrier-statements/weight-check-rules.ts:101` — counts and findings response (D8).
 - `apps/api/src/carrier-statements/weight-check-guard.ts:45` — body-free route and path rewrite (D9).
+- `apps/web/src/features/weight-findings/api.ts:86` — strict decoder (D11); `:113` body-free POST and failure mapping (D10, D12).
+- `apps/web/src/features/weight-findings/WeightFindingsPanel.tsx:17` — run, retry and forbidden states (D10, D12).
+- `apps/web/src/features/weight-findings/WeightCheckResult.tsx:19` — counts, findings table, empty and truncated notices, no money (D13, D14).
 
 ## Acceptance matrix
 
@@ -115,7 +118,7 @@ Slice B (SCR-AUD-01, weight part): signed out (sign-in panel), ready (explanatio
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D10–D14 and the Slice B matrix.
-- [ ] T06 — Build the weight findings screen with unit tests for AC-06…09.
+- [x] T06 — Build the weight findings screen with unit tests for AC-06…09; web unit rows GREEN; causal RED recorded.
 
 ## Constitution check
 
@@ -134,6 +137,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-04-05 | same | RED with the shipment scope check of the first run removed: a WH-B shipment was stored for a WH-A accountant. GREEN: 403, nothing stored. |
 | AC-AUD-04-03 | same | RED with the carrier account filter removed from the shipment match: the match query assertion failed. GREEN: pass. |
 | AC-AUD-04-01…05 | same | GREEN: 8 of 8 pass (outcomes, unverifiable lines, view and fail-closed rows, migration outcome CHECK pinned to `WEIGHT_OUTCOMES`, body/path guard, first run, replay and refusals, scope). |
+| AC-AUD-04-07 | `apps/web/src/tests/weight-findings.test.tsx` | RED with the excess arithmetic check removed from the decoder: a finding whose excess was not carrier minus declared decoded (1 test failed). RED with the truncation flag check removed: a full list flagged truncated decoded (1 test failed). GREEN: pass. |
+| AC-AUD-04-06…09 | same | GREEN: 7 of 7 pass with `bun test ./src/tests/weight-findings.test.tsx` from `apps/web` (decoder, POST without body, 201/200, failure kinds, counts and grams, no money, empty and truncated states, no post on load). |
 | AC-AUD-04-03…05 | `apps/api/src/carrier-statements/weight-check.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1290-weight-findings.txt` for the isolated gate. |
 
 ## Verification commands
@@ -146,6 +151,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/weight-check.unit.spec.ts src/carrier-statements/weight-check.supertest.spec.ts
+bun test ./apps/web/src/tests/weight-findings.test.tsx
 pnpm ai:check
 git diff --check
 ```
