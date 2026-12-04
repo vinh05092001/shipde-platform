@@ -4454,6 +4454,46 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/evidence:
+    get:
+      tags: [Claims]
+      operationId: getClaimEvidence
+      summary: Assemble the evidence already stored for one claim into the claim policy checklist
+      description: >-
+        FEAT-CLM-02 A1, read-only. Requires claim:verify_submit; the session, permission and
+        branch/warehouse grants are re-read in one snapshot. A claim is visible when its shipment
+        passes the order read rule and every branch or warehouse the claim itself names is
+        granted. Foreign, missing, out-of-scope and malformed ids return the same 404. The
+        checklist always lists the seven ClaimPolicyEvidence codes in their fixed order.
+        RETURN_RECEIPT_PHOTO counts active, unexpired return evidence uploads and a return
+        record with stored receipt photos; DELIVERY_PROOF counts DELIVERED tracking events;
+        CARRIER_STATEMENT counts carrier statement rows matched to the shipment or behind the
+        claim's discrepancy. Records naming a branch or warehouse the reader is not granted are
+        left out. The other codes have no stored source yet and are never available. Each item
+        lists at most 20 sources, newest first, and says when more exist. Only ids and times are
+        returned, never file names, links or contents. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Evidence checklist with the stored sources per code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimEvidenceChecklistResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking/events:
     get:
       tags: [Tracking]
@@ -6078,6 +6118,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CarrierStatementLineListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/validation:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementValidation
+      summary: Read the staging validation report of one carrier statement import
+      description: >-
+        FEAT-IMP-02 A1, read-only. Requires reconciliation:import_settlement_bank; the session,
+        grant and carrier account scope are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. Blocking and non-blocking (warning)
+        issues are counted apart and grouped by field and code with their first row numbers;
+        every stored line is accounted for against the counts recorded at import, and blank
+        records skipped between data lines are counted. promotable is true only for a STAGED
+        import with no blocking reason. Responses are Cache-Control private, no-store and carry
+        no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Validation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementValidationResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -12299,6 +12374,134 @@ components:
               description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
+    CarrierStatementIssueGroup:
+      type: object
+      additionalProperties: false
+      required: [severity, field, code, issue_count, line_count, first_rows]
+      properties:
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+        field:
+          type: string
+        code:
+          type: string
+        issue_count:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        first_rows:
+          type: array
+          description: The first row numbers (at most 5) that carry this issue, ascending.
+          minItems: 1
+          maxItems: 5
+          items:
+            type: integer
+            minimum: 1
+    CarrierStatementIssueTally:
+      type: object
+      additionalProperties: false
+      required: [line_count, issue_count]
+      properties:
+        line_count:
+          type: integer
+          minimum: 0
+        issue_count:
+          type: integer
+          minimum: 0
+    CarrierStatementValidation:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, revision, status, promotable, blocking_reasons, lines, batches, blocking, non_blocking, issues]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        promotable:
+          type: boolean
+        blocking_reasons:
+          type: array
+          items:
+            type: string
+            enum: [LINE_ERRORS, BATCH_MISMATCH, BATCH_UNVERIFIABLE, LINES_UNACCOUNTED]
+        lines:
+          type: object
+          additionalProperties: false
+          # prettier-ignore
+          required: [declared, stored, valid, warning, error, blank_rows_skipped, accounted]
+          properties:
+            declared:
+              type: integer
+              minimum: 1
+              description: Lines recorded when the file was imported.
+            stored:
+              type: integer
+              minimum: 0
+            valid:
+              type: integer
+              minimum: 0
+            warning:
+              type: integer
+              minimum: 0
+            error:
+              type: integer
+              minimum: 0
+            blank_rows_skipped:
+              type: integer
+              minimum: 0
+              description: Blank records between data lines that the CSV reader skipped.
+            accounted:
+              type: boolean
+              description: >-
+                Every declared line is stored with the recorded status, and the ERROR lines are
+                exactly the lines with a blocking issue.
+        batches:
+          type: object
+          additionalProperties: false
+          required: [total, matched, mismatch, unverifiable]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            matched:
+              type: integer
+              minimum: 0
+            mismatch:
+              type: integer
+              minimum: 0
+            unverifiable:
+              type: integer
+              minimum: 0
+        blocking:
+          $ref: '#/components/schemas/CarrierStatementIssueTally'
+        non_blocking:
+          $ref: '#/components/schemas/CarrierStatementIssueTally'
+        issues:
+          type: array
+          description: Every stored issue grouped by severity, field and code; blocking first.
+          items:
+            $ref: '#/components/schemas/CarrierStatementIssueGroup'
+    CarrierStatementValidationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementValidation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     WeightFinding:
       type: object
       additionalProperties: false
@@ -13955,6 +14158,71 @@ components:
           required: [correlation_id]
           properties:
             correlation_id: { type: string }
+    ClaimEvidenceSource:
+      type: object
+      additionalProperties: false
+      required: [kind, ref_id, recorded_at]
+      properties:
+        kind:
+          type: string
+          enum: [RETURN_ATTACHMENT, RETURN_RECORD, TRACKING_EVENT, CARRIER_STATEMENT_ROW]
+        ref_id: { type: string, format: uuid }
+        recorded_at:
+          type: string
+          format: date-time
+          description: >-
+            Upload time, return receipt time (else record creation), event occurrence or
+            statement creation.
+    ClaimEvidenceItem:
+      type: object
+      additionalProperties: false
+      required: [code, available, sources, truncated]
+      properties:
+        code:
+          $ref: '#/components/schemas/ClaimPolicyEvidence'
+        available: { type: boolean }
+        sources:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceSource'
+        truncated: { type: boolean }
+    ClaimEvidenceChecklist:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items]
+      properties:
+        claim_id: { type: string, format: uuid }
+        shipment_id: { type: string, format: uuid }
+        claim_type: { type: string }
+        claim_status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+        available_count: { type: integer, minimum: 0, maximum: 7 }
+        items:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceItem'
+    ClaimEvidenceChecklistResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimEvidenceChecklist'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false
