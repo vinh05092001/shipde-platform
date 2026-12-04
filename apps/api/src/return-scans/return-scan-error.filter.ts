@@ -14,6 +14,7 @@ type Payload = {
   next_action?: string;
   fields?: FieldError[];
   receipt_id?: string;
+  check_id?: string;
 };
 
 const str = (value: unknown): value is string => typeof value === 'string';
@@ -32,8 +33,8 @@ function fieldErrors(value: unknown): FieldError[] | null {
 
 /**
  * Rebuilds a canonical error from known keys only: string code and message, boolean retryable,
- * optional string next_action, well-formed fields and a UUID receipt_id. Anything malformed is not
- * canonical, so a raw message or a query never reaches the client.
+ * optional string next_action, well-formed fields and a UUID receipt_id or check_id (FEAT-RET-03).
+ * Anything malformed is not canonical, so a raw message or a query never reaches the client.
  */
 function canonical(value: unknown): Payload | null {
   if (!value || typeof value !== 'object') return null;
@@ -44,6 +45,7 @@ function canonical(value: unknown): Payload | null {
   const fields = e.fields === undefined ? undefined : fieldErrors(e.fields);
   if (fields === null) return null;
   if (e.receipt_id !== undefined && !isUuid(e.receipt_id)) return null;
+  if (e.check_id !== undefined && !isUuid(e.check_id)) return null;
   return {
     code: e.code,
     message: e.message,
@@ -51,6 +53,7 @@ function canonical(value: unknown): Payload | null {
     ...(str(e.next_action) && { next_action: e.next_action }),
     ...(fields && { fields }),
     ...(isUuid(e.receipt_id) && { receipt_id: e.receipt_id }),
+    ...(isUuid(e.check_id) && { check_id: e.check_id }),
   };
 }
 

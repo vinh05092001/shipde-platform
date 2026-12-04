@@ -51,6 +51,7 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
+import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
@@ -76,6 +77,7 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
@@ -123,6 +125,7 @@ import { BillingModule } from './billing/billing.module';
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
+    FindingsModule,
     SupportModule,
     CarrierIsolationModule,
     QuotesModule,
@@ -154,6 +157,7 @@ import { BillingModule } from './billing/billing.module';
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    FindingCasesModule,
     ExpectedFeeModule,
     WaybillMatchModule,
     StatementMatchModule,

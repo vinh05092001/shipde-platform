@@ -398,6 +398,9 @@ export const SessionStatus = {
 
 export type SessionStatus = components['schemas']['SessionInfo']['status'];
 export type SessionInfo = components['schemas']['SessionInfo'];
+// FEAT-SUP-01 A3: a shop reopens a resolved support request.
+export type SupportStatusChange = components['schemas']['SupportStatusChange'];
+export type SupportStatusChanged = components['schemas']['SupportStatusChanged'];
 export type SessionListResponse = components['schemas']['ListSessionsResponse'];
 export type SessionRevokeResponse = components['schemas']['RevokeSessionResponse'];
 export type SessionRevokeAllResponse = components['schemas']['RevokeAllSessionsResponse'];
@@ -1222,6 +1225,12 @@ export type ReturnScanInput = components['schemas']['ReturnScanInput'];
 export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];
 export type ReturnScanReceiptEnvelope = components['schemas']['ReturnScanReceiptEnvelope'];
 export type ReturnScanConflictError = components['schemas']['ReturnScanConflictError'];
+// FEAT-RET-03: return condition checklist.
+export type ReturnConditionInput = components['schemas']['ReturnConditionInput'];
+export type ReturnConditionChecklist = components['schemas']['ReturnConditionChecklist'];
+export type ReturnConditionChecklistEnvelope =
+  components['schemas']['ReturnConditionChecklistEnvelope'];
+export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1244,6 +1253,8 @@ export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResp
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 export type RawSourceType = components['schemas']['RawSourceType'];
 export type RawImport = components['schemas']['RawImport'];
+export type RawImportLineageView = components['schemas']['RawImportLineageView'];
+export type RawImportRevision = components['schemas']['RawImportRevision'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
 export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
@@ -1468,6 +1479,7 @@ export type SettlementBatch = components['schemas']['SettlementBatch'];
 export type SettlementBatchInput = components['schemas']['SettlementBatchInput'];
 export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
 export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
+export type SettlementBatchPeriodTotals = components['schemas']['SettlementBatchPeriodTotals'];
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
@@ -1506,6 +1518,12 @@ export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintIt
 export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+/**
+ * FEAT-SHP-06 A2 (D16): outbox event type of a shipping status synced back to the source order.
+ * Payload: schema_version 1, merchant_id, order_id, source_system, shipment_id, cancel_request_id,
+ * shipping_status, occurred_at (ids only).
+ */
+export const SOURCE_ORDER_SYNC_EVENT = 'SOURCE_ORDER_SHIPPING_STATUS' as const;
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
 export type BillableEventsRecordResponse = components['schemas']['BillableEventsRecordResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];
@@ -1522,6 +1540,8 @@ export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
+export type FindingCase = components['schemas']['FindingCase'];
+export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
@@ -1533,6 +1553,10 @@ export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
