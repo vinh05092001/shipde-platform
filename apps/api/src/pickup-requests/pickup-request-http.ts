@@ -5,9 +5,14 @@ import { sendError } from '../shipment-drafts/shipment-draft-http';
 
 /** The collection route as Express matches it: case-insensitive, optional trailing slash. */
 const COLLECTION = /^\/api\/v1\/pickup-requests\/?$/i;
-/** Any pickup request route: optional absolute-form origin, prefix, the id segment and the rest. */
+/** The handover command of one request (FEAT-PUP-02 D7). */
+const HANDOVER = /^\/api\/v1\/pickup-requests\/[^/]+\/handover\/?$/i;
+/**
+ * Any pickup request route: optional absolute-form origin, prefix, the id segment, an optional
+ * handover segment and the rest.
+ */
 const ITEM_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/pickup-requests\/)([^/?#]+)(\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/pickup-requests\/)([^/?#]+)((?:\/handover)?\/?(?:[?#].*)?)$/is;
 const PREFIX = /^\/api\/v1\/pickup-requests(?:\/|$)/i;
 /** 100 UUIDs and two short fields fit several times over. */
 export const PICKUP_BODY_LIMIT = 16 * 1024;
@@ -69,8 +74,9 @@ export function rewritePickupPath(url: string): string {
 
 /**
  * Route-scoped reader for /pickup-requests (D8), registered before the global JSON parser. Only the
- * create reads a body; a body on any other pickup route is refused unread. A malformed, non-JSON,
- * compressed, duplicate-key or oversized body gets the canonical envelope with correlation id.
+ * create and the handover command (FEAT-PUP-02) read a body; a body on any other pickup route is
+ * refused unread. A malformed, non-JSON, compressed, duplicate-key or oversized body gets the
+ * canonical envelope with correlation id.
  */
 export function registerPickupRequestBodyParser(app: { use: (...args: any[]) => unknown }): void {
   app.use(function pickupRequestBodyParser(
@@ -83,7 +89,8 @@ export function registerPickupRequestBodyParser(app: { use: (...args: any[]) => 
     if (!PREFIX.test(pathname)) return next();
     const length = bodyLength(req.headers);
     if (length === 0) return next();
-    if (req.method !== 'POST' || !COLLECTION.test(pathname)) return reject(req, res, 'not_allowed');
+    const command = COLLECTION.test(pathname) || HANDOVER.test(pathname);
+    if (req.method !== 'POST' || !command) return reject(req, res, 'not_allowed');
     if (length !== Infinity && length > PICKUP_BODY_LIMIT) return reject(req, res, 'too_large');
     const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
     if (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type']))

@@ -204,7 +204,6 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
     userId: 'u-1',
     merchantId: 'm-tenant-2',
     role: 'OWNER',
-    permissions: ['iam:shop_config'],
   };
 
   describe('Step Data Validation (validateStepData)', () => {

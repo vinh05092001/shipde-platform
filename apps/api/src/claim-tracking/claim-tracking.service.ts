@@ -4,14 +4,7 @@ import type { components } from '@shipde/contracts';
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import {
-  inScopeSnapshot,
-  orderInScope,
-  orderOrigin,
-  orderScopes,
-  type OrderOrigin,
-  type OrderScopes,
-} from '../orders/order-scope';
+import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -21,6 +14,7 @@ import {
   type TrackingCommand,
   type TrackingKind,
 } from './claim-tracking-input';
+import { claimReachable } from './claim-tracking-scope';
 import { nextState, vndOut, type StatusAfter } from './claim-tracking-state';
 
 /** RBAC matrix "Verify/submit claim" (OWNER, ACCOUNTANT, FINANCE) covers following a claim up. */
@@ -39,7 +33,7 @@ type LockedClaim = {
   shipment_warehouse_id: string | null;
 };
 
-type EventRow = {
+export type EventRow = {
   id: string;
   claim_id: string;
   kind: string;
@@ -66,13 +60,7 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
-/** D1: a write needs a warehouse or branch grant; tenant-wide search never grants one. */
-function writable(scopes: OrderScopes, origin: OrderOrigin): boolean {
-  if (scopes.branches.all && scopes.warehouses.all) return true;
-  return orderInScope({ ...scopes, tenantWide: false }, origin);
-}
-
-function view(row: EventRow, replayed: boolean): TrackingResult {
+export function view(row: EventRow, replayed: boolean): TrackingResult {
   return {
     data: {
       event_id: row.id,
@@ -141,14 +129,7 @@ export class ClaimTrackingService {
     const merchant_id = sessionActor.merchantId;
     const claim = isUuid(id) ? await this.lockClaim(tx, merchant_id, id.toLowerCase()) : null;
     if (!claim) return notFound();
-    const scopes = await orderScopes(tx, actorSnapshot, permSet);
-    const shipment = {
-      branch_id: claim.shipment_branch_id,
-      warehouse_id: claim.shipment_warehouse_id,
-    };
-    if (!writable(scopes, await orderOrigin(tx, merchant_id, shipment))) return notFound();
-    const named = claim.branch_id !== null || claim.warehouse_id !== null;
-    if (named && !writable(scopes, await orderOrigin(tx, merchant_id, claim))) return notFound();
+    if (!(await claimReachable(tx, actorSnapshot, permSet, merchant_id, claim))) return notFound();
 
     // D4: the key is the command; the same key and command replays, anything else conflicts.
     const request_hash = trackingRequestHash(claim.id, command);
