@@ -121,6 +121,17 @@ async function line(merchant: string, account: string, revision: number) {
       raw_payload: {},
       raw_sha256: '0'.repeat(64),
       waybill: 'W',
+      // A non-ERROR line must carry every key and amount (carrier_statement_import_lines_complete_check).
+      batch_ref: 'B1',
+      reported_on: new Date('2026-11-30'),
+      cod_vnd: 0n,
+      fee_base_vnd: 1000n,
+      fee_surcharge_vnd: 0n,
+      fee_cod_vnd: 0n,
+      fee_insurance_vnd: 0n,
+      fee_return_vnd: 0n,
+      fee_vat_vnd: 0n,
+      fee_total_vnd: 1000n,
     },
   });
   return { importId: imp.id, lineId: row.id };
