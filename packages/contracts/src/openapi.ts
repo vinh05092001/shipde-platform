@@ -1913,6 +1913,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/routing-decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    post: operations['decideRoute'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts': {
     parameters: {
       query?: never;
@@ -4793,6 +4810,73 @@ export interface components {
           /** @enum {string} */
           reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE';
         };
+      };
+      meta: components['schemas']['Meta'];
+    };
+    /** @description The LiveQuoteRequest body plus the routing policy and an optional override. */
+    RoutingDecisionRequest: {
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+      service_codes?: string[];
+      account_ids?: string[];
+      strategy: components['schemas']['RoutingStrategy'];
+      override?: components['schemas']['RoutingOverride'] | null;
+    };
+    /** @enum {string} */
+    RoutingStrategy: 'CHEAPEST' | 'FASTEST' | 'BALANCED';
+    RoutingOverride: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+    };
+    RoutingOverrideOutcome: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      /** @enum {string} */
+      status: 'APPLIED' | 'REJECTED';
+      /**
+       * @description OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+       * @enum {string|null}
+       */
+      reason_code: 'OPTION_NOT_ELIGIBLE' | null;
+    };
+    RoutingDecision: {
+      strategy: components['schemas']['RoutingStrategy'];
+      /**
+       * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
+       * @enum {string}
+       */
+      source: 'POLICY' | 'FALLBACK' | 'OVERRIDE' | 'NONE';
+      selected: components['schemas']['ComparedQuoteOption'] | null;
+      /** @description Every other eligible option, in the order a booking falls back to them. */
+      fallback: components['schemas']['ComparedQuoteOption'][];
+      override: components['schemas']['RoutingOverrideOutcome'] | null;
+      /**
+       * @description NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise null.
+       * @enum {string|null}
+       */
+      reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
+    };
+    RoutingDecisionResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        truncated: boolean;
+        /**
+         * Format: date-time
+         * @description Options expiring at or before this instant are not eligible.
+         */
+        compared_at: string;
+        decision: components['schemas']['RoutingDecision'];
       };
       meta: components['schemas']['Meta'];
     };
@@ -11880,6 +11964,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['QuoteComparisonResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  decideRoute: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingDecisionRequest'];
+      };
+    };
+    responses: {
+      /** @description The live-quote results plus the routing decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingDecisionResponse'];
         };
       };
       400: components['responses']['Error'];
