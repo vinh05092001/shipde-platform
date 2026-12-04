@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { permitsCarrierAction } from '../carrier-accounts/carrier-action-ceiling';
+import type { CarrierAddressIds } from '../carrier-address-mapping/carrier-address-gate';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { orderOrigin } from '../orders/order-scope';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
@@ -129,11 +130,15 @@ export function refuse(code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE'): nev
   );
 }
 
-/** The frozen, plain request for one attempt: the booked draft version and the command's reference. */
+/**
+ * The frozen, plain request for one attempt: the booked draft version, the command's reference and
+ * the recipient address in the carrier's identifiers (FEAT-ADR-02 D10).
+ */
 export async function createRequest(
   tx: Tx,
   command: { id: string; merchant_id: string; draft_id: string; draft_version: number },
-  account: Account
+  account: Account,
+  recipient_address: CarrierAddressIds
 ): Promise<CarrierCreateRequest> {
   const row = await tx.shipmentDraftVersion.findFirst({
     where: {
@@ -151,6 +156,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    recipient_address,
   });
 }
 

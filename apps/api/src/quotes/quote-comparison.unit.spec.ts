@@ -4,7 +4,14 @@ import { test } from 'node:test';
 import type { CarrierQuoteClient, CarrierQuoteOption, QuotedOption } from './carrier-quote-client';
 import { compareQuotes, expiryMs } from './quote-comparison';
 import { fanOutQuotes, type AccountQuoteResult } from './quote-fanout';
+import type { QuoteAddress } from './quote-address';
 import { liveQuoteInput } from './quote-input';
+
+/** FEAT-ADR-02 D10: these specs exercise the fan-out with every carrier's address resolved. */
+const ids = { mapping_version: 'synthetic', province: 'P', district: 'D', ward: 'W' };
+const everyCarrierMapped = {
+  get: () => ({ ids: { origin: ids, destination: ids } }),
+} as unknown as ReadonlyMap<string, QuoteAddress>;
 
 const NOW = Date.parse('2026-12-04T03:00:00Z');
 const sla = (min_days: number, max_days: number) => ({ min_days, max_days });
@@ -113,7 +120,14 @@ test('AC-SEL-01-03 the fan-out keeps a valid SLA and rejects a malformed one', a
     };
     const account = { id: randomUUID(), merchant_id: 'm', carrier_code: 'GHN', environment: 'x' };
     const limits = { accountTimeoutMs: 50, budgetMs: 80 };
-    const [r] = await fanOutQuotes(client, [account as never], request, limits, Date.now());
+    const [r] = await fanOutQuotes(
+      client,
+      [account as never],
+      request,
+      limits,
+      Date.now(),
+      everyCarrierMapped
+    );
     return r;
   };
   assert.deepEqual((await ask(sla(1, 3))).options[0].sla_days, sla(1, 3));
@@ -166,7 +180,14 @@ test('AC-SEL-01-03 a throwing or shifting adapter field fails only its own accou
           : { kind: 'QUOTED', options: [{ ...base, sla_days: sla(1, 3) }] },
     };
     const limits = { accountTimeoutMs: 50, budgetMs: 80 };
-    const results = await fanOutQuotes(client, [good, bad] as never, request, limits, Date.now());
+    const results = await fanOutQuotes(
+      client,
+      [good, bad] as never,
+      request,
+      limits,
+      Date.now(),
+      everyCarrierMapped
+    );
     const [ok, hit] = results;
     assert.equal(ok.availability, 'AVAILABLE');
     assert.deepEqual(ok.options[0].sla_days, sla(1, 3));
