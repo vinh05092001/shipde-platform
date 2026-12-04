@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 88, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and the carrier catalog codes (`FEAT-CAR-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, then Slice B1, 2026-12-02); `GEMINI` (Slice A2, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, then Slice B1, 2026-12-02); `GEMINI` (Slice A2, 2026-12-02, under the Operator's standing authorization); `CLAUDE` (Slice A3, 2026-12-04) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or unsourced deadline later costs a shop its recovery window; a leaked policy exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, the claim policy create and review body reader registrations in `apps/api/src/body-parsers.ts`, test registration in `apps/api/package.json` and `apps/api/test-manifest/620-claim-policy-review.txt`, `prisma/schema.prisma` (`ClaimPolicyVersion` model and Merchant relation), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `prisma/migrations/20261203100000_feat_clp_01_claim_policy_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B1 adds `apps/web/src/features/claim-policies/**`, `apps/web/src/app/reconciliation/rates/claims/page.tsx`, the `/reconciliation/rates` entry `apps/web/src/app/reconciliation/rates/page.tsx`, `apps/web/e2e/claim-policies*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`. Slice A2 touches the B1 files `apps/web/src/features/claim-policies/{claim-policies-api.ts,labels.ts,ClaimPolicyRow.tsx}`, `apps/web/src/app/reconciliation/rates/claims/page.tsx` and `apps/web/e2e/claim-policies*.ts` only so the screen reads the A2 policy shape (D21). |
+| Allowed paths | `apps/api/src/claim-policies/**`, one import line in `apps/api/src/app.module.ts`, the claim policy create and review body reader registrations in `apps/api/src/body-parsers.ts`, test registration in `apps/api/package.json` and `apps/api/test-manifest/620-claim-policy-review.txt`, `prisma/schema.prisma` (`ClaimPolicyVersion` model and Merchant relation), `prisma/migrations/20261202150000_feat_clp_01_claim_policies/`, `prisma/migrations/20261203100000_feat_clp_01_claim_policy_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B1 adds `apps/web/src/features/claim-policies/**`, `apps/web/src/app/reconciliation/rates/claims/page.tsx`, the `/reconciliation/rates` entry `apps/web/src/app/reconciliation/rates/page.tsx`, `apps/web/e2e/claim-policies*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`. Slice A2 touches the B1 files `apps/web/src/features/claim-policies/{claim-policies-api.ts,labels.ts,ClaimPolicyRow.tsx}`, `apps/web/src/app/reconciliation/rates/claims/page.tsx` and `apps/web/e2e/claim-policies*.ts` only so the screen reads the A2 policy shape (D21). Slice A3 adds `apps/api/src/claim-policies/claim-policy-effective*.ts` and `apps/api/test-manifest/625-claim-policy-effective.txt`, and touches the claim-policies controller, service and input reader only (D22–D24). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clp-01-a2` |
-| Implementation checkout | A2: `.worktrees/clp01-a2` from main `ab248e6e`. B1 was `.worktrees/clp01-b1` from main `d5d495ed`; A1 was `.worktrees/clp01-a1` from main `7beca86c`. |
-| Pull Request | A1: #723 (merged from `feat/feat-clp-01-a1`). B1: #740 (merged from `feat/feat-clp-01-b1`). A2: pending, proposed title `[FEAT-CLP-01] Review and activate claim policy versions`. |
+| Branch | `feat/feat-clp-01-a3` |
+| Implementation checkout | A3: `.worktrees/clp01a3` from main `69a06880`. A2: `.worktrees/clp01-a2` from main `ab248e6e`. B1 was `.worktrees/clp01-b1` from main `d5d495ed`; A1 was `.worktrees/clp01-a1` from main `7beca86c`. |
+| Pull Request | A1: #723 (merged from `feat/feat-clp-01-a1`). B1: #740 (merged from `feat/feat-clp-01-b1`). A2: #785 (merged from `feat/feat-clp-01-a2`). A3: pending, proposed title `[FEAT-CLP-01] Slice A3: see which approved claim policy version is in force for a carrier, category and day`. |
 
 ## Business outcome
 
@@ -69,7 +69,9 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 
 In scope: A1 table, create/list/get API; A2 additive review columns and CHECK constraints, `POST /api/v1/policies/claims/{id}/submit`, `POST /api/v1/policies/claims/{id}/approve`, `POST /api/v1/policies/claims/{id}/reject`, OpenAPI 3.1 and generated contract types, unit tests and HTTP + PostgreSQL supertests.
 
-Out of scope: editing or deleting a draft, effective-version resolution (A3), deadline computation and reminders (FEAT-CLM-01, FEAT-COM-09), the SCR-RATE-01 claim policy tab (Slice B), document upload of the source contract, and any carrier call.
+In scope for A3: the effective-version resolver, `GET /api/v1/policies/claims/effective`, its OpenAPI 3.1 contract and generated types, unit tests and an HTTP + PostgreSQL supertest.
+
+Out of scope: editing or deleting a draft, deadline computation and reminders (FEAT-CLM-01, FEAT-COM-09), the SCR-RATE-01 claim policy tab (Slice B), document upload of the source contract, and any carrier call.
 
 ## Business rules and edge cases
 
@@ -82,7 +84,7 @@ Out of scope: editing or deleting a draft, effective-version resolution (A3), de
 
 ## API, event and data impact
 
-Table `claim_policy_versions` (A1 table + A2 additive columns `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_note`, expanded `status` CHECK and state-consistency CHECK). Operations `createClaimPolicy`, `listClaimPolicies`, `getClaimPolicy`, `submitClaimPolicy`, `approveClaimPolicy`, `rejectClaimPolicy` and schemas `ClaimPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
+Table `claim_policy_versions` (A1 table + A2 additive columns `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_note`, expanded `status` CHECK and state-consistency CHECK). Operations `createClaimPolicy`, `listClaimPolicies`, `getClaimPolicy`, `submitClaimPolicy`, `approveClaimPolicy`, `rejectClaimPolicy` and schemas `ClaimPolicy*` in OpenAPI; generated types exported from `@shipde/contracts`. A3 adds operation `getEffectiveClaimPolicy` and schema `ClaimPolicyEffectiveResponse`; no table or column. No outbox event, job or change to an existing operation.
 
 ## WHERE (key files)
 
@@ -93,11 +95,15 @@ Table `claim_policy_versions` (A1 table + A2 additive columns `submitted_by`, `s
 - `apps/api/src/claim-policies/claim-policy-review-input.ts` — closed-schema review body validation, NFC reason check and inclusive date-range overlap predicate.
 - `apps/api/src/claim-policies/claim-policies.filter.ts:32` — catch-all canonical error envelope and structured error logging with non-UUID correlation withholding.
 - `apps/api/src/claim-policies/claim-policy-body-parser.ts:59` — route-scoped create (16 KB) and review (4 KB) JSON readers, registered in `applyBodyParsers` (`apps/api/src/body-parsers.ts`).
+- `apps/api/src/claim-policies/claim-policy-effective.ts` — A3 effective-version resolver (D22), shared by the read route and in-process consumers.
 - `prisma/migrations/20261202150000_feat_clp_01_claim_policies/migration.sql:1` — A1 table, unique index, CHECK constraints.
 - `prisma/migrations/20261203100000_feat_clp_01_claim_policy_review/migration.sql:1` — A2 review columns, expanded status CHECK and consistency CHECK.
 - `docs/product-spec/contracts/openapi.yaml` — `/policies/claims` paths (including submit/approve/reject) and `ClaimPolicy*` schemas.
 
 21. **D21 — B1 reads the A2 shape (merge with main).** B1 (#740) merged first and decoded only the thirteen-property DRAFT shape. With A2 the decoder requires all eighteen `ClaimPolicy` properties and still rejects any other key: `status` one of DRAFT, PENDING_REVIEW, APPROVED, REJECTED; `submitted_by`/`reviewed_by` null or a UUID; `submitted_at`/`reviewed_at` null or a full RFC 3339 date-time on a real day; `review_note` null or a string of at most 500 code points (the contract `maxLength`). The row shows a status badge (Bản nháp warn, Chờ duyệt info, Đã duyệt ok, Bị từ chối risk); the detail shows the submitter and reviewer ids with their times when set, the reject reason when present, and a status-specific "not yet" text otherwise. The screen offers no submit, approve or reject action; those belong to a later slice.
+22. **D22 — A3 one resolver for every consumer.** `resolveEffectiveClaimPolicy(client, merchantId, { carrier_code, claim_category, on })` in `claim-policy-effective.ts` is the single rule for "the policy in force": only `APPROVED` versions of the given shop, carrier and category whose inclusive `effective_from`…`effective_to` range holds the local day `on` (open end never closes). The database filter is re-checked in code with the shared `coversDay`. None → 422 `RULE_NOT_APPROVED` (non-retryable); two (A2 forbids overlap, the read does not trust it) → 409 `CONFLICT` (non-retryable): a policy is never guessed. It takes a Prisma client or transaction client, so an in-process consumer (FEAT-CLM-01 deadline, FEAT-CLM-03 A2 submission gate) runs it inside its own snapshot and locks; it returns the full `ClaimPolicy` (trigger event, whole days and evidence checklist). Approved versions are terminal (D17), so no row lock is needed to keep the answer stable.
+23. **D23 — A3 read route.** `GET /api/v1/policies/claims/effective` takes exactly `carrier_code`, `claim_category` and an optional `on` (`YYYY-MM-DD`, a real calendar day; default today in Asia/Ho_Chi_Minh, the claim calendar of FEAT-CLM-01). Unknown keys and repeated keys are 400 naming the field without echoing values. It uses `reconciliation:view_contract_rates` like the other reads and the tenant comes from the session. The answer is `{ data: ClaimPolicy, meta: { correlation_id, effective_on } }`. The route is declared before `GET /:id`, so `effective` is never read as a policy id. Nothing is written (no audit, as for list and get).
+24. **D24 — A3 does not compute the deadline.** The deadline instant from a trigger instant stays with FEAT-CLM-01 (`computeDeadline`); A3 only names the version, its trigger event, days and evidence checklist. Switching the FEAT-CLM-01 service to this resolver is that item's change, not this slice's.
 
 ## Acceptance matrix
 
@@ -118,6 +124,9 @@ Table `claim_policy_versions` (A1 table + A2 additive columns `submitted_by`, `s
 | AC-CLP-01-13 | A2. Approve, submit or reject from the wrong state (e.g. approve a DRAFT, approve twice). | 409 INVALID_STATE_TRANSITION; nothing written. | HTTP + PostgreSQL |
 | AC-CLP-01-14 | A2. Approving a version whose effective range overlaps an APPROVED version of the same carrier and category (incl. open-ended). Non-overlapping and other-category versions approve fine. | 409 EFFECTIVE_RANGE_OVERLAP; no write. | unit (overlap predicate) + HTTP + PostgreSQL |
 | AC-CLP-01-15 | A2. Missing session; missing grant per route; another shop's owner/approver submits, approves or rejects this shop's id; malformed id. | 401 / 403 canonical with meta.correlation_id; foreign, unknown and malformed ids give the same 404; nothing written in either shop. | HTTP + PostgreSQL |
+| AC-CLP-01-16 | A3. A reader asks which version is in force for a carrier, category and day (inside, first and last day of the range, open-ended, `on` omitted). DRAFT, PENDING_REVIEW and REJECTED versions also cover the day. | 200 with the APPROVED version covering that local day and `meta.effective_on`; `on` omitted means today in Asia/Ho_Chi_Minh; drafts, versions under review and rejected ones never count. | unit (resolver) + HTTP + PostgreSQL |
+| AC-CLP-01-17 | A3. No approved version covers the day; two approved versions cover it; an unknown, missing, repeated or malformed query value (2026-02-30). | 422 RULE_NOT_APPROVED; 409 CONFLICT non-retryable; 400 VALIDATION_ERROR naming the field without echoing values. | unit |
+| AC-CLP-01-18 | A3. No session; a session without the view grant; another shop's owner asks for the same carrier and category; `/effective` is not read as an id. | 401 / 403 canonical with meta.correlation_id; the other shop gets 422 (this shop's approved version never answers it); the route resolves before `/:id`. | unit + HTTP + PostgreSQL |
 
 ## UI states
 
@@ -128,8 +137,8 @@ No UI in A1 or A2. B1 (`/reconciliation/rates/claims`, SCR-RATE-01 claim policy 
 | Slice | Deliverable |
 |---|---|
 | A1 — Draft versions (merged) | Table, create/list/get API, contract, AC-01…06. About 400 production lines. |
-| A2 — Review and activation (this branch) | Submit, approve by a different user with `reconciliation:approve_rate_policy`, reject; non-overlapping effective ranges per carrier and category; masked audit per transition; AC-10…15. |
-| A3 — Effective selection | Resolve the effective approved version for a carrier, category and trigger date, and expose the deadline and evidence checklist to FEAT-CLM-01. |
+| A2 — Review and activation (merged, #785) | Submit, approve by a different user with `reconciliation:approve_rate_policy`, reject; non-overlapping effective ranges per carrier and category; masked audit per transition; AC-10…15. |
+| A3 — Effective selection (this branch) | Resolver for the approved version in force on a local day, shared with FEAT-CLM-01 and FEAT-CLM-03 A2, and `GET /api/v1/policies/claims/effective`; AC-16…18. About 150 production lines. |
 | B1 — Read screen (merged, #740) | SCR-RATE-01 claim policy tab: list, filters, paging, per-version detail and every error state. AC-07…09. |
 | B2 — Create draft | Draft form with field errors, locked while saving, no duplicate submit, 409 retry. |
 
@@ -142,6 +151,8 @@ No UI in A1 or A2. B1 (`/reconciliation/rates/claims`, SCR-RATE-01 claim policy 
 - [x] T07 — Write A2 unit specs (observe RED then GREEN) and HTTP + PostgreSQL supertest.
 - [ ] T08 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 - [x] T09 — B1: interaction specs, screen, causal RED per key behaviour.
+- [x] T10 — Record D22–D24 and the A3 matrix (AC-CLP-01-16…18).
+- [ ] T11 — A3 resolver, route, contract, unit specs and HTTP + PostgreSQL supertest.
 
 ## Constitution check
 
@@ -202,7 +213,7 @@ pnpm --filter @shipde/web test:interactions --workers=1
 
 ## Residual limitations
 
-Drafts cannot be edited or deleted, and effective-version selection for claim deadline computation is deferred to Slice A3. B1 has no create form (B2) and shows the author as a user id (D16); the screen is reached by URL (`/reconciliation/rates` opens it), as the app shell has no reconciliation navigation yet. B1 was verified in Chromium against a stubbed API, not the live API. The A1 HTTP + PostgreSQL suite and migration, the A2 HTTP + PostgreSQL supertest (`claim-policy-review.supertest.spec.ts`) and the A2 migration (`20261203100000_feat_clp_01_claim_policy_review`) were not executed locally because no local database is used during authoring; they must run in the isolated gate. Carrier deadline values themselves are shop-entered and sourced; Ship Dễ verifies nothing about their legal correctness (OI-004).
+Drafts cannot be edited or deleted. A3 resolves the effective version but FEAT-CLM-01 still runs its own equal query until that item switches to the shared resolver (D24). B1 has no create form (B2) and shows the author as a user id (D16); the screen is reached by URL (`/reconciliation/rates` opens it), as the app shell has no reconciliation navigation yet. B1 was verified in Chromium against a stubbed API, not the live API. The A1 HTTP + PostgreSQL suite and migration, the A2 HTTP + PostgreSQL supertest (`claim-policy-review.supertest.spec.ts`) and the A2 migration (`20261203100000_feat_clp_01_claim_policy_review`) were not executed locally because no local database is used during authoring; they must run in the isolated gate. Carrier deadline values themselves are shop-entered and sourced; Ship Dễ verifies nothing about their legal correctness (OI-004).
 
 Merge note (2026-12-03, A2 merged with main after B1 #740): the B1 decoder and screen now read the A2 `ClaimPolicy` shape (D21); review actions on the screen are a later slice.
 
