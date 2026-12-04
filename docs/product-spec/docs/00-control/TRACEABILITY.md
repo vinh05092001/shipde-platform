@@ -84,6 +84,7 @@
 | FEAT-TRK-04  | —          | BR-TRK-01, BR-TRK-03, D1–D10 (FEAT-TRK-04.md) | SCR-TRACK-01, SCR-SHIP-01 (Slice B) | GET /shipments/{id}/tracking; GET /tracking/waybills/{waybill}, GET /shipments/{id}/tracking/events (Slice A2) | ENT-TRACK-EVENT, ENT-SHIPMENT | ST-SHIPMENT | AC-TRK-04-01…05 (Slice A1); AC-TRK-04-06…08 (Slice A2) | EPIC-TRACK |
 | FEAT-CLM-03  | —          | BR-CLM-02, D1–D8 (FEAT-CLM-03.md) | SCR-CASE-01 (Slice B) | POST /claims/{id}/submit | ENT-CLAIM | ST-CASE | AC-CLM-03-01…07 (Slice A1) | EPIC-CLAIM |
 | FEAT-LBL-01  | UC-SHIP-04 | BR-LBL-01, D1–D8 (FEAT-LBL-01.md) | SCR-LABEL-01 (Slice B) | GET /shipments/{id}/label | ENT-SHIPMENT | ST-SHIPMENT | AC-LBL-01-01…05 (Slice A1) | EPIC-SHIP |
+| FEAT-LBL-02  | UC-SHIP-04 | BR-LBL-01, D1–D6 (FEAT-LBL-02.md) | SCR-LABEL-01 (Slice B) | POST /shipments/labels/print | ENT-SHIPMENT, shipment_label_prints | ST-SHIPMENT | AC-LBL-02-01…05 (Slice A1) | EPIC-SHIP |
 | FEAT-COD-01  | —          | DEC-009 | Ledger screen (Slice B) | GET /cod-ledger | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-COD-01-01…06 (Slice A1) | EPIC-MONEY |
 | FEAT-RET-05  | UC-RET-01  | D1–D10 (FEAT-RET-05.md) | SCR-RET-01 (Slice B) | GET /returns/{return_id}/custody, POST /returns/{return_id}/custody/handovers | ENT-RETURN-CUSTODY-EVENT | — | AC-RET-05-01…10 (Slice A1) | EPIC-RETURN |
 | FEAT-DASH-04 | —          | DEC-009, BR-BAT-01, BR-BNK-04, D1–D8 (FEAT-DASH-04.md) | SCR-BATCH-01 (Slice B) | GET /cod-ledger/dashboard | ENT-SHIPMENT, ENT-CARRIER-STATEMENT | — | AC-DASH-04-01…06 (Slice A1) | EPIC-MONEY |

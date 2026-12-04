@@ -68,7 +68,7 @@ export function assertLabelStatus(...statuses: ShipmentStatusEnum[]): void {
 }
 
 /** D5: a label without its pickup warehouse names no sender and must not be printed. */
-export function assertSender(sender: LabelSenderRow | null): LabelSenderRow {
+export function assertSender<T extends LabelSenderRow>(sender: T | null): T {
   if (!sender)
     return unavailable('warehouse_id', 'MISSING_SENDER', 'Vận đơn chưa gắn kho lấy hàng');
   return sender;
