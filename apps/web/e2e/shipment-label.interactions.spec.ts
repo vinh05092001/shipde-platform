@@ -190,8 +190,33 @@ test('AC-LBL-01-06: loading, then the label; print opens the dialog; reload keep
     (window as unknown as { printed: number }).printed = 0;
     window.print = () => void (window as unknown as { printed: number }).printed++;
   });
+  // FEAT-LBL-02 D7.4: the print is recorded first; the dialog opens on the recorded answer.
+  await page.route(`${ORIGIN}/api/v1/shipments/labels/print`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        data: {
+          items: [
+            {
+              shipment_id: SHIPMENT,
+              print_number: 1,
+              reprint: false,
+              paper_size: 'A6',
+              paper_size_source: 'WAREHOUSE',
+              dpi: 203,
+              printer_name: null,
+              label: label(),
+            },
+          ],
+        },
+        meta: { correlation_id: 'corr-print', printed_at: '2026-12-03T03:00:00Z' },
+      },
+    })
+  );
   await page.getByTestId('label-print').click();
-  expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
+    .toBe(1);
   // Only the label sheet is visible to the printer.
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByRole('heading', { name: 'In nhãn vận đơn' })).toBeHidden();
