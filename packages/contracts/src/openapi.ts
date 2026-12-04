@@ -2504,8 +2504,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read one shipment's approved normalized label
-     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Read one shipment's label (carrier label, else the approved normalized one)
+     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
      */
     get: operations['getShipmentLabel'];
     put?: never;
@@ -10577,10 +10577,18 @@ export interface components {
       /** @description Current status as getTracking reports it (latest event, else stored). */
       status: components['schemas']['ShipmentStatus'];
       /**
-       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @description SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse data; CARRIER adds the carrier's own document in carrier_document. The other fields are the normalized data in both cases.
        * @enum {string}
        */
-      source: 'SHIPDE_NORMALIZED';
+      source: 'SHIPDE_NORMALIZED' | 'CARRIER';
+      /** @description Present only when source is CARRIER. */
+      carrier_document?: {
+        /** @enum {string} */
+        format: 'PDF' | 'ZPL' | 'PNG';
+        /** @description Padded base64 of the document bytes */
+        content_base64: string;
+        byte_length: number;
+      };
       barcode: {
         /** @enum {string} */
         symbology: 'CODE128';
@@ -16658,7 +16666,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Approved normalized label */
+      /** @description The carrier label, else the approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
