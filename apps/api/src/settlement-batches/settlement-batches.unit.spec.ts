@@ -75,7 +75,7 @@ test('AC-BAT-02-04 rejects each invalid batch, transfer and bank body by field n
     [() => bankMatchInput(undefined), 'body'],
   ];
   for (const [run, field] of cases) assert.equal(fieldOf(run), field, field);
-  assert.deepEqual(batchInput(valid), valid);
+  assert.deepEqual(batchInput(valid), { ...valid, carrier_reported_waybill_count: null });
   assert.equal(
     carrierTransferInput({ reported_on: '2026-11-07' }).reported_on.toISOString(),
     '2026-11-07T00:00:00.000Z'

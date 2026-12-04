@@ -14,6 +14,12 @@ import {
   statementMatchView,
   type LineCandidate,
 } from './statement-match-rules';
+import {
+  decideStatementLines,
+  lineSourceOrderId,
+  secondaryLookupIds,
+  type OrderCandidate,
+} from './statement-source-order';
 import { CANDIDATE_LIMIT, MATCH_PERMISSION } from './waybill-match.service';
 
 const ATTEMPTS = 3;
@@ -35,7 +41,10 @@ function chunks<T>(items: T[]): T[][] {
   return out;
 }
 
-/** FEAT-MAT-01 A2: the primary exact rule over every line of one staged carrier statement. */
+/**
+ * FEAT-MAT-01 A2: the primary exact rule over every line of one staged carrier statement, then
+ * FEAT-MAT-02 A2: the secondary source order id rule for the lines the waybill found nothing for.
+ */
 @Injectable()
 export class StatementMatchService {
   constructor(
@@ -97,7 +106,7 @@ export class StatementMatchService {
     const staged = await tx.carrierStatementImportLine.findMany({
       where,
       orderBy: { row_number: 'asc' },
-      select: { row_number: true, waybill: true },
+      select: { row_number: true, waybill: true, source_order_id: true },
     });
     if (!staged.length) {
       throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Bảng kê không có dòng', false);
@@ -112,13 +121,21 @@ export class StatementMatchService {
       statement.carrier_account_id,
       lines.map((l) => l.waybill)
     );
-    const results = decideLines(lines, candidates);
+    const primary = decideLines(lines, candidates);
+    // FEAT-MAT-02 D7/D8: the secondary rule only for primary misses that carry a source order id.
+    const ids = staged.map((l) => lineSourceOrderId(l.source_order_id));
+    const lookup = secondaryLookupIds(primary, ids);
+    const byOrder = lookup.length
+      ? await this.orderCandidates(tx, merchantId, statement.carrier_account_id, lookup)
+      : [];
+    const results = await decideStatementLines(primary, ids, byOrder);
     const matched = new Set(results.flatMap((r) => (r.shipment_id ? [r.shipment_id] : [])));
+    // D11 (FEAT-MAT-02 D10): every matched shipment, whichever rule matched it.
     await this.assertScope(
       tx,
       merchantId,
       scopes,
-      candidates.filter((c) => matched.has(c.id))
+      [...candidates, ...byOrder].filter((c) => matched.has(c.id))
     );
     await tx.waybillMatchResult.createMany({
       data: results.map((r) => ({ ...where, ...r, created_by: userId })),
@@ -134,7 +151,13 @@ export class StatementMatchService {
         action: 'carrier_statement_import.waybills_matched',
         entity_type: 'carrier_statement_import',
         entity_id: statement.id,
-        new_value: { line_count: view.line_count, counts: view.counts },
+        new_value: {
+          line_count: view.line_count,
+          counts: view.counts,
+          secondary_matched: results.filter(
+            (r) => r.rule === 'SECONDARY_EXACT' && r.status === 'MATCHED'
+          ).length,
+        },
         reason: UUID.test(correlationId) ? `correlation_id:${correlationId}` : null,
       },
     });
@@ -189,6 +212,30 @@ export class StatementMatchService {
         ) ranked
         WHERE pos <= ${CANDIDATE_LIMIT + 1}
         ORDER BY normalized, id`;
+      out.push(...rows);
+    }
+    return out;
+  }
+
+  /**
+   * FEAT-MAT-02 D8: shipments of the import's account whose order code is one of the ids, at most
+   * CANDIDATE_LIMIT + 1 per code; decideSourceOrderMatch re-checks each row byte-equal in code.
+   */
+  private async orderCandidates(tx: Tx, merchantId: string, accountId: string, ids: string[]) {
+    const out: OrderCandidate[] = [];
+    for (const part of chunks(ids)) {
+      const rows = await tx.$queryRaw<OrderCandidate[]>`
+        SELECT id, order_code, branch_id, warehouse_id
+        FROM (
+          SELECT id::text, order_code, branch_id, warehouse_id,
+                 row_number() OVER (PARTITION BY order_code ORDER BY id) AS pos
+          FROM shipments
+          WHERE merchant_id = ${merchantId}::uuid
+            AND carrier_account_id = ${accountId}::uuid
+            AND order_code = ANY(${part}::text[])
+        ) ranked
+        WHERE pos <= ${CANDIDATE_LIMIT + 1}
+        ORDER BY order_code, id`;
       out.push(...rows);
     }
     return out;

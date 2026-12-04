@@ -38,6 +38,7 @@ import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
+import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -51,6 +52,7 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
+import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
@@ -77,6 +79,7 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
@@ -124,6 +127,7 @@ import { BillingModule } from './billing/billing.module';
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
+    FindingsModule,
     SupportModule,
     CarrierIsolationModule,
     RateContractsModule,
@@ -148,6 +152,7 @@ import { BillingModule } from './billing/billing.module';
     ShipmentDraftsModule,
     PickupRequestsModule,
     SettlementPoliciesModule,
+    MissingStatementListModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShipmentUpdateModule,
@@ -156,6 +161,7 @@ import { BillingModule } from './billing/billing.module';
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    FindingCasesModule,
     ExpectedFeeModule,
     WaybillMatchModule,
     StatementMatchModule,

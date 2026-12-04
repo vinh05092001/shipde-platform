@@ -52,14 +52,30 @@ function vnd(value: unknown, field: string): number {
   return value;
 }
 
-/** Strict create body: the carrier batch reference and its reported control amount. */
+/** FEAT-BAT-01 D11: the most waybills one carrier batch may state (mirrored by the CHECK). */
+export const MAX_BATCH_WAYBILLS = 1_000_000;
+
+/** D11: optional; absent is "not stated" (null), never guessed as 0. */
+function waybillCount(value: unknown): number | null {
+  if (value === undefined) return null;
+  const ok = typeof value === 'number' && Number.isSafeInteger(value);
+  if (!ok || value < 0 || value > MAX_BATCH_WAYBILLS) invalid('carrier_reported_waybill_count');
+  return value;
+}
+
+/** Strict create body: the batch reference, its control amount and the stated waybill count. */
 export function batchInput(body: unknown) {
-  const b = closed(body, ['external_batch_ref', 'carrier_reported_amount_vnd']);
+  const b = closed(body, [
+    'external_batch_ref',
+    'carrier_reported_amount_vnd',
+    'carrier_reported_waybill_count',
+  ]);
   if (typeof b.external_batch_ref !== 'string' || !BATCH_REF.test(b.external_batch_ref))
     invalid('external_batch_ref');
   return {
     external_batch_ref: b.external_batch_ref,
     carrier_reported_amount_vnd: vnd(b.carrier_reported_amount_vnd, 'carrier_reported_amount_vnd'),
+    carrier_reported_waybill_count: waybillCount(b.carrier_reported_waybill_count),
   };
 }
 
