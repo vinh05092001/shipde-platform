@@ -83,6 +83,22 @@ test('AC-SEL-01-02 unavailable accounts and expired prices are never compared', 
   assert.equal(expiryMs('2016-12-31T23:59:60Z'), Date.parse('2017-01-01T00:00:00Z'));
 });
 
+test('AC-SEL-01-02 an expiry later than compared_at by under a millisecond stays comparable', () => {
+  const at = Date.parse('2026-12-04T00:00:00.000Z');
+  const c = compareQuotes(
+    [
+      result([
+        option('SUB', 1000, sla(1, 1), '2026-12-04T00:00:00.0009Z'),
+        option('TIE', 500, sla(1, 1), '2026-12-04T00:00:00.000000Z'),
+        option('OFF', 500, sla(1, 1), '2026-12-04T07:00:00.0000+07:00'),
+        option('EARLY', 2000, sla(2, 2), '2026-12-03T23:59:59.9999999Z'),
+      ]),
+    ],
+    at
+  );
+  assert.deepEqual(badged(c), [['SUB', 100, ['CHEAPEST', 'FASTEST', 'BALANCED']]]);
+});
+
 test('AC-SEL-01-03 the fan-out keeps a valid SLA and rejects a malformed one', async () => {
   const request = liveQuoteInput({
     origin: { province_code: '79', district_code: '760', ward_code: '26734' },

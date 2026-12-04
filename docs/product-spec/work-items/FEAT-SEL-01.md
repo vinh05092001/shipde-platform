@@ -42,7 +42,7 @@ QTE-01 A1 provides `POST /shipping-options/live-quotes`, its body reader, guards
 No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions under the operator's standing authorization; each may be overridden in review.
 
 1. **D1 — Route.** `POST /api/v1/shipping-options/comparison` (`compareQuotes`), synchronous 200, same body, body reader, guards, permission `shipment:quote_carrier`, account scope, budget and errors as `getLiveQuotes`. A read: nothing is chosen, routed or stored. The response repeats the per-account `results` so unavailable carriers stay explained, and adds `compared_at`, `options` and `history`.
-2. **D2 — Comparable options.** Every option of an AVAILABLE account whose `expires_at` is null or later than `compared_at` (taken once, after the last carrier answered). A leap-second expiry ends one second after `:59`; an unparseable expiry is treated as expired.
+2. **D2 — Comparable options.** Every option of an AVAILABLE account whose `expires_at` is null or later than `compared_at` (taken once, after the last carrier answered). A leap-second expiry ends one second after `:59`; "later" is judged on every fractional-second digit, so `00:00:00.0009Z` is later than `00:00:00.000Z` (round 2 fix); an unparseable expiry is treated as expired.
 3. **D3 — Badges.** CHEAPEST: lowest `total_fee_vnd`, the carrier's total payable (BR-SEL-01). FASTEST: lowest guaranteed `sla_days.max_days`, then `min_days`. BALANCED: highest `balanced_score`. Ties, per badge: CHEAPEST by the lower `max_days` (an option without an SLA last), then input order; FASTEST by the lower fee, then input order; BALANCED by the lower fee, then the lower `max_days`, then input order. Input order is account creation, then carrier answer order; `min_days` breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but not FASTEST or BALANCED, and its score is null. One option can hold several badges.
 4. **D4 — Balanced score.** Integer 0..100 over options that state an SLA: `round(50 × price + 50 × speed)`, where each part scales linearly from 1 (lowest fee or `max_days`) to 0 (highest); one distinct value scores 1. Fixed equal weights until SEL-02 shop weights land.
 5. **D5 — Historical performance.** FEAT-DASH-02 is not on main, so `history` is `{ available: false, reason_code: PERFORMANCE_SOURCE_UNAVAILABLE }` and every option's `historical_performance` is null. No second branch is stacked for it. History never changes a badge in A1 (BR-SEL-03 sample rule belongs with the source).
@@ -66,7 +66,7 @@ Out of scope: shop weights and reason text (SEL-02), auto-routing, selection and
 
 ## WHERE (key files)
 
-- `apps/api/src/quotes/quote-comparison.ts:67` — comparable options, score and badges (D2–D5).
+- `apps/api/src/quotes/quote-comparison.ts:85` — comparable options, score and badges (D2–D5).
 - `apps/api/src/quotes/quote-comparison.controller.ts:52` — route (D1).
 - `apps/api/src/quotes/quote-fanout.ts:87` — `slaDays`, `readOption` and the per-account `classify` boundary: one read per adapter field, validation and pass-through (D6).
 - `apps/api/src/quotes/quote-body-parser.ts:8`, `quotes.module.ts` — body reader and receipt stamp cover the new route.

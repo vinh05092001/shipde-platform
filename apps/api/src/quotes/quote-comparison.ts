@@ -35,14 +35,30 @@ export interface QuoteComparison {
 type Candidate = ComparedOption & { order: number };
 type Timed = Candidate & { sla_days: SlaDays };
 
+const FRACTION = /(:\d{2})\.(\d+)/;
+const LEAP = /:60(?=[Zz+-])/;
+
 /**
- * Epoch ms of an RFC 3339 expiry the fan-out accepted. A leap second (`:60`) ends one second after
- * `:59`; anything unparseable is NaN, which the caller treats as expired (fail closed).
+ * Epoch ms of the whole second of an RFC 3339 expiry the fan-out accepted (fraction dropped). A
+ * leap second (`:60`) ends one second after `:59`; anything unparseable is NaN.
  */
 export function expiryMs(value: string): number {
-  const leap = /:60(?:\.\d+)?(?=[Zz+-])/;
-  if (!leap.test(value)) return Date.parse(value);
-  return Date.parse(value.replace(leap, ':59')) + 1000;
+  const whole = value.replace(FRACTION, '$1');
+  if (!LEAP.test(whole)) return Date.parse(whole);
+  return Date.parse(whole.replace(LEAP, ':59')) + 1000;
+}
+
+/**
+ * D2: true when `value` is strictly later than the integer epoch ms `nowMs`, judged on every
+ * fractional-second digit the fan-out accepted (Date.parse would truncate to the millisecond, so
+ * 00:00:00.0009Z would tie 00:00:00.000Z and be dropped). Unparseable is false (fail closed).
+ */
+export function expiresAfter(value: string, nowMs: number): boolean {
+  const second = expiryMs(value);
+  if (Number.isNaN(second)) return false;
+  const digits = (FRACTION.exec(value)?.[2] ?? '').padEnd(3, '0');
+  const ms = second + Number(digits.slice(0, 3));
+  return ms > nowMs || (ms === nowMs && /[1-9]/.test(digits.slice(3)));
 }
 
 /** Linear 0..1 where the lowest value scores 1; one distinct value scores 1 for everyone. */
@@ -72,7 +88,7 @@ export function compareQuotes(results: AccountQuoteResult[], nowMs: number): Quo
     if (r.availability !== 'AVAILABLE') continue;
     for (const o of r.options) {
       // D2: an expired price cannot be booked, so it is never compared (NaN fails closed).
-      if (o.expires_at !== null && !(expiryMs(o.expires_at) > nowMs)) continue;
+      if (o.expires_at !== null && !expiresAfter(o.expires_at, nowMs)) continue;
       candidates.push({
         carrier_account_id: r.carrier_account_id,
         carrier_code: r.carrier_code,
