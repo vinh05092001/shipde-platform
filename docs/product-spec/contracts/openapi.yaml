@@ -6479,6 +6479,58 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/{return_id}/direct-evidence:
+    post:
+      tags: [Attachments]
+      summary: Capture direct return evidence (FEAT-RET-04)
+      description: >-
+        Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct
+        evidence of the return. The server fixes the waybill (the return's tracking code), the
+        actor, the capture time and the SHA-256 of the stored bytes; the body carries the media
+        only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or
+        branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: captureReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureReturnEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence captured, or the stored evidence of a replayed key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-health:
     get:
       tags: [Carriers]
@@ -15119,6 +15171,47 @@ components:
           properties:
             correlation_id:
               type: string
+    CaptureReturnEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [file_name, mime_type, content_base64]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        mime_type: { type: string, enum: [image/png] }
+        content_base64: { type: string, minLength: 1, description: Base64 of the original PNG bytes }
+        checksum_sha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+          description: Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH
+    ReturnDirectEvidence:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, attachment_id, waybill, actor_user_id, server_captured_at, checksum_sha256, file_size, mime_type]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        attachment_id: { type: string, format: uuid, description: FEAT-COM-06 attachment holding the original bytes }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code at capture }
+        actor_user_id: { type: string, format: uuid }
+        server_captured_at: { type: string, format: date-time }
+        checksum_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_size: { type: integer, minimum: 1 }
+        mime_type: { type: string, enum: [image/png] }
+    ReturnDirectEvidenceResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     UploadAttachmentRequest:
       type: object
       required:
