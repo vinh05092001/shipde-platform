@@ -148,8 +148,8 @@ No UI in A1 or A2. B1 (SCR-IMPORT-01, `/reconciliation/imports/{id}/processing-s
 - [x] T06 — Write the A2 unit tests and observe RED.
 - [x] T07 — Implement the A2 route and contract; unit rows GREEN.
 - [x] T08 — Record D12–D16 and the B1 matrix.
-- [ ] T09 — Write the B1 web tests and observe RED.
-- [ ] T10 — Implement the B1 screen; web rows GREEN.
+- [x] T09 — Write the B1 web tests and observe RED.
+- [x] T10 — Implement the B1 screen; web rows GREEN.
 
 ## Constitution check
 
@@ -172,6 +172,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-04-08 | same | A2 RED with the not-matched-yet check removed: a STAGED statement without stored results returned an empty page instead of 409 `WAYBILL_MATCH_NOT_RUN`. GREEN: 409. |
 | AC-MAT-04-09 | same | A2 RED with the shipment id always returned: the out-of-scope shipment id appeared in the item. GREEN: id null, in_scope false. |
 | AC-MAT-04-06…09 | `statement-status.unit.spec.ts`, plus `manual-queue.unit.spec.ts` and `manual-queue-http.unit.spec.ts` (shared guard and scope check) | GREEN: `bun test` from `apps/api`, 15 of 15 pass. Listed in `apps/api/test-manifest/1325-statement-processing-statuses.txt`. |
+| AC-MAT-04-11 | `apps/web/src/tests/processing-status-decode.test.ts` | B1 RED with a STAGED page allowed to list DATA_INCOMPLETE: the row "DATA_INCOMPLETE on a STAGED page" decoded. GREEN: rejected. |
+| AC-MAT-04-13 | `apps/web/src/tests/processing-status-screen.test.tsx` | B1 RED with the run-the-match link shown on 404 instead of 409: the not-matched state had no link. GREEN: link on 409 only. |
+| AC-MAT-04-10…13 | `processing-status-decode.test.ts`, `processing-status-screen.test.tsx` | GREEN: `bun test` from `apps/web`, 9 of 9 pass; web `tsgo --noEmit`, `oxlint` and `biome lint --diagnostic-level=error .` clean. |
 | AC-MAT-04-01, 03…05 | `apps/api/src/waybill-matching/waybill-status.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1050-waybill-processing-status.txt` for the isolated gate. |
 
 ## Verification commands
