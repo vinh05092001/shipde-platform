@@ -9,14 +9,14 @@ import { at, fakeDb, MIN, poller, shipment, source } from './tracking-poll.suppo
 
 const NOW = Date.now();
 
-test('AC-TRK-02-04 an adapter answer is checked, copied and stripped of unmapped and repeated scans', () => {
+test('AC-TRK-02-04 an adapter answer is checked, copied and stripped of repeated scans; its status is ignored', () => {
   const occurred = at(30);
   const checked = checkResult(
     {
       kind: 'EVENTS',
       events: [
-        { raw_status: 'picked', status: 'PICKING', occurred_at: occurred },
-        { raw_status: 'picked', status: 'PICKING', occurred_at: new Date(occurred.getTime()) },
+        { raw_status: 'picked', status: 'DELIVERED', occurred_at: occurred },
+        { raw_status: 'picked', occurred_at: new Date(occurred.getTime()) },
         { raw_status: 'weird-new-code', status: null, occurred_at: at(10) },
       ],
     },
@@ -25,17 +25,20 @@ test('AC-TRK-02-04 an adapter answer is checked, copied and stripped of unmapped
   assert.equal(checked.kind, 'EVENTS');
   assert.ok(checked.kind === 'EVENTS');
   assert.deepEqual(checked.events, [
-    { raw_status: 'picked', normalized_status: 'PICKING', occurred_at: occurred },
+    { raw_status: 'picked', occurred_at: occurred },
+    { raw_status: 'weird-new-code', occurred_at: at(10) },
   ]);
   assert.notEqual(checked.events[0].occurred_at, occurred, 'a fresh Date, not the adapter object');
-  assert.equal(checked.unmapped, 1);
   const bad = (event: Record<string, unknown>) =>
     checkResult({ kind: 'EVENTS', events: [event] }, NOW).kind;
-  const ok = { raw_status: 'x', status: 'IN_TRANSIT', occurred_at: at(1) };
+  const ok = { raw_status: 'x', occurred_at: at(1) };
   assert.equal(bad(ok), 'EVENTS');
+  assert.equal(
+    bad({ ...ok, status: 'DRAFT' }),
+    'EVENTS',
+    'the adapter opinion is not read (A3 D18)'
+  );
   for (const event of [
-    { ...ok, status: 'DRAFT' },
-    { ...ok, status: 'in_transit' },
     { ...ok, raw_status: '' },
     { ...ok, raw_status: 'a\u0000b' },
     { ...ok, raw_status: 'x'.repeat(129) },
@@ -79,7 +82,7 @@ test('AC-TRK-02-03 an open circuit defers one account without a call; another ac
         ? { kind: 'UNAVAILABLE' }
         : {
             kind: 'EVENTS',
-            events: [{ raw_status: 'r', status: 'IN_TRANSIT', occurred_at: at(5) }],
+            events: [{ raw_status: 'r', occurred_at: at(5) }],
           }
     )
   );
@@ -147,8 +150,8 @@ test('AC-TRK-02-03 a slow account never delays another account in the same run',
 test('AC-TRK-02-01/02/05 events are appended idempotently as POLLING; a final latest status ends polling', async () => {
   const row = shipment(randomUUID(), 'HIST');
   const events: PolledEvent[] = [
-    { raw_status: 'picked', status: 'PICKING', occurred_at: at(90) },
-    { raw_status: 'delivered', status: 'DELIVERED', occurred_at: at(5) },
+    { raw_status: 'picked', occurred_at: at(90) },
+    { raw_status: 'delivered', occurred_at: at(5) },
   ];
   const src = source(() => Promise.resolve({ kind: 'EVENTS', events } as PollResult));
   const fake = fakeDb([row], { latest: 'DELIVERED' });
@@ -160,17 +163,17 @@ test('AC-TRK-02-01/02/05 events are appended idempotently as POLLING; a final la
   assert.deepEqual(
     fake.inserts[0].data.map((e) => [e.shipment_id, e.raw_status, e.normalized_status, e.source]),
     [
-      [row.id, 'picked', 'PICKING', 'POLLING'],
+      [row.id, 'picked', 'IN_TRANSIT', 'POLLING'],
       [row.id, 'delivered', 'DELIVERED', 'POLLING'],
     ]
   );
   assert.ok(fake.schedules[0].includes('FINAL'));
   assert.ok(fake.schedules[0].includes(out.runId), 'only the run holding the lease writes');
-  // An unmapped scan left on a delivered shipment keeps a 6-hourly re-check instead of FINAL.
-  events.push({ raw_status: 'odd', status: null, occurred_at: at(50) });
+  // A3 D22 supersedes the 6-hourly re-check: an unmapped scan no longer keeps polling alive.
+  events.push({ raw_status: 'odd', occurred_at: at(50) });
   const pending = fakeDb([row], { latest: 'DELIVERED' });
-  assert.deepEqual((await poller(src, pending.db).poller.run()).outcomes, { SUCCEEDED: 1 });
-  assert.ok(pending.schedules[0].includes(6 * 60 * MIN));
+  assert.deepEqual((await poller(src, pending.db).poller.run()).outcomes, { FINAL: 1 });
+  assert.ok(!pending.schedules[0].includes(6 * 60 * MIN));
 });
 
 test('AC-TRK-02-05 no source carrier means no query and no call; a malformed shop scope is refused', async () => {

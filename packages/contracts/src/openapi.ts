@@ -2524,8 +2524,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read one shipment's approved normalized label
-     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Read one shipment's label (carrier label, else the approved normalized one)
+     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
      */
     get: operations['getShipmentLabel'];
     put?: never;
@@ -4119,6 +4119,26 @@ export interface paths {
     put?: never;
     /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. A2: the claim's evidence checklist (getClaimEvidence) must then be COMPLETE for the submitter: verdict UNKNOWN gives 409 CLAIM_POLICY_NOT_APPROVED with field policy (the completeness reason) and INCOMPLETE gives 409 CLAIM_EVIDENCE_INCOMPLETE with one field evidence per missing code. A replay is never re-checked. Automatic submission is not offered. */
     post: operations['submitClaim'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/issue-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+     * @description Read-only. Returns the session shop's return record for the shipment whose waybill is exactly `waybill` (matched upper-case), so the issue step can list and open its cases. Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND. The found return must be inside the caller's warehouse or branch scope (403 SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+     */
+    get: operations['lookupReturnForIssue'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -10631,10 +10651,18 @@ export interface components {
       /** @description Current status as getTracking reports it (latest event, else stored). */
       status: components['schemas']['ShipmentStatus'];
       /**
-       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @description SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse data; CARRIER adds the carrier's own document in carrier_document. The other fields are the normalized data in both cases.
        * @enum {string}
        */
-      source: 'SHIPDE_NORMALIZED';
+      source: 'SHIPDE_NORMALIZED' | 'CARRIER';
+      /** @description Present only when source is CARRIER. */
+      carrier_document?: {
+        /** @enum {string} */
+        format: 'PDF' | 'ZPL' | 'PNG';
+        /** @description Padded base64 of the document bytes */
+        content_base64: string;
+        byte_length: number;
+      };
       barcode: {
         /** @enum {string} */
         symbology: 'CODE128';
@@ -11704,6 +11732,24 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueLookup: {
+      /** Format: uuid */
+      return_id: string;
+      waybill: string;
+      /**
+       * Format: date-time
+       * @description When the warehouse received the return; null until then (no case can open).
+       */
+      received_at: string | null;
+    };
+    ReturnIssueLookupResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueLookup'];
       meta: {
         correlation_id: string;
       };
@@ -16766,7 +16812,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Approved normalized label */
+      /** @description The carrier label, else the approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
@@ -20397,6 +20443,34 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  lookupReturnForIssue: {
+    parameters: {
+      query: {
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return of this waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueLookupResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
