@@ -129,16 +129,17 @@ export function persist(
 
 /**
  * Removes every stored save that belongs to another session (another sign-in), or with `token`
- * null (signed out) every stored save in this tab.
+ * null (signed out) every stored save in this tab. `prefix` names another per-session store keyed
+ * the same way (the FEAT-SHP-02 create command).
  */
-export function dropOtherSessions(token: string | null, store = storage()): void {
+export function dropOtherSessions(token: string | null, store = storage(), prefix = PREFIX): void {
   if (!store) return;
   try {
-    const mine = token === null ? null : `${PREFIX}${sessionKey(token)}:`;
+    const mine = token === null ? null : `${prefix}${sessionKey(token)}:`;
     const stale: string[] = [];
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (k?.startsWith(PREFIX) && (mine === null || !k.startsWith(mine))) stale.push(k);
+      if (k?.startsWith(prefix) && (mine === null || !k.startsWith(mine))) stale.push(k);
     }
     for (const k of stale) store.removeItem(k);
   } catch {
