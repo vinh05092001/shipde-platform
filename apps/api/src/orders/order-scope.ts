@@ -102,6 +102,29 @@ export async function orderOrigin(
 }
 
 /**
+ * FEAT-DASH-01: resolves many stored origins with one read per dimension, by the same rule as
+ * `orderOrigin`: a reference no shop row matches stays unresolved, which only a wildcard grant on
+ * that dimension allows (`allows`), exactly as for a single order read.
+ */
+export async function orderOrigins(
+  db: ScopeReader,
+  merchant_id: string,
+  rows: OrderOrigin[]
+): Promise<OrderOrigin[]> {
+  const distinct = (key: keyof OrderOrigin) => [
+    ...new Set(rows.map((row) => row[key]).filter((ref): ref is string => ref !== null)),
+  ];
+  const resolver = async (kind: Kind, refs: string[]) =>
+    refs.length ? await resolveRows(db, kind, merchant_id, refs) : () => undefined;
+  const branch = await resolver('branch', distinct('branch_id'));
+  const warehouse = await resolver('warehouse', distinct('warehouse_id'));
+  return rows.map((row) => ({
+    branch_id: row.branch_id === null ? null : (branch(row.branch_id) ?? UNRESOLVED),
+    warehouse_id: row.warehouse_id === null ? null : (warehouse(row.warehouse_id) ?? UNRESOLVED),
+  }));
+}
+
+/**
  * Reads the actor's FEAT-RBAC-02 scopes inside the shop. The system Owner is unscoped, as for carrier
  * accounts; every other user has exactly their grants. A missing user has no scope at all.
  */
