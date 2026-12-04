@@ -166,6 +166,7 @@ Review record:
 - Round 3 (merge review mq3 at `c91ca824`): CHANGES_REQUIRED (1 × P1): `SessionGuard`'s expiry branch (`session.service.ts`, merged code the dashboard route runs) wrote the EXPIRED status by `id` and `status` only. Fix: `merchant_id: session.merchant_id` joins the same `where` (writer rule: shop predicate on every tenant-owned write). The existing session unit mocks do not assert the `where` shape; CI runs the session supertests.
 - Round 4: merged as #782.
 - Slice A2: pending independent review.
+- Slice A2 CI fix (run 47366615193, manifest 821): the HTTP fixture created one `carrier_accounts` row per shipment with the same label `dash`, so the second shipment of a shop hit `@@unique([merchant_id, carrier_code, label])` (P2002) inside `before`, and most rows were never seeded (AC-DASH-01-04…06 then saw 1 case instead of 5). Fix (test only): each fixture account gets a unique label; assertions unchanged.
 
 ## Residual limitations
 

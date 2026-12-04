@@ -63,7 +63,12 @@ async function warehouse(merchant: string, code: string) {
 /** A shipment of `merchant` stored at `ref` (warehouse id, code or none) in `status`. */
 async function shipment(merchant: string, ref: string | null, status: ShipmentStatusEnum) {
   const account = await db.carrierAccount.create({
-    data: { merchant_id: merchant, carrier_code: 'GHN', label: 'dash', encrypted_credentials: 'x' },
+    data: {
+      merchant_id: merchant,
+      carrier_code: 'GHN',
+      label: `dash-${randomUUID()}`,
+      encrypted_credentials: 'x',
+    },
   });
   const order = await db.order.create({
     data: {
