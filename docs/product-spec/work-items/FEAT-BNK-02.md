@@ -134,7 +134,7 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 - [x] T03 — Implement module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D11–D17 and the A2 matrix (AC-BNK-02-07…11).
-- [ ] T06 — Implement the decision route, migration and contract; unit rows GREEN.
+- [x] T06 — Implement the decision route, migration and contract; unit rows GREEN.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Author checklist
@@ -165,6 +165,10 @@ git diff --check
 - `apps/api/src/bank-match-suggestions/suggestion-rules.ts:91` — amount, window, exact-reference exclusion and ranking (pure); `counterpartySignal` at line 76.
 - `apps/api/src/bank-match-suggestions/suggestion-route-guard.ts:52` — body refusal and `%FF` rewrite.
 - `apps/api/src/bank-match-suggestions/suggestion-exception.filter.ts:12` — D8 connectivity 503 before the service, then FEAT-IMP-05's filter.
+- A2 `apps/api/src/bank-match-suggestions/decision.service.ts` — D12 lock, grant and session; D13 import, line, scope and the recomputed candidate; D16 replay and 409s; D14 SUGGESTED link, D15 rejection, D17 audit.
+- A2 `apps/api/src/bank-match-suggestions/decision-input.ts` / `decision-body-parser.ts` — D11 strict body and the set-aside reader with the `%FF` rewrite.
+- A2 `apps/api/src/bank-match-suggestions/suggestion-batches.ts` — A1's batch read, moved unchanged so the decision reuses it; `bank-match-suggestions.service.ts` hides linked lines and rejected candidates (D15).
+- A2 `prisma/migrations/20261206220000_feat_bnk_02_suggestion_decisions/migration.sql` — widened link CHECKs and `bank_match_suggestion_rejections`.
 
 ## Verify & RED
 
@@ -176,6 +180,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BNK-02-04 | same | RED with the scope filter dropped from the account read: an out-of-scope account's batches are queried (AC-BNK-02-04 fails). GREEN: pass. |
 | D8 (round 1) | same | RED with the route filter's connectivity mapping disabled: a P1001 raised by `SessionGuard`'s session lookup answers 500 `INTERNAL_ERROR` (expected 503). GREEN: 503 `SERVICE_UNAVAILABLE` retryable; a non-connectivity defect stays 500; 401 `SESSION_INVALID` passes through with `next_action: LOGIN`. |
 | AC-BNK-02-01, 03, 05, 06 | same | GREEN: ranking and signals, no feature-row writes (session expiry housekeeping excepted, D8), ordered denials and fail-closed amount, route guard. |
+| AC-BNK-02-07…11 | `apps/api/src/bank-match-suggestions/decision.unit.spec.ts`, `bank-match-suggestions.unit.spec.ts` (read filter) | `bun test` from `apps/api`: 5 + 8 pass. RED with the account scope check disabled: an out-of-scope account is read and decided (AC-BNK-02-10 fails). RED with the rejection filter disabled in the read: the rejected candidate is listed (AC-BNK-02-07/08 fails). GREEN: pass. |
+| AC-BNK-02-07…11 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts` (A2 tests appended) | Written and type-checked with a temporary tsconfig; not run locally (no database). Manifest `apps/api/test-manifest/1411-bank-match-decisions.txt`. |
 | AC-BNK-02-01…06 | `apps/api/src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
