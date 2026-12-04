@@ -46,3 +46,11 @@ export function formatVnd(value: number | null): string {
   if (value === null) return 'Chưa ghi nhận';
   return `${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} đ`;
 }
+
+/** Notice tones of the case panel and its sections. */
+export type Tone = 'ok' | 'warn' | 'risk';
+export const TONE: Record<Tone, string> = {
+  ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
+  warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
+  risk: 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)',
+};
