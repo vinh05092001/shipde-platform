@@ -5623,6 +5623,66 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/late-delivery-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementLateDelivery
+      description: >-
+        FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the
+        import's carrier account and waybill and measures its tracked transit time, from the first
+        IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives.
+        Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always
+        evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause
+        evidence exists yet, and it carries no money. A shipment that is not DELIVERED is
+        NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored,
+        immutable result per reference; the first request for a reference runs the check (201) and
+        later requests with the same reference return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no
+        other query parameter or body is accepted (400). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reference_hours
+          in: query
+          required: true
+          description: Reference transit time in whole hours (not a verified carrier policy).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 720
+      responses:
+        '200':
+          description: The check had already run for this reference; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /claims/{id}/tracking-events:
     post:
       tags: [Claims]
@@ -11283,6 +11343,118 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    LateDeliveryFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, outcome, evidence_level, picked_up_at, delivered_at, transit_minutes, over_minutes, delivery_attempts]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [LATE_SUSPECTED]
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        picked_up_at:
+          type: string
+          format: date-time
+          description: The first IN_TRANSIT tracking event.
+        delivered_at:
+          type: string
+          format: date-time
+          description: The first DELIVERED tracking event.
+        transit_minutes:
+          type: integer
+          minimum: 0
+          description: Whole minutes from picked_up_at to delivered_at.
+        over_minutes:
+          type: integer
+          minimum: 1
+          description: Transit minutes beyond the reference; a suspicion only, no money.
+        delivery_attempts:
+          type: integer
+          minimum: 0
+          description: OUT_FOR_DELIVERY tracking events; a possible cause, not verified.
+    LateDeliveryCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [ON_TIME, LATE_SUSPECTED, NOT_DELIVERED, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        ON_TIME:
+          type: integer
+          minimum: 0
+        LATE_SUSPECTED:
+          type: integer
+          minimum: 0
+        NOT_DELIVERED:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    LateDeliveryCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, reference_hours, evidence_level, unverified_evidence, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        reference_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        unverified_evidence:
+          type: array
+          description: Evidence that would be needed before any result could be verified.
+          items:
+            type: string
+            enum: [DELIVERY_POLICY, DELAY_CAUSE]
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/LateDeliveryCheckCounts'
+        findings:
+          type: array
+          description: The first 100 LATE_SUSPECTED results, in row order.
+          items:
+            $ref: '#/components/schemas/LateDeliveryFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    LateDeliveryCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/LateDeliveryCheck'
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierStatementImportSummary:
