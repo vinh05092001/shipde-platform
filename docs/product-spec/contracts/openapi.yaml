@@ -3796,6 +3796,57 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /orders/ingestions:
+    get:
+      tags: [Orders]
+      operationId: listOrderIngestions
+      summary: List the shop's stored ingestion batches, newest first (FEAT-SRC-02 B3)
+      description: >-
+        Requires order:view. A reader whose scope covers the whole shop (the system Owner, a
+        tenant-wide reader, or wildcard warehouse and branch grants) lists every batch; any other
+        reader lists only the batches they sent. Every batch ingestOrders processed is stored with its
+        counts; a request refused whole (400, 409 INGESTION_CONFLICT) stores nothing. Ordered by
+        ingested_at, then id; page numbers are offsets into the current result. Unknown, repeated or
+        malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with
+        Cache-Control private, no-store and no ETag.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          description: Batches per page, at most 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: One page of stored batches, without their rows
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderIngestionBatchListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Orders]
       operationId: ingestOrders
@@ -3828,6 +3879,46 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /orders/ingestions/{batch_id}:
+    get:
+      tags: [Orders]
+      operationId: getOrderIngestion
+      summary: Read one stored ingestion batch with every row's outcome (FEAT-SRC-02 B3)
+      description: >-
+        Requires order:view and the same reader rule as listOrderIngestions. Rows are in row order with
+        the outcome, the order id of a CREATED or REPLAYED row, and the status, code and field codes of
+        a REJECTED row; server messages are not stored. A batch of another shop, outside the reader
+        rule or missing returns the same 404 RESOURCE_NOT_FOUND. Order ids are references: opening one
+        goes through getOrder and its scope. Sent with Cache-Control private, no-store and no ETag.
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The stored batch and its rows
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderIngestionBatchEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '413':
           $ref: '#/components/responses/Error'
@@ -5906,6 +5997,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case/transitions:
+    post:
+      tags: [Reconciliation]
+      operationId: transitionFindingCase
+      summary: Move the case of a finding along one decided edge of the discrepancy-case machine
+      description: >-
+        FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
+        session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead
+        snapshot after the actor rows are locked, and the finding must be in the caller's write
+        scope (search:tenant_wide does not widen it). The body names the state the caller saw
+        (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA,
+        INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to
+        READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL,
+        CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID;
+        CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to
+        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409
+        TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice).
+        A case already in the decided state returns 200 and writes nothing; a case no longer in
+        from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404
+        CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed
+        application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or
+        an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private,
+        no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseTransitionRequest'
+      responses:
+        '200':
+          description: The case in the decided state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /findings/{id}/case/money:
     patch:
       tags: [Reconciliation]
@@ -7265,6 +7413,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FindingCasePeriodsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/promotion:
+    post:
+      tags: [Reconciliation]
+      operationId: promoteBankStatementImport
+      description: >-
+        FEAT-IMP-05 A3. Promotes a STAGED bank statement import of the session shop into bank
+        transactions: one per line without a blocking issue that is not a duplicate, inbound and
+        outbound alike, with the transaction id, posting instant, integer VND amount, direction,
+        transfer reference as staged, masked inbound counterparty and lineage to the staged line.
+        A transaction id is promoted once per shop; if one is already held the request is 409
+        TRANSACTION_ALREADY_PROMOTED and nothing is written. A BLOCKED import is 409
+        IMPORT_NOT_STAGED. The promotion records actor, time, counts and the FEAT-IMP-01 raw source
+        file of the same checksum when held; a replay returns it with 200 and writes nothing. The
+        import stays STAGED. Malformed, unknown and other shops' ids are the same 404. The command
+        takes no body. Requires reconciliation:import_settlement_bank.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import was already promoted; the stored promotion, nothing written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementPromotionResponse'
+        '201':
+          description: Import promoted into bank transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementPromotionResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -14975,6 +15171,114 @@ components:
                 type: string
               message:
                 type: string
+    OrderIngestionBatchSummary:
+      type: object
+      required: [batch_id, source_system, channel, ingested_at, ingested_by, row_count, created, replayed, rejected]
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        source_system:
+          $ref: '#/components/schemas/IngestSourceSystem'
+        channel:
+          type: string
+          enum: [API, FILE]
+        ingested_at:
+          type: string
+          format: date-time
+        ingested_by:
+          type: string
+          format: uuid
+          description: The user who sent the batch.
+        row_count:
+          type: integer
+        created:
+          type: integer
+        replayed:
+          type: integer
+        rejected:
+          type: integer
+    OrderIngestionBatchListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderIngestionBatchSummary'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, has_more]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
+            has_more:
+              type: boolean
+              description: True when a later page holds at least one more batch.
+    OrderIngestionBatch:
+      allOf:
+        - $ref: '#/components/schemas/OrderIngestionBatchSummary'
+        - type: object
+          required: [rows]
+          properties:
+            rows:
+              type: array
+              items:
+                $ref: '#/components/schemas/OrderIngestionStoredRow'
+    OrderIngestionBatchEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/OrderIngestionBatch'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    OrderIngestionStoredRow:
+      type: object
+      required: [row_no, external_order_id, outcome, order_id, error]
+      properties:
+        row_no:
+          type: integer
+          minimum: 1
+        external_order_id:
+          type: [string, 'null']
+        outcome:
+          type: string
+          enum: [CREATED, REPLAYED, REJECTED]
+        order_id:
+          type: [string, 'null']
+          format: uuid
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/OrderIngestionStoredRowError'
+            - type: 'null'
+    OrderIngestionStoredRowError:
+      type: object
+      description: A rejected row's error as stored, without server messages.
+      required: [code, status, fields]
+      properties:
+        code:
+          type: string
+        status:
+          type: integer
+        fields:
+          type: array
+          items:
+            type: object
+            required: [field, code]
+            properties:
+              field:
+                type: string
+              code:
+                type: string
     AuditPeriodInput:
       type: object
       additionalProperties: false
@@ -15691,6 +15995,51 @@ components:
             next_cursor:
               type: [string, 'null']
               description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankStatementPromotion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, raw_source_file_id, transaction_count, credit_transaction_count, debit_transaction_count, duplicate_line_count, promoted_by, promoted_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        raw_source_file_id:
+          description: The FEAT-IMP-01 raw bank statement file of the same SHA-256, when held.
+          type: [string, 'null']
+          format: uuid
+        transaction_count:
+          type: integer
+          minimum: 0
+          description: Bank transactions promoted, inbound plus outbound.
+        credit_transaction_count:
+          type: integer
+          minimum: 0
+        debit_transaction_count:
+          type: integer
+          minimum: 0
+        duplicate_line_count:
+          type: integer
+          minimum: 0
+          description: Duplicate lines left out; their transaction is the earlier line's.
+        promoted_by:
+          type: string
+          format: uuid
+        promoted_at:
+          type: string
+          format: date-time
+    BankStatementPromotionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankStatementPromotion'
         meta:
           $ref: '#/components/schemas/Meta'
     BankExactMatchBatch:
@@ -20116,6 +20465,19 @@ components:
             shipment_id:
               type: string
               format: uuid
+    FindingCaseTransitionRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          description: The case state the caller saw; a case no longer in it is not moved.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
+        to:
+          type: string
+          description: The decided state.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
     FindingCaseMoneyUpdate:
       type: object
       additionalProperties: false
