@@ -2636,6 +2636,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/{id}/redelivery/{request_id}/checklist': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Tick one step of a redelivery request's manual checklist
+     * @description FEAT-EXC-04 A2 (D11). Same permission, snapshot and case scope as requestExceptionRedelivery. The body names the request `version` the caller saw and one `step`; `carrier_reference` (1..64 characters after trimming, no control characters) is required for RECORD_CARRIER_REFERENCE and not allowed for any other step. Steps may be ticked in any order. A CARRIER_COMMAND request has no checklist (409 CHECKLIST_NOT_APPLICABLE). A step already done answers 200 with `replayed: true` and writes nothing when the reference is the stored one, else 409 STEP_ALREADY_DONE. A closed checklist is 409 CHECKLIST_CLOSED and a different version is 409 VERSION_CONFLICT with current_version. A tick records the step and the reference, takes request version + 1 and writes one audit row without the reference text. No Idempotency-Key: the state and the version make a retry safe. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['tickExceptionRedeliveryChecklistStep'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions/{id}/redelivery/{request_id}/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Close a complete manual redelivery checklist; the case awaits the reattempt
+     * @description FEAT-EXC-04 A2 (D12). Same permission, snapshot and case scope as requestExceptionRedelivery. The body confirms (`confirmed: true`) the request `version` the caller saw. A request already CHECKLIST_DONE answers 200 with `replayed: true` and writes nothing. Then, in order: a CARRIER_COMMAND request is 409 CHECKLIST_NOT_APPLICABLE; a different version is 409 VERSION_CONFLICT with current_version; a step not done is 409 CHECKLIST_INCOMPLETE with missing_steps; a RESCUED, RETURNING, RETURNED or UNRESOLVED case is 409 CASE_CLOSED. Closing sets CHECKLIST_DONE and closed_at and takes request version + 1; the case becomes REATTEMPT_REQUESTED with version + 1 (left unchanged when already REATTEMPT_REQUESTED or WAITING_REATTEMPT; a case at version 2147483647 is 409 CASE_VERSION_EXHAUSTED before any write). One audit row per close. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['closeExceptionRedeliveryChecklist'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking': {
     parameters: {
       query?: never;
@@ -11756,6 +11796,23 @@ export interface components {
       /** @constant */
       confirmed: true;
     };
+    ExceptionRedeliveryStepInput: {
+      version: number;
+      /** @enum {string} */
+      step:
+        | 'CONTACT_CARRIER'
+        | 'CONFIRM_RECIPIENT'
+        | 'RECORD_CARRIER_REFERENCE'
+        | 'MONITOR_NEXT_ATTEMPT';
+      /** @description Required for RECORD_CARRIER_REFERENCE only; trimmed, no control characters. */
+      carrier_reference?: string;
+    };
+    ExceptionRedeliveryCloseInput: {
+      /** @description The redelivery request version the caller saw. */
+      version: number;
+      /** @constant */
+      confirmed: true;
+    };
     ExceptionRedelivery: {
       /** Format: uuid */
       id: string;
@@ -11764,13 +11821,15 @@ export interface components {
       /** @enum {string} */
       path: 'CARRIER_COMMAND' | 'MANUAL_CHECKLIST';
       /** @enum {string} */
-      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN';
+      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN' | 'CHECKLIST_DONE';
       /** @enum {string|null} */
       capability_outcome:
         | 'UNSUPPORTED'
         | 'PARTNER_CONFIRMATION_REQUIRED'
         | 'TEMPORARILY_UNAVAILABLE'
         | null;
+      /** @description The request version; A2 checklist ticks and the close each add one. */
+      version: number;
       checklist: {
         /** @enum {string} */
         code:
@@ -11779,7 +11838,11 @@ export interface components {
           | 'RECORD_CARRIER_REFERENCE'
           | 'MONITOR_NEXT_ATTEMPT';
         label: string;
+        done: boolean;
       }[];
+      carrier_reference: string | null;
+      /** Format: date-time */
+      closed_at: string | null;
       /** @enum {string} */
       case_status:
         | 'OPEN'
@@ -11801,12 +11864,18 @@ export interface components {
       data: components['schemas']['ExceptionRedelivery'];
       meta: components['schemas']['Meta'];
     };
-    /** @description 409 with the case version or the open request id when the code carries them. */
+    /** @description 409 with the case or request version, the open request id or the missing checklist steps when the code carries them. */
     ExceptionRedeliveryConflictError: components['schemas']['ErrorResponse'] & {
       error: {
         current_version?: number;
         /** Format: uuid */
         request_id?: string;
+        missing_steps?: (
+          | 'CONTACT_CARRIER'
+          | 'CONFIRM_RECIPIENT'
+          | 'RECORD_CARRIER_REFERENCE'
+          | 'MONITOR_NEXT_ATTEMPT'
+        )[];
       };
     };
     RedeliverNotificationDeliveryInput: {
@@ -17220,6 +17289,92 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       /** @description IDEMPOTENCY_CONFLICT, REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN (with request_id when a request is open), VERSION_CONFLICT (with current_version) or CASE_VERSION_EXHAUSTED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  tickExceptionRedeliveryChecklistStep: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        /** @description The redelivery request id; malformed, foreign or another case's ids are 404. */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryStepInput'];
+      };
+    };
+    responses: {
+      /** @description The request with the step done (or the replayed state) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CHECKLIST_NOT_APPLICABLE, STEP_ALREADY_DONE, CHECKLIST_CLOSED or VERSION_CONFLICT (with current_version) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  closeExceptionRedeliveryChecklist: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        /** @description The redelivery request id; malformed, foreign or another case's ids are 404. */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryCloseInput'];
+      };
+    };
+    responses: {
+      /** @description The closed request (or the replayed state) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CHECKLIST_NOT_APPLICABLE, VERSION_CONFLICT (with current_version), CHECKLIST_INCOMPLETE (with missing_steps), CASE_CLOSED or CASE_VERSION_EXHAUSTED */
       409: {
         headers: {
           [name: string]: unknown;

@@ -1539,6 +1539,9 @@ export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnLi
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
 export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
+// FEAT-EXC-04 A2: manual checklist tick and close of a redelivery request.
+export type ExceptionRedeliveryStepInput = components['schemas']['ExceptionRedeliveryStepInput'];
+export type ExceptionRedeliveryCloseInput = components['schemas']['ExceptionRedeliveryCloseInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
 export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];

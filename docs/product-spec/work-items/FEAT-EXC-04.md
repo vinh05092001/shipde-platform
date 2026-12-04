@@ -87,6 +87,7 @@ New operation `requestExceptionRedelivery`; schemas `ExceptionRedeliveryInput`, 
 - `apps/api/src/exception-redelivery/redelivery-body.ts:40` — strict body parse; `:70` path guard; `:121` registration.
 - `apps/api/src/exception-redelivery/redelivery.filter.ts:69` — catch-all canonical envelope.
 - `prisma/migrations/20261204040000_feat_exc_04_redelivery_requests/migration.sql` — table, partial unique index, CHECKs.
+- A2: `apps/api/src/exception-redelivery/checklist.service.ts` — tick and close in one snapshot each; `checklist-rules.ts` — D11/D12 decisions; `checklist-input.ts` — strict tick body; `redelivery-case.ts` — D3 loader shared with A1; `redelivery-view.ts` — the shared response shape; `prisma/migrations/20261206260000_feat_exc_04_redelivery_checklist/migration.sql` — columns and CHECKs.
 
 ## Acceptance matrix
 
@@ -120,6 +121,9 @@ No UI in A1 or A2. The SCR-EXC-01 "Request redelivery" action with its confirmat
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D10-D15 and AC-EXC-04-06…10.
+- [x] T06 — A2: checklist tick and close, shared case loader, columns, contract; unit rows RED then GREEN.
+- [ ] T07 — A2: run the extended HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -138,6 +142,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-04-05 | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | RED with confirmation accepted unless `false`: the unconfirmed command was recorded (actual `ok`, expected 400 CONFIRMATION_REQUIRED). GREEN: pass. |
 | AC-EXC-04-04 (D9, round 1 fix) | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | RED before the service check: a verified carrier command on a case at version 2147483647 was accepted (actual `ok`, expected 409 CASE_VERSION_EXHAUSTED; in PostgreSQL the increment overflows and answers 503). GREEN: pass, no request or audit row. |
 | AC-EXC-04-01…05 | `apps/api/src/exception-redelivery/redelivery.unit.spec.ts` | GREEN: 6 of 6 pass. |
+| AC-EXC-04-09 (A2) | `apps/api/src/exception-redelivery/checklist.unit.spec.ts` | RED with the missing-step check removed from `closeDecision`: an incomplete checklist closed (AC-EXC-04-09 failed, 4 of 5 pass). GREEN: pass. |
+| AC-EXC-04-06 (A2) | `apps/api/src/exception-redelivery/checklist.unit.spec.ts` | RED with the reference text written into the audit row: AC-EXC-04-06 failed (4 of 5 pass). GREEN: pass. |
+| AC-EXC-04-06…10 (A2) | `apps/api/src/exception-redelivery/checklist.unit.spec.ts` | GREEN: 5 of 5 pass with `bun test` from `apps/api`; the A1 unit file still 6 of 6. |
+| AC-EXC-04-06…10 (A2) | `apps/api/src/exception-redelivery/redelivery.supertest.spec.ts` | Three A2 subtests added, type-checked, not run locally (no database by rule). A2 manifest `apps/api/test-manifest/1141-exception-redelivery-checklist.txt`. |
 | AC-EXC-04-01…05 | `apps/api/src/exception-redelivery/redelivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1140-exception-redelivery.txt` for the isolated gate. |
 
 ## Verification commands
@@ -164,4 +172,4 @@ git diff --check
 
 ## Residual limitations
 
-Nothing is sent to a carrier until A2: a CARRIER_COMMAND request waits in PENDING_DISPATCH. No case exists in production until FEAT-EXC-01 creates them. The strict body reader and canonical filter follow the FEAT-EXC-03 pattern; once both are merged they can share one exceptions transport. The HTTP + PostgreSQL suite was not executed locally.
+Nothing is sent to a carrier until A3 (D10): a CARRIER_COMMAND request waits in PENDING_DISPATCH. A2 trusts the operator's ticks: the checklist records that the carrier was asked, it does not prove the carrier will reattempt. No case exists in production until FEAT-EXC-01 creates them. The strict body reader and canonical filter follow the FEAT-EXC-03 pattern; once both are merged they can share one exceptions transport. The HTTP + PostgreSQL suite was not executed locally.
