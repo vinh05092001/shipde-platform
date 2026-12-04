@@ -6131,6 +6131,41 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/validation:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementValidation
+      summary: Read the staging validation report of one carrier statement import
+      description: >-
+        FEAT-IMP-02 A1, read-only. Requires reconciliation:import_settlement_bank; the session,
+        grant and carrier account scope are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. Blocking and non-blocking (warning)
+        issues are counted apart and grouped by field and code with their first row numbers;
+        every stored line is accounted for against the counts recorded at import, and blank
+        records skipped between data lines are counted. promotable is true only for a STAGED
+        import with no blocking reason. Responses are Cache-Control private, no-store and carry
+        no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Validation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementValidationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/weight-findings:
     post:
       tags: [Reconciliation]
@@ -12338,6 +12373,134 @@ components:
             next_cursor:
               type: [string, 'null']
               description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementIssueGroup:
+      type: object
+      additionalProperties: false
+      required: [severity, field, code, issue_count, line_count, first_rows]
+      properties:
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+        field:
+          type: string
+        code:
+          type: string
+        issue_count:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        first_rows:
+          type: array
+          description: The first row numbers (at most 5) that carry this issue, ascending.
+          minItems: 1
+          maxItems: 5
+          items:
+            type: integer
+            minimum: 1
+    CarrierStatementIssueTally:
+      type: object
+      additionalProperties: false
+      required: [line_count, issue_count]
+      properties:
+        line_count:
+          type: integer
+          minimum: 0
+        issue_count:
+          type: integer
+          minimum: 0
+    CarrierStatementValidation:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, revision, status, promotable, blocking_reasons, lines, batches, blocking, non_blocking, issues]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        promotable:
+          type: boolean
+        blocking_reasons:
+          type: array
+          items:
+            type: string
+            enum: [LINE_ERRORS, BATCH_MISMATCH, BATCH_UNVERIFIABLE, LINES_UNACCOUNTED]
+        lines:
+          type: object
+          additionalProperties: false
+          # prettier-ignore
+          required: [declared, stored, valid, warning, error, blank_rows_skipped, accounted]
+          properties:
+            declared:
+              type: integer
+              minimum: 1
+              description: Lines recorded when the file was imported.
+            stored:
+              type: integer
+              minimum: 0
+            valid:
+              type: integer
+              minimum: 0
+            warning:
+              type: integer
+              minimum: 0
+            error:
+              type: integer
+              minimum: 0
+            blank_rows_skipped:
+              type: integer
+              minimum: 0
+              description: Blank records between data lines that the CSV reader skipped.
+            accounted:
+              type: boolean
+              description: >-
+                Every declared line is stored with the recorded status, and the ERROR lines are
+                exactly the lines with a blocking issue.
+        batches:
+          type: object
+          additionalProperties: false
+          required: [total, matched, mismatch, unverifiable]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            matched:
+              type: integer
+              minimum: 0
+            mismatch:
+              type: integer
+              minimum: 0
+            unverifiable:
+              type: integer
+              minimum: 0
+        blocking:
+          $ref: '#/components/schemas/CarrierStatementIssueTally'
+        non_blocking:
+          $ref: '#/components/schemas/CarrierStatementIssueTally'
+        issues:
+          type: array
+          description: Every stored issue grouped by severity, field and code; blocking first.
+          items:
+            $ref: '#/components/schemas/CarrierStatementIssueGroup'
+    CarrierStatementValidationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementValidation'
         meta:
           $ref: '#/components/schemas/Meta'
     WeightFinding:
