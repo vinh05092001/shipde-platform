@@ -16,7 +16,7 @@
 | Allowed paths | `apps/api/src/labels/**`, the label route in the `apps/api/src/tracking/tracking-{path,body}-guard.ts` regexes, the denial message parameter in `apps/api/src/tracking/tracking-actor.ts`, one import in `apps/api/src/app.module.ts`, `apps/api/test-manifest/870-shipment-label.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-lbl-01-a2` |
-| Implementation checkout | `.worktrees/lbl01a2` from main `296baef3` (A2). B was authored in `.worktrees/lbl01b` from main `4d517158`; A1 in `.worktrees/lbl01` from main `89fca20e`. |
+| Implementation checkout | `.worktrees/lbl01a2` from main `6b335c6e` (A2). B was authored in `.worktrees/lbl01b` from main `4d517158`; A1 in `.worktrees/lbl01` from main `89fca20e`. |
 | Pull Request | A1 merged as #830; B merged as #928. Slice A2 pending, proposed title `[FEAT-LBL-01] Slice A2: the label read returns the carrier's own label through the adapter getLabel, else the normalized label`. |
 
 ## Business outcome
