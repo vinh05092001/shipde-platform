@@ -8,13 +8,13 @@ export interface paths {
     };
     /**
      * List the merchant's retained exports for the resources the caller can export
-     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
+     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users), warehouses jobs (iam:shop_config) and audit_logs jobs (the audit reader rule) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
      */
     get: operations['listExports'];
     put?: never;
     /**
-     * Generate a CSV of users or scoped warehouses in the authenticated merchant
-     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     * Generate a CSV of users, scoped warehouses or the audit trail of the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id. audit_logs requires the audit reader rule of listAuditLogs (an active session, live audit:view, no platform operator, and the '*' store scope for anyone but the owner) on create, inspect, list and download; the file holds the same masked projection as listAuditLogs, newest first, and no PII.
      */
     post: operations['createUserCsvExport'];
     delete?: never;
@@ -2922,6 +2922,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/expected': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the shop's parcels on their way back that the warehouse has not received yet
+     * @description FEAT-RET-01 A1, read-only. Requires shipment:receive_return; the session, permission and branch/warehouse grants are re-read in one snapshot before the query is validated. A shipment is expected back when its canonical status is RETURNING or RETURNED and the shop has no return record with received_at for it. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Order is oldest shipment first, then id. returning_since is the occurred_at of the earliest RETURNING event, or null. Raw payloads, recipient data and money are never returned. Unknown, repeated or malformed query keys return 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['listExpectedReturns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/adjustments': {
     parameters: {
       query?: never;
@@ -3910,6 +3930,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/recommendation-weights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEL-02. The session shop's current recommendation weight profile, or the default profile (version 0, source DEFAULT) when the shop has not saved one. Requires shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['getRecommendationWeights'];
+    put?: never;
+    /** @description FEAT-SEL-02. Saves the next version of the shop's recommendation weights. Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config. */
+    post: operations['saveRecommendationWeights'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims/{id}/submit': {
     parameters: {
       query?: never;
@@ -4327,11 +4365,19 @@ export interface components {
       data: components['schemas']['AddressNormalizeResult'];
       meta: components['schemas']['Meta'];
     };
-    /** @description Filters stored on a job. A warehouse job never has role. */
+    /** @description Filters stored on a job. A warehouse job never has role; only an audit_logs job has entity_type, action, from_date or to_date. */
     UserExportFilters: {
       /** @description users only */
       role?: string | null;
       status?: string | null;
+      /** @description audit_logs only */
+      entity_type?: string | null;
+      /** @description audit_logs only */
+      action?: string | null;
+      /** @description audit_logs only */
+      from_date?: string | null;
+      /** @description audit_logs only */
+      to_date?: string | null;
       clamp?: boolean;
     };
     UserCsvExportRequest: {
@@ -4372,6 +4418,30 @@ export interface components {
         clamp?: boolean;
       };
     };
+    AuditLogCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'audit_logs';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description The listAuditLogs filters. from_date is inclusive and to_date exclusive; to_date must be after from_date. */
+      filters?: {
+        entity_type?: string | null;
+        action?: string | null;
+        /** Format: date-time */
+        from_date?: string | null;
+        /** Format: date-time */
+        to_date?: string | null;
+        clamp?: boolean;
+      };
+    };
     UserExportResponse: {
       meta: {
         correlation_id: string;
@@ -4386,7 +4456,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users' | 'warehouses';
+        resource: 'users' | 'warehouses' | 'audit_logs';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -4422,7 +4492,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users' | 'warehouses';
+          resource: 'users' | 'warehouses' | 'audit_logs';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -4446,7 +4516,7 @@ export interface components {
       /** Format: uuid */
       user_id: string;
       /** @enum {string} */
-      resource: 'users' | 'warehouses';
+      resource: 'users' | 'warehouses' | 'audit_logs';
       /** @enum {string} */
       format: 'csv';
       /** @enum {string} */
@@ -8842,6 +8912,33 @@ export interface components {
       data: components['schemas']['RateTestExampleList'];
       meta: components['schemas']['Meta'];
     };
+    /** @description Whole percent; the three weights add up to exactly 100. */
+    RecommendationWeight: number;
+    RecommendationWeightsInput: {
+      /** @description The version last read; 0 when the shop still uses the default profile. */
+      expected_version: number;
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+    };
+    RecommendationWeights: {
+      /** Format: uuid */
+      id: string | null;
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+      /** Format: uuid */
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string | null;
+    };
+    RecommendationWeightsResponse: {
+      data: components['schemas']['RecommendationWeights'];
+      meta: components['schemas']['Meta'];
+    };
     /** @enum {string} */
     RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
     RawImport: {
@@ -9865,6 +9962,43 @@ export interface components {
         page: number;
         page_size: number;
         /** @description Ledger lines in the period across all pages */
+        total: number;
+      };
+    };
+    ExpectedReturn: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      order_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      tracking_code: string;
+      /** @enum {string} */
+      current_status: 'RETURNING' | 'RETURNED';
+      /** @description The warehouse reference stored on the shipment (row id or code). */
+      warehouse_id: string | null;
+      /** @description The branch reference stored on the shipment (row id or code). */
+      branch_id: string | null;
+      /**
+       * Format: date-time
+       * @description occurred_at of the earliest RETURNING event; null without one.
+       */
+      returning_since: string | null;
+      /**
+       * Format: uuid
+       * @description The shop's not-yet-received return record, if one exists.
+       */
+      return_record_id: string | null;
+      /** Format: date-time */
+      expected_return_at: string | null;
+    };
+    ExpectedReturnListResponse: {
+      data: components['schemas']['ExpectedReturn'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
         total: number;
       };
     };
@@ -11235,7 +11369,7 @@ export interface operations {
   listExports: {
     parameters: {
       query?: {
-        resource?: 'users' | 'warehouses';
+        resource?: 'users' | 'warehouses' | 'audit_logs';
         status?: 'pending' | 'processing' | 'completed' | 'failed';
         limit?: number;
         /** @description next_cursor of the previous page, valid only with the same resource and status. */
@@ -11277,7 +11411,8 @@ export interface operations {
       content: {
         'application/json':
           | components['schemas']['UserCsvExportRequest']
-          | components['schemas']['WarehouseCsvExportRequest'];
+          | components['schemas']['WarehouseCsvExportRequest']
+          | components['schemas']['AuditLogCsvExportRequest'];
       };
     };
     responses: {
@@ -16758,6 +16893,35 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listExpectedReturns: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the expected-returns queue in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpectedReturnListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   adjustBillableEvent: {
     parameters: {
       query?: never;
@@ -19243,6 +19407,62 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current recommendation weights of the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  saveRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecommendationWeightsInput'];
+      };
+    };
+    responses: {
+      /** @description New weight version saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
