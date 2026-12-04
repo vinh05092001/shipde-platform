@@ -60,12 +60,12 @@ export function SupportList() {
     setFilter((f) => ({ ...f, ...change, offset: change.offset ?? 0 }));
   return (
     <div data-testid="support-list-page" className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold text-[var(--text-primary)]">Yêu cầu hỗ trợ</h1>
         <Link className="btn-primary" href="/support/new">
           Tạo yêu cầu hỗ trợ
         </Link>
-      </header>
+      </div>
       {!token ? (
         <SignedOutNotice action="xem yêu cầu hỗ trợ" />
       ) : (
