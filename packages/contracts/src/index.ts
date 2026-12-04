@@ -1173,6 +1173,9 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
+export type SourceOrderUpdateInput = components['schemas']['SourceOrderUpdateInput'];
+export type SourceOrderVersionConflictError =
+  components['schemas']['SourceOrderVersionConflictError'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
@@ -1181,6 +1184,8 @@ export type OrderValidation = components['schemas']['OrderValidation'];
 export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type PickupRequest = components['schemas']['PickupRequest'];
 export type PickupRequestCreateInput = components['schemas']['PickupRequestCreateInput'];
+export type PickupHandover = components['schemas']['PickupHandover'];
+export type PickupHandoverCreateInput = components['schemas']['PickupHandoverCreateInput'];
 export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
 export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
 export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
@@ -1470,6 +1475,7 @@ export type WaybillProcessingStatusResponse =
 export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
 export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
 export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];
+export type ClaimEvidenceCompleteness = components['schemas']['ClaimEvidenceCompleteness'];
 export type ClaimEvidenceChecklistResponse =
   components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =

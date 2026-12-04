@@ -1864,7 +1864,11 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    patch?: never;
+    /**
+     * Edit a manual source order before shipment (FEAT-SRC-01 A3)
+     * @description Requires order:view_create and write scope over both the order's current and its new sender warehouse and branch. The body replaces the order: every createOrder field, read by the same rules (all field errors in one 400, nothing changed), plus `version`, the version the edit started from. When another edit was saved since, the request returns 409 VERSION_CONFLICT with current_version and nothing changes; a saved edit returns the order at the next version. prohibited_goods_acknowledged must be true again and is stored with the editor and time; the address is matched again as on create. A taken source_order_code is 409 DUPLICATE_ORDER_CODE. Orders ingested from an OMS, and orders with a shipment or a shipment draft that is not CREATE_FAILED or DISCARDED, are 409 ORDER_NOT_EDITABLE. Foreign, missing, malformed and out-of-scope ids return the same 404; an order the editor can read but not write is 403 SCOPE_FORBIDDEN. One audit entry holds the order facts before and after and the names of the changed fields, never recipient values. No Idempotency-Key: a repeated edit that was already saved returns VERSION_CONFLICT, and the client reloads the order. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the same envelope. Errors are sent with Cache-Control private, no-store.
+     */
+    patch: operations['updateOrder'];
     trace?: never;
   };
   '/orders/{id}/shipping-options': {
@@ -2072,6 +2076,30 @@ export interface paths {
     get: operations['getPickupRequest'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/pickup-requests/{id}/handover': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the handover of a pickup request, expected against handed-over parcels
+     * @description Requires shipment:print_handover and read scope over the request's warehouse and carrier account (tenant-wide search widens reads). Foreign, missing, malformed and out-of-scope ids, and a request without a handover, return the same 404. A request body is refused with 400.
+     */
+    get: operations['getPickupHandover'];
+    put?: never;
+    /**
+     * Record the parcels handed to the courier for a pickup request (FEAT-PUP-02)
+     * @description Requires shipment:print_handover, read scope over the request's warehouse and carrier account (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403); tenant-wide search does not grant a write. The body lists the shipments the courier took (0 to 100, no repeats); every one must be an open shipment of this request. Each expected shipment is stored as HANDED_OVER or MISSING, and missing shipments leave the request so they can be booked again. A request has one handover, recorded from 00:00 of its pickup date in Vietnam. One Idempotency-Key names one handover of this shop; repeating it with the same request and shipments returns that handover, with another body IDEMPOTENCY_CONFLICT. One 400 lists every invalid field; an unknown property is reported against body without its name. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not cacheable.
+     */
+    post: operations['recordPickupHandover'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2475,7 +2503,7 @@ export interface paths {
     };
     /**
      * Assemble the evidence already stored for one claim into the claim policy checklist
-     * @description FEAT-CLM-02 A1, read-only. Requires claim:verify_submit; the session, permission and branch/warehouse grants are re-read in one snapshot. A claim is visible when its shipment passes the order read rule and every branch or warehouse the claim itself names is granted. Foreign, missing, out-of-scope and malformed ids return the same 404. The checklist always lists the seven ClaimPolicyEvidence codes in their fixed order. RETURN_RECEIPT_PHOTO counts active, unexpired return evidence uploads and a return record with stored receipt photos; DELIVERY_PROOF counts DELIVERED tracking events; CARRIER_STATEMENT counts carrier statement rows matched to the shipment or behind the claim's discrepancy. Records naming a branch or warehouse the reader is not granted are left out. The other codes have no stored source yet and are never available. Each item lists at most 20 sources, newest first, and says when more exist. Only ids and times are returned, never file names, links or contents. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-CLM-02 A1, read-only. Requires claim:verify_submit; the session, permission and branch/warehouse grants are re-read in one snapshot. A claim is visible when its shipment passes the order read rule and every branch or warehouse the claim itself names is granted. Foreign, missing, out-of-scope and malformed ids return the same 404. The checklist always lists the seven ClaimPolicyEvidence codes in their fixed order. RETURN_RECEIPT_PHOTO counts active, unexpired return evidence uploads and a return record with stored receipt photos; DELIVERY_PROOF counts DELIVERED tracking events; CARRIER_STATEMENT counts carrier statement rows matched to the shipment or behind the claim's discrepancy. Records naming a branch or warehouse the reader is not granted are left out. The other codes have no stored source yet and are never available. Each item lists at most 20 sources, newest first, and says when more exist. Only ids and times are returned, never file names, links or contents. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. FEAT-CLM-02 A2: the shop's APPROVED claim policy version for the shipment's carrier and the claim type, in force on the Asia/Ho_Chi_Minh local day the claim was created, is read in the same snapshot. Each item it lists is marked required and completeness says COMPLETE or INCOMPLETE (with the missing codes) over the evidence this reader may see. When no single approved version applies the checklist is still returned, nothing is required and the verdict is UNKNOWN with a reason.
      */
     get: operations['getClaimEvidence'];
     put?: never;
@@ -5468,6 +5496,38 @@ export interface components {
        */
       prohibited_goods_acknowledged: true;
     };
+    /** @description FEAT-SRC-01 A3. The SourceOrderCreateInput fields plus `version`, the order version the edit started from. Exactly one parcel, as on create. */
+    SourceOrderUpdateInput: {
+      /** @description The version returned by the read the edit started from. */
+      version: number;
+      /** @description Unique within the shop across all sources. */
+      source_order_code: string;
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
+      warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      recipient: components['schemas']['SourceOrderRecipientInput'];
+      address: components['schemas']['SourceOrderAddressInput'];
+      items: components['schemas']['SourceOrderItemInput'][];
+      expected_cod_vnd: number;
+      fee_payer: components['schemas']['FeePayer'];
+      parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
+      /**
+       * @description Given again on every edit; stored with the editor and time.
+       * @constant
+       */
+      prohibited_goods_acknowledged: true;
+    };
+    /** @description 409 on order edit; current_version is present on VERSION_CONFLICT when it was read. */
+    SourceOrderVersionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
+    };
     SourceOrderRecipientInput: {
       name: string;
       /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
@@ -5557,6 +5617,8 @@ export interface components {
       created_by: string | null;
       /** Format: date-time */
       created_at: string;
+      /** @description Optimistic version; an edit sends it back (FEAT-SRC-01 A3). */
+      version: number;
       pii_masked: boolean;
     };
     SourceOrderListResponse: {
@@ -6019,6 +6081,40 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+    };
+    PickupHandoverCreateInput: {
+      /** @description The request's shipments the courier took; an empty list records that none were taken */
+      handed_over_shipment_ids: string[];
+    };
+    PickupHandoverEnvelope: {
+      data: components['schemas']['PickupHandover'];
+      meta: components['schemas']['Meta'];
+    };
+    PickupHandover: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      pickup_request_id: string;
+      /**
+       * @description COMPLETE when every expected shipment was handed over
+       * @enum {string}
+       */
+      status: 'COMPLETE' | 'PARTIAL';
+      expected_count: number;
+      handed_over_count: number;
+      missing_count: number;
+      /** @description Every expected shipment, sorted by id */
+      items: components['schemas']['PickupHandoverItem'][];
+      /** Format: uuid */
+      recorded_by: string;
+      /** Format: date-time */
+      recorded_at: string;
+    };
+    PickupHandoverItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'HANDED_OVER' | 'MISSING';
     };
     ShipmentDraftDiscardInput: {
       /** @description The version the operator saw when choosing to discard. */
@@ -8294,6 +8390,8 @@ export interface components {
     ClaimEvidenceItem: {
       code: components['schemas']['ClaimPolicyEvidence'];
       available: boolean;
+      /** @description The applied claim policy lists this code; false when no policy applies. */
+      required: boolean;
       sources: components['schemas']['ClaimEvidenceSource'][];
       truncated: boolean;
     };
@@ -8307,6 +8405,39 @@ export interface components {
       claim_status: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
       available_count: number;
       items: components['schemas']['ClaimEvidenceItem'][];
+      completeness: components['schemas']['ClaimEvidenceCompleteness'];
+    };
+    ClaimEvidenceCompleteness: {
+      /** @enum {string} */
+      verdict: 'COMPLETE' | 'INCOMPLETE' | 'UNKNOWN';
+      /**
+       * @description Why no policy applies; null unless the verdict is UNKNOWN.
+       * @enum {string|null}
+       */
+      reason:
+        | 'NO_APPROVED_POLICY'
+        | 'POLICY_CONFLICT'
+        | 'UNSUPPORTED_CLAIM_TYPE'
+        | 'UNSUPPORTED_CARRIER'
+        | 'POLICY_UNREADABLE'
+        | null;
+      /**
+       * Format: date
+       * @description The Asia/Ho_Chi_Minh local day the claim was created, used to pick the policy.
+       */
+      policy_day: string;
+      policy: null | {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+      };
+      required_count: number;
+      /** @description Required codes with no visible source, in checklist order. */
+      missing: components['schemas']['ClaimPolicyEvidence'][];
     };
     ClaimEvidenceChecklistResponse: {
       data: components['schemas']['ClaimEvidenceChecklist'];
@@ -13198,6 +13329,49 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  updateOrder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SourceOrderUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Order saved at the next version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; ORDER_NOT_EDITABLE for an ingested or shipping order; DUPLICATE_ORDER_CODE for a taken source_order_code */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getShippingOptions: {
     parameters: {
       query?: never;
@@ -13645,6 +13819,78 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getPickupHandover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pickup handover */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupHandoverEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordPickupHandover: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PickupHandoverCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Handover recorded or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupHandoverEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; HANDOVER_ALREADY_RECORDED when the request already has a handover; PICKUP_NOT_DUE before the pickup date; HANDOVER_NOT_ALLOWED with one NOT_IN_REQUEST field per listed shipment that is not an open shipment of the request */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -14336,7 +14582,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Evidence checklist with the stored sources per code */
+      /** @description Evidence checklist with the stored sources per code and the policy verdict */
       200: {
         headers: {
           [name: string]: unknown;
