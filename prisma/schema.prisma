@@ -194,6 +194,7 @@ model Merchant {
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
   statement_imports CarrierStatementImport[]
+  label_prints      ShipmentLabelPrint[]
   quote_snapshots   QuoteSnapshot[]
   billable_events   BillableEvent[]
   billing_adjustments BillingAdjustment[]
@@ -294,6 +295,7 @@ model User {
 
   merchant              Merchant?             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   support_requests      SupportRequest[]
+  support_replies       SupportReply[]
   form_drafts           FormDraft[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
   contact_logs          ExceptionContactLog[]
@@ -343,6 +345,7 @@ model SupportRequest {
   creator      User                     @relation(fields: [creator_id], references: [id], onDelete: Restrict)
 
   replays       SupportCreateReplay[]
+  replies       SupportReply[]
 
   @@unique([merchant_id, id])
   @@index([merchant_id, status])
@@ -361,6 +364,25 @@ model SupportCreateReplay {
 
   @@id([merchant_id, idempotency_key])
   @@map("support_create_replays")
+}
+
+// FEAT-SUP-01 A2: one thread message. The row is its own idempotency receipt (author + key).
+model SupportReply {
+  id              String         @id @default(uuid()) @db.Uuid
+  merchant_id     String         @db.Uuid
+  request_id      String         @db.Uuid
+  author_id       String         @db.Uuid
+  author_role     String         @db.VarChar(16)
+  message         String         @db.Text
+  idempotency_key String         @db.VarChar(128)
+  request_hash    String         @db.Char(64)
+  created_at      DateTime       @default(now()) @db.Timestamptz
+  request         SupportRequest @relation(fields: [merchant_id, request_id], references: [merchant_id, id], onDelete: Cascade)
+  author          User           @relation(fields: [author_id], references: [id], onDelete: Restrict)
+
+  @@unique([request_id, author_id, idempotency_key])
+  @@index([merchant_id, request_id, created_at])
+  @@map("support_replies")
 }
 
 // FEAT-COM-08: one unsent form per user, shop and form. Survives session expiry, not its expires_at.
@@ -949,11 +971,18 @@ model CarrierCredentialVersion {
   version     Int
   ciphertext  String   @db.Text
   created_at  DateTime @default(now()) @db.Timestamptz
+  // FEAT-CAR-05: CURRENT, SUPERSEDED or REVOKED; a retired version keeps no ciphertext.
+  status      String    @default("CURRENT") @db.VarChar(16)
+  retired_at  DateTime? @db.Timestamptz
+  // Rotation replay receipt: SHA-256 of the Idempotency-Key and keyed HMAC of the request.
+  key_hash    String?   @db.Char(64)
+  fingerprint String?   @db.Char(64)
 
   account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
   requests CarrierTestRequest[]
 
   @@unique([merchant_id, account_id, version])
+  @@unique([merchant_id, key_hash])
   @@map("carrier_credential_versions")
 }
 
@@ -1136,6 +1165,10 @@ model Order {
   created_by           String?        @db.Uuid
   create_idempotency_key String?      @db.VarChar(128)
   create_request_hash  String?        @db.Char(64)
+  // FEAT-SRC-03 A2: the user who acknowledged the prohibited-goods declaration on create, and when.
+  // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
+  prohibited_goods_ack_by String?     @db.Uuid
+  prohibited_goods_ack_at DateTime?   @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
@@ -1387,6 +1420,7 @@ model Shipment {
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
+  label_prints         ShipmentLabelPrint[]
 
   @@unique([merchant_id, tracking_code])
   @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
@@ -1499,6 +1533,26 @@ model TrackingPollState {
 
   @@index([next_poll_at])
   @@map("tracking_poll_states")
+}
+
+// FEAT-LBL-02: one row per label printed; print_number counts per shipment (1 = first print).
+model ShipmentLabelPrint {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  shipment_id       String   @db.Uuid
+  print_number      Int
+  paper_size        String   @db.VarChar(8)
+  dpi               Int
+  paper_size_source String   @db.VarChar(16)
+  printed_by        String   @db.Uuid
+  printed_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([shipment_id, print_number])
+  @@index([merchant_id, printed_at])
+  @@map("shipment_label_prints")
 }
 
 // ----------------------------------------------------------------------------
