@@ -112,11 +112,18 @@ const fail = (res: request.Response, status: number, code: string) => {
   assert.equal(typeof res.body.meta.correlation_id, 'string');
 };
 /** Moves the claim's latest carrier response `hours` into the past. */
-const age = (claim_id: string, hours: number) =>
-  db.claimTrackingEvent.updateMany({
-    where: { claim_id, kind: 'CARRIER_RESPONSE' },
-    data: { recorded_at: new Date(Date.now() - hours * 3_600_000) },
+// Backdates the response and keeps the earlier steps before it, so the timeline order holds.
+const age = async (claim_id: string, hours: number) => {
+  const at = Date.now() - hours * 3_600_000;
+  await db.claimTrackingEvent.updateMany({
+    where: { claim_id, kind: { not: 'CARRIER_RESPONSE' } },
+    data: { recorded_at: new Date(at - 60_000) },
   });
+  return db.claimTrackingEvent.updateMany({
+    where: { claim_id, kind: 'CARRIER_RESPONSE' },
+    data: { recorded_at: new Date(at) },
+  });
+};
 const outboxFor = (claim_id: string) =>
   db.outboxEvent.findMany({
     where: {
