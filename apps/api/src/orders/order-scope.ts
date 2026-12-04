@@ -31,11 +31,15 @@ const SNAPSHOT_ATTEMPTS = 3;
  * name shop rows by code, so both must resolve together: under read committed a rename between the two
  * reads could map an out-of-scope order onto a granted row. The actor row lock still runs first; a
  * concurrent change to a locked row aborts the snapshot instead of being read stale, and the whole
- * decision is retried. After the last attempt the error reaches the filter as a retryable 500.
+ * decision is retried. After the last attempt the error reaches the filter as a retryable 500, unless
+ * the caller passes `exhausted`: then a deadlock or serialization failure (40P01, 40001, P2034) on the
+ * last attempt throws what it returns instead. Order create and validate, which read the address
+ * reference in the snapshot, pass the retryable 503 (FEAT-ADR-01 D12.8); other errors are untouched.
  */
 export async function inScopeSnapshot<T>(
   db: PrismaService,
-  run: (tx: Prisma.TransactionClient) => Promise<T>
+  run: (tx: Prisma.TransactionClient) => Promise<T>,
+  exhausted?: () => Error
 ): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -43,7 +47,8 @@ export async function inScopeSnapshot<T>(
     } catch (err) {
       const aborted =
         !(err instanceof CanonicalApiException) && isDeadlockOrSerializationError(err);
-      if (!aborted || attempt >= SNAPSHOT_ATTEMPTS) throw err;
+      if (!aborted) throw err;
+      if (attempt >= SNAPSHOT_ATTEMPTS) throw exhausted ? exhausted() : err;
     }
   }
 }
