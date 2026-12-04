@@ -42,6 +42,7 @@ import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
+import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
 import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusMappingPublishBodyReader } from './tracking-status-mapping/publish-body';
@@ -82,6 +83,7 @@ import {
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -136,6 +138,7 @@ export function applyBodyParsers(
   registerStatusResolveBodyGuard(app);
   registerStatusMappingPublishBodyReader(app);
   registerTrackingBodyGuard(app);
+  registerSourceOrderProfileReader(app, importFileBytes);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
