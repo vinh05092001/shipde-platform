@@ -4290,6 +4290,36 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /returns/scans/{receipt_id}/condition:
+    get:
+      tags: [Tracking]
+      operationId: getReturnCondition
+      summary: Read a scanned return's condition checklist with its corrections (FEAT-RET-03 A2)
+      description: >-
+        Requires shipment:receive_return. The receipt must be a scanned return record of the session
+        shop that the caller can see (tenant-wide search may read); foreign, unknown, unscanned or
+        malformed ids return the same 404 RESOURCE_NOT_FOUND. A receipt without a checklist returns
+        404 CONDITION_NOT_RECORDED. Returns the current answers, the revision and every correction,
+        oldest first. Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+      responses:
+        '200':
+          description: The checklist with its revision and corrections
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionRecordEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Tracking]
       operationId: recordReturnCondition
@@ -4337,6 +4367,63 @@ paths:
           description: >-
             CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist;
             IDEMPOTENCY_CONFLICT for a reused key with other answers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}/condition/corrections:
+    post:
+      tags: [Tracking]
+      operationId: correctReturnCondition
+      summary: Correct a return's condition checklist as a second person (FEAT-RET-03 A2)
+      description: >-
+        Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's
+        shipment; tenant-wide search does not grant it (403 SCOPE_FORBIDDEN). The user who last wrote
+        the checklist (its checker or last corrector) gets 403 SECOND_PERSON_REQUIRED. revision must
+        be the checklist's current revision, otherwise 409 CONDITION_REVISION_STALE with check_id.
+        The answers follow recordReturnCondition; answers equal to the current ones are 400 NO_CHANGE.
+        The expected quantity stays the one stored at checking and the outcome is re-derived. Each
+        correction keeps the replaced answers in the checklist's history. The same Idempotency-Key
+        and body return 200 with the current checklist; the key with another body or receipt returns
+        409 IDEMPOTENCY_CONFLICT. Foreign, unknown, unscanned or malformed ids return 404
+        RESOURCE_NOT_FOUND, a receipt without a checklist 404 CONDITION_NOT_RECORDED. Body errors
+        and 413/415/503 follow recordReturnCondition. Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnConditionCorrectionInput'
+      responses:
+        '200':
+          description: Checklist corrected, or the current checklist for a replayed key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionRecordEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CONDITION_REVISION_STALE (with check_id) when revision is not the current one;
+            IDEMPOTENCY_CONFLICT for a reused key with another body
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
@@ -15183,8 +15270,115 @@ components:
           $ref: '#/components/schemas/ReturnConditionChecklist'
         meta:
           $ref: '#/components/schemas/Meta'
+    ReturnConditionCorrectionInput:
+      type: object
+      additionalProperties: false
+      required: [package, seal, item, received_quantity, damage, reason, revision]
+      properties:
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+        received_quantity:
+          type: integer
+          minimum: 0
+          maximum: 99999
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+        reason:
+          type: string
+          enum: [MISCOUNTED, MISREAD, FOUND_LATER]
+          description: Why the checklist is corrected; no free text.
+        revision:
+          type: integer
+          minimum: 1
+          description: The current revision of the checklist being corrected.
+    ReturnConditionCorrection:
+      type: object
+      additionalProperties: false
+      required: [revision, reason, previous, corrected_at, corrected_by]
+      properties:
+        revision:
+          type: integer
+          minimum: 2
+          description: The revision this correction produced.
+        reason:
+          type: string
+          enum: [MISCOUNTED, MISREAD, FOUND_LATER]
+        previous:
+          type: object
+          additionalProperties: false
+          required: [package, seal, item, received_quantity, damage, outcome]
+          description: The answers and outcome this correction replaced.
+          properties:
+            package:
+              type: string
+              enum: [INTACT, DAMAGED]
+            seal:
+              type: string
+              enum: [INTACT, BROKEN, NONE]
+            item:
+              type: string
+              enum: [MATCHES, WRONG_ITEM, EMPTY]
+            received_quantity:
+              type: integer
+              minimum: 0
+              maximum: 99999
+            damage:
+              type: string
+              enum: [NONE, MINOR, MAJOR]
+            outcome:
+              type: string
+              enum: [OK, ISSUE]
+        corrected_at:
+          type: string
+          format: date-time
+        corrected_by:
+          type: string
+          format: uuid
+    ReturnConditionRecord:
+      type: object
+      additionalProperties: false
+      required: [checklist, revision, corrected_at, corrected_by, corrections]
+      properties:
+        checklist:
+          $ref: '#/components/schemas/ReturnConditionChecklist'
+        revision:
+          type: integer
+          minimum: 1
+          description: 1 until the first correction.
+        corrected_at:
+          type: [string, 'null']
+          format: date-time
+          description: Server time of the last correction; null when never corrected.
+        corrected_by:
+          type: [string, 'null']
+          format: uuid
+          description: User who last corrected the checklist; null when never corrected.
+        corrections:
+          type: array
+          description: Every correction, oldest first.
+          items:
+            $ref: '#/components/schemas/ReturnConditionCorrection'
+    ReturnConditionRecordEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnConditionRecord'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ReturnConditionConflictError:
-      description: 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id.
+      description: >-
+        409 on recordReturnCondition and correctReturnCondition. CONDITION_ALREADY_RECORDED and
+        CONDITION_REVISION_STALE carry the check_id.
       allOf:
         - $ref: '#/components/schemas/ErrorResponse'
         - type: object

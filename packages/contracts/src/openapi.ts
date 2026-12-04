@@ -2105,13 +2105,37 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Read a scanned return's condition checklist with its corrections (FEAT-RET-03 A2)
+     * @description Requires shipment:receive_return. The receipt must be a scanned return record of the session shop that the caller can see (tenant-wide search may read); foreign, unknown, unscanned or malformed ids return the same 404 RESOURCE_NOT_FOUND. A receipt without a checklist returns 404 CONDITION_NOT_RECORDED. Returns the current answers, the revision and every correction, oldest first. Responses are not cacheable.
+     */
+    get: operations['getReturnCondition'];
     put?: never;
     /**
      * Record the condition checklist of a scanned return (FEAT-RET-03)
      * @description Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's shipment; tenant-wide search does not grant it. The receipt must be a scanned return record of the session shop; foreign, unknown, unscanned or malformed ids return the same 404. A receipt has one checklist: a later one returns 409 CONDITION_ALREADY_RECORDED with the check_id. The same Idempotency-Key and answers return the same checklist (201); the key with other answers or another receipt returns 409 IDEMPOTENCY_CONFLICT. The expected quantity is the order's item count when the order shipped as one parcel, otherwise null (result UNVERIFIED). An empty parcel must count 0 and a count of 0 must be EMPTY. A malformed or duplicate-key JSON body or a number with a fraction or exponent is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
      */
     post: operations['recordReturnCondition'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/scans/{receipt_id}/condition/corrections': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Correct a return's condition checklist as a second person (FEAT-RET-03 A2)
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's shipment; tenant-wide search does not grant it (403 SCOPE_FORBIDDEN). The user who last wrote the checklist (its checker or last corrector) gets 403 SECOND_PERSON_REQUIRED. revision must be the checklist's current revision, otherwise 409 CONDITION_REVISION_STALE with check_id. The answers follow recordReturnCondition; answers equal to the current ones are 400 NO_CHANGE. The expected quantity stays the one stored at checking and the outcome is re-derived. Each correction keeps the replaced answers in the checklist's history. The same Idempotency-Key and body return 200 with the current checklist; the key with another body or receipt returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown, unscanned or malformed ids return 404 RESOURCE_NOT_FOUND, a receipt without a checklist 404 CONDITION_NOT_RECORDED. Body errors and 413/415/503 follow recordReturnCondition. Responses are not cacheable.
+     */
+    post: operations['correctReturnCondition'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6796,7 +6820,70 @@ export interface components {
       data: components['schemas']['ReturnConditionChecklist'];
       meta: components['schemas']['Meta'];
     };
-    /** @description 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id. */
+    ReturnConditionCorrectionInput: {
+      /** @enum {string} */
+      package: 'INTACT' | 'DAMAGED';
+      /** @enum {string} */
+      seal: 'INTACT' | 'BROKEN' | 'NONE';
+      /** @enum {string} */
+      item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+      received_quantity: number;
+      /** @enum {string} */
+      damage: 'NONE' | 'MINOR' | 'MAJOR';
+      /**
+       * @description Why the checklist is corrected; no free text.
+       * @enum {string}
+       */
+      reason: 'MISCOUNTED' | 'MISREAD' | 'FOUND_LATER';
+      /** @description The current revision of the checklist being corrected. */
+      revision: number;
+    };
+    ReturnConditionCorrection: {
+      /** @description The revision this correction produced. */
+      revision: number;
+      /** @enum {string} */
+      reason: 'MISCOUNTED' | 'MISREAD' | 'FOUND_LATER';
+      /** @description The answers and outcome this correction replaced. */
+      previous: {
+        /** @enum {string} */
+        package: 'INTACT' | 'DAMAGED';
+        /** @enum {string} */
+        seal: 'INTACT' | 'BROKEN' | 'NONE';
+        /** @enum {string} */
+        item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+        received_quantity: number;
+        /** @enum {string} */
+        damage: 'NONE' | 'MINOR' | 'MAJOR';
+        /** @enum {string} */
+        outcome: 'OK' | 'ISSUE';
+      };
+      /** Format: date-time */
+      corrected_at: string;
+      /** Format: uuid */
+      corrected_by: string;
+    };
+    ReturnConditionRecord: {
+      checklist: components['schemas']['ReturnConditionChecklist'];
+      /** @description 1 until the first correction. */
+      revision: number;
+      /**
+       * Format: date-time
+       * @description Server time of the last correction; null when never corrected.
+       */
+      corrected_at: string | null;
+      /**
+       * Format: uuid
+       * @description User who last corrected the checklist; null when never corrected.
+       */
+      corrected_by: string | null;
+      /** @description Every correction, oldest first. */
+      corrections: components['schemas']['ReturnConditionCorrection'][];
+    };
+    ReturnConditionRecordEnvelope: {
+      data: components['schemas']['ReturnConditionRecord'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 on recordReturnCondition and correctReturnCondition. CONDITION_ALREADY_RECORDED and CONDITION_REVISION_STALE carry the check_id. */
     ReturnConditionConflictError: components['schemas']['ErrorResponse'] & {
       error: {
         /** Format: uuid */
@@ -16259,6 +16346,33 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getReturnCondition: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The checklist with its revision and corrections */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionRecordEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   recordReturnCondition: {
     parameters: {
       query?: never;
@@ -16291,6 +16405,51 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       /** @description CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist; IDEMPOTENCY_CONFLICT for a reused key with other answers */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  correctReturnCondition: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReturnConditionCorrectionInput'];
+      };
+    };
+    responses: {
+      /** @description Checklist corrected, or the current checklist for a replayed key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionRecordEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CONDITION_REVISION_STALE (with check_id) when revision is not the current one; IDEMPOTENCY_CONFLICT for a reused key with another body */
       409: {
         headers: {
           [name: string]: unknown;

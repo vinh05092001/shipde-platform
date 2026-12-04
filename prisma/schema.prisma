@@ -168,6 +168,7 @@ model Merchant {
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
   return_condition_checks ReturnConditionCheck[]
+  return_condition_corrections ReturnConditionCorrection[]
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
   source_order_imports  SourceOrderImport[]
@@ -2081,13 +2082,45 @@ model ReturnConditionCheck {
   checked_by        String       @db.VarChar(255)
   idempotency_key   String       @db.VarChar(128)
   request_hash      String       @db.Char(64)
+  // FEAT-RET-03 A2: the current revision and its last corrector; 1 and null until corrected.
+  revision          Int          @default(1)
+  corrected_at      DateTime?    @db.Timestamptz
+  corrected_by      String?      @db.VarChar(255)
   created_at        DateTime     @default(now()) @db.Timestamptz
 
   merchant          Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   return_record     ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  corrections       ReturnConditionCorrection[]
 
   @@unique([merchant_id, idempotency_key])
   @@map("return_condition_checks")
+}
+
+// FEAT-RET-03 A2: one append-only row per correction with the answers it replaced.
+model ReturnConditionCorrection {
+  id                         String               @id @default(uuid()) @db.Uuid
+  merchant_id                String               @db.Uuid
+  check_id                   String               @db.Uuid
+  revision                   Int
+  reason                     String               @db.VarChar(16) // MISCOUNTED, MISREAD, FOUND_LATER
+  previous_package_state     String               @db.VarChar(16)
+  previous_seal_state        String               @db.VarChar(16)
+  previous_item_state        String               @db.VarChar(16)
+  previous_received_quantity Int
+  previous_damage_state      String               @db.VarChar(16)
+  previous_outcome           String               @db.VarChar(16)
+  corrected_at               DateTime             @db.Timestamptz
+  corrected_by               String               @db.VarChar(255)
+  idempotency_key            String               @db.VarChar(128)
+  request_hash               String               @db.Char(64)
+  created_at                 DateTime             @default(now()) @db.Timestamptz
+
+  merchant                   Merchant             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  check                      ReturnConditionCheck @relation(fields: [check_id], references: [id], onDelete: Cascade)
+
+  @@unique([check_id, revision])
+  @@unique([merchant_id, idempotency_key])
+  @@map("return_condition_corrections")
 }
 
 // FEAT-RET-06: one issue case per return and issue type; it opens one discrepancy and snapshots
