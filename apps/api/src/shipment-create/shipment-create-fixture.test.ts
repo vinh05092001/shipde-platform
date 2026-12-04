@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
+import type { Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { CarrierCodeEnum, RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -29,8 +30,14 @@ export const carrier = {
   },
 };
 
+/**
+ * Extra modules and provider overrides a later feature (FEAT-SHP-05) builds the same app with,
+ * loaded only after the database URL is bound, like the modules here.
+ */
+type Extra = () => Promise<{ imports: Type[]; overrides: [symbol, unknown][] }>;
+
 /** Binds the database, builds the app with the scripted carrier and returns fixture helpers. */
-export async function createHarness(t: TestContext) {
+export async function createHarness(t: TestContext, load?: Extra) {
   // The isolated gate injects DATABASE_URL. GitHub Actions copies .env.example without exporting it,
   // and that database belongs to the runner, so only there the .env.example URL is used.
   const url =
@@ -68,17 +75,20 @@ export async function createHarness(t: TestContext) {
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
   const { applyBodyParsers } = await import('../body-parsers');
 
+  const extra = load ? await load() : { imports: [], overrides: [] };
   const db = new PrismaService({ datasourceUrl: url });
-  const module = await Test.createTestingModule({
-    imports: [ShipmentDraftsModule, ShipmentCreateModule],
+  let builder = Test.createTestingModule({
+    imports: [ShipmentDraftsModule, ShipmentCreateModule, ...extra.imports],
   })
     .overrideProvider(APP_CONFIG)
     .useValue({})
     .overrideProvider(PrismaService)
     .useValue(db)
     .overrideProvider(CARRIER_CREATE_GATEWAY)
-    .useValue(carrier)
-    .compile();
+    .useValue(carrier);
+  for (const [token, value] of extra.overrides)
+    builder = builder.overrideProvider(token).useValue(value);
+  const module = await builder.compile();
   const app = module.createNestApplication<NestExpressApplication>();
   applyBodyParsers(app, 5 * 1024 * 1024);
   const correlation = new CorrelationMiddleware();
@@ -90,6 +100,7 @@ export async function createHarness(t: TestContext) {
   t.after(async () => {
     try {
       const merchant_id = { in: merchants };
+      await db.shipmentUpdateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentCreateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentBulkCreateBatch.deleteMany({ where: { merchant_id } });
       await db.shipmentDraft.deleteMany({ where: { merchant_id } });
@@ -216,9 +227,9 @@ export async function createHarness(t: TestContext) {
       edit: (id: string, body: object) =>
         http().patch(`${route}/${id}`).set('Authorization', auth).send(body),
       // A string body is sent as raw JSON text, so repeated keys and fractions reach the parser.
-      create: (id: string, body: object | string, k?: string) => {
+      create: (id: string, body: object | string, k?: string, verb = 'create') => {
         const req = http()
-          .post(`${route}/${id}/create`)
+          .post(`${route}/${id}/${verb}`)
           .set('Authorization', auth)
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
