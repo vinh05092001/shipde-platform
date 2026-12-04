@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 62, S04, Shipment, pickup and labels |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-LBL-01` A1 (branch `feat/feat-lbl-01-a1`, PASSed, not yet merged): reuses its label builder. Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`), the `FEAT-WH-01` warehouse printer defaults and the foundation `shipments`, `orders`, `warehouses` and `audit_logs` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A printed label carries the recipient's name, address and phone: a print for another shop or warehouse leaks personal data; a print of a cancelled shipment's label causes a wrong handover; a lost or wrong reprint record breaks the audit trail. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/labels/**`, the exported session check in `apps/api/src/tracking/tracking-actor.ts`, one parser registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203212000_feat_lbl_02_label_prints/`, `apps/api/test-manifest/1070-shipment-label-print.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/labels/**`, the exported session check in `apps/api/src/tracking/tracking-actor.ts`, one parser registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261203212000_feat_lbl_02_label_prints/`, `apps/api/test-manifest/1070-shipment-label-print.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/labels/**`, `apps/web/src/app/shipments/labels/page.tsx`, `apps/web/src/tests/shipment-label-print.test.ts`, `apps/web/e2e/shipment-label-print.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-lbl-02-a1` |
-| Implementation checkout | `.worktrees/lbl02`, stacked on `feat/feat-lbl-01-a1` at `4e821465`. |
-| Pull Request | Pending. Proposed title `[FEAT-LBL-02] Slice A1: print and reprint shipment labels, singly or in bulk, with an audit record`. |
+| Branch | `feat/feat-lbl-02-b` |
+| Implementation checkout | Slice A1: `.worktrees/lbl02` on `feat/feat-lbl-02-a1`. Slice B: `.worktrees/lbl02b` on `origin/main` at `f0aedbaa3`. |
+| Pull Request | Slice A1: PR 883 (merged). Slice B: pending, proposed title `[FEAT-LBL-02] Slice B: warehouse staff print and reprint labels, singly or in bulk, on SCR-LABEL-01 with each print recorded`. |
 
 ## Business outcome
 
@@ -49,11 +49,18 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 5. **D5 — All or nothing, request order.** Labels are built exactly as `getShipmentLabel` builds them, in request order; the first shipment that cannot be printed decides the request and nothing is recorded. A foreign, missing or out-of-scope id gives 404 `RESOURCE_NOT_FOUND`, field `shipment_ids[i]`, and one `LABEL_PRINT_DENIED` audit row naming only that id. DRAFT, CANCELLED or no sender gives 409 `LABEL_NOT_AVAILABLE`, field `shipment_ids[i].status` or `shipment_ids[i].warehouse_id`.
 6. **D6 — Audit.** One `LABEL_PRINTED` or `LABEL_REPRINTED` row per label, in the same transaction, holding print number, paper size, its source, dpi, batch size and the correlation id only when it is a UUID. No recipient data and no printer name (merchant free text). Responses are `Cache-Control: private, no-store` with no ETag; errors use the merged `/orders` catch-all filter.
 
+7. **D7 — Slice B, the print screen (2026-12-04, Claude).** Recorded under the Operator's standing authorization; the reviewer may challenge any point.
+    1. *Where.* The single-shipment label screen `/shipments/{id}/label` (FEAT-LBL-01 D9) keeps its preview; its "In nhãn" now records the print through `printShipmentLabels` before the browser print dialog opens. Bulk print is SCR-LABEL-01 at `/shipments/labels` (the Information Architecture route) with the selected shipments in the query, `?ids=<uuid>,<uuid>,...`. No shipment list screen exists on main yet, so selecting rows in a list is deferred; any screen can link to the bulk route.
+    2. *List check before any request.* The id list is trimmed, split on commas, de-duplicated case-insensitively in first-seen order (a shipment named twice is printed once, as D2 requires) and must hold 1 to 50 UUIDs. An empty, malformed or over-50 list shows the invalid-selection state and sends nothing.
+    3. *Paper.* A select offers "Mặc định của kho" (no `paper_size`, D3 decides) or A6, A5, A4, K80 (sent as `paper_size`). The recorded answer decides the printed page per label: A6 105×148 mm, A5 148×210 mm, A4 210×297 mm, K80 80×150 mm (one label per cut on an 80 mm roll), through named CSS pages so a batch with mixed warehouse defaults prints each label on its own size. dpi and printer name are shown as the printer to choose in the dialog; the browser cannot select a device.
+    4. *Record, then print.* The dialog opens only after a 200 whose body decodes: every item is closed per the contract, in request order, its `shipment_id` equal to the id sent at that position, its label decoded with the FEAT-LBL-01 decoder. The screen then shows each label's print number, a "In lại" badge when `reprint` is true, paper size and its source, dpi and printer. "Mở lại hộp thoại in" reopens the dialog for the same recorded batch without a new request; "In nhãn" again records new print numbers (reprints). An answer that does not decode prints nothing and is the unavailable state, since the print may already be recorded.
+    5. *Refusals, decided on the error envelope's code, never on server text.* 401 signs out only the session that asked (FEAT-LBL-01 D9.2 binding, reused); 403 is the forbidden state; 404 names the shipment at `shipment_ids[i]`; 409 is read by `error.code`: `LABEL_NOT_AVAILABLE` names the shipment at `shipment_ids[i]` with the FEAT-LBL-01 reason text (an unknown field code, such as a reason a later slice adds, gives the generic no-label text), `PRINT_IN_PROGRESS` offers a retry, and any other 409 code is shown as that code with no retry; 400 and 413 are the invalid-selection state; 5xx, network and off-contract answers are unavailable with a retry that warns a retry may record a reprint. Nothing is printed on any refusal, and every state shows the lookup code.
+
 ## Author boundary and scope
 
 In scope: the print operation, the print-number table and migration, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: PDF/ZPL bytes and sending to a device (the screen prints the structured label), a per-user printer preference (the warehouse default is the shop's preference), print history listing, switch invalidation (FEAT-LBL-03), the screen.
+Out of scope: PDF/ZPL bytes and sending to a device (the screen prints the structured label), a per-user printer preference (the warehouse default is the shop's preference), print history listing, switch invalidation (FEAT-LBL-03). Slice B adds the screen (D7); selecting shipments from a shipment list waits for a shipment list screen.
 
 ## Business rules and edge cases
 
@@ -83,22 +90,26 @@ New operation `printShipmentLabels` (200/400/401/403/404/409/413/500/503) and sc
 | AC-LBL-02-03 | A1. A bulk print naming an out-of-scope, foreign or cancelled shipment. | 404 with shipment_ids[i] and one LABEL_PRINT_DENIED row, or 409 LABEL_NOT_AVAILABLE with shipment_ids[i].status; nothing recorded. | unit + integration |
 | AC-LBL-02-04 | A1. Invalid bodies. | 400 VALIDATION_ERROR for empty/over-50/duplicate/malformed ids, unknown keys, bad paper size, malformed or duplicate-key JSON; 413 over 8 KiB. | unit + integration |
 | AC-LBL-02-05 | A1. No session, no permission, revoked session, concurrent numbering. | 401 UNAUTHENTICATED, 403 FORBIDDEN before any shipment read, 401 SESSION_INVALID with LOGIN; a taken number is retried, then 409 PRINT_IN_PROGRESS retryable. | unit + integration |
+| AC-LBL-02-06 | B. On the label screen, press "In nhãn" twice with a paper size chosen. | Each press sends one `printShipmentLabels` request for that shipment with the chosen size (none for the warehouse default); the dialog opens only after the recorded 200; print number 1 then 2 with the reprint badge, paper and printer shown; the page size follows the recorded paper. | web unit + stubbed interaction |
+| AC-LBL-02-07 | B. Bulk print from `/shipments/labels?ids=`. | Ids de-duplicated in order and sent in one request; every recorded label shown in request order with its number and sheet; an empty, malformed or over-50 list sends nothing; an answer whose items do not match the ids sent prints nothing. | web unit + stubbed interaction |
+| AC-LBL-02-08 | B. Refusals. | 404 and 409 `LABEL_NOT_AVAILABLE` name the shipment at its position (reason text, generic for an unknown reason); 409 `PRINT_IN_PROGRESS` retry; another 409 shows its code; 400/413 invalid; 401 sign in again; 403 forbidden; 5xx/network unavailable with retry; nothing printed; lookup code shown. | web unit + stubbed interaction |
 
 ## UI states
 
-No UI in A1. SCR-LABEL-01 print and bulk print (Slice B) consume this operation.
+No UI in A1. Slice B (D7): on `/shipments/{id}/label`, "In nhãn" records the print and shows recording (button disabled), recorded (print number, reprint badge, paper, printer) and the refusal states; on `/shipments/labels?ids=` loading (session hydration), invalid selection, ready (count and paper choice), recording, recorded (summary and every label sheet, dialog opened), not found and no label (naming the shipment), print in progress (retry), other conflict (its code), forbidden, session expired (sign in again, lookup code kept), session changed and unavailable (retry, reprint warning).
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Print and reprint (this branch) | The operation, print numbers, audit, AC-01…05. |
-| B — Screen | Single and bulk print from the shipment list and label screen. |
+| B — Screen (this branch) | Single print from the label screen and bulk print on `/shipments/labels?ids=` (D7, AC-06…08). About 550 production lines. Selecting shipments in a shipment list follows when that list screen exists. |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests; causal RED on unit rows.
 - [x] T03 — Implement the operation, table and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [ ] T05 — Slice B: the print screen (D7) with decoder, list and settle unit tests and stubbed interaction tests.
 
 ## Constitution check
 
