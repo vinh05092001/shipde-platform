@@ -1225,6 +1225,12 @@ export type ReturnScanInput = components['schemas']['ReturnScanInput'];
 export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];
 export type ReturnScanReceiptEnvelope = components['schemas']['ReturnScanReceiptEnvelope'];
 export type ReturnScanConflictError = components['schemas']['ReturnScanConflictError'];
+// FEAT-RET-03: return condition checklist.
+export type ReturnConditionInput = components['schemas']['ReturnConditionInput'];
+export type ReturnConditionChecklist = components['schemas']['ReturnConditionChecklist'];
+export type ReturnConditionChecklistEnvelope =
+  components['schemas']['ReturnConditionChecklistEnvelope'];
+export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1519,6 +1525,8 @@ export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
+export type FindingCase = components['schemas']['FindingCase'];
+export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
@@ -1530,6 +1538,10 @@ export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];

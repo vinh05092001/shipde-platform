@@ -1940,6 +1940,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/scans/{receipt_id}/condition': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record the condition checklist of a scanned return (FEAT-RET-03)
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's shipment; tenant-wide search does not grant it. The receipt must be a scanned return record of the session shop; foreign, unknown, unscanned or malformed ids return the same 404. A receipt has one checklist: a later one returns 409 CONDITION_ALREADY_RECORDED with the check_id. The same Idempotency-Key and answers return the same checklist (201); the key with other answers or another receipt returns 409 IDEMPOTENCY_CONFLICT. The expected quantity is the order's item count when the order shipped as one parcel, otherwise null (result UNVERIFIED). An empty parcel must count 0 and a count of 0 must be EMPTY. A malformed or duplicate-key JSON body or a number with a fraction or exponent is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     */
+    post: operations['recordReturnCondition'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/comparison': {
     parameters: {
       query?: never;
@@ -2414,6 +2434,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List every audit finding recorded for one waybill, each with its rule and evidence
+     * @description FEAT-AUD-07 A1, read-only. Requires reconciliation:run_review_audit (platform sessions are refused); the session, permission and branch/warehouse grants are re-read in one snapshot. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign, missing, out-of-scope and malformed ids return the same 404. A waybill has zero to many findings, oldest first (created_at, then id), at most 200 listed; finding_count is the total. Each finding names its rule and the evidence that explains it: the expected figure from the shipment and the observed figure from the cited carrier statement row of this shop and waybill (else the shipment record). Responses are Cache-Control private, no-store and carry no ETag. A request body is discarded unread.
+     */
+    get: operations['listShipmentFindings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/reports/dashboard': {
     parameters: {
       query?: never;
@@ -2568,6 +2608,30 @@ export interface paths {
     get: operations['getTrackingByWaybill'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/findings/{id}/case': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the case of a finding
+     * @description FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The finding must be visible under the order read rule (tenant-wide for the Owner or search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['getFindingCase'];
+    put?: never;
+    /**
+     * Open the one case of a finding, or return the case it already has
+     * @description FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open returns 200 with the existing case. The finding must be in the caller's branch and warehouse scope; search:tenant_wide does not widen this write. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable). An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['openFindingCase'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5770,6 +5834,86 @@ export interface components {
         receipt_id?: string;
       };
     };
+    ReturnConditionInput: {
+      /**
+       * @description Outer packaging.
+       * @enum {string}
+       */
+      package: 'INTACT' | 'DAMAGED';
+      /**
+       * @description Seal or tamper tape; NONE when the parcel carries no seal.
+       * @enum {string}
+       */
+      seal: 'INTACT' | 'BROKEN' | 'NONE';
+      /**
+       * @description Whether the goods inside are the goods shipped.
+       * @enum {string}
+       */
+      item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+      /** @description Units counted in the parcel; 0 exactly when item is EMPTY. */
+      received_quantity: number;
+      /**
+       * @description Damage to the goods themselves.
+       * @enum {string}
+       */
+      damage: 'NONE' | 'MINOR' | 'MAJOR';
+    };
+    ReturnConditionChecklist: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      receipt_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      waybill: string;
+      /** @enum {string} */
+      package: 'INTACT' | 'DAMAGED';
+      /** @enum {string} */
+      seal: 'INTACT' | 'BROKEN' | 'NONE';
+      /** @enum {string} */
+      item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+      /** @enum {string} */
+      damage: 'NONE' | 'MINOR' | 'MAJOR';
+      quantity: {
+        received: number;
+        /** @description Order item count when the order shipped as one parcel; null when unknown. */
+        expected: number | null;
+        /** @enum {string} */
+        result: 'MATCH' | 'SHORT' | 'OVER' | 'UNVERIFIED';
+      };
+      /** @enum {string} */
+      outcome: 'OK' | 'ISSUE';
+      issues: (
+        | 'PACKAGE_DAMAGED'
+        | 'SEAL_BROKEN'
+        | 'WRONG_ITEM'
+        | 'EMPTY_PARCEL'
+        | 'QUANTITY_SHORT'
+        | 'QUANTITY_OVER'
+        | 'GOODS_DAMAGED'
+      )[];
+      /**
+       * Format: date-time
+       * @description Server time the checklist was recorded.
+       */
+      checked_at: string;
+      /**
+       * Format: uuid
+       * @description User who recorded the checklist.
+       */
+      checked_by: string;
+    };
+    ReturnConditionChecklistEnvelope: {
+      data: components['schemas']['ReturnConditionChecklist'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id. */
+    ReturnConditionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        check_id?: string;
+      };
+    };
     /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
     ShipmentDraftExistsError: components['schemas']['ErrorResponse'] & {
       error: {
@@ -7408,6 +7552,80 @@ export interface components {
       };
     };
     /** @enum {string} */
+    AuditFindingRuleCode:
+      | 'D1_WEIGHT'
+      | 'D2_FREIGHT'
+      | 'D3_SURCHARGE'
+      | 'D4_DUPLICATE'
+      | 'D5_COD_MISMATCH'
+      | 'D6_OVERDUE_COD'
+      | 'D7_MISSING';
+    /** @enum {string} */
+    AuditFindingStatus:
+      | 'OPEN'
+      | 'CONFIRMED'
+      | 'DISPUTED'
+      | 'WAIVED'
+      | 'CARRIED_FORWARD'
+      | 'RESOLVED';
+    /**
+     * @description What expected and observed measure: grams for WEIGHT_G, integer VND for FEE_VND and COD_VND; STATEMENT_ROW findings (a waybill missing from statements) carry no figures.
+     * @enum {string}
+     */
+    AuditFindingMetric: 'WEIGHT_G' | 'FEE_VND' | 'COD_VND' | 'STATEMENT_ROW';
+    AuditFindingRule: {
+      code: components['schemas']['AuditFindingRuleCode'];
+      title: string;
+      description: string;
+    };
+    AuditFindingStatementRow: {
+      /** Format: uuid */
+      statement_id: string;
+      line_number: number;
+      fee_type: string;
+    };
+    AuditFindingEvidence: {
+      metric: components['schemas']['AuditFindingMetric'];
+      /** @description The shipment's own figure (declared weight, quoted fee or COD amount); null when the rule has none (D4_DUPLICATE, D7_MISSING). */
+      expected: number | null;
+      /** @description The carrier figure from the cited statement row, else the one stored on the shipment; null when neither exists. */
+      observed: number | null;
+      /** @enum {string|null} */
+      observed_source: 'STATEMENT_ROW' | 'SHIPMENT' | null;
+      /** @description The carrier statement row the finding cites, only when it belongs to this shop and is matched to (or carries the tracking code of) this waybill; otherwise null. */
+      statement_row: components['schemas']['AuditFindingStatementRow'] | null;
+    };
+    AuditFinding: {
+      /** Format: uuid */
+      finding_id: string;
+      rule: components['schemas']['AuditFindingRule'];
+      status: components['schemas']['AuditFindingStatus'];
+      /** @description Recorded difference in integer VND (may be negative). */
+      amount_vnd: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      resolved_at: string | null;
+      evidence: components['schemas']['AuditFindingEvidence'];
+    };
+    ShipmentFindings: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      finding_count: number;
+      /** @description True when finding_count exceeds the 200 findings listed. */
+      findings_truncated: boolean;
+      findings: components['schemas']['AuditFinding'][];
+    };
+    ShipmentFindingsResponse: {
+      data: components['schemas']['ShipmentFindings'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    /** @enum {string} */
     AuditDiscrepancyType:
       | 'D1_WEIGHT'
       | 'D2_FREIGHT'
@@ -8584,6 +8802,61 @@ export interface components {
       meta: {
         correlation_id: string;
         page_size: number;
+      };
+    };
+    FindingCase: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      finding_id: string;
+      /**
+       * @description Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
+       * @enum {string}
+       */
+      status:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+      /** @description Suspected amount in integer VND, taken from the finding when the case opened. */
+      suspected_vnd: number;
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+      finding: {
+        /** @enum {string} */
+        type:
+          | 'D1_WEIGHT'
+          | 'D2_FREIGHT'
+          | 'D3_SURCHARGE'
+          | 'D4_DUPLICATE'
+          | 'D5_COD_MISMATCH'
+          | 'D6_OVERDUE_COD'
+          | 'D7_MISSING'
+          | 'R1_RETURN_GOODS';
+        /** @enum {string} */
+        status: 'OPEN' | 'CONFIRMED' | 'DISPUTED' | 'WAIVED' | 'CARRIED_FORWARD' | 'RESOLVED';
+        tracking_code: string;
+        /** Format: uuid */
+        shipment_id: string;
+      };
+    };
+    FindingCaseResponse: {
+      data: components['schemas']['FindingCase'];
+      meta: {
+        correlation_id: string;
       };
     };
     BillableEventsRecordResult: {
@@ -13563,6 +13836,51 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  recordReturnCondition: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReturnConditionInput'];
+      };
+    };
+    responses: {
+      /** @description Checklist recorded, or the checklist this key already recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionChecklistEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist; IDEMPOTENCY_CONFLICT for a reused key with other answers */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   compareQuotes: {
     parameters: {
       query?: never;
@@ -14522,6 +14840,33 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listShipmentFindings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The waybill's findings (possibly none) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentFindingsResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getRoleDashboard: {
     parameters: {
       query?: never;
@@ -14750,6 +15095,72 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The finding's case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  openFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The finding already had this case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      /** @description Case opened */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
