@@ -15,9 +15,9 @@
 | Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
 | Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/807-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206120000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-05-a3` (Slice A1 merged from `feat/feat-imp-05-a1`, PR #868; Slice A2 open on `feat/feat-imp-05-a2`, PR #910) |
+| Branch | `feat/feat-imp-05-a3` |
 | Implementation checkout | `.worktrees/imp05a3` from main `f22d0f89` |
-| Pull Request | A1: #868 (merged). A2: #910 (open). A3: pending, proposed title `[FEAT-IMP-05] Slice A3: promote a staged bank statement into bank transactions, once per shop and transaction id` |
+| Pull Request | A1: #868 (merged, `feat/feat-imp-05-a1`). A2: #910 (open, `feat/feat-imp-05-a2`). A3: pending, proposed title `[FEAT-IMP-05] Slice A3: promote a staged bank statement into bank transactions, once per shop and transaction id` |
 
 ## Business outcome
 
