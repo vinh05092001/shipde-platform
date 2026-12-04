@@ -15,8 +15,8 @@
 | Risk | HIGH. The handover is the shop's evidence of what the carrier received; a wrong or duplicated record shifts liability for lost parcels and leaves untaken parcels stuck in a closed pickup. |
 | Allowed paths | `apps/api/src/pickup-requests/pickup-handover*`, `apps/api/src/pickup-requests/pickup-request-http.ts`, `apps/api/src/pickup-requests/pickup-requests.controller.ts`, `apps/api/src/pickup-requests/pickup-requests.module.ts`, `apps/api/test-manifest/1080-pickup-handover.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203220000_feat_pup_02_pickup_handovers/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. Slice B adds `apps/web/src/features/pickup-handover/**`, `apps/web/src/app/pickups/[id]/handover/page.tsx`, `apps/web/src/tests/pickup-handover*.test.ts` and `apps/web/e2e/pickup-handover*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-pup-02-b` (Slice B); A1 merged from `feat/feat-pup-02-a1` |
-| Pull Request | A1 #924 (merged). Slice B pending, proposed title `[FEAT-PUP-02] Slice B: a warehouse keeper ticks the parcels the courier took and sees expected against handed over`. |
+| Branch | `feat/feat-pup-02-b` |
+| Pull Request | A1 #924 (merged from `feat/feat-pup-02-a1`). Slice B pending, proposed title `[FEAT-PUP-02] Slice B: a warehouse keeper ticks the parcels the courier took and sees expected against handed over`. |
 
 ## Business outcome
 
