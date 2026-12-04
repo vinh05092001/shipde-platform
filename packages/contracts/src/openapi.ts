@@ -2998,6 +2998,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/cod-ledger/{shipment_id}/drill-down': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-REP-01 A1. Drill-down from one COD ledger line to its sources: the line exactly as listCodLedger shows it, the rule that produced its state with the rows it counted and left out, and every statement row of the session shop that matching linked to the shipment with its file evidence (statement, line number, file SHA-256). At most 200 source rows, oldest statement first; summary and rule counts always cover every linked row. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['getCodLedgerDrillDown'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/cod-ledger/dashboard': {
     parameters: {
       query?: never;
@@ -7238,6 +7255,70 @@ export interface components {
       meta: {
         correlation_id: string;
         replayed: boolean;
+      };
+    };
+    /** @enum {string} */
+    CodDrillDownMatchStatus: 'MATCHED_EXACT' | 'MATCHED_FUZZY' | 'UNMATCHED' | 'AMBIGUOUS';
+    CodDrillDownRule: {
+      /**
+       * @description The COD ledger state rule (FEAT-COD-01 D4 and D5) that produced summary.state.
+       * @constant
+       */
+      rule_id: 'FEAT-COD-01/D5';
+      /**
+       * @description Only rows with this match status are a carrier report.
+       * @constant
+       */
+      counted_match_status: 'MATCHED_EXACT';
+      /** @description Linked rows the rule counted, over every linked row. */
+      counted_row_count: number;
+      /** @description Linked rows the rule left out (fuzzy, ambiguous or unmatched), over every linked row. */
+      excluded_row_count: number;
+    };
+    CodDrillDownEvidence: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date */
+      period_start: string;
+      /** Format: date */
+      period_end: string;
+      /** @description SHA-256 of the imported statement file the row came from. */
+      file_sha256: string;
+      statement_status: string;
+      /** Format: date-time */
+      imported_at: string;
+    };
+    CodDrillDownSourceRow: {
+      /** Format: uuid */
+      statement_row_id: string;
+      /** Format: uuid */
+      statement_id: string;
+      /** @description Line of the row in the imported statement file. */
+      line_number: number;
+      tracking_code: string;
+      order_code: string | null;
+      fee_type: string;
+      /** @description COD the carrier reported on this row, integer VND. */
+      cod_collected_vnd: number;
+      /** Format: date */
+      cod_paid_at: string | null;
+      match_status: components['schemas']['CodDrillDownMatchStatus'];
+      /** @description True when the rule counted this row into the summary (match_status MATCHED_EXACT). */
+      counted: boolean;
+      evidence: components['schemas']['CodDrillDownEvidence'];
+    };
+    CodDrillDown: {
+      summary: components['schemas']['CodLedgerEntry'];
+      rule: components['schemas']['CodDrillDownRule'];
+      /** @description Statement rows of the session shop linked to the shipment by matching, oldest statement first, then line number. */
+      source_rows: components['schemas']['CodDrillDownSourceRow'][];
+      /** @description True when more than 200 rows are linked and only the first 200 are listed. */
+      source_rows_truncated: boolean;
+    };
+    CodDrillDownResponse: {
+      data: components['schemas']['CodDrillDown'];
+      meta: {
+        correlation_id: string;
       };
     };
     /**
@@ -15411,6 +15492,76 @@ export interface operations {
       };
       /** @description PAYLOAD_TOO_LARGE when the body exceeds 1024 bytes (checked after authorization) */
       413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR on an unexpected failure, without detail */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getCodLedgerDrillDown: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Shipment id of a COD ledger line. A malformed, unknown, foreign, out-of-scope or non-ledger shipment gives the same 404. */
+        shipment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The ledger line with its rule and source rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodDrillDownResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR on field query when any query parameter is sent; never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description NOT_FOUND when the shipment is not a COD ledger line visible to the session */
+      404: {
         headers: {
           [name: string]: unknown;
         };

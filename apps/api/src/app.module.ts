@@ -46,6 +46,7 @@ import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-a
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CodDrillDownModule } from './cod-drill-down/cod-drill-down.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
@@ -118,6 +119,7 @@ import { BillingModule } from './billing/billing.module';
     CarrierHealthModule,
     NotificationsModule,
     CodLedgerModule,
+    CodDrillDownModule,
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
