@@ -2790,6 +2790,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/audit-dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
+    get: operations['getAuditDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/custody': {
     parameters: {
       query?: never;
@@ -6652,6 +6669,62 @@ export interface components {
         page: number;
         page_size: number;
       };
+    };
+    /** @enum {string} */
+    AuditDiscrepancyType:
+      | 'D1_WEIGHT'
+      | 'D2_FREIGHT'
+      | 'D3_SURCHARGE'
+      | 'D4_DUPLICATE'
+      | 'D5_COD_MISMATCH'
+      | 'D6_OVERDUE_COD'
+      | 'D7_MISSING';
+    /** @enum {string} */
+    AuditMoneyLevel: 'suspected' | 'verified' | 'carrier_accepted' | 'bank_received';
+    AuditMoneyAmount: {
+      count: number;
+      /** @description Sum of the positive amounts at this level, integer VND. */
+      amount_vnd: number;
+    };
+    AuditDashboard: {
+      /** @description Statement data quality; null for a branch- or warehouse-scoped reader, because statement rows and import lines belong to a carrier account, not to a branch or warehouse. */
+      data_quality: null | {
+        /** @description Statement rows of the shop's carrier statements by match status. */
+        statement_rows: {
+          matched_exact: number;
+          matched_fuzzy: number;
+          unmatched: number;
+          ambiguous: number;
+        };
+        /** @description Stored carrier statement import lines (every revision) by line status. */
+        import_lines: {
+          valid: number;
+          warning: number;
+          error: number;
+        };
+      };
+      /** @description Every shipment status in a fixed order, zero counts included. */
+      shipment_statuses: {
+        status: components['schemas']['ShipmentStatus'];
+        count: number;
+      }[];
+      /** @description Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and CARRIED_FORWARD; closed covers WAIVED and RESOLVED. */
+      findings: {
+        type: components['schemas']['AuditDiscrepancyType'];
+        open_count: number;
+        closed_count: number;
+      }[];
+      /** @description The four money levels, separate and never summed. suspected: OPEN discrepancies; verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted: accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts. */
+      money_levels: {
+        suspected: components['schemas']['AuditMoneyAmount'];
+        verified: components['schemas']['AuditMoneyAmount'];
+        carrier_accepted: components['schemas']['AuditMoneyAmount'];
+        bank_received: components['schemas']['AuditMoneyAmount'];
+      };
+    };
+    AuditDashboardResponse: {
+      data: components['schemas']['AuditDashboard'];
+      meta: components['schemas']['Meta'];
     };
     ReturnCustodyEvent: {
       seq: number;
@@ -14164,6 +14237,64 @@ export interface operations {
         };
       };
       /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getAuditDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Audit dashboard of the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditDashboardResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR with field query for any query parameter; names and values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum exceeds the safe integer range. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE when a dependency fails */
       503: {
         headers: {
           [name: string]: unknown;
