@@ -36,6 +36,7 @@ import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
+import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
@@ -106,6 +107,7 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
