@@ -165,6 +165,7 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 - Round 1 (Codex, `b9be6b29`): CHANGES_REQUIRED, one P1: query rejection relied on the parsed query, which drops keys past node:querystring's 1000-piece limit. Fixed: the controller also checks the raw request target (`sendsQueryParameter`), RED/GREEN above. Round 2: pending.
+- A2 CI fix (run 47366614721, head `dfd764ab`): the batch drill-down Supertest seed failed on `carrier_statement_import_lines_complete_check` (a VALID staged row must carry every fee component, summing to the total) because the fixture left surcharge, COD fee, insurance and return null; `before` aborted, the ids stayed undefined and every request was the canonical 404. Fixed in the fixture only: those components are reported as 0 and AC-REP-01-06 now asserts all seven components as reported (D12). Production code unchanged; null components stay covered by the unit spec.
 
 ## Residual limitations
 

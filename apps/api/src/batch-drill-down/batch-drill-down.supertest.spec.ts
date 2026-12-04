@@ -113,7 +113,12 @@ async function promotedLine(ref: string, revision: number) {
       batch_ref: ref,
       reported_on: new Date('2026-11-05T00:00:00Z'),
       cod_vnd: 1_000_000n,
+      // complete_check: a VALID row carries every component and they add up to the total.
       fee_base_vnd: 80_000n,
+      fee_surcharge_vnd: 0n,
+      fee_cod_vnd: 0n,
+      fee_insurance_vnd: 0n,
+      fee_return_vnd: 0n,
       fee_vat_vnd: 20_000n,
       fee_total_vnd: 100_000n,
     },
@@ -215,11 +220,16 @@ test('AC-REP-01-06 a batch line drills down to the list row, rule, staged row an
   assert.deepEqual(data.summary, list.body.data[0]);
   assert.equal(data.summary.net_vnd, 900_000);
   assert.equal(data.rule.rule_id, 'FEAT-BAT-01/D16');
-  assert.deepEqual(
-    [data.rule.fee_components.base_vnd, data.rule.fee_components.vat_vnd],
-    [80_000, 20_000]
-  );
-  assert.equal(data.rule.fee_components.surcharge_vnd, null);
+  // D12: components exactly as reported on the staged row, not re-added.
+  assert.deepEqual(data.rule.fee_components, {
+    base_vnd: 80_000,
+    surcharge_vnd: 0,
+    cod_fee_vnd: 0,
+    insurance_vnd: 0,
+    return_vnd: 0,
+    vat_vnd: 20_000,
+    total_vnd: 100_000,
+  });
   assert.deepEqual(
     [data.source_line.row_number, data.source_line.batch_ref, data.source_line.reported_on],
     [7, 'GHN-D1', '2026-11-05']
