@@ -5869,6 +5869,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /audit-dashboard:
+    get:
+      tags: [Reconciliation]
+      operationId: getAuditDashboard
+      description: >-
+        FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality,
+        shipment statuses, discrepancy findings by type and the four money levels (suspected,
+        verified, carrier accepted, bank received), each reported separately and never summed.
+        Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and
+        shipments follow the order branch and warehouse scopes, findings and claims count only when
+        their shipment belongs to the session shop, and data_quality is null for a scoped reader.
+        Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is
+        ignored.
+      responses:
+        '200':
+          description: Audit dashboard of the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDashboardResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR with field query for any query parameter; names and values are never
+            echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: >-
+            INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum
+            exceeds the safe integer range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: SERVICE_UNAVAILABLE when a dependency fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /returns/{return_id}/custody:
     get:
       tags: [Shipping]
@@ -13852,6 +13909,115 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    AuditDiscrepancyType:
+      type: string
+      enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+    AuditMoneyLevel:
+      type: string
+      enum: [suspected, verified, carrier_accepted, bank_received]
+    AuditMoneyAmount:
+      type: object
+      additionalProperties: false
+      required: [count, amount_vnd]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        amount_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the positive amounts at this level, integer VND.
+    AuditDashboard:
+      type: object
+      additionalProperties: false
+      required: [data_quality, shipment_statuses, findings, money_levels]
+      properties:
+        data_quality:
+          description: >-
+            Statement data quality; null for a branch- or warehouse-scoped reader, because statement
+            rows and import lines belong to a carrier account, not to a branch or warehouse.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [statement_rows, import_lines]
+              properties:
+                statement_rows:
+                  type: object
+                  additionalProperties: false
+                  description: Statement rows of the shop's carrier statements by match status.
+                  required: [matched_exact, matched_fuzzy, unmatched, ambiguous]
+                  properties:
+                    matched_exact: { type: integer, minimum: 0 }
+                    matched_fuzzy: { type: integer, minimum: 0 }
+                    unmatched: { type: integer, minimum: 0 }
+                    ambiguous: { type: integer, minimum: 0 }
+                import_lines:
+                  type: object
+                  additionalProperties: false
+                  description: Stored carrier statement import lines (every revision) by line status.
+                  required: [valid, warning, error]
+                  properties:
+                    valid: { type: integer, minimum: 0 }
+                    warning: { type: integer, minimum: 0 }
+                    error: { type: integer, minimum: 0 }
+        shipment_statuses:
+          type: array
+          description: Every shipment status in a fixed order, zero counts included.
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, count]
+            properties:
+              status:
+                $ref: '#/components/schemas/ShipmentStatus'
+              count:
+                type: integer
+                minimum: 0
+        findings:
+          type: array
+          description: >-
+            Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and
+            CARRIED_FORWARD; closed covers WAIVED and RESOLVED.
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, open_count, closed_count]
+            properties:
+              type:
+                $ref: '#/components/schemas/AuditDiscrepancyType'
+              open_count:
+                type: integer
+                minimum: 0
+              closed_count:
+                type: integer
+                minimum: 0
+        money_levels:
+          type: object
+          additionalProperties: false
+          description: >-
+            The four money levels, separate and never summed. suspected: OPEN discrepancies;
+            verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted:
+            accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts.
+          required: [suspected, verified, carrier_accepted, bank_received]
+          properties:
+            suspected:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            verified:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            carrier_accepted:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            bank_received:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+    AuditDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditDashboard'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ReturnCustodyEvent:
       type: object
       additionalProperties: false
