@@ -344,6 +344,8 @@ model SupportRequest {
   context_id   String?                  @db.VarChar(255)
   created_at   DateTime                 @default(now()) @db.Timestamptz
   updated_at   DateTime                 @updatedAt @db.Timestamptz
+  // FEAT-SUP-01 A3: set when a ticket is resolved, cleared on reopen (14-day window).
+  resolved_at  DateTime?                @db.Timestamptz
   merchant     Merchant                 @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   creator      User                     @relation(fields: [creator_id], references: [id], onDelete: Restrict)
 
