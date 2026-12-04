@@ -1,0 +1,164 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
+import { contractErrors } from './openapi-response';
+import { ACCOUNT, accounts, command } from './shipment-create-fixtures';
+import { ID, ORIGIN, draft, versions, type Stub } from './shipment-draft-fixtures';
+
+// FEAT-SHP-02 Slice B (AC-SHP-02-10): the real DraftSection with the CreateSection action against
+// stubbed draft, account and create answers, each checked against its OpenAPI response schema
+// before it is served. The screen sends one key per draft, resends exactly that key and body after
+// an unknown outcome, and never offers a create for a draft that is not DRAFT.
+type Queued = Stub | 'timeout';
+let script = '';
+let gets: Stub[] = [];
+let creates: Queued[] = [];
+const sent = new WeakMap<Page, { key: string; body: unknown }[]>();
+const problems = new WeakMap<Page, string[]>();
+
+test.beforeAll(async () => {
+  const { build } = createRequire(resolve('package.json'))('esbuild');
+  const bundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { DraftSection } from './src/features/shipment-drafts/DraftSection';
+        import { CreateSection } from './src/features/shipment-create/CreateSection';
+        const expired = () => sessionStorage.setItem('expired', '1');
+        createRoot(document.getElementById('root')).render(
+          <DraftSection id="${ID}" token="tok-1" onExpired={expired}
+            action={(c) => <CreateSection token="tok-1" onExpired={expired} {...c} />} />);`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  script = bundle.outputFiles[0].text;
+});
+
+test.beforeEach(async ({ page }) => {
+  const seen: string[] = [];
+  problems.set(page, seen);
+  sent.set(page, []);
+  page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+      seen.push(`console: ${m.text()}`);
+  });
+  const serve = (route: Parameters<Parameters<Page['route']>[1]>[0], op: string, stub: Stub) => {
+    expect(contractErrors(op, stub.status, stub.json), op).toEqual([]);
+    return route.fulfill(stub);
+  };
+  await page.route(`${ORIGIN}/**`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<main id="root"></main>' })
+  );
+  // listCarrierAccounts uses OpenAPI 3.0 `nullable`, which the stub checker does not handle; the
+  // screen reads it through the FEAT-CAR-02 closed decoder (`listAccounts`) instead.
+  await page.route(`${ORIGIN}/api/v1/carrier-accounts`, (route) => route.fulfill(accounts()));
+  await page.route(`${ORIGIN}/api/v1/shipment-drafts/**`, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/versions')) return serve(route, 'listShipmentDraftVersions', versions(3));
+    if (request.method() === 'GET')
+      return serve(route, 'getShipmentDraft', gets.shift() ?? draft(3));
+    expect(path).toBe(`/api/v1/shipment-drafts/${ID}/create`);
+    const key = request.headers()['idempotency-key'];
+    sent.get(page)?.push({ key, body: request.postDataJSON() });
+    const next = creates.shift();
+    if (!next || next === 'timeout') return route.abort('timedout');
+    return serve(route, 'createShipmentFromDraft', next);
+  });
+});
+
+test.afterEach(async ({ page }) => {
+  expect(problems.get(page)).toEqual([]);
+});
+
+async function open(page: Page, queues: { get?: Stub[]; create?: Queued[] }) {
+  gets = queues.get ?? [];
+  creates = queues.create ?? [];
+  await page.goto(`${ORIGIN}/`);
+  await page.addScriptTag({ content: script });
+  await expect(page.getByTestId('draft-version')).toHaveText(/Phiên bản \d/);
+}
+const sendButton = (page: Page) => page.getByTestId('create-send');
+
+test('one press books the version on screen with an ACTION account and shows the waybill', async ({
+  page,
+}) => {
+  await open(page, {
+    get: [draft(3), draft(3, { status: 'CREATED' })],
+    create: [command('CREATED', 3)],
+  });
+  const select = page.getByLabel('Tài khoản hãng vận chuyển');
+  // The OBSERVE account is not offered (D16).
+  await expect(select.locator('option')).toHaveCount(2);
+  await expect(sendButton(page)).toBeDisabled();
+  await select.selectOption(ACCOUNT);
+  await sendButton(page).click();
+  await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
+  await expect(sendButton(page)).toHaveCount(0);
+  const calls = sent.get(page) ?? [];
+  expect(calls).toEqual([
+    { key: calls[0]?.key, body: { version: 3, carrier_account_id: ACCOUNT } },
+  ]);
+  expect(calls[0]?.key).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+});
+
+test('an unknown outcome survives a reload and is only ever resent with the same key and body', async ({
+  page,
+}) => {
+  await open(page, {
+    create: ['timeout', command('CREATE_OUTCOME_UNKNOWN', 3), command('CREATED', 3)],
+  });
+  await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await sendButton(page).click();
+  await expect(page.getByTestId('create-check')).toBeVisible();
+  await expect(sendButton(page)).toHaveCount(0);
+  await page.reload();
+  await page.addScriptTag({ content: script });
+  await expect(page.getByTestId('create-check')).toBeVisible();
+  await expect(sendButton(page)).toHaveCount(0);
+  await page.getByTestId('create-check-again').click();
+  await expect(page.getByTestId('create-check')).toContainText('Mã tham chiếu');
+  await page.getByTestId('create-check-again').click();
+  await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
+  const calls = sent.get(page) ?? [];
+  expect(calls).toHaveLength(3);
+  for (const call of calls) expect(call).toEqual(calls[0]);
+});
+
+test('a rejected create shows the failure and the next action, with no resend', async ({
+  page,
+}) => {
+  await open(page, { create: [command('CREATE_FAILED', 3)] });
+  await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await sendButton(page).click();
+  await expect(page.getByTestId('create-failed')).toContainText('tạo bản nháp mới');
+  await expect(page.getByTestId('create-check')).toHaveCount(0);
+  await expect(sendButton(page)).toHaveCount(0);
+});
+
+test('a draft sent elsewhere with an unknown outcome is blocked, never offered a create', async ({
+  page,
+}) => {
+  await open(page, { get: [draft(3, { status: 'CREATE_OUTCOME_UNKNOWN' })] });
+  await expect(page.getByTestId('create-blocked')).toBeVisible();
+  await expect(sendButton(page)).toHaveCount(0);
+  expect(sent.get(page)).toEqual([]);
+});
+
+test('an unsaved edit keeps the create disabled until it is saved', async ({ page }) => {
+  await open(page, {});
+  await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await page.getByLabel('Tiền thu hộ COD (VND)').fill('1');
+  await expect(sendButton(page)).toBeDisabled();
+});

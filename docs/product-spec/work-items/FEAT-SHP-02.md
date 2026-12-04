@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command books a real parcel with COD at a carrier; a blind retry after a timeout creates a duplicate shipment and a duplicate COD collection. |
-| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, A2: `prisma/migrations/20261205130000_feat_shp_02_a2_shipment_materialise/**`, `apps/api/test-manifest/712-shipment-create-a2.txt`, B: `apps/web/src/features/shipment-create/**`, `apps/web/src/features/shipment-drafts/DraftSection.tsx`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/tests/shipment-create-*.test.ts`, `apps/web/e2e/shipment-create*.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, A2: `prisma/migrations/20261205130000_feat_shp_02_a2_shipment_materialise/**`, `apps/api/test-manifest/712-shipment-create-a2.txt`, B: `apps/web/src/features/shipment-create/**`, `apps/web/src/features/shipment-drafts/DraftSection.tsx`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/features/shipment-drafts/frozen-store.ts` (session sweep takes a prefix), `apps/web/src/tests/shipment-create-*.test.ts`, `apps/web/e2e/shipment-create*.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-shp-02-b` (Slice B); A1 merged in #789, A2 merged in #906 |
 | Pull Request | A1 #789 (merged), A2 #906 (merged). B pending, proposed title `[FEAT-SHP-02] Slice B: an operator sends a saved draft to the carrier from the shipment screen and sees created, failed or unknown with its next action`. |
@@ -132,7 +132,8 @@ Status: IN_PROGRESS on `feat/feat-shp-02-b`. Covers AC-SHP-02-10. Uses the merge
 - [x] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review (A1 merged #789).
 - [x] T05 A2 plan D11–D14, unit tests per rule, implementation, migration and contracts.
 - [x] T06 A2 HTTP + PostgreSQL supertest in the CI gate, cross-family review (merged #906).
-- [ ] T07 B plan D15–D18, unit tests per rule, browser interaction spec, implementation, cross-family review.
+- [x] T07 B plan D15–D18, unit tests per rule, browser interaction spec, implementation.
+- [ ] T08 B cross-family review and CI interactions run.
 
 ## Constitution check
 
@@ -157,6 +158,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-02-03 | `apps/api/src/shipment-create/shipment-create-reconcile.supertest.spec.ts` | Written, not run by the author; isolated gate. Covers the stored 22-character status, a replay by a user without the account grant (400, no carrier call) and a warehouse-rebound account (manual, attempt unchanged). |
 
 | AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.unit.spec.ts`, `shipment-create-reconciler.unit.spec.ts` | RED (Claude, 2026-12-04): with materialisation disabled and the reconciler handing a verified not-found to a person, 7 pass / 3 fail. GREEN: 10 pass / 0 fail. |
+| AC-SHP-02-10 (B) | `apps/web/src/tests/shipment-create-api.test.ts`, `apps/web/src/tests/shipment-create-outcome.test.ts` | RED (Claude, 2026-12-04): with a resend allowed to let its key go and a frozen key ignored on a DRAFT read, 1 pass / 2 fail. GREEN: 7 pass / 0 fail. |
+| AC-SHP-02-10 (B) | `apps/web/e2e/shipment-create.interactions.spec.ts` | Written, not run by the author (no Playwright locally by rule); CI interactions job. Created with waybill, unknown kept across a reload and resent with the same key and body, failed with next action, blocked draft, unsaved edit. |
 | AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.supertest.spec.ts` (manifest `712-shipment-create-a2.txt`) | Written, not run by the author (no local database); CI gate. Shipment row with waybill, notice once per attempt, manual settle with audit and replay, NOT_CREATED, 404/403 guards, background FOUND. |
 
 Review rounds: round 1 (`9d611c74`) CHANGES_REQUIRED, fixed in `c0f5a483`. Round 2 (`c0f5a483`) CHANGES_REQUIRED: P0 a replay whose lease expired between the claim and dispatch reached reconciliation without the grant check (fixed: dispatch follows the claim's granted decision); P1 a fractional `version` returned field code `INVALID` (fixed: `NON_INTEGER_NUMBER`, unit + supertest). Round 3: pending.
