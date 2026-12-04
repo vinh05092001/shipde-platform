@@ -109,7 +109,7 @@ No UI in A1. SCR-BATCH-01 shows both statuses side by side in Slice B.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A1b: record D10 and AC-BAT-02-07.
-- [ ] T06 — A1b: unit rows per write route (RED by reverting the scope check), Supertest row, then the scope check.
+- [x] T06 — A1b: unit rows per write route (RED by reverting the scope check), Supertest row, then the scope check.
 
 ## Constitution check
 
@@ -129,7 +129,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-02-06 | `apps/api/src/settlement-batches/settlement-batches.unit.spec.ts:137` | RED with the fail-closed branch removed: `actual: 503, expected: 500`. GREEN: pass. |
 | AC-BAT-02-05 (round 1) | `apps/api/src/settlement-batches/settlement-batches.order.unit.spec.ts:57` | RED before the fix: the reader answered `{"received_amount_vnd":1e3}` itself, `actual: 400, expected: null` (no answer before the handler). GREEN: the reader defers, a shopless session gets 403 on create, carrier-transfer, bank-match and the period create, and a shop session gets 400. |
 | AC-BAT-02-04 (round 1) | `apps/api/src/settlement-batches/settlement-batches.order.unit.spec.ts:125` | RED before the fix: a wrong-period batch in a CLOSED period, `actual: { status: 409, code: 'PERIOD_CLOSED' }, expected: { status: 404, code: 'NOT_FOUND' }`. GREEN: 404 on both write routes in CLOSED and OPEN periods, nothing written. Each RED was re-checked by restoring only that fix's production file. |
-| AC-BAT-02-01…05 | `apps/api/src/settlement-batches/settlement-batches.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1430-settlement-batch-status.txt`. |
+| AC-BAT-02-07 (A1b) | `apps/api/src/settlement-batches/settlement-batches.grants.unit.spec.ts` | RED before the scope check (`bun test` from `apps/api`): 3 of 3 fail, `another carrier account OPEN`, `actual: 'ok', expected: '404 NOT_FOUND'` on create, carrier-transfer and bank-match. GREEN with the check: 3 pass, each route 404 with no write or audit row for an other-account, other-warehouse and grantless accountant, in OPEN and CLOSED periods; the granted and all-account controls still write. |
+| AC-BAT-02-01…05, 07 | `apps/api/src/settlement-batches/settlement-batches.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1430-settlement-batch-status.txt`. |
 
 ## Verification commands
 
