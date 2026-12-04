@@ -114,7 +114,7 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 - [x] `T04` [P] Write the HTTP + PostgreSQL suite (AC-01…05).
 - [ ] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] `T06` (A2) Record D9 and AC-RATE-03-06.
-- [ ] `T07` (A2) Catalog check on approve, unit row, supertest fixtures on catalog codes.
+- [x] `T07` (A2) Catalog check on approve, unit row, supertest fixtures on catalog codes.
 
 ## Author checklist
 
@@ -137,6 +137,7 @@ git diff --check
 ## WHERE (key files and lines)
 
 - `apps/api/src/rate-versions/rate-version-review.service.ts:117` — locked transition, maker-checker, conditional update and masked audit.
+- `apps/api/src/rate-versions/rate-version-catalog.ts:21` — D9 live-catalog lookup for the account's carrier (Slice A2); called on approve only from `rate-version-review.service.ts:149`.
 - `apps/api/src/rate-versions/rate-version-review-input.ts:32` — closed review bodies and reason bounds.
 - `apps/api/src/rate-versions/rate-version-body-parser.ts:18` — `%FF` rewrite for action paths; `:137` review targets read strictly; `:206` zero received bytes is no body.
 - `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs; `:15` NOT VALID upgrade note, `:23` and `:47` the trim()-aligned blank tests.
@@ -156,7 +157,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | D3 upgrade | `rate-version-review-migration.test.ts` TEST-RATE-03-MIG-04 (migrations up to RATE-02, a DRAFT with source `U&'\00A0'`, then RATE-03) | RED on round-2 head `7efb53eb`: applying RATE-03 failed with 23514 (`rate_contract_versions_values_check ... is violated by some row`). GREEN with `NOT VALID`: 4 of 4 pass; the row reads back unchanged; updating it to PENDING_REVIEW and a new blank insert are both still rejected by the CHECK. |
 | D3 grandfathered submit | `rate-version-review.unit.spec.ts` grandfathered-DRAFT test | RED: submit of a DRAFT with source U+00A0 was accepted and written. GREEN: 409 INVALID_STATE_TRANSITION, nothing written; 7 of 7 pass. |
 | D6 empty chunked body | `rate-version-body-parser.unit.spec.ts` | RED on `7efb53eb`: an empty chunked submit/approve got 400 (INVALID_JSON). GREEN: reaches the route with no body for JSON and non-JSON content types; a chunked `{}` still parses, a chunked non-JSON or broken body is still 400; an empty chunked create reaches the validator. 3 of 3 pass. |
-| AC-RATE-03-01…05 | `rate-version-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
+| AC-RATE-03-06 (A2) | `rate-version-catalog.unit.spec.ts` | RED with the approve step's catalog flag off (a generic, other-carrier, lower-case and inactive code were all approved). GREEN: 1 of 1 pass; review unit rows still 7 of 7, FEAT-RATE-02 still 7 of 7. |
+| AC-RATE-03-01…06 | `rate-version-review.supertest.spec.ts` (A2: fixtures use catalog codes `GHN_STANDARD`/`GHN_FAST`, GHN catalog rows seeded idempotently) | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
 
 ## Codex review record
 
