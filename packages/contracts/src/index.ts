@@ -1399,6 +1399,13 @@ export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
 export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRunResponse'];
+export type BankReferenceMatchLink = components['schemas']['BankReferenceMatchLink'];
+export type BankReferenceMatchList = components['schemas']['BankReferenceMatchList'];
+export type BankReferenceMatchListResponse =
+  components['schemas']['BankReferenceMatchListResponse'];
+export type BankReferenceUnlinkRequest = components['schemas']['BankReferenceUnlinkRequest'];
+export type BankReferenceUnlink = components['schemas']['BankReferenceUnlink'];
+export type BankReferenceUnlinkResponse = components['schemas']['BankReferenceUnlinkResponse'];
 
 // FEAT-BNK-03: confirmed bank line to carrier batch allocations.
 export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
@@ -1445,6 +1452,7 @@ export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse
 export type ClaimSubmission = components['schemas']['ClaimSubmission'];
 export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
 export type ClaimTracking = components['schemas']['ClaimTracking'];
+export type ClaimTrackingEvent = components['schemas']['ClaimTrackingEvent'];
 export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
 export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
@@ -1498,6 +1506,9 @@ export type CarrierStatementLineUnlinkInput =
 export type CarrierStatementLineMatch = components['schemas']['CarrierStatementLineMatch'];
 export type CarrierStatementLineMatchResponse =
   components['schemas']['CarrierStatementLineMatchResponse'];
+export type ManualMatchQueueItem = components['schemas']['ManualMatchQueueItem'];
+export type ManualMatchQueuePage = components['schemas']['ManualMatchQueuePage'];
+export type ManualMatchQueueResponse = components['schemas']['ManualMatchQueueResponse'];
 export type CodFinding = components['schemas']['CodFinding'];
 export type CodCheck = components['schemas']['CodCheck'];
 export type CodCheckResponse = components['schemas']['CodCheckResponse'];

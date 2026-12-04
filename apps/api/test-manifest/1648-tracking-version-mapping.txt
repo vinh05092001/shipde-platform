@@ -1,0 +1,2 @@
+# FEAT-TRK-02 Slice A3 polled scans mapped through FEAT-TRK-03 versions; unmapped raw statuses queued
+bun test ./src/tracking-poll/version-mapping.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll-guards.unit.spec.ts && bun test ./src/tracking-poll/ghn-tracking-answer.unit.spec.ts && bun test ./src/tracking-poll/ghn-tracking-source.unit.spec.ts
