@@ -7237,6 +7237,41 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /claims/{id}/tracking-events:
+    get:
+      tags: [Claims]
+      operationId: getClaimTracking
+      description: >-
+        FEAT-CLM-04 A2. A claim's tracking timeline: its current status, carrier reference, the
+        requested, carrier-accepted and received amounts (kept separate), its recorded steps oldest
+        first (at most 200, events_truncated when more exist), whole days since the submission and
+        since the last carrier response, and the accepted-but-unpaid state with its aging tier from
+        the governed age-escalation configuration (null when the claim is not accepted-but-unpaid).
+        Requires claim:verify_submit and the same scope as recordClaimTrackingEvent; malformed,
+        unknown, foreign and out-of-scope ids return the same 404. Takes no query parameter and no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The claim's tracking timeline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Claims]
       operationId: recordClaimTrackingEvent
@@ -14635,6 +14670,69 @@ components:
           properties:
             correlation_id: { type: string }
             replayed: { type: boolean }
+    ClaimAcceptedUnpaid:
+      type: object
+      additionalProperties: false
+      required: [accepted_at, days, aging_tier]
+      properties:
+        accepted_at: { type: [string, 'null'], format: date-time }
+        days: { type: [integer, 'null'], minimum: 0 }
+        aging_tier: { type: [integer, 'null'], minimum: 1 }
+    ClaimTracking:
+      type: object
+      additionalProperties: false
+      required:
+        - claim_id
+        - claim_status
+        - carrier_reference
+        - requested_amount
+        - accepted_amount
+        - recovered_amount
+        - as_of
+        - submitted_at
+        - days_since_submission
+        - last_response_at
+        - days_since_last_response
+        - accepted_unpaid
+        - events
+        - events_truncated
+      properties:
+        claim_id: { type: string, format: uuid }
+        claim_status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+        carrier_reference: { type: [string, 'null'] }
+        requested_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        accepted_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        recovered_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        as_of: { type: string, format: date-time }
+        submitted_at: { type: [string, 'null'], format: date-time }
+        days_since_submission: { type: [integer, 'null'], minimum: 0 }
+        last_response_at: { type: [string, 'null'], format: date-time }
+        days_since_last_response: { type: [integer, 'null'], minimum: 0 }
+        accepted_unpaid:
+          oneOf:
+            - $ref: '#/components/schemas/ClaimAcceptedUnpaid'
+            - type: 'null'
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ClaimTrackingEvent'
+        events_truncated: { type: boolean }
+    ClaimTrackingResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimTracking'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ClaimPolicyCarrier:
       type: string
       enum: [GHN, GHTK, VIETTEL_POST, JT]
