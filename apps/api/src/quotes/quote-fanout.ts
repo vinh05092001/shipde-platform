@@ -9,6 +9,7 @@ import {
 } from './carrier-quote-client';
 import { MAX_SLA_DAYS } from '../quote-normalization/quote-normalizer';
 import { readCount, readRecord } from '../quote-normalization/quote-wire';
+import type { QuoteAddress, QuoteAddressIds, QuoteAddressRefusal } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
 
 /** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
@@ -164,7 +165,8 @@ async function quoteOne(
   client: CarrierQuoteClient,
   account: QuoteAccount,
   request: LiveQuoteRequest,
-  timeoutMs: number
+  timeoutMs: number,
+  address: QuoteAddressIds
 ): Promise<AccountQuoteResult> {
   const started = Date.now();
   const controller = new AbortController();
@@ -179,7 +181,7 @@ async function quoteOne(
   const answered =
     timeoutMs > 0
       ? Promise.resolve()
-          .then(() => client.quote(account, request, controller.signal))
+          .then(() => client.quote(account, request, controller.signal, address))
           .then(
             (outcome) => classify(outcome, request.service_codes),
             (err: unknown): Settled => ({
@@ -212,18 +214,46 @@ async function quoteOne(
   }
 }
 
+/** An account whose carrier has no identifiers for the address: answered here, never asked. */
+function notAsked(account: QuoteAccount, refusal: QuoteAddressRefusal): AccountQuoteResult {
+  return {
+    carrier_account_id: account.id,
+    carrier_code: account.carrier_code,
+    availability: refusal.availability,
+    reason_code: refusal.reason_code,
+    latency_ms: 0,
+    options: [],
+  };
+}
+
+/** Fails closed: a carrier the address map does not cover is a missing mapping, not a call. */
+const UNRESOLVED: QuoteAddressRefusal = {
+  availability: 'UNKNOWN_ERROR',
+  reason_code: 'ADDRESS_MAPPING_UNAVAILABLE',
+};
+
 /**
  * Fans one request out to every account at once. Each account gets min(account timeout, time left
  * in the budget measured from `startedAt`), so no account can hold the response past the budget.
+ * Only accounts whose carrier resolved both ends in `addresses` are asked (FEAT-ADR-02 D10); the
+ * others answer their refusal in place, so results keep the accounts' order.
  */
 export function fanOutQuotes(
   client: CarrierQuoteClient,
   accounts: QuoteAccount[],
   request: LiveQuoteRequest,
   limits: FanoutLimits,
-  startedAt: number
+  startedAt: number,
+  addresses: ReadonlyMap<string, QuoteAddress>
 ): Promise<AccountQuoteResult[]> {
   const left = Math.max(0, startedAt + limits.budgetMs - Date.now());
   const timeoutMs = Math.min(limits.accountTimeoutMs, left);
-  return Promise.all(accounts.map((a) => quoteOne(client, a, request, timeoutMs)));
+  return Promise.all(
+    accounts.map((a) => {
+      const address = addresses.get(a.carrier_code);
+      if (!address) return notAsked(a, UNRESOLVED);
+      if ('refusal' in address) return notAsked(a, address.refusal);
+      return quoteOne(client, a, request, timeoutMs, address.ids);
+    })
+  );
 }
