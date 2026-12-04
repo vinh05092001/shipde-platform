@@ -72,7 +72,7 @@ Claude authors API, persistence, contract and tests within the allowed paths. Co
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 600 production lines of web code); B2 adds the download action over the A2 route; B3 adds revision and supersede history once A3 is on main. None of A1, A2, A3 or B1 declares the feature complete.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 780 production lines of web code, one cohesive screen); B2 adds the download action over the A2 route; B3 adds revision and supersede history once A3 is on main. None of A1, A2, A3 or B1 declares the feature complete.
 
 ## In scope
 
