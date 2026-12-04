@@ -159,7 +159,12 @@ export function OrderIngestionPanel({
           </p>
         )}
         {!busy && answer?.result && (
-          <IngestionResult result={answer.result} correlationId={answer.correlationId} />
+          <IngestionResult
+            result={answer.result}
+            correlationId={answer.correlationId}
+            token={token}
+            onExpired={signOut}
+          />
         )}
         {!busy && answer?.error && <Problem error={answer.error} onLogin={signOut} />}
         {!busy && resendable && lastSent && (
