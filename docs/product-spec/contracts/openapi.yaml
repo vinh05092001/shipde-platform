@@ -6429,7 +6429,10 @@ paths:
         submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range
         coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the
         session shop or the caller's carrier account grants, or a malformed id, is 404; a version in
-        another status is 409 INVALID_STATE_TRANSITION.
+        another status is 409 INVALID_STATE_TRANSITION. FEAT-RATE-05 A2: every stored test example
+        is re-run on the version first; if any fails the answer is 409 RATE_EXAMPLES_FAILED with
+        one fields entry per failing example (field examples, code EXPECTATION_MISMATCH, message
+        the example id) and nothing is written. A version without examples is approved as before.
       parameters:
         - $ref: '#/components/parameters/Id'
       requestBody:
@@ -6552,6 +6555,83 @@ paths:
                 $ref: '#/components/schemas/RateSimulationResponse'
         '400':
           $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rates/versions/{id}/examples:
+    post:
+      tags: [Rates]
+      operationId: createRateTestExample
+      description: >-
+        FEAT-RATE-05 A2. Stores one named test example (a parcel and its expected total, or null
+        when the parcel must not be priced) on a DRAFT rate version and returns it with its result
+        on the current terms. Requires reconciliation:author_rate_policy. The version is found
+        before the body is read: a foreign, out-of-grant, unknown or malformed id is 404. A
+        version that is not DRAFT is 409 INVALID_STATE_TRANSITION, a name already used on the
+        version 409 DUPLICATE_EXAMPLE_NAME, a 51st example 409 EXAMPLE_LIMIT_REACHED. The name
+        never enters the audit log.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateTestExampleInput'
+      responses:
+        '201':
+          description: Test example stored
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateTestExampleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Rates]
+      operationId: listRateTestExamples
+      description: >-
+        FEAT-RATE-05 A2. Every test example of one rate version, oldest first, each re-run now on
+        the version's terms with passed true when the result is CALCULATED with exactly the
+        expected total, or DATA_INCOMPLETE when no total was expected. Requires
+        reconciliation:view_contract_rates; same access and same 404 as the version read. Nothing
+        is written.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Test examples with their current results
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateTestExampleListResponse'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
@@ -13298,6 +13378,99 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/RateSimulation'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RateTestExampleBox:
+      type: object
+      additionalProperties: false
+      required: [length, width, height]
+      properties:
+        length: { type: integer, minimum: 1, maximum: 1000 }
+        width: { type: integer, minimum: 1, maximum: 1000 }
+        height: { type: integer, minimum: 1, maximum: 1000 }
+    RateTestExampleInput:
+      type: object
+      additionalProperties: false
+      required: [name, zone, actual_weight_g, expected_total_vnd]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: NFC, 1-120 code points, not blank, no control characters.
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        actual_weight_g: { type: integer, minimum: 0, maximum: 1000000 }
+        dimensions_cm:
+          oneOf:
+            - $ref: '#/components/schemas/RateTestExampleBox'
+            - type: 'null'
+        expected_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: The expected total in whole VND; null when the parcel must not be priced.
+    RateTestExample:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, version_id, name, zone, actual_weight_g, dimensions_cm, expected_total_vnd, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        version_id: { type: string, format: uuid }
+        name: { type: string }
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        actual_weight_g: { type: integer, minimum: 0, maximum: 1000000 }
+        dimensions_cm:
+          oneOf:
+            - $ref: '#/components/schemas/RateTestExampleBox'
+            - type: 'null'
+        expected_total_vnd: { type: [integer, 'null'], minimum: 0 }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    RateTestExampleResult:
+      type: object
+      additionalProperties: false
+      required: [example, calculation, passed]
+      properties:
+        example:
+          $ref: '#/components/schemas/RateTestExample'
+        calculation:
+          $ref: '#/components/schemas/RateCalculation'
+        passed: { type: boolean }
+    RateTestExampleResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateTestExampleResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RateTestExampleList:
+      type: object
+      additionalProperties: false
+      required: [items, summary]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/RateTestExampleResult'
+        summary:
+          type: object
+          additionalProperties: false
+          required: [total, passed, failed]
+          properties:
+            total: { type: integer, minimum: 0 }
+            passed: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+    RateTestExampleListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateTestExampleList'
         meta:
           $ref: '#/components/schemas/Meta'
     RawSourceType:

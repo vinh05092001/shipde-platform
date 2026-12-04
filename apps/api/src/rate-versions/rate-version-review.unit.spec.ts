@@ -29,6 +29,9 @@ function harness(opts: {
   scopes?: string[];
   account?: string;
   source?: string;
+  /** FEAT-RATE-05 A2: stored rules and test examples of the version. */
+  rules?: Record<string, unknown>[];
+  examples?: Record<string, unknown>[];
 }): Harness {
   const updates: Record<string, unknown>[] = [];
   const audits: Record<string, any>[] = [];
@@ -79,7 +82,13 @@ function harness(opts: {
         updates.push(data);
         return Promise.resolve({ count: 1 });
       },
-      findFirstOrThrow: () => Promise.resolve({ ...row, ...updates.at(-1), rules: [] }),
+      findFirstOrThrow: () =>
+        Promise.resolve({
+          ...row,
+          ...updates.at(-1),
+          rules: opts.rules ?? [],
+          test_examples: opts.examples ?? [],
+        }),
     },
     auditLog: {
       create: ({ data }: { data: Record<string, any> }) => {
@@ -274,4 +283,69 @@ test('AC-RATE-03-03 a grandfathered DRAFT with a blank source reference cannot b
     'INVALID_STATE_TRANSITION'
   );
   assert.equal(h.updates.length, 0, 'nothing is written, so the database CHECK is never hit');
+});
+
+/** GOLD-1 INTRA_PROVINCE as stored rows: 500/1000/2000 g brackets, 2,500 per extra 500 g. */
+const goldRules = [500, 1000, 2000].map((to, i) => ({
+  zone: 'INTRA_PROVINCE',
+  weight_to_g: to,
+  fee_vnd: BigInt([15000, 18000, 22000][i]),
+  step_g: i === 2 ? 500 : null,
+  step_fee_vnd: i === 2 ? 2500n : null,
+}));
+const storedExample = (expected: bigint | null, zone = 'INTRA_PROVINCE') => ({
+  id: randomUUID(),
+  version_id: randomUUID(),
+  name: 'GX-03 SECRET-NAME',
+  zone,
+  actual_weight_g: 3200,
+  length_cm: null,
+  width_cm: null,
+  height_cm: null,
+  expected_total_vnd: expected,
+  created_by: author,
+  created_at: new Date('2026-12-04T00:00:00Z'),
+});
+
+test('AC-RATE-05-10 approval re-runs every stored example; one failure blocks it and writes nothing', async () => {
+  const pass = [storedExample(31860n), storedExample(null, 'SPECIAL')];
+  const ok = harness({
+    status: 'PENDING_REVIEW',
+    perms: [APPROVE_PERMISSION],
+    rules: goldRules,
+    examples: pass,
+  });
+  const view = await ok.service.approve(actor(reviewer), randomUUID(), randomUUID());
+  assert.equal(view.status, 'APPROVED');
+  assert.equal(ok.audits[0].new_value.examples_checked, 2);
+  assert.doesNotMatch(JSON.stringify(ok.audits), /SECRET-NAME/);
+
+  const wrong = storedExample(31861n);
+  const bad = harness({
+    status: 'PENDING_REVIEW',
+    perms: [APPROVE_PERMISSION],
+    rules: goldRules,
+    examples: [pass[0], wrong],
+  });
+  await assert.rejects(bad.service.approve(actor(reviewer), randomUUID(), 'c'), (err: unknown) => {
+    assert.ok(err instanceof CanonicalApiException);
+    assert.equal(err.getStatus(), 409);
+    assert.equal(err.code, 'RATE_EXAMPLES_FAILED');
+    assert.deepEqual(err.fields, [
+      { field: 'examples', code: 'EXPECTATION_MISMATCH', message: wrong.id },
+    ]);
+    assert.doesNotMatch(JSON.stringify(err.getResponse()), /SECRET-NAME|31861/);
+    return true;
+  });
+  assert.equal(bad.updates.length + bad.audits.length, 0, 'nothing is written');
+
+  // Reject is not gated: a failing example is a reason to reject, not a blocker.
+  const rejecting = harness({
+    status: 'PENDING_REVIEW',
+    perms: [APPROVE_PERMISSION],
+    rules: goldRules,
+    examples: [wrong],
+  });
+  const rejected = await rejecting.service.reject(actor(reviewer), randomUUID(), 'Sai', 'c');
+  assert.equal(rejected.status, 'REJECTED');
 });

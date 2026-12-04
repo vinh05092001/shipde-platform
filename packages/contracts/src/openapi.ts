@@ -2904,7 +2904,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. */
+    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. FEAT-RATE-05 A2: every stored test example is re-run on the version first; if any fails the answer is 409 RATE_EXAMPLES_FAILED with one fields entry per failing example (field examples, code EXPECTATION_MISMATCH, message the example id) and nothing is written. A version without examples is approved as before. */
     post: operations['approveRateVersion'];
     delete?: never;
     options?: never;
@@ -2940,6 +2940,24 @@ export interface paths {
     get: operations['simulateRateVersion'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rates/versions/{id}/examples': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-05 A2. Every test example of one rate version, oldest first, each re-run now on the version's terms with passed true when the result is CALCULATED with exactly the expected total, or DATA_INCOMPLETE when no total was expected. Requires reconciliation:view_contract_rates; same access and same 404 as the version read. Nothing is written. */
+    get: operations['listRateTestExamples'];
+    put?: never;
+    /** @description FEAT-RATE-05 A2. Stores one named test example (a parcel and its expected total, or null when the parcel must not be priced) on a DRAFT rate version and returns it with its result on the current terms. Requires reconciliation:author_rate_policy. The version is found before the body is read: a foreign, out-of-grant, unknown or malformed id is 404. A version that is not DRAFT is 409 INVALID_STATE_TRANSITION, a name already used on the version 409 DUPLICATE_EXAMPLE_NAME, a 51st example 409 EXAMPLE_LIMIT_REACHED. The name never enters the audit log. */
+    post: operations['createRateTestExample'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6339,6 +6357,56 @@ export interface components {
     };
     RateSimulationResponse: {
       data: components['schemas']['RateSimulation'];
+      meta: components['schemas']['Meta'];
+    };
+    RateTestExampleBox: {
+      length: number;
+      width: number;
+      height: number;
+    };
+    RateTestExampleInput: {
+      /** @description NFC, 1-120 code points, not blank, no control characters. */
+      name: string;
+      zone: components['schemas']['RateZone'];
+      actual_weight_g: number;
+      dimensions_cm?: components['schemas']['RateTestExampleBox'] | null;
+      /** @description The expected total in whole VND; null when the parcel must not be priced. */
+      expected_total_vnd: number | null;
+    };
+    RateTestExample: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      version_id: string;
+      name: string;
+      zone: components['schemas']['RateZone'];
+      actual_weight_g: number;
+      dimensions_cm: components['schemas']['RateTestExampleBox'] | null;
+      expected_total_vnd: number | null;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RateTestExampleResult: {
+      example: components['schemas']['RateTestExample'];
+      calculation: components['schemas']['RateCalculation'];
+      passed: boolean;
+    };
+    RateTestExampleResponse: {
+      data: components['schemas']['RateTestExampleResult'];
+      meta: components['schemas']['Meta'];
+    };
+    RateTestExampleList: {
+      items: components['schemas']['RateTestExampleResult'][];
+      summary: {
+        total: number;
+        passed: number;
+        failed: number;
+      };
+    };
+    RateTestExampleListResponse: {
+      data: components['schemas']['RateTestExampleList'];
       meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
@@ -13785,6 +13853,70 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listRateTestExamples: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Test examples with their current results */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateTestExampleListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createRateTestExample: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RateTestExampleInput'];
+      };
+    };
+    responses: {
+      /** @description Test example stored */
+      201: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateTestExampleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
