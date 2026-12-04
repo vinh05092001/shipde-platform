@@ -991,6 +991,9 @@ export interface CreateExportJobResponse {
 }
 
 export type ExportJobResponse = CreateExportJobResponse;
+/** GET /exports history item and page (FEAT-COM-05 A4a), generated from OpenAPI. */
+export type ExportJobSummary = components['schemas']['ExportJobSummary'];
+export type ExportJobListResponse = components['schemas']['ExportJobListResponse'];
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];

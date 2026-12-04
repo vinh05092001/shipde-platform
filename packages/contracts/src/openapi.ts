@@ -6,7 +6,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List the merchant's retained exports for the resources the caller can export
+     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
+     */
+    get: operations['listExports'];
     put?: never;
     /**
      * Generate a CSV of users or scoped warehouses in the authenticated merchant
@@ -4278,6 +4282,46 @@ export interface components {
         created_at: string;
         /** Format: date-time */
         completed_at?: string;
+      };
+    };
+    ExportJobSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      user_id: string;
+      /** @enum {string} */
+      resource: 'users' | 'warehouses';
+      /** @enum {string} */
+      format: 'csv';
+      /** @enum {string} */
+      status: 'pending' | 'processing' | 'completed' | 'failed';
+      filters?: components['schemas']['UserExportFilters'];
+      total_rows: number;
+      processed_rows: number;
+      succeeded_rows: number;
+      failed_rows: number;
+      file_name?: string;
+      file_size_bytes?: number;
+      checksum_sha256?: string;
+      error_code?: string;
+      rule_version?: string;
+      download_url?: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      completed_at?: string;
+      /** Format: date-time */
+      expires_at?: string;
+    };
+    ExportJobListResponse: {
+      data: {
+        items: components['schemas']['ExportJobSummary'][];
+        next_cursor: string | null;
+      };
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        timestamp: string;
       };
     };
     /** @enum {string} */
@@ -10704,6 +10748,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  listExports: {
+    parameters: {
+      query?: {
+        resource?: 'users' | 'warehouses';
+        status?: 'pending' | 'processing' | 'completed' | 'failed';
+        limit?: number;
+        /** @description next_cursor of the previous page, valid only with the same resource and status. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of export summaries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExportJobListResponse'];
+        };
+      };
+      400: components['responses']['UserExportError'];
+      401: components['responses']['UserExportError'];
+      403: components['responses']['UserExportError'];
+      /** @description SERVICE_UNAVAILABLE (retryable) when a database read fails */
+      503: components['responses']['UserExportError'];
+    };
+  };
   createUserCsvExport: {
     parameters: {
       query?: never;
