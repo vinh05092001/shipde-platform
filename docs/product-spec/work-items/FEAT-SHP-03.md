@@ -13,10 +13,10 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. One request books many real parcels with COD; a batch answer that hides which rows were booked invites a resend that books some of them twice. |
-| Allowed paths | `apps/api/src/shipment-create/shipment-bulk-create*`, `apps/api/src/shipment-create/shipment-create.controller.ts`, `apps/api/src/shipment-create/shipment-create.module.ts`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/test-manifest/1260-shipment-bulk-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204160000_feat_shp_03_bulk_create/**`, A2: `apps/api/test-manifest/1265-shipment-bulk-create-jobs.txt`, `prisma/migrations/20261205150000_feat_shp_03_a2_bulk_create_jobs/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-create/shipment-bulk-create*`, `apps/api/src/shipment-create/shipment-create.controller.ts`, `apps/api/src/shipment-create/shipment-create.module.ts`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/test-manifest/1260-shipment-bulk-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204160000_feat_shp_03_bulk_create/**`, A2: `apps/api/test-manifest/1265-shipment-bulk-create-jobs.txt`, `prisma/migrations/20261205150000_feat_shp_03_a2_bulk_create_jobs/**`, B: `apps/web/src/features/shipment-bulk-create/**`, `apps/web/src/app/shipment-drafts/bulk-create/page.tsx`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/tests/shipment-bulk-create-*.test.ts`, `apps/web/e2e/shipment-bulk-create*.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-03-a2` |
-| Pull Request | A1 #809 (merged). A2 pending, proposed title `[FEAT-SHP-03] Slice A2: an operator sends up to 100 drafts as a background job, follows its progress and keeps the per-row report`. |
+| Branch | `feat/feat-shp-03-b-v2` |
+| Pull Request | A1 #809 (merged). A2 #955 (merged). B pending, proposed title `[FEAT-SHP-03] Slice B: an operator selects saved drafts, sends them as one bulk job and sees every row's outcome and next action`. |
 
 ## Business outcome
 
@@ -52,7 +52,7 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 
 ## Slice A2 — background job, progress, stored report
 
-Status: IN_PROGRESS on `feat/feat-shp-03-a2`. Covers AC-SHP-03-05 and AC-SHP-03-07. A1 merged in #809; A2 reuses its body parser, row runner, outcome mapping and summary unchanged. Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
+Status: MERGED in #955. Covers AC-SHP-03-05 and AC-SHP-03-07. A1 merged in #809; A2 reuses its body parser, row runner, outcome mapping and summary unchanged. Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
 
 9. **D9: Job route.** `POST /api/v1/shipment-drafts/bulk-create-jobs` with `Idempotency-Key` and the A1 body, 1 to 100 rows (the 16 KiB route body limit holds about 150 rows, so the limit is unchanged). Validation is D2 with the larger cap. The answer is 202 with the job view; the rows then run in the background, four at a time, each as the FEAT-SHP-02 command under the key `bulkjob-<job id>-<row index>` and mapped exactly as an A1 row (D1, D4). The synchronous A1 route keeps its 20-row cap.
 10. **D10: Stored report.** `shipment_bulk_create_jobs` keeps the shop, key (16 to 128), SHA-256 of the normalised rows, row count (CHECK 1 to 100), creator, status (`RUNNING`, `COMPLETED`), the current runner id and a heartbeat; `(merchant_id, idempotency_key)` is unique. `shipment_bulk_create_job_rows` keeps one record per answered row (`(job_id, row_index)` primary key, draft id, outcome, the row answer as JSON). The stored answer is the row's outcome when it ran; the FEAT-SHP-02 command stays the live record of the parcel. The report is kept after completion; no purge in this slice.
@@ -62,6 +62,19 @@ Status: IN_PROGRESS on `feat/feat-shp-03-a2`. Covers AC-SHP-03-05 and AC-SHP-03-
 14. **D14: Contract reuse.** The job report reuses `ShipmentBulkCreateRow` and `ShipmentBulkCreateSummary`; their row index maximum becomes 99 and their total maximum 100. The A1 route still refuses more than 20 rows.
 
 - **Deferred from A2:** report retention and purge, a background sweeper that resumes stalled jobs without a request (A2 resumes on the repeated request), cancelling a running job, CSV upload, RLS policies on the two job tables, and the web bulk action bar (Slice B).
+
+## Slice B — bulk send screen with per-row outcome
+
+Status: IN_PROGRESS on `feat/feat-shp-03-b-v2`. Covers AC-SHP-03-06. Web only; it calls the merged A2 job routes (`startShipmentBulkCreateJob`, `getShipmentBulkCreateJob`) unchanged, so there is no API, migration or contract change. Decided by Claude under the Operator's standing authorization (2026-12-01); the Operator may override.
+
+15. **D15: Where the selection comes from.** main has no order list screen (SCR-ORD-01) and no shop-wide draft list API (`listShipmentDraftsForOrder` lists one order's drafts, and an order has at most one open draft). So the selection is built on SCR-SHIP-01: a `DRAFT` draft offers "Chọn để gửi hàng loạt", which keeps `{draft_id, version}` at the version on screen in this tab's sessionStorage, keyed by a hash of the session (never the token) like the FEAT-SHP-01 frozen save; another session's selection is dropped. The bulk screen `/shipment-drafts/bulk-create` lists the selection (at most 100) with a remove button per row. A stale version is not guessed: the job answers that row `REJECTED VERSION_CONFLICT` with the current version.
+16. **D16: One carrier account per batch.** The screen offers the ACTIVE, ACTION accounts the operator may list (FEAT-SHP-02 D16) and sends every row with the chosen one; the API still decides each row's account use.
+17. **D17: Frozen batch.** Before the first request leaves, the screen writes `{key, rows}` (a new `shp03b-` key) to sessionStorage; if it cannot, nothing is sent (fail closed). From then on the only request that starts a job is that key with exactly those rows. The job id is stored once answered, and a reloaded tab reads the job by id. The selection cannot change while a batch is frozen; "Bắt đầu lô mới" is offered only when the job is `COMPLETED` with `next_action` null, and it clears the batch and the sent rows from the selection.
+18. **D18: Progress and resend.** While the job is `RUNNING` the screen reads it every 2 s and shows `processed / total` and the summary. When the answer to the start is unknown (no answer, 5xx, a body that is not the job), or the job is `STALLED` or has `next_action: REPEAT_BATCH`, the only action is "Gửi lại đúng lô này", which resends the frozen key and rows; the API replays each row's command and never books a row twice (D12). 401 signs out; 403, 400 and 409 say what was refused and keep the frozen batch.
+19. **D19: Every row is listed.** The rows are shown in index order, one line each, with the draft (linked to its SCR-SHIP-01 page), the outcome in words (created with waybill, failed with its failure code in words, running, outcome unknown, refused with the reason, not confirmed) and the next action in words. Server text is never shown; codes are mapped, unknown codes get a generic line. A row not answered yet says "Đang chờ".
+20. **D20: Closed decode.** A job answer is used only when it is exactly the `ShipmentBulkCreateJob` shape, the job of this request (same id on a read, same total as the frozen rows), each row's draft id the frozen row at its index, and each `COMMAND` row a command of that draft, version and account (the FEAT-SHP-02 B decoder). Anything else is an unknown answer (D18).
+
+- **Deferred from B (later slice):** the bulk action bar inside the order list (SCR-ORD-01) once that screen and a shop-wide draft list exist on main; the live-API browser run of AC-SHP-03-06 (the interactions spec stubs both job routes, checked against the OpenAPI schemas); choosing a different account per row.
 
 ## Author boundary and scope
 
@@ -88,6 +101,7 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 - A2: `apps/api/src/shipment-create/shipment-bulk-create-job.service.ts:42` — start with one P2002 retry; `:95` claim (permission, key, creator); `:134` takeover; `:190` background run storing each row; `:225` lease beat and completion.
 - A2: `apps/api/src/shipment-create/shipment-bulk-create-job-view.ts:36` — resumable; `:45` job view.
 - A2: `prisma/migrations/20261205150000_feat_shp_03_a2_bulk_create_jobs/migration.sql`.
+- B: `apps/web/src/features/shipment-bulk-create/` — job client and closed decode, session store, job hook, row wording, screen; `apps/web/src/app/shipment-drafts/bulk-create/page.tsx`.
 
 ## Acceptance matrix
 
@@ -99,15 +113,16 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 | AC-SHP-03-04 | A1. No session; a role without shipment:create_update; shop B sends shop A's draft. | 401; 403; 200 with the row REJECTED 404 RESOURCE_NOT_FOUND and no command in either shop. | integration, HTTP + PostgreSQL |
 | AC-SHP-03-05 | A2. A batch of up to 100 rows runs as a background job with progress and a stored per-row report. | 202 with the job; progress readable while running; every row answered once in index order with the A1 outcome; report kept and readable after completion; another user or shop reads 404. | unit + integration, HTTP + PostgreSQL |
 | AC-SHP-03-07 | A2. A job stalls (its runner stopped) or completes with NOT_CONFIRMED rows; the same request is repeated; the key is reused with other rows or by another user. | The repeat takes over once and re-runs only unanswered rows under their keys (no second command); other rows or another user give 409 IDEMPOTENCY_CONFLICT and nothing runs. | unit + integration |
-| AC-SHP-03-06 | B. The order list's bulk action sends the selected drafts and shows each row's outcome and next action. | The screen freezes the key and rows, resends only the same batch, and lists every row. | e2e, browser + live API |
+| AC-SHP-03-06 | B. The bulk send screen sends the selected drafts as one job and shows each row's outcome and next action. | The screen freezes the key and rows, resends only the same batch, and lists every row. | unit + browser interactions (stubbed API, schema-checked); live API run deferred |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 (merged #809) | Bulk route, batch idempotency, per-row outcome. AC-01 to AC-04. |
-| A2 (this branch) | Background job, progress, stored report, resume on repeat. AC-05, AC-07. |
-| B | Bulk action bar with per-row outcome. AC-06. |
+| A2 (merged #955) | Background job, progress, stored report, resume on repeat. AC-05, AC-07. |
+| B (this branch) | Selection on SCR-SHIP-01 and bulk send screen with per-row outcome. AC-06. |
+| C | Bulk action bar inside the order list (SCR-ORD-01), after that screen and a shop-wide draft list land. |
 
 - [x] T01 Plan, decisions D1–D8, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
@@ -116,6 +131,8 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 - [x] T05 A2 plan D9–D14, register and traceability rows.
 - [x] T06 A2 unit tests per AC, implementation, migration and contracts.
 - [ ] T07 A2 isolated PostgreSQL run of the job supertest, independent review.
+- [x] T08 B plan D15–D20, register and traceability rows.
+- [ ] T09 B unit tests, screen, interactions spec, independent review.
 
 ## Constitution check
 
@@ -128,6 +145,8 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 ## Verify & RED
 
 ```sh
+# B (bun, from apps/web)
+bun test ./src/tests/shipment-bulk-create-api.test.ts ./src/tests/shipment-bulk-create-outcome.test.ts
 # A2 (bun, from apps/api)
 bun test ./src/shipment-create/shipment-bulk-create-job.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/shipment-create/shipment-bulk-create.unit.spec.ts
@@ -140,6 +159,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-03-02 (review round 1) | `shipment-bulk-create.unit.spec.ts` › a refusal on a replay of a row that already has a command is never REJECTED | RED (Claude, 2026-12-03, at `e2565383`): replayed row whose command exists under its key, then `ACCOUNT_NOT_USABLE`, came back `REJECTED` and counted in `summary.rejected`; 3 pass / 1 fail. GREEN after the key lookup in the row's catch: 4 pass / 0 fail. |
 | AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.unit.spec.ts` | RED (Claude, 2026-12-04): with answered rows run again and the creator check removed, 3 pass / 3 fail (both resume tests and the conflict test). GREEN: 6 pass / 0 fail. |
 | AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.supertest.spec.ts` | Written, not run by the author (no local database by rule). |
+| AC-SHP-03-06 | `apps/web/src/tests/shipment-bulk-create-api.test.ts` | RED (Claude, 2026-12-04): with the row draft-id and row-order checks removed from `decodeJob`, 4 pass / 1 fail. GREEN: 5 pass / 0 fail. |
+| AC-SHP-03-06 | `apps/web/src/tests/shipment-bulk-create-outcome.test.ts` | RED (Claude, 2026-12-04): with a refusal on a replayed row read as ROW_NOT_CONFIRMED, 2 pass / 1 fail. GREEN: 3 pass / 0 fail. |
+| AC-SHP-03-06 | `apps/web/e2e/shipment-bulk-create.interactions.spec.ts` | Written, not run by the author (no Playwright locally by rule); runs in CI's interactions job. |
 | AC-SHP-03-01 to 04 | `apps/api/src/shipment-create/shipment-bulk-create.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
