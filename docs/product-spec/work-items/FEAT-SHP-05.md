@@ -75,6 +75,7 @@ New `updateCreatedShipment`; new `ShipmentUpdateInput`, `ShipmentUpdateCommand(E
 - `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts:57` — passes `price_affecting_fields` (field names only).
 - `prisma/schema.prisma:1111` and `prisma/migrations/20261204130000_feat_shp_05_shipment_update/migration.sql`.
 - `docs/product-spec/contracts/openapi.yaml:3461` — route; `:7001` `ShipmentUpdate*` schemas.
+- A2: `apps/api/src/shipment-update/shipment-update-stage.ts` (D9 before-pickup gate), `carrier-update-gateway.ts` (D10 lookup port and `normalizeUpdateLookup`), `shipment-update-reconcile.ts` (D11 decision table), `shipment-update-outcome.ts` (shared conditional settle and audit), `shipment-update-reconciler.ts` (D12 timer and sweep), `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/migration.sql`.
 
 ## Acceptance matrix
 
@@ -115,7 +116,7 @@ Status: IN_PROGRESS on `feat/feat-shp-05-a2`. Covers AC-SHP-05-09. Decided by Cl
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2 plan, decisions D9–D12.
-- [ ] T06 A2 unit tests, reconciler, status gate, migration and contracts.
+- [x] T06 A2 unit tests, reconciler, status gate, migration and contracts.
 
 ## Constitution check
 
@@ -135,7 +136,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-SHP-05-02, 03, 04, 05, 07 | `apps/api/src/shipment-update/shipment-update.unit.spec.ts` | RED (Claude, 2026-12-04): with only COD treated as price-affecting, any numeric carrier fee trusted and fractions left as INVALID, 4 pass / 3 fail. GREEN: 7 pass / 0 fail. |
-| AC-SHP-05-01 to 08 | `apps/api/src/shipment-update/shipment-update.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-SHP-05-09 | `apps/api/src/shipment-update/shipment-update-reconcile.unit.spec.ts`, `shipment-update-reconciler.unit.spec.ts`, `shipment-update-stage.unit.spec.ts` | GREEN (Claude, 2026-12-06): 4 + 5 + 1 pass / 0 fail; the A1 unit spec (next action now REMOTE_RECONCILIATION for a lookup-able unknown) 7 pass. |
+| AC-SHP-05-01 to 09 | `apps/api/src/shipment-update/shipment-update.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
 
