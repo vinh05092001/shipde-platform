@@ -109,8 +109,8 @@ A1: no route, contract, migration, event, job or persisted row. Exports `predict
 | AC-MIS-01-08 | A2. Neither audit grant, the view-only grant, an ended session, a filter outside the grants, an invalid query value. | 403; 200; 401 SESSION_INVALID LOGIN; empty page; 400 VALIDATION_ERROR on the field. | unit |
 | AC-MIS-01-09 | B. A closed answer for the page asked; answers with an extra key, another page, an unknown state or reason, a reason on a timed state, milestones on DATA_INCOMPLETE, milestones out of order, an invalid date, a timed state without delivery time or version. | The closed answer decodes; every other answer decodes to nothing (D16). | unit |
 | AC-MIS-01-10 | B. Loaded rows across two pages with a repeated waybill, some states absent, `has_more` true then false. | Six counts, zeros included, each waybill counted once; the summary says counts are incomplete while more pages exist (D15). | unit |
-| AC-MIS-01-11 | B. 401, 403, 503, 400, 500, no answer, an off-contract 200; the stored session replaced before a 401. | expired, forbidden, busy, unknown; server text never shown; a stale 401 does not sign out the newer session (D17). | unit |
-| AC-MIS-01-12 | B. Open the screen; load more; a failed load more; 403; 401. | Page 1 with page_size 200 is read once on open; six cards, the overdue alert and the rows show; load more appends and recounts; a failed load more keeps the rows and retries; forbidden and sign-in panels (D14–D18). | e2e interactions (CI) |
+| AC-MIS-01-11 | B. 401, 403, 503, 400, 500, no answer, an off-contract 200; the request URL. | expired, forbidden, busy, unknown with the correlation id; server text never shown; one page of 200 asked (D14, D17). | unit |
+| AC-MIS-01-12 | B. Open the screen; load more with a repeated waybill; an empty list; a failed load more; no answer and an off-contract body; 403; 401 for the stored session and for a session another tab replaced. | Page 1 with page_size 200 is read once on open; six cards, the overdue alert and the rows show; load more appends, counts the repeat once and completes the counts; empty state without alert; a failed load more keeps the rows and retries that page; unknown with retry; forbidden panel; sign-in panel, while a stale 401 keeps the newer sign-in (D14–D18). | e2e interactions (CI) |
 
 ## UI states
 
@@ -132,7 +132,8 @@ No UI in A1 or A2. Slice B: loading (status skeleton), loaded (six cards, overdu
 - [x] T05 — Implement the A2 route, OpenAPI and tests; unit rows GREEN.
 - [ ] T06 — Run the A2 PostgreSQL spec in CI.
 - [x] T07 — Record D14–D18 and the Slice B matrix.
-- [ ] T08 — Implement the Slice B screen with unit tests and e2e interactions.
+- [x] T08 — Implement the Slice B screen with unit tests and e2e interactions.
+- [ ] T09 — Run the Slice B e2e interactions in CI.
 
 ## Constitution check
 
@@ -156,6 +157,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-01-05 (D8, post-merge fix) | same file | RED on main `aa93b837`: `holidays` = `new Array(1)`, a hole beside `2026-12-04`, and a hole beside weekday 2 each gave OVERDUE_MISSING_COD_SUSPECTED long after delivery; a single-hole `batch_weekdays` gave DATA_INCOMPLETE with `NO_BATCH_CLOSE` instead of `INVALID_SETTLEMENT_POLICY`. GREEN after the index-by-index copy: all four give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
 | AC-MIS-01-05 (D8, review round 1) | same file | RED on `d68c63ce`: `batch_weekdays` = `Object.setPrototypeOf(new Array(1), [2])` gave OVERDUE_MISSING_COD_SUSPECTED long after delivery (the hole was filled from the inherited index). GREEN after the plain-array check and own-index copy: it and the matching inherited-holiday case give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
 | AC-MIS-01-06…08 (A2) | `apps/api/src/missing-statements/missing-statement-list.unit.spec.ts`, `missing-statement-list.service.unit.spec.ts` | RED by mutation: an ambiguous version passed to the classifier as "no policy" (NO_SETTLEMENT_POLICY instead of INVALID_SETTLEMENT_POLICY), the MATCHED status filter dropped from the anti-join, and the audit permission re-check removed each failed its AC test. GREEN restored: 5 of 5 pass (`bun test` from `apps/api`). |
+| AC-MIS-01-09…11 (B) | `apps/web/src/tests/missing-statements-decode.test.ts` | RED by mutation: milestone order check removed (B after C decoded), the repeated-waybill skip removed in `mergeRows` (five rows, two counted for GHN2), and 503 not mapped to busy each failed their AC test. GREEN restored: 5 of 5 pass (`bun test` from `apps/web`); `run-unit-tests.mjs` 84 files pass. |
+| AC-MIS-01-12 (B) | `apps/web/e2e/missing-statements.interactions.spec.ts` | Runs in CI only (no local Node or Playwright): stubbed `listMissingStatements` answers are checked against the OpenAPI response schema by the harness. |
 | AC-MIS-01-07 (A2, PostgreSQL) | `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts` | Runs in CI only (no local database): shop, account, status, MATCHED and LINKED exclusion, UNLINKED kept, order, paging and scope against real SQL. |
 
 ## Verification commands
@@ -169,6 +172,7 @@ pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/missing-statements/missing-statement.unit.spec.ts
 (cd apps/api && bun test ./src/missing-statements/missing-statement-list.unit.spec.ts ./src/missing-statements/missing-statement-list.service.unit.spec.ts)
 bun scripts/verify-contracts.ts
+(cd apps/web && bun test ./src/tests/missing-statements-decode.test.ts)
 git diff --check
 ```
 
@@ -186,4 +190,4 @@ git diff --check
 
 ## Residual limitations
 
-A2 never reports VALID_EXCLUSION until FEAT-SET-02 approves thresholds (D12). A waybill whose statement line is staged but not yet matched is still listed (D10). A2 has no state filter or totals. The term shape is copied from FEAT-SET-01 D3; if that review changes a column, A2 adapts the mapping. Holidays are only those listed on the policy version, so an unlisted public holiday can make C one day early. The test manifest uses a 4-digit prefix and needs TASK-AI-273 (PR #795) on main before this branch merges.
+A2 never reports VALID_EXCLUSION until FEAT-SET-02 approves thresholds (D12). A waybill whose statement line is staged but not yet matched is still listed (D10). A2 has no state filter or totals, so the Slice B counts cover only the loaded pages and say so (D15); offset paging over a live list can skip a waybill that moves up a page between two reads until the screen is reloaded. The term shape is copied from FEAT-SET-01 D3; if that review changes a column, A2 adapts the mapping. Holidays are only those listed on the policy version, so an unlisted public holiday can make C one day early. The test manifest uses a 4-digit prefix and needs TASK-AI-273 (PR #795) on main before this branch merges.
