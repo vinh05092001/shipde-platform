@@ -12,6 +12,7 @@ import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
+import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
@@ -38,6 +39,7 @@ import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
@@ -53,6 +55,7 @@ import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft
 import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
 import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
+import { registerStatusMappingPublishBodyReader } from './tracking-status-mapping/publish-body';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerSupportReplyBodyParser } from './support/support-body-parser';
@@ -99,6 +102,7 @@ import {
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
@@ -108,9 +112,12 @@ import {
  * rewrites an undecodable event id. The carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an
  * undecodable import id and refuse a body.
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
+ * The tracking status mapping publish reader (FEAT-TRK-03 A2 D10) sets its JSON text aside for the
+ * service and answers an oversized body with the canonical 413.
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
@@ -119,6 +126,7 @@ export function applyBodyParsers(
   maxImportFileBytes?: number
 ): void {
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
+  applyQueryParser(app);
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
@@ -126,6 +134,7 @@ export function applyBodyParsers(
   registerCarrierSwitchGuard(app);
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
+  registerSuggestionRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
@@ -159,6 +168,7 @@ export function applyBodyParsers(
   registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
+  registerStatusMappingPublishBodyReader(app);
   registerTrackingBodyGuard(app);
   registerDashboardBodyGuard(app);
   registerCodCheckGuard(app);
