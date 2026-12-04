@@ -4254,6 +4254,73 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/bulk-create-jobs:
+    post:
+      tags: [Shipping]
+      operationId: startShipmentBulkCreateJob
+      summary: Send up to 100 shipment drafts to the carrier as a background job (FEAT-SHP-03 A2)
+      description: >-
+        Requires shipment:create_update. The body and its checks are bulkCreateShipmentsFromDrafts'
+        with up to 100 rows; a malformed row or a draft listed twice is a 400 and nothing runs.
+        Otherwise the answer is a 202 with the job; its rows then run in the background, each as the
+        FEAT-SHP-02 create command under its own key, and each answered row is stored with the same
+        per-row outcome as the synchronous route. One Idempotency-Key names one job of this shop and
+        user: repeating it with the same rows returns the job and, when the job stalled or finished
+        with NOT_CONFIRMED rows, runs again only the rows without a confirmed answer (a replay of
+        their commands, never a second booking). Other rows or another user are IDEMPOTENCY_CONFLICT.
+        Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentBulkCreateJobInput'
+      responses:
+        '202':
+          description: The job, running or already finished
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentBulkCreateJobEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with other rows or from another user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/bulk-create-jobs/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentBulkCreateJob
+      summary: Read a bulk create job's progress and stored per-row report (FEAT-SHP-03 A2)
+      description: >-
+        Requires shipment:create_update. Only the user who started the job, in the same shop, can
+        read it; any other id is 404. STALLED means the job has not moved for 120 seconds: repeat the
+        start request with the same key and rows to resume it. Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Job progress and the rows answered so far, in row order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentBulkCreateJobEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}:
     get:
       tags: [Shipping]
@@ -13308,7 +13375,7 @@ components:
       # prettier-ignore
       required: [total, created, create_failed, outcome_unknown, creating, rejected, not_confirmed]
       properties:
-        total: { type: integer, minimum: 1, maximum: 20 }
+        total: { type: integer, minimum: 1, maximum: 100 }
         created: { type: integer, minimum: 0 }
         create_failed: { type: integer, minimum: 0 }
         outcome_unknown: { type: integer, minimum: 0 }
@@ -13322,7 +13389,7 @@ components:
           description: The row's create command in its current state.
           required: [index, draft_id, outcome, command, error]
           properties:
-            index: { type: integer, minimum: 0, maximum: 19 }
+            index: { type: integer, minimum: 0, maximum: 99 }
             draft_id: { type: string, format: uuid }
             outcome: { type: string, enum: [COMMAND] }
             command: { $ref: '#/components/schemas/ShipmentCreateCommand' }
@@ -13337,7 +13404,7 @@ components:
             the grant was lost), whose carrier outcome may be booked.
           required: [index, draft_id, outcome, command, error]
           properties:
-            index: { type: integer, minimum: 0, maximum: 19 }
+            index: { type: integer, minimum: 0, maximum: 99 }
             draft_id: { type: string, format: uuid }
             outcome: { type: string, enum: [REJECTED, NOT_CONFIRMED] }
             command: { type: 'null' }
@@ -13378,6 +13445,69 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: The draft's current version on VERSION_CONFLICT when it was read.
+    ShipmentBulkCreateJobInput:
+      type: object
+      additionalProperties: false
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Each draft at most once.
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRowInput'
+    ShipmentBulkCreateJobEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentBulkCreateJob'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentBulkCreateJob:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [job_id, status, next_action, progress, summary, rows, created_at, completed_at]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RUNNING, STALLED, COMPLETED]
+          description: STALLED is a running job with no progress for 120 seconds.
+        next_action:
+          type: [string, 'null']
+          enum: [POLL, REPEAT_BATCH, null]
+          description: >-
+            POLL while running; REPEAT_BATCH when stalled or finished with NOT_CONFIRMED rows (repeat
+            the start request with the same key and rows); null when every row is answered.
+        progress:
+          type: object
+          additionalProperties: false
+          required: [processed, total]
+          properties:
+            processed: { type: integer, minimum: 0, maximum: 100 }
+            total: { type: integer, minimum: 1, maximum: 100 }
+        summary:
+          description: Counts of the rows answered so far; null before the first row is answered.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentBulkCreateSummary'
+            - type: 'null'
+        rows:
+          type: array
+          maxItems: 100
+          description: The stored answer of every row answered so far, in row order.
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRow'
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, 'null']
+          format: date-time
     ShipmentCreateCommandEnvelope:
       type: object
       required: [data, meta]
