@@ -120,7 +120,15 @@ async function batchImport(
       raw_sha256: '0'.repeat(64),
       waybill,
       batch_ref,
+      reported_on: recent,
       cod_vnd,
+      // complete_check: a non-ERROR line carries every fee component, summing to the total.
+      fee_base_vnd: fee_total_vnd,
+      fee_surcharge_vnd: 0n,
+      fee_cod_vnd: 0n,
+      fee_insurance_vnd: 0n,
+      fee_return_vnd: 0n,
+      fee_vat_vnd: 0n,
       fee_total_vnd,
     })),
   });
@@ -156,6 +164,10 @@ async function bankLineOf(merchant: string) {
       status: 'VALID',
       raw_payload: {},
       raw_sha256: '0'.repeat(64),
+      // complete_check: a non-ERROR line carries the whole canonical transaction.
+      transaction_id: `TX-${randomUUID()}`,
+      posted_at: recent,
+      canonical_sha256: '0'.repeat(64),
       amount_vnd: 10_000_000n,
       direction: 'CREDIT',
       is_duplicate: false,
