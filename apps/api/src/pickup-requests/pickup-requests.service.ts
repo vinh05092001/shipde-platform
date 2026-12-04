@@ -92,9 +92,9 @@ export class PickupRequestsService {
     const input = draftInput(draft);
     if (!input) {
       // AC-PUP-01-04: the clock rule joins the structural errors, so one 400 lists every field.
+      // The date range needs only a parsed date; the shift window also needs a valid shift.
       const { pickup_date, shift } = draft;
-      if (pickup_date && shift)
-        draft.errors.push(...bookableErrors(pickup_date, shift, await this.clock()));
+      if (pickup_date) draft.errors.push(...bookableErrors(pickup_date, shift, await this.clock()));
       invalid(draft.errors);
     }
     const { idempotency_key } = draft;
