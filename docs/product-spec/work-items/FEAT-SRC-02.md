@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, (B2) `apps/web/src/tests/order-ingestion-open.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, (B3) `prisma/migrations/20261206120000_feat_src_02_ingestion_history/**`, `apps/api/test-manifest/1765-order-ingestion-history.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, (B2) `apps/web/src/tests/order-ingestion-open.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, (B3) `prisma/migrations/20261206121000_feat_src_02_ingestion_history/**`, `apps/api/test-manifest/1765-order-ingestion-history.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-src-02-b3` |
 | Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B #949 (merged, branch `feat/feat-src-02-b`). B2 #960 (merged, branch `feat/feat-src-02-b2`). B3 pending, proposed title `[FEAT-SRC-02] Slice B3: every ingestion batch keeps its row outcomes and can be read back later`. |
@@ -85,7 +85,7 @@ In scope (B, AC-SRC-02-08 and AC-SRC-02-09): the `/orders/ingestions` web screen
 
 In scope (B2, AC-SRC-02-10): "Xem đơn" on each `CREATED` or `REPLAYED` row of the result, reading the merged `getOrder` in place (D24, D25); unit tests for the order decoding and failure mapping; interactions tests with stubbed answers. No API, contract or migration change. The SCR-ORD-01/02 order pages stay with FEAT-SRC-01 Slice B.
 
-In scope (B3, AC-SRC-02-11 and AC-SRC-02-12): stored batch and row outcomes written inside the ingestion snapshot (D26), the migration `20261206120000_feat_src_02_ingestion_history`, `listOrderIngestions` and `getOrderIngestion` (D27, D28), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL spec. Deferred to B4: the history list and batch view on the `/orders/ingestions` screen (D29).
+In scope (B3, AC-SRC-02-11 and AC-SRC-02-12): stored batch and row outcomes written inside the ingestion snapshot (D26), the migration `20261206121000_feat_src_02_ingestion_history`, `listOrderIngestions` and `getOrderIngestion` (D27, D28), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL spec. Deferred to B4: the history list and batch view on the `/orders/ingestions` screen (D29).
 
 ## Business rules and edge cases
 
@@ -109,7 +109,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - B: `apps/web/src/features/order-ingestion/ingestion-api.ts` — `parseBatch` (D21), `decodeIngestion` and `fieldIssues` (D22), `ingestFailureOf` and `postIngestion` (D23); `OrderIngestionPanel.tsx` — form, single in-flight send, resend and failure states; `IngestionResult.tsx` — counts and row table; route `apps/web/src/app/orders/ingestions/page.tsx`.
 - B2: `apps/web/src/features/order-ingestion/order-view-api.ts` — `decodeOrderView`, `orderFailureOf` and `getOrderView` (D25); `OrderView.tsx` — the in-place order and its failure states; `IngestionResult.tsx` — "Xem đơn" per created or replayed row.
 
-- B3: `apps/api/src/orders/ingest-history.ts` — `storeOutcomes` and `storedRow` (D26), `rowOutcome`, `readsEveryBatch` (D28) and `historyQuery` (D27); `apps/api/src/orders/orders.ingest-history.service.ts` — `list` and `detail` in one unlocked snapshot; `orders.ingest.service.ts` stores the outcomes after the audit row; `orders.controller.ts` — `GET ingestions` and `GET ingestions/:batchId`, declared before `:id`; migration `20261206120000_feat_src_02_ingestion_history`.
+- B3: `apps/api/src/orders/ingest-history.ts` — `storeOutcomes` and `storedRow` (D26), `rowOutcome`, `readsEveryBatch` (D28) and `historyQuery` (D27); `apps/api/src/orders/orders.ingest-history.service.ts` — `list` and `detail` in one unlocked snapshot; `orders.ingest.service.ts` stores the outcomes after the audit row; `orders.controller.ts` — `GET ingestions` and `GET ingestions/:batchId`, declared before `:id`; migration `20261206121000_feat_src_02_ingestion_history`.
 
 ## Acceptance matrix
 
