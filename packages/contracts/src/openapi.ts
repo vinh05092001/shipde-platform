@@ -9791,7 +9791,7 @@ export interface components {
       file_size: number;
       /** @description Server SHA-256 of the stored bytes (FEAT-COM-06) */
       checksum_sha256: string;
-      /** @description The attachment's current status (ACTIVE */
+      /** @description The attachment's current status: ACTIVE, ARCHIVED or DELETED */
       status: string;
       /** Format: date-time */
       uploaded_at: string;

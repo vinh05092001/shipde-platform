@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command books a real parcel with COD at a carrier; a blind retry after a timeout creates a duplicate shipment and a duplicate COD collection. |
-| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, A2: `prisma/migrations/20261205130000_feat_shp_02_a2_shipment_materialise/**`, `apps/api/test-manifest/712-shipment-create-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, A2: `prisma/migrations/20261205130000_feat_shp_02_a2_shipment_materialise/**`, `apps/api/test-manifest/712-shipment-create-a2.txt`, B: `apps/web/src/features/shipment-create/**`, `apps/web/src/features/shipment-drafts/DraftSection.tsx`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/features/shipment-drafts/frozen-store.ts` (store prefix parameter only), `apps/web/src/features/shipment-drafts/frozen-store.ts` (session sweep takes a prefix), `apps/web/src/tests/shipment-create-*.test.ts`, `apps/web/e2e/shipment-create*.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-02-a2` (Slice A2); Slice A1 merged in #789 from `feat/feat-shp-02-a1-create-shipment` |
-| Pull Request | A1 #789 (merged). A2 pending, proposed title `[FEAT-SHP-02] Slice A2: created shipments reach tracking and labels, and unknown creates are reconciled in the background or settled by a person`. |
+| Branch | `feat/feat-shp-02-b2` |
+| Pull Request | A1 #789 (merged), A2 #906 (merged). B pending, proposed title `[FEAT-SHP-02] Slice B: an operator sends a saved draft to the carrier from the shipment screen and sees created, failed or unknown with its next action`. |
 
 ## Business outcome
 
@@ -106,13 +106,24 @@ Status: IN_PROGRESS on `feat/feat-shp-02-a2`. Covers AC-SHP-02-09. Decided by Cl
 - **D14 — `create_unknown` notification.** The first time an attempt is recorded as `CREATE_OUTCOME_UNKNOWN`, the same transaction writes one EVT-COM-09-05 outbox row (FEAT-COM-09 envelope, validated with `validateNotificationEnvelope`): `shipment_id` = the draft id (the draft carries ST-SHIPMENT until materialised), `create_attempt_id` = `<command id>:<attempt>`, the order's resolved branch and warehouse as source scope (payload `UNASSIGNED` when the order has none). The outbox key is the contract's `buildNotificationOutboxKey`, checked before insert, so a later write for the same attempt (manual flag) does not notify again. Resolution notices on settle are deferred.
 - **Deferred from A2:** resolution notices for EVT-COM-09-05 when the command settles; a carrier create adapter (still none wired, D6); RLS policy on `shipment_create_commands`; SCR-SHIP-01 (Slice B).
 
+## Slice B — SCR-SHIP-01 create action
+
+Status: IN_PROGRESS on `feat/feat-shp-02-b2`. Covers AC-SHP-02-10. A1 merged in #789, A2 merged in #906. Uses the merged A1 route `createShipmentFromDraft` and the A2 `shipment_id`; no API, schema or migration change. Decided by Claude under the Operator's standing authorization; the Operator may override.
+
+- **D15 — Where and when.** The create action is a section of the shipment draft page (`/shipment-drafts/{id}`, SCR-SHIP-01) below the editor, given to `DraftSection` through an optional `action` slot so the FEAT-SHP-01 editor and its harness are unchanged. Sending is offered only while the read draft is `DRAFT`, the form has no unsaved or unknown save (no typed change, no save in flight, nothing frozen, not locked), and an account is chosen. The request books exactly the version on screen (`version` = the read version); a stale one is the API's 409, shown with a reload.
+- **D16 — Account choice.** The account list is the FEAT-CAR-02 `listCarrierAccounts` read, reused as is; only `ACTIVE` accounts with the `ACTION` profile are offered. A refused or failed list offers no send (the operator is told why); the API still decides use, grant and warehouse binding (`ACCOUNT_NOT_USABLE`, `CARRIER_UNSUPPORTED`).
+- **D17 — Frozen command.** Before the request leaves, the Idempotency-Key (random, 16–128) and the exact body are written to this tab's sessionStorage under (hash of the session token, draft id), the same keying as the FEAT-SHP-01 frozen save; if that write fails nothing is sent. Every later press (check again, reload of the page) resends exactly that key and body, so the API returns the stored state or reconciles by client reference first (D4); the screen never makes a second key for a draft it has sent. The entry is dropped only when the answer to a first send proves nothing was recorded: 400, 409 (`VERSION_CONFLICT`, `SHIPMENT_CREATE_EXISTS`, `IDEMPOTENCY_CONFLICT`) or 422. A 401, 403, 404, 5xx, a lost connection or a 200 that does not decode as the command of this draft, key and body is outcome unknown and keeps it; any refusal of a resend also keeps it. A recorded command keeps it, so a reload can show the state again: a tab reopened on a draft that is no longer `DRAFT` while it holds the command asks once with that key and body; on a `DRAFT` the resend waits for a press, so a reload never sends an unpressed request that could book. Signing out drops the entries of the ended session.
+- **D18 — What each state shows.** `CREATED`: the waybill and that the shipment was recorded. `CREATE_FAILED`: the failure code in words and the next action, a new draft from the source order. `CREATE_OUTCOME_UNKNOWN` with `REMOTE_RECONCILIATION` and `CREATING` with `WAIT_FOR_RESULT`: a blocking reconciliation banner whose only action is "check again" (D17 resend); `MANUAL_RECONCILIATION`: a blocking banner with no action (the settle form is Slice C). A draft read as `CREATING` or `CREATE_OUTCOME_UNKNOWN` with no frozen command in this tab (another tab or user sent it) shows the same blocking banner with only a reload; no create button is ever shown for a draft that is not `DRAFT`. After every recorded answer the draft is re-read so its status follows the command. Server text is never shown; correlation IDs are.
+- **Deferred from B:** the manual settle form (Slice C); account choice from a quote or routing decision (FEAT-SEL-01); a live-API browser run (no carrier create adapter is wired, D6), so the browser spec serves answers checked against the OpenAPI schema.
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 (merged #789) | Create command, reconcile on replay, capability and account gates. AC-01 to AC-08. |
-| A2 (this branch) | Materialise into `shipments`, manual reconciliation action, background reconciler, `create_unknown` notification. AC-09. |
-| B | SCR-SHIP-01 create action. AC-10. |
+| A2 (merged #906) | Materialise into `shipments`, manual reconciliation action, background reconciler, `create_unknown` notification. AC-09. |
+| B (this branch) | SCR-SHIP-01 create action with CREATED, failed and unknown states. AC-10. |
+| C | SCR-SHIP-01 manual settle form for MANUAL_RECONCILIATION (A2 route). |
 | Later | Carrier adapters per carrier with confirmed evidence; routing decision input with FEAT-SEL-01. |
 
 - [x] T01 Plan, decisions D1–D10, register and traceability rows.
@@ -120,7 +131,9 @@ Status: IN_PROGRESS on `feat/feat-shp-02-a2`. Covers AC-SHP-02-09. Decided by Cl
 - [x] T03 A1 implementation, migration and contracts.
 - [x] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review (A1 merged #789).
 - [x] T05 A2 plan D11–D14, unit tests per rule, implementation, migration and contracts.
-- [ ] T06 A2 HTTP + PostgreSQL supertest in the CI gate, cross-family review.
+- [x] T06 A2 HTTP + PostgreSQL supertest in the CI gate, cross-family review (merged #906).
+- [x] T07 B plan D15–D18, unit tests per rule, browser interaction spec, implementation.
+- [ ] T08 B cross-family review and CI interactions run.
 
 ## Constitution check
 
@@ -140,11 +153,13 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 
 | AC | Test | Observed |
 |---|---|---|
-| AC-SHP-02-02, 03, 04, 08 | `apps/api/src/shipment-create/shipment-create.unit.spec.ts` | RED (Claude, 2026-12-03): with NOT_FOUND always retried, a waybill-less success trusted and the JSON check disabled, 4 pass / 3 fail. GREEN: 7 pass / 0 fail. Round 1 repair: with `1.5` refused by the JSON check and the attempt cap ahead of the window, 5 pass / 2 fail; GREEN 7 / 0. Round 2 repair: with a fractional version coded `INVALID` and dispatch re-reading the lease after the claim, 7 pass / 2 fail; GREEN 9 / 0. |
+| AC-SHP-02-02, 03, 04, 08 | `apps/api/src/shipment-create/shipment-create.unit.spec.ts` | RED (Claude, 2026-12-03): with NOT_FOUND always retried, a waybill-less success trusted and the JSON check disabled, 4 pass / 3 fail. GREEN: 8 pass / 0 fail (with the reopen rule `resumesOnOpen`); whole web runner 49 files passed. Round 1 repair: with `1.5` refused by the JSON check and the attempt cap ahead of the window, 5 pass / 2 fail; GREEN 7 / 0. Round 2 repair: with a fractional version coded `INVALID` and dispatch re-reading the lease after the claim, 7 pass / 2 fail; GREEN 9 / 0. |
 | AC-SHP-02-01, 02, 04 to 08 | `apps/api/src/shipment-create/shipment-create.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 | AC-SHP-02-03 | `apps/api/src/shipment-create/shipment-create-reconcile.supertest.spec.ts` | Written, not run by the author; isolated gate. Covers the stored 22-character status, a replay by a user without the account grant (400, no carrier call) and a warehouse-rebound account (manual, attempt unchanged). |
 
 | AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.unit.spec.ts`, `shipment-create-reconciler.unit.spec.ts` | RED (Claude, 2026-12-04): with materialisation disabled and the reconciler handing a verified not-found to a person, 7 pass / 3 fail. GREEN: 10 pass / 0 fail. |
+| AC-SHP-02-10 (B) | `apps/web/src/tests/shipment-create-api.test.ts`, `apps/web/src/tests/shipment-create-outcome.test.ts` | RED (Claude, 2026-12-04): with a resend allowed to let its key go and a frozen key ignored on a DRAFT read, 1 pass / 2 fail. GREEN: 8 pass / 0 fail (with the reopen rule `resumesOnOpen`); whole web runner 49 files passed. |
+| AC-SHP-02-10 (B) | `apps/web/e2e/shipment-create.interactions.spec.ts` | Written, not run by the author (no Playwright locally by rule); CI interactions job. Each step waits for the answer it depends on. Created with waybill, unknown kept across a reload (the reopened tab asks once with the frozen key) and resent with the same key and body, failed with next action, blocked draft, unsaved edit. |
 | AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.supertest.spec.ts` (manifest `712-shipment-create-a2.txt`) | Written, not run by the author (no local database); CI gate. Shipment row with waybill, notice once per attempt, manual settle with audit and replay, NOT_CREATED, 404/403 guards, background FOUND. |
 
 Review rounds: round 1 (`9d611c74`) CHANGES_REQUIRED, fixed in `c0f5a483`. Round 2 (`c0f5a483`) CHANGES_REQUIRED: P0 a replay whose lease expired between the claim and dispatch reached reconciliation without the grant check (fixed: dispatch follows the claim's granted decision); P1 a fractional `version` returned field code `INVALID` (fixed: `NON_INTEGER_NUMBER`, unit + supertest). Round 3: pending.
