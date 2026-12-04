@@ -29,6 +29,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerDetectionGuards } from './exception-detection/detection-guards';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
@@ -43,6 +44,7 @@ import { registerReturnEvidenceBodyParser } from './return-evidence/return-evide
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
+import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
@@ -57,7 +59,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -68,6 +70,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
  * undecodable import id), then the global JSON parser.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -108,10 +111,12 @@ export function applyBodyParsers(
   registerAuditLogBodySkip(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerSupportReplyBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
+  registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
