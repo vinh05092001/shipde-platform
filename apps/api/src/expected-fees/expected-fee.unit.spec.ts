@@ -266,6 +266,7 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 test('AC-AUD-01-06 the first middleware rewrites an undecodable expected-fee id', () => {
   const chain: unknown[][] = [];
   const app = {
+    set: () => undefined,
     use: (...args: unknown[]) => void chain.push(args),
     useBodyParser: () => undefined,
   };

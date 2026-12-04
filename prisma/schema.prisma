@@ -1070,6 +1070,10 @@ model CarrierCredentialVersion {
   // Rotation replay receipt: SHA-256 of the Idempotency-Key and keyed HMAC of the request.
   key_hash    String?   @db.Char(64)
   fingerprint String?   @db.Char(64)
+  // FEAT-CAR-05 A2: owner-declared expiry and the one EVT-COM-09-02 incident it opens.
+  expires_at         DateTime? @db.Timestamptz
+  expiry_incident_id String?   @unique @db.Uuid
+  expiry_resolved_at DateTime? @db.Timestamptz
 
   account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
   requests CarrierTestRequest[]

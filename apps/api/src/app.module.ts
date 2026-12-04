@@ -24,6 +24,7 @@ import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { BankAllocationsModule } from './bank-allocations/bank-allocations.module';
 import { BankMatchesModule } from './bank-matches/bank-matches.module';
+import { BankMatchSuggestionsModule } from './bank-match-suggestions/bank-match-suggestions.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
@@ -101,6 +102,7 @@ import { BillingModule } from './billing/billing.module';
     BankStatementsModule,
     BankAllocationsModule,
     BankMatchesModule,
+    BankMatchSuggestionsModule,
     AttachmentsModule,
     ReturnEvidenceModule,
     ReturnIssueModule,
