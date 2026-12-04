@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command changes a booked parcel (weight, COD) at the carrier; a change that moves the fee must never be shown at the old fee, and a timed-out update must not be guessed. |
-| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, A2: `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/**`, `apps/api/test-manifest/1235-shipment-update-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B: `apps/web/src/features/shipment-update/**`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/tests/shipment-update*.test.ts`, `apps/web/e2e/shipment-update.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, A2: `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/**`, `apps/api/test-manifest/1235-shipment-update-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B: `apps/web/src/features/shipment-update/**`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/tests/shipment-update*.test.ts`, `apps/web/e2e/shipment-update.interactions.spec.ts`, `apps/web/e2e/shipment-update-fixtures.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-shp-05-b` |
 | Pull Request | A1 #890 (merged). A2 #1024 (merged). B pending, proposed title `[FEAT-SHP-05] Slice B: an operator updates a created shipment from its screen, confirms a requote and sees the carrier's outcome`. |
@@ -127,8 +127,8 @@ Status: IN_PROGRESS on `feat/feat-shp-05-b`. Covers AC-SHP-05-10. Decided by Cla
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2 plan, decisions D9–D12.
 - [x] T06 A2 unit tests, reconciler, status gate, migration and contracts.
-- [ ] T07 B plan, decisions D13–D16.
-- [ ] T08 B update section, unit tests and the browser interaction spec.
+- [x] T07 B plan, decisions D13–D16.
+- [x] T08 B update section, unit tests and the browser interaction spec.
 
 ## Constitution check
 
@@ -149,6 +149,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 |---|---|---|
 | AC-SHP-05-02, 03, 04, 05, 07 | `apps/api/src/shipment-update/shipment-update.unit.spec.ts` | RED (Claude, 2026-12-04): with only COD treated as price-affecting, any numeric carrier fee trusted and fractions left as INVALID, 4 pass / 3 fail. GREEN: 7 pass / 0 fail. |
 | AC-SHP-05-09 | `apps/api/src/shipment-update/shipment-update-reconcile.unit.spec.ts`, `shipment-update-reconciler.unit.spec.ts`, `shipment-update-stage.unit.spec.ts` | GREEN (Claude, 2026-12-06): 4 + 5 + 1 pass / 0 fail; the A1 unit spec (next action now REMOTE_RECONCILIATION for a lookup-able unknown) 7 pass. |
+| AC-SHP-05-10 | `apps/web/src/tests/shipment-update-api.test.ts` | GREEN (Claude, 2026-12-04): 6 pass / 0 fail with `bun test` (decoder, error kinds, key release, fixed texts, frozen resend). |
+| AC-SHP-05-10 | `apps/web/e2e/shipment-update.interactions.spec.ts` | Written, not run by the author (no local browser runner by rule); runs in the CI interactions job. |
 | AC-SHP-05-01 to 09 | `apps/api/src/shipment-update/shipment-update.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
