@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { PermissionProfileControl } from '@/features/carriers/permission-profile';
+import { AccountHealthCell, AccountHealthNotice, useAccountHealth } from './AccountHealth';
 import { listAccounts, type Failure } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
 import { ENVIRONMENT_LABEL, type ListState, settleList, statusLabel } from './form';
@@ -52,6 +53,8 @@ export function CarrierAccountsPanel(props: Props) {
   // FEAT-CAR-04 B decision 8: after a connection test a failed re-read keeps the old list,
   // so each row keeps its test result and cooldown. FEAT-CAR-03 B reads the outcome (D-B2).
   const refreshSilently = useCallback(() => read(true), [read]);
+  // FEAT-CAR-07 B: health and last successful call follow each settled list.
+  const health = useAccountHealth(token, state.phase === 'ready' ? state.accounts : null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
@@ -128,6 +131,7 @@ export function CarrierAccountsPanel(props: Props) {
           </p>
         </div>
       )}
+      <AccountHealthNotice state={health.state} onRetry={health.retry} onSignIn={onSignIn} />
       {state.phase === 'ready' && state.accounts.length > 0 && (
         <ul
           className="divide-y divide-(--border-subtle) border-y border-(--border-subtle)"
@@ -153,6 +157,7 @@ export function CarrierAccountsPanel(props: Props) {
                 <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
                 <Item label="Bằng chứng">Chưa xác minh</Item>
               </dl>
+              <AccountHealthCell account={acc} state={health.state} />
               <ConnectionTestAction
                 account={acc}
                 token={token}

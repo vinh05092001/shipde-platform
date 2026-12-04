@@ -9,16 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 36, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes the merged FEAT-CAR-02 Slice A1 account model and scope (#709). |
-| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-02; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — tenant-owned operational data; no credential, payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-car-07-a2` |
-| Pull Request | A1 merged as #722 (`10c316ce`). A2 not yet opened; proposed title `[FEAT-CAR-07] Join health into the account list, announce outages and expire old call events`. |
+| Branch | `feat/feat-car-07-b` |
+| Pull Request | A1 merged as #722 (`10c316ce`). A2 merged as #743 (`2aaac0b7`). B not yet opened; proposed title `[FEAT-CAR-07] Slice B: see each carrier account's health and last successful call`. |
 
-A1 was authored in `.worktrees/car07-a1` on base `7beca86c`. A2 is authored in `.worktrees/car07-a2` on base `10c316ce` (origin/main).
+A1 was authored in `.worktrees/car07-a1` on base `7beca86c`. A2 was authored in `.worktrees/car07-a2` on base `10c316ce`. B is authored in `.worktrees/car07b` on base `1b380748` (origin/main).
 
 ## Business outcome
 
@@ -54,6 +54,9 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 8. **D8 — Outage incident (A2).** An incident opens when an account's status is DOWN and none is open, and resolves only when the status is HEALTHY or DEGRADED, that is when calls are answered again. STALE and UNKNOWN keep it open: silence is no proof of recovery. Resolution also needs a successful call after the incident opened, because a success from before the outage stays fresh once the failures age out of the window. The resolution row is written only after the opening row has left dispatch (published, failed for good or cleaned up): the worker handles rows independently, so a resolution processed first would leave a late opening notice ACTIVE for a closed incident; until then the incident stays open and a later tick resolves it. Each incident has its own id, used as `incident_id`, `source.id` and group key, so a later outage is a new notice and the resolution closes only its own notice. `failure_kind` is `outage`, because DOWN is an error-rate verdict that already counts OUTCOME_UNKNOWN timeouts; a separate timeout kind needs latency evidence no source defines. The incident row and its `EVT-COM-09-04` outbox row (FEAT-COM-09 D6 keys) commit in one transaction.
 9. **D9 — Where the sweep runs.** A `CarrierHealthMaintenance` timer in the API process runs every 60 seconds (well inside the 15-minute window), as the exports and imports maintenance already do; the worker has no carrier-health code. Each sweep takes at most 500 candidate accounts in random order (accounts with a call in the window, never a future one, plus accounts with an open incident, all limited to accounts with an environment; legacy accounts are out of scope), so a backlog is fair across ticks. Each tenant is reconciled in its own transaction under a per-tenant advisory lock and evaluated at a clock read after the lock; a partial unique index keeps one open incident per account, so concurrent API instances cannot announce one outage twice. One tenant's failure does not stop the others.
 10. **D10 — Retention.** Events at or before the lookback start (now minus 168 hours) are deleted, at most 1000 rows per statement and 20 statements per tick, oldest first, over a new `occurred_at` index. Every health read filters `occurred_at > lookback start`, so deletion never changes a reported value. Retention is one platform policy for every tenant; no tenant input selects rows. The sweep and the purge accept an internal tenant list so integration tests touch only their own fixtures; the timer passes none. Incident rows are small and kept until their account is deleted.
+11. **D11 — Slice B status source.** The health column shows the status and the last successful call of the same `GET /carrier-health` row, so both come from one evaluation. Until that row is loaded, or when the read fails or an account has no row, the status falls back to the `health` field of the account list (A2 computes it with the same policy). Rationale: one source per row avoids a status that contradicts its own timestamp.
+12. **D12 — Slice B labels.** HEALTHY "Hoạt động tốt", DEGRADED "Chậm hoặc lỗi một phần", DOWN "Gián đoạn", STALE "Lâu chưa gọi thành công", UNKNOWN "Chưa có dữ liệu". Each chip carries its text, so colour never carries meaning alone. The last successful call is shown in business time (Asia/Ho_Chi_Minh) through the existing `formatOccurredAt` helper; null reads "Chưa có lần gọi thành công trong 7 ngày qua".
+13. **D13 — Slice B health read failures.** The account list keeps its CAR-02 loading, empty, forbidden, expired and 503 states. A failed health read does not hide the list: a polite status notice above the rows names the cause (forbidden, expired with a sign-in link, unavailable or unreadable with a retry button) and the correlation ID, and each row says its last successful call could not be loaded. Rationale: the health read is supplementary to the list; a second alert would compete with the list's own alerts. The read is skipped while the list is empty; a malformed 200 is treated as unreadable. Pages of 200 rows are read until a short page, at most 50 pages.
 
 ## Author boundary
 
@@ -72,17 +75,23 @@ A2 paths:
 - `docs/product-spec/contracts/openapi.yaml` (`CarrierAccountSummary.health` enum) and the generated `packages/contracts/src/openapi.ts`.
 - This Work Item, its register row and the FEAT-CAR-07 row of `TRACEABILITY.md`.
 
-B adds `apps/web/src/features/carriers/accounts/**` and its tests.
+B paths:
+
+- `apps/web/src/features/carriers/accounts/**` (new `health.ts` and `AccountHealth.tsx`; in `api.ts` only `export` on the shared transport helpers; in `CarrierAccountsPanel.tsx` one import, one hook call, the notice and the cell, kept away from the FEAT-CAR-05 B hunks).
+- `apps/web/src/tests/carrier-health.test.ts` and `apps/web/e2e/carrier-health.interactions.spec.ts`.
+- This Work Item, its register row and the FEAT-CAR-07 row of `TRACEABILITY.md`.
 
 ## Slice sizing rule
 
-A1 is about 360 hand-written production lines in the new module plus migration, schema and wiring; generated contracts and OpenAPI are outside the estimate. A2 is about 330 production lines for AC-06, AC-07 and AC-08 together, so no A3 split was needed. Each file stays under 300 lines.
+A1 is about 360 hand-written production lines in the new module plus migration, schema and wiring; generated contracts and OpenAPI are outside the estimate. A2 is about 330 production lines for AC-06, AC-07 and AC-08 together, so no A3 split was needed. Each file stays under 300 lines. B is about 250 production lines in two new files plus a small panel edit; it covers AC-09 and AC-10 together.
 
 ## In scope
 
 A1: the recorder (validated, tenant-bound, append-only), the guarded read with per-account status, calls, failures, error rate, p50/p95 latency, last success/failure and freshness, page and page_size, canonical errors with `meta.correlation_id`, OpenAPI and generated types.
 
 A2: the `GET /carrier-accounts` health field from the same evaluation, the outage incident with its `EVT-COM-09-04` active and resolution outbox rows, bounded retention, and the 60-second maintenance timer.
+
+B: on SCR-CAR-01 Accounts, a Vietnamese health cell per account (text status chip and last successful call in business time) read from `GET /carrier-health`, with explicit loading and failure states for that read (D11–D13). Error rate, latency and freshness figures stay in the API; a detail view is not in this slice.
 
 ## Out of scope
 
@@ -141,8 +150,8 @@ Slice B on SCR-CAR-01: loading, empty (no accounts), UNKNOWN shown as "Chưa có
 - [x] `T01` [P] Write the A1 unit tests (AC-03, AC-04) and Supertests (AC-01, AC-02, AC-05).
 - [x] `T02` Implement migration, recorder, policy, service, controller, filter and contract to pass `T01`.
 - [x] `T03` A2: failing tests for AC-06–08, then list join, outage producer and retention.
-- [ ] `T04` [P] B: failing component and journey tests for AC-09–10.
-- [ ] `T05` B: health column on SCR-CAR-01; run the full verification suite and attach evidence.
+- [x] `T04` [P] B: failing component and journey tests for AC-09–10.
+- [x] `T05` B: health column on SCR-CAR-01; unit tests run locally, browser spec runs in CI.
 
 ## Author checklist
 
@@ -178,6 +187,8 @@ git diff --check
 - `apps/api/src/carrier-health/outage-incidents.ts:26` — D8 transition; sweep at `:47`, per-tenant lock at `:87`, one-open insert at `:118`, opening-first resolution at `:124`.
 - `apps/api/src/carrier-health/call-retention.ts:16` — D10 bounded purge.
 - `apps/api/src/carrier-health/carrier-health-maintenance.ts:19` — D9 timer.
+- `apps/web/src/features/carriers/accounts/health.ts` — B read, labels (D12), status source (D11) and failure guidance (D13).
+- `apps/web/src/features/carriers/accounts/AccountHealth.tsx` — B hook, health cell and read notice; mounted in `CarrierAccountsPanel.tsx`.
 - `prisma/migrations/20261202183000_feat_car_07_outage_retention/migration.sql:20` — one open incident per account; model at `prisma/schema.prisma:819`.
 
 ## Verify & RED
@@ -190,6 +201,10 @@ Unit, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrie
 A2 unit (same command): RED (2026-12-02, `outageAction` resolving on any status other than DOWN): pass 2, fail 1. AC-07 `falls silent: actual 'RESOLVE', expected null`. GREEN: pass 3, fail 0.
 
 A2 Supertest: `src/carrier-health/carrier-health.a2.supertest.spec.ts` (AC-06 list equals view, AC-07 incident lifecycle through the outbox, AC-08 bounded purge with unchanged health). Not run by the author. Expected RED on the A1 base: AC-06 list health `UNKNOWN` where the view says `DOWN`; AC-07 and AC-08 fail to import `outage-incidents` and `call-retention`.
+
+B unit, from `apps/web`: `bun src/tests/carrier-health.test.ts` (AC-09 labels, status source and business time; AC-10 loading, failed, 401/403/503 and malformed reads). RED (2026-12-04, `cellOf` using only the list status): `actual 'HEALTHY', expected 'DOWN'`. GREEN: all assertions passed.
+
+B browser: `e2e/carrier-health.interactions.spec.ts` (AC-09 five statuses with chip text and last success; AC-10 empty, loading, 503 with retry, 403, 401). Stubbed transport; runs in CI (no Playwright in the writer environment).
 
 Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-health.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every GET where 200 is expected, and `carrierCallEvent` undefined for AC-05.
 
@@ -209,7 +224,8 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-healt
 ## Residual limitations
 
 - No producer records events yet, so every account reads UNKNOWN until CAR-04, tracking or quoting call `CarrierCallRecorder`. Owner: those Work Items. Risk: low; UNKNOWN is truthful.
-- UI is Slice B.
+- Slice B shows status and last successful call only; error rate, latency and freshness are not yet shown on screen. Owner: a later CAR-07 or CAR-08 slice. Risk: low.
+- The B browser spec runs against stubbed transport in CI, not the live API; the live-API journey for AC-09 waits for a producer that records calls.
 - The aggregate still reads up to seven days of events per account; retention now bounds the table, but a very high-volume account may need a rollup. Owner: FEAT-CAR-08 or a later performance item. Risk: low until live producers exist.
 - The sweep runs in every API instance; the advisory lock and the unique index make it idempotent, but each instance spends one candidate query per minute. Moving it to a single scheduler is left to the platform. Risk: low.
 - Outage notices reach `OPS_CSKH` and custom roles with `carrier.health.view` per FEAT-COM-09 D4. No producer records calls yet, so no outage can occur until CAR-04, tracking or quoting call the recorder.
