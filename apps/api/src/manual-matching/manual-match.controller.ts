@@ -27,7 +27,7 @@ type MatchRequest = Request & { correlationId?: string; actorContext?: ActorCont
  * A session without its own shop is denied before the path or body is looked at (D2); a body the
  * reader refused (D8) is answered only after that and the path id.
  */
-function shopActor(req: MatchRequest): MatchActor {
+export function shopActor(req: MatchRequest): MatchActor {
   const actor = req.actorContext;
   if (!actor?.merchantId || !actor.userId) {
     throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
@@ -35,7 +35,7 @@ function shopActor(req: MatchRequest): MatchActor {
   return actor as MatchActor;
 }
 
-function send(res: Response, status: number, data: unknown, correlation_id: string) {
+export function send(res: Response, status: number, data: unknown, correlation_id: string) {
   res
     .status(status)
     .setHeader('Cache-Control', 'private, no-store')

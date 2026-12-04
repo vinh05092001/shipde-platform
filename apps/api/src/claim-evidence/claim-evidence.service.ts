@@ -8,6 +8,7 @@ import {
   orderOrigin,
   orderScopes,
   type OrderOrigin,
+  type OrderScopes,
 } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -77,6 +78,20 @@ export class ClaimEvidenceService {
         'Bạn không có quyền xem chứng cứ khiếu nại'
       );
 
+    return this.assemble(tx, merchant_id, await orderScopes(tx, actor, permissions), id);
+  }
+
+  /**
+   * The checklist and its verdict for one claim of `merchant_id`, read in the caller's snapshot with
+   * grants the caller has already authorised; null when the claim is malformed, foreign, missing or
+   * outside `scopes`. FEAT-CLM-03 A2 (D14) runs it inside the submission transaction.
+   */
+  async assemble(
+    tx: Prisma.TransactionClient,
+    merchant_id: string,
+    scopes: OrderScopes,
+    id: string
+  ) {
     const claim =
       isUuid(id) &&
       (await tx.claim.findFirst({
@@ -84,7 +99,6 @@ export class ClaimEvidenceService {
         select: CLAIM_SELECT,
       }));
     if (!claim || claim.shipment.merchant_id !== merchant_id) return null;
-    const scopes = await orderScopes(tx, actor, permissions);
     const visible: Visible = async (origin) =>
       recordVisible(scopes, await orderOrigin(tx, merchant_id, origin));
     // D2: the merged order read rule on the shipment, and a grant for each dimension the claim names.

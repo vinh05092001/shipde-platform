@@ -1,0 +1,2 @@
+# FEAT-ADM-03 A3 consent-bound operator read of a shop audit log
+bun test ./src/audit-log/support-audit-log.unit.spec.ts && bun test ./src/audit-log/support-audit-log.supertest.spec.ts

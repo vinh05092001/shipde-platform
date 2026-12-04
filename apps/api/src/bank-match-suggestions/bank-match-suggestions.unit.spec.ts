@@ -93,7 +93,7 @@ test('AC-BNK-02-02 another amount, a day outside the window or an exact referenc
   assert.deepEqual(suggestBatches(line({ transfer_reference: 'GHN-B-7' }), [batch()]), []);
 });
 
-type Calls = { batchesQueried: unknown[][]; writes: string[] };
+type Calls = { batchesQueried: unknown[][]; writes: string[]; lineWhere: unknown[] };
 
 function fakeDb(opts: {
   session?: object | null;
@@ -103,8 +103,9 @@ function fakeDb(opts: {
   scopes?: string[];
   rows?: object[];
   batches?: object[];
+  rejections?: object[];
 }) {
-  const calls: Calls = { batchesQueried: [], writes: [] };
+  const calls: Calls = { batchesQueried: [], writes: [], lineWhere: [] };
   const write = (name: string) => () => {
     calls.writes.push(name);
     throw new Error('read-only route wrote');
@@ -144,12 +145,20 @@ function fakeDb(opts: {
         opts.importStatus === null ? null : { id: IMPORT, status: opts.importStatus ?? 'STAGED' },
     },
     bankStatementImportLine: {
-      findMany: async () =>
-        opts.rows ?? [
-          { ...line(), amount_vnd: 1_450_000n },
-          { ...line({ row_number: 3, transaction_id: 'FT002', amount_vnd: 99 }), amount_vnd: 99n },
-        ],
+      findMany: async (args: { where: unknown }) => {
+        calls.lineWhere.push(args.where);
+        return (
+          opts.rows ?? [
+            { ...line(), amount_vnd: 1_450_000n },
+            {
+              ...line({ row_number: 3, transaction_id: 'FT002', amount_vnd: 99 }),
+              amount_vnd: 99n,
+            },
+          ]
+        );
+      },
     },
+    bankMatchSuggestionRejection: { findMany: async () => opts.rejections ?? [] },
     bankReferenceMatch: { create: write('match') },
     auditLog: { create: write('audit') },
     $queryRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
@@ -329,4 +338,26 @@ test('D8 a database outage in the session check before the service is a retryabl
   // Canonical errors pass through unchanged.
   const expired = new CanonicalApiException(401, 'SESSION_INVALID', 'Phiên hết hạn');
   assert.equal(answer(expired).error.next_action, 'LOGIN');
+});
+
+test('AC-BNK-02-07/08 the read hides linked lines and rejected candidates, keeping the others', async () => {
+  const LINE_ID = '55555555-5555-4555-8555-555555555555';
+  const rows = [{ ...line(), id: LINE_ID, amount_vnd: 1_450_000n }];
+  const batches = [
+    { ...batch(), net_vnd: 1_450_000n },
+    { ...batch({ batch_ref: 'GHN-B-8' }), net_vnd: 1_450_000n },
+  ];
+  const rejections = [{ bank_line_id: LINE_ID, carrier_account_id: ACC_A, batch_ref: 'GHN-B-7' }];
+  const { service, calls } = fakeDb({ rows, batches, rejections });
+  const data = await service.list(actor, IMPORT);
+  // D15: a line with a live link of either kind is not eligible any more.
+  assert.deepEqual((calls.lineWhere[0] as { reference_match: unknown }).reference_match, {
+    is: null,
+  });
+  assert.deepEqual(
+    data.lines[0].candidates.map((c) => c.batch_ref),
+    ['GHN-B-8']
+  );
+  const none = fakeDb({ rows, batches: [batches[0]], rejections });
+  assert.equal((await none.service.list(actor, IMPORT)).suggested_line_count, 0);
 });

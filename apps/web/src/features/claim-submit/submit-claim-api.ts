@@ -11,7 +11,7 @@ import { isTimestamp } from '../exceptions/timestamp';
 
 /**
  * Every outcome of one submit request (D12). `submitted`, `already`, `expired`, `incomplete`,
- * `rejected` settle the claim screen; `forbidden` and `not-found` lock it; `session` signs out;
+ * `policy`, `evidence` (A2, D16) and `rejected` settle the claim screen; `forbidden` and `not-found` lock it; `session` signs out;
  * `replaced` is a session another tab replaced; `unknown` may or may not have been recorded.
  */
 export type SubmitKind =
@@ -19,6 +19,8 @@ export type SubmitKind =
   | 'already'
   | 'expired'
   | 'incomplete'
+  | 'policy'
+  | 'evidence'
   | 'rejected'
   | 'forbidden'
   | 'not-found'
@@ -93,6 +95,8 @@ const CONFLICT_KIND: Record<string, SubmitKind> = {
   INVALID_STATE_TRANSITION: 'already',
   CLAIM_DEADLINE_PASSED: 'expired',
   CLAIM_INCOMPLETE: 'incomplete',
+  CLAIM_POLICY_NOT_APPROVED: 'policy',
+  CLAIM_EVIDENCE_INCOMPLETE: 'evidence',
 };
 
 /** The outcome of one answer for the claim `claimId` (D12). Never reads `error.message`. */

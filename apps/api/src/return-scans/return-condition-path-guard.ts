@@ -1,9 +1,10 @@
 /**
  * The condition route as Express matches it: optional absolute-form origin, case-insensitive,
- * optional trailing slash. Groups: prefix, receipt id, `/condition` plus the rest of the target.
+ * optional trailing slash. Groups: prefix, receipt id, `/condition` or `/condition/corrections`
+ * (FEAT-RET-03 A2) plus the rest of the target.
  */
 const CONDITION_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/returns\/scans\/)([^/?#]+)(\/condition\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/returns\/scans\/)([^/?#]+)(\/condition(?:\/corrections)?\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 

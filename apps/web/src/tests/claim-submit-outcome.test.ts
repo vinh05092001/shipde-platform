@@ -78,6 +78,9 @@ test('AC-CLM-03-11 and AC-CLM-03-12: settled 409 codes by error.code', () => {
     ['INVALID_STATE_TRANSITION', 'already'],
     ['CLAIM_DEADLINE_PASSED', 'expired'],
     ['CLAIM_INCOMPLETE', 'incomplete'],
+    // AC-CLM-03-18 (A2, D16)
+    ['CLAIM_POLICY_NOT_APPROVED', 'policy'],
+    ['CLAIM_EVIDENCE_INCOMPLETE', 'evidence'],
   ];
   for (const [code, kind] of cases) {
     const outcome = outcomeOf(answered(409, error(code)), CLAIM, 'f');

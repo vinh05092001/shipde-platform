@@ -5,10 +5,11 @@ import type {
   CodLedgerState,
 } from '@shipde/contracts';
 import { ledgerState, vnd, type StatementCod } from '../cod-ledger/cod-ledger-view';
+import { type BankFacts, bankBlock, evidence } from './cod-dashboard-bank';
 import { type DashboardQuery, isoDay } from './cod-dashboard-input';
 
-/** A DELIVERED shipment with COD inside the window and the caller's scope (D3). */
-export type DashboardShipment = { id: string; carrier_code: string; cod_amount: bigint };
+/** A DELIVERED shipment with COD inside the window and the caller's scope (D3), with its bank leg (D9). */
+export type DashboardShipment = BankFacts & { id: string; carrier_code: string };
 
 /** One carrier statement (a settlement batch) of the session shop (D5). */
 export type StatementMeta = {
@@ -51,7 +52,7 @@ const day = (d: Date) => isoDay(d.getTime());
 /**
  * Pure aggregate of the Batch/COD dashboard (D3-D6). Each shipment's ledger state comes from the
  * FEAT-COD-01 rule; batches sum only the in-scope window shipments each statement reports. The bank
- * leg is stated as NO_EVIDENCE with null amounts: no bank evidence is stored yet (DEC-009, D2).
+ * leg comes only from each shipment's FEAT-COD-01 bank leg, never from a carrier report (D9-D12).
  */
 export function codDashboard(
   query: DashboardQuery,
@@ -86,6 +87,7 @@ export function codDashboard(
     bucket.count += 1;
     bucket.expected += s.cod_amount;
   }
+  const byId = new Map(shipments.map((s) => [s.id, s]));
   const perBatch = new Map<string, { shipments: Set<string>; reported: bigint }>();
   for (const r of reports) {
     const b = perBatch.get(r.statement_id) ?? { shipments: new Set<string>(), reported: 0n };
@@ -98,6 +100,8 @@ export function codDashboard(
     .sort((a, b) => b.period_end.getTime() - a.period_end.getTime() || (a.id < b.id ? -1 : 1))
     .map((st) => {
       const b = perBatch.get(st.id) as { shipments: Set<string>; reported: bigint };
+      // D11: the batch's own dashboard shipments only.
+      const bank = evidence([...b.shipments].map((id) => byId.get(id) as BankFacts));
       return {
         statement_id: st.id,
         carrier_code: st.carrier_code as CodDashboardBatch['carrier_code'],
@@ -106,8 +110,9 @@ export function codDashboard(
         statement_status: st.status,
         shipment_count: b.shipments.size,
         carrier_reported_cod_vnd: vnd(b.reported),
-        bank_status: 'NO_EVIDENCE',
-        bank_received_vnd: null,
+        bank_status: bank.status,
+        bank_received_count: bank.count,
+        bank_received_vnd: bank.amount,
       };
     });
   return {
@@ -115,7 +120,7 @@ export function codDashboard(
     to: query.to,
     carrier_code: query.carrier_code ?? null,
     totals: amounts(total),
-    bank: { status: 'NO_EVIDENCE', received_cod_vnd: null },
+    bank: bankBlock(shipments),
     states: STATES.map((state) => {
       const b = states.get(state) as { count: number; expected: bigint };
       return { state, shipment_count: b.count, expected_cod_vnd: vnd(b.expected) };

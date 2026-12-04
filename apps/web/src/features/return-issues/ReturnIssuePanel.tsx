@@ -11,6 +11,7 @@ import {
 import { loadUploadAccess, type UploadAccess } from '@/features/return-evidence/evidence-api';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
 import { ISSUE_TYPES, isUuid, type IssueError, type IssueType } from './issue-cases-api';
+import { isWaybillInput } from './return-lookup-api';
 import { bytes, CONFLICT_TEXT, DISCREPANCY_LABEL, FAILURE_TEXT, ISSUE_LABEL, vnd } from './labels';
 import { useReturnIssues, type ListState } from './useReturnIssues';
 
@@ -30,8 +31,28 @@ function ErrorNote({ error, testId }: { error: IssueError; testId: string }) {
   );
 }
 
+/** B2 (D20): which return the waybill found, and whether a case can open on it yet. */
+function FoundNote({ view }: { view: ListState }) {
+  const { found } = view;
+  if (!found || view.loading) return null;
+  return (
+    <div data-testid="issue-found" className="space-y-1">
+      <p className="text-(--text-secondary)">
+        Vận đơn <code className="font-mono break-all">{found.waybill}</code> · hồ sơ{' '}
+        <code className="font-mono">{view.returnId}</code>
+      </p>
+      {!found.received && (
+        <p role="status" data-testid="issue-not-received" className="text-(--status-warn-text)">
+          Hàng hoàn này chưa được xác nhận nhận về kho. Xác nhận nhận hàng trước khi mở trường hợp.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CaseList({ view, onRetry }: { view: ListState; onRetry: () => void }) {
-  if (view.loading) return <LoadingPanel label="Đang tải các trường hợp" />;
+  if (view.loading)
+    return <LoadingPanel label={view.returnId ? 'Đang tải các trường hợp' : 'Đang tìm vận đơn'} />;
   if (view.error?.kind === 'forbidden') {
     const { correlationId } = view.error;
     const message = FAILURE_TEXT.forbidden;
@@ -99,7 +120,10 @@ function CaseList({ view, onRetry }: { view: ListState; onRetry: () => void }) {
 }
 
 function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: () => void }) {
-  const { view, open, load, submit, resend, dismiss } = useReturnIssues(token, onSessionEnded);
+  const { view, open, load, find, submit, resend, dismiss } = useReturnIssues(
+    token,
+    onSessionEnded
+  );
   const [returnId, setReturnId] = useState('');
   const [issueType, setIssueType] = useState<IssueType>('DAMAGED');
   const [invalid, setInvalid] = useState(false);
@@ -108,10 +132,17 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
 
   const onLoad = (event: React.FormEvent) => {
     event.preventDefault();
-    const id = returnId.trim();
-    // D12: a value that is not a UUID is refused here and never sent.
-    setInvalid(!isUuid(id));
-    if (isUuid(id)) load(id);
+    const value = returnId.trim();
+    // D12, D20: a UUID loads that return; a waybill is looked up first; anything else is never sent.
+    const waybill = !isUuid(value) && isWaybillInput(value);
+    setInvalid(!isUuid(value) && !waybill);
+    if (isUuid(value)) load(value);
+    else if (waybill) find(value);
+  };
+  const retry = () => {
+    if (!view) return;
+    if (view.returnId) load(view.returnId, view.found);
+    else if (view.waybill) find(view.waybill);
   };
   const onOpen = () => {
     if (open.sending) return;
@@ -123,7 +154,7 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
     <div className="space-y-4">
       <form onSubmit={onLoad} noValidate className="flex flex-wrap items-end gap-3">
         <label className="block flex-1 space-y-1">
-          <span className="font-semibold">Mã hồ sơ hàng hoàn (UUID)</span>
+          <span className="font-semibold">Mã vận đơn hoặc mã hồ sơ hàng hoàn (UUID)</span>
           <input
             className="modern-input w-full font-mono"
             data-testid="issue-return-id"
@@ -137,10 +168,12 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
       </form>
       {invalid && (
         <p role="alert" className="text-(--status-risk-text)">
-          Mã hồ sơ phải là UUID (36 ký tự). Chưa gửi yêu cầu nào.
+          Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ UUID. Chưa gửi yêu
+          cầu nào.
         </p>
       )}
-      {view && <CaseList view={view} onRetry={() => load(view.returnId)} />}
+      {view && <FoundNote view={view} />}
+      {view && <CaseList view={view} onRetry={retry} />}
       {(loaded || frozen) && (
         <fieldset className="space-y-2" disabled={open.sending || !!frozen}>
           <legend className="font-semibold">Mở trường hợp cho hồ sơ này</legend>

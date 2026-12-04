@@ -7,7 +7,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readSuggestionActor } from './suggestion-actor';
-import { MAX_CANDIDATES, suggestBatches, type BatchFacts } from './suggestion-rules';
+import { readBatches, safeVnd } from './suggestion-batches';
+import { MAX_CANDIDATES, suggestBatches } from './suggestion-rules';
+
+export { safeVnd } from './suggestion-batches';
 
 /** D8: the RBAC matrix "Allocate bank receipt" grant: the person who will confirm a suggestion. */
 export const ALLOCATE_PERMISSION = 'reconciliation:allocate_bank_receipt';
@@ -16,19 +19,9 @@ export const SUGGESTED_LINES = 100;
 
 export type SuggestionActor = ActorContext & { merchantId: string; userId: string };
 type Tx = Prisma.TransactionClient;
-type BatchRow = Omit<BatchFacts, 'net_vnd'> & { net_vnd: bigint };
 
 function notFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy sao kê ngân hàng');
-}
-
-/** Integer VND read from BIGINT: a value outside 0..MAX_SAFE_INTEGER fails closed (500). */
-export function safeVnd(value: bigint | number): number {
-  const n = typeof value === 'bigint' ? Number(value) : value;
-  if (!Number.isSafeInteger(n) || n < 0 || BigInt(n) !== BigInt(value)) {
-    throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Số tiền vượt giới hạn xử lý', false);
-  }
-  return n;
 }
 
 /** FEAT-BNK-02 A1: suggested carrier batches for the inbound transactions of one bank import. */
@@ -74,7 +67,8 @@ export class BankMatchSuggestionsService {
         'Sao kê bị chặn do lỗi dữ liệu, không thể gợi ý khớp'
       );
     }
-    // D2: inbound, non-error, non-duplicate lines only; the CHECKs make them complete.
+    // D2: inbound, non-error, non-duplicate lines only; the CHECKs make them complete. A2 (D15): a
+    // line with a live link of either kind is decided and no longer eligible.
     const rows = await tx.bankStatementImportLine.findMany({
       where: {
         import_id: statement.id,
@@ -85,9 +79,11 @@ export class BankMatchSuggestionsService {
         transaction_id: { not: null },
         posted_at: { not: null },
         amount_vnd: { not: null },
+        reference_match: { is: null },
       },
       orderBy: { row_number: 'asc' },
       select: {
+        id: true,
         row_number: true,
         transaction_id: true,
         posted_at: true,
@@ -97,6 +93,7 @@ export class BankMatchSuggestionsService {
       },
     });
     const lines = rows.map((r) => ({
+      id: r.id,
       row_number: r.row_number,
       transaction_id: r.transaction_id!,
       posted_at: r.posted_at!,
@@ -105,9 +102,15 @@ export class BankMatchSuggestionsService {
       counterparty_name_masked: r.counterparty_name_masked,
     }));
     const amounts = [...new Set(lines.map((l) => l.amount_vnd))];
-    const batches = await this.batches(tx, actor.merchantId, accounts, amounts);
+    const batches = await readBatches(tx, actor.merchantId, accounts, amounts);
+    const rejected = await this.rejected(tx, actor.merchantId, statement.id);
     const suggested = lines
-      .map((line) => ({ line, candidates: suggestBatches(line, batches) }))
+      .map((line) => ({
+        line,
+        candidates: suggestBatches(line, batches).filter(
+          (c) => !rejected.has(candidateKey(line.id, c.carrier_account_id, c.batch_ref))
+        ),
+      }))
       .filter((s) => s.candidates.length);
     return {
       import_id: statement.id,
@@ -127,41 +130,18 @@ export class BankMatchSuggestionsService {
     };
   }
 
-  /**
-   * D3/D6: every batch of the shop's STAGED carrier statements for an account in scope, one row per
-   * (account, reference) from that account's latest revision, whose net transfer (COD minus fees)
-   * equals one of the given amounts. Filtering by amount happens after the latest revision is
-   * chosen, so an older revision never stands in for a changed batch.
-   */
-  private async batches(
-    tx: Tx,
-    merchantId: string,
-    accounts: string[],
-    amounts: number[]
-  ): Promise<BatchFacts[]> {
-    if (!accounts.length || !amounts.length) return [];
-    const rows = await tx.$queryRaw<BatchRow[]>`
-      SELECT b.* FROM (
-        SELECT DISTINCT ON (i.carrier_account_id, l.batch_ref)
-          i.carrier_account_id::text AS carrier_account_id,
-          a.carrier_code::text AS carrier_code,
-          i.id::text AS carrier_statement_import_id,
-          l.batch_ref AS batch_ref,
-          (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint AS net_vnd,
-          to_char(MAX(l.reported_on), 'YYYY-MM-DD') AS batch_date
-        FROM carrier_statement_imports i
-        JOIN carrier_statement_import_lines l
-          ON l.import_id = i.id AND l.merchant_id = i.merchant_id
-        JOIN carrier_accounts a ON a.id = i.carrier_account_id AND a.merchant_id = i.merchant_id
-        WHERE i.merchant_id = ${merchantId}::uuid
-          AND i.status = 'STAGED'
-          AND l.status <> 'ERROR'
-          AND l.batch_ref IS NOT NULL
-          AND i.carrier_account_id = ANY(${accounts}::uuid[])
-        GROUP BY i.carrier_account_id, a.carrier_code, i.id, i.revision, l.batch_ref
-        ORDER BY i.carrier_account_id, l.batch_ref, i.revision DESC
-      ) b
-      WHERE b.net_vnd = ANY(${amounts.map(String)}::bigint[]) AND b.batch_date IS NOT NULL`;
-    return rows.map((r) => ({ ...r, net_vnd: safeVnd(r.net_vnd) }));
+  /** D15: the candidates a person rejected on this import's lines; the read omits them. */
+  private async rejected(tx: Tx, merchantId: string, importId: string): Promise<Set<string>> {
+    const rows = await tx.bankMatchSuggestionRejection.findMany({
+      where: { merchant_id: merchantId, bank_line: { import_id: importId } },
+      select: { bank_line_id: true, carrier_account_id: true, batch_ref: true },
+    });
+    return new Set(
+      rows.map((r) => candidateKey(r.bank_line_id, r.carrier_account_id, r.batch_ref))
+    );
   }
+}
+
+function candidateKey(lineId: string, accountId: string, batchRef: string): string {
+  return JSON.stringify([lineId, accountId, batchRef]);
 }
