@@ -5,7 +5,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from '../bank-statements/bank-statement-input';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
-import { assertBatchPeriodOpen } from '../settlement-periods/closed-period-guard';
+import {
+  assertBatchPeriodOpen,
+  lockBatchReference,
+} from '../settlement-periods/closed-period-guard';
 import type { AllocationInput } from './allocation-input';
 import { refused, refuseAllocation, safeVnd, type AllocationTotals } from './allocation-rules';
 import {
@@ -71,8 +74,8 @@ export class BankAllocationsService {
           if (!(await accountInScope(tx, actor, input.carrier_account_id))) batchNotFound();
           // D5: then the batch lock serializes every allocation to this batch. Locks are always
           // taken line first, then batch, and each request takes one of each, so no cycle forms.
-          const key = `bnk03:${merchantId}:${input.carrier_account_id}:${input.batch_ref}`;
-          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          // FEAT-BAT-03 D11: the same reference lock promotion and registration take.
+          await lockBatchReference(tx, merchantId, input.carrier_account_id, input.batch_ref);
           // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
           // request that waited checks against the revision committed meanwhile, not a stale net.
           const batch = await this.latestBatch(tx, merchantId, input);

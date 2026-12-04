@@ -32,9 +32,13 @@ function serviceWith(status: string) {
   };
   const tx = {
     user: { findFirst: async () => ({ role: 'OWNER', custom_role_id: null }) },
-    auditPeriod: { findFirst: async () => ({ id: PERIOD }) },
-    async $queryRaw(strings: TemplateStringsArray) {
+    auditPeriod: { findFirst: async () => ({ id: PERIOD, carrier_account_id: ACC }) },
+    async $queryRaw(strings: TemplateStringsArray, ...values: unknown[]) {
       const sql = strings.join('?');
+      if (sql.includes('pg_advisory_xact_lock')) {
+        locks.push(`reference:${values.join()}`);
+        return [{ locked: 1 }];
+      }
       if (sql.includes('FROM audit_periods')) {
         locks.push(sql.includes('FOR SHARE') ? 'period:share' : 'period');
         return [{ carrier_account_id: ACC, status }];
@@ -92,8 +96,14 @@ test('AC-BAT-03-07 every batch writer refuses a CLOSED period with 409 PERIOD_CL
       }
     );
     assert.deepEqual(writes, [], name);
-    // D8: the status is read under the period row lock that a close must wait for.
-    assert.deepEqual(locks, ['period:share'], name);
+    // D8: the status is read under the period row lock that a close must wait for. D11: a
+    // registration first takes the reference lock the allocation guard takes, then the period row.
+    const reference = `reference:bnk03:${SHOP}:${ACC}:B-7`;
+    assert.deepEqual(
+      locks,
+      name === 'create' ? [reference, 'period:share'] : ['period:share'],
+      name
+    );
   }
   // The same writers in an OPEN period write.
   for (const [name, write] of Object.entries(writers)) {

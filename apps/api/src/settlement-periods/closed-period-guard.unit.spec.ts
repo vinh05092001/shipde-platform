@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { AllocationReversalService } from '../bank-allocations/allocation-reversal.service';
 import { BankAllocationsService } from '../bank-allocations/bank-allocations.service';
-import { assertBatchPeriodOpen } from './closed-period-guard';
+import { assertBatchPeriodOpen, lockBatchReference } from './closed-period-guard';
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -38,7 +38,12 @@ const link = {
  * period the batch was promoted into, or null when the reference was never promoted.
  */
 function fake(opts: { period: string | null; same?: object; live?: boolean; reversed?: object }) {
-  const calls = { sql: [] as string[], writes: [] as string[], guard: [] as unknown[][] };
+  const calls = {
+    sql: [] as string[],
+    writes: [] as string[],
+    guard: [] as unknown[][],
+    refLocks: [] as unknown[][],
+  };
   const tx = {
     deviceSession: {
       findFirst: async () => ({
@@ -62,7 +67,10 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
         const row = { transaction_id: 'FT1', amount_vnd: 1000n, direction: 'CREDIT' };
         return [{ ...row, status: 'VALID', is_duplicate: false, import_status: 'STAGED' }];
       }
-      if (text.includes('pg_advisory_xact_lock')) return [{ locked: 1 }];
+      if (text.includes('pg_advisory_xact_lock')) {
+        calls.refLocks.push(values);
+        return [{ locked: 1 }];
+      }
       if (text.includes('carrier_statement_imports'))
         return [{ carrier_statement_import_id: CSI, net_vnd: 1000n }];
       if (text.includes('FROM bank_allocations') && text.includes('COALESCE'))
@@ -167,4 +175,48 @@ test('AC-BAT-03-05 the guard refuses any non-OPEN period and passes OPEN or no p
   await assertBatchPeriodOpen(tx([]), SHOP, ACC, 'B-7');
   await assertBatchPeriodOpen(tx([{ status: 'OPEN' }]), SHOP, ACC, 'B-7');
   await closedConflict(() => assertBatchPeriodOpen(tx([{ status: 'CLOSED' }]), SHOP, ACC, 'B-7'));
+});
+
+/** Records the SQL text and bound values of every statement, in order. */
+function recordingTx(rows: object[]) {
+  const sql: { text: string; values: unknown[] }[] = [];
+  const tx = {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      sql.push({ text: strings.join('?'), values });
+      return strings.join('?').includes('pg_advisory_xact_lock') ? [{ locked: 1 }] : rows;
+    },
+  };
+  return { sql, tx: tx as never };
+}
+
+test('D11 the guard takes the (shop, account, reference) lock before it looks for a batch', async () => {
+  // The race: no batch yet, a promotion attaches the reference and a close follows. The empty lookup
+  // locks no period row, so the reference lock is what makes the promotion wait for this writer.
+  const { sql, tx } = recordingTx([]);
+  await assertBatchPeriodOpen(tx, SHOP, ACC, 'B-7');
+  assert.equal(sql.length, 2);
+  assert.match(sql[0].text, /pg_advisory_xact_lock\(hashtextextended\(\?, 0\)\)/);
+  assert.deepEqual(sql[0].values, [`bnk03:${SHOP}:${ACC}:B-7`]);
+  assert.match(sql[1].text, /FOR SHARE OF p/);
+  // D10: any settlement batch of the reference counts, promoted or registered by hand (no origin filter).
+  assert.doesNotMatch(sql[1].text, /source_import_id/);
+  // The same key the promotion and registration writers take through lockBatchReference.
+  const other = recordingTx([]);
+  await lockBatchReference(other.tx, SHOP, ACC, 'B-7');
+  assert.deepEqual(other.sql, [sql[0]]);
+});
+
+test('D11 both money writers hold the reference lock when the guard reads the period', async () => {
+  const key = [`bnk03:${SHOP}:${ACC}:B-7`];
+  const alloc = fake({ period: 'OPEN' });
+  await alloc.allocate();
+  assert.ok(alloc.calls.refLocks.length > 0);
+  for (const values of alloc.calls.refLocks) assert.deepEqual(values, key);
+  const rev = fake({ period: 'OPEN' });
+  await rev.reverse();
+  assert.deepEqual(rev.calls.refLocks, [key]);
+  const at = (needle: string) => rev.calls.sql.findIndex((s) => s.includes(needle));
+  // Lock order: the link row, then the reference lock, then the period row.
+  assert.ok(at('FROM bank_allocations') < at('pg_advisory'));
+  assert.ok(at('pg_advisory') < at('FOR SHARE OF p'));
 });
