@@ -15,7 +15,7 @@
 | Risk | HIGH. A wrong link attaches another parcel's waybill (tracking, COD) to the order, or books a second shipment for one order. |
 | Allowed paths | `apps/api/src/shipment-waybill-link/**`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/715-shipment-waybill-link.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204004000_feat_shp_04_waybill_links/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. Slice B: `apps/web/src/features/waybill-link/**`, `apps/web/src/app/shipment-drafts/[id]/waybill-link/page.tsx`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx` (entry link only), `apps/web/src/tests/waybill-link*.test.ts`, `apps/web/e2e/waybill-link*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-04-a1` (A1, merged #805); `feat/feat-shp-04-b` (Slice B) |
+| Branch | `feat/feat-shp-04-b` |
 | Pull Request | A1 #805 (merged). Slice B pending, proposed title `[FEAT-SHP-04] Slice B: link a portal or manual waybill to a shipment draft from SCR-SHIP-01`. |
 
 ## Business outcome
