@@ -232,6 +232,7 @@ test('AC-DASH-01-03 a body on the dashboard GET is the canonical 400, before the
       if (fn.name === 'dashboardBodyGuard') guard = fn;
     },
     useBodyParser: () => void order.push('json'),
+    set: () => undefined,
   };
   applyBodyParsers(app as never, 1024);
   assert.ok(guard, 'registered');

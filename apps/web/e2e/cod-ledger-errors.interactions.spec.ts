@@ -79,6 +79,12 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('shipde_token')))
     .toBe('token-b');
+  // B's shell navigation must have loaded: signing out aborts its /me and /roles reads.
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Sổ COD theo vận đơn', exact: true })
+  ).toBeVisible();
   await page.evaluate(() => (window as unknown as { harnessAuth: Auth }).harnessAuth.logout());
   await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await page.evaluate(show, true);
