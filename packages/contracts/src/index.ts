@@ -1345,6 +1345,10 @@ export type CarrierHealthListResponse = components['schemas']['CarrierHealthList
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
 export type CarrierCatalogRevisionListResponse =
   components['schemas']['CarrierCatalogRevisionListResponse'];
+export type CarrierCatalogDraft = components['schemas']['CarrierCatalogDraft'];
+export type CarrierCatalogDraftResponse = components['schemas']['CarrierCatalogDraftResponse'];
+export type CarrierCatalogRow = components['schemas']['CarrierCatalogRow'];
+export type CarrierCatalogRowResponse = components['schemas']['CarrierCatalogRowResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];

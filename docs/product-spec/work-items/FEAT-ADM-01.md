@@ -161,6 +161,10 @@ git diff --check
 - `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
 - `docs/product-spec/contracts/openapi.yaml:2573` — listAdminCarrierCatalogRevisions; schemas at `:5298`.
 - `prisma/schema.prisma:1449` — existing catalog models.
+- A2 `apps/api/src/admin-catalog/catalog-draft.service.ts:70` — D8 create: register insert `ON CONFLICT DO NOTHING` at `:77`, copy of the five tables, audit at `:121`; D9/D10 edit at `:136` with the draft `FOR UPDATE` lock at `:143`, audit at `:161`, mapped-code check at `:185`.
+- A2 `apps/api/src/admin-catalog/catalog-drafts.ts:23` — editable fields per kind; identifier `:113`, path target `:120`, body `:143`, mapping rule `:171`.
+- A2 `apps/api/src/admin-catalog/admin-catalog-body.ts:87` — D12 reader (path rewrite at `:34`); filter field list at `apps/api/src/admin-catalog/admin-catalog.filter.ts:55`; routes at `apps/api/src/admin-catalog/admin-catalog.controller.ts:62` and `:71`.
+- A2 `prisma/schema.prisma:2499` and `prisma/migrations/20261205130000_feat_adm_01_catalog_drafts/migration.sql` — D7 register; OpenAPI `docs/product-spec/contracts/openapi.yaml:2890`, `:2928`, schemas at `:10018`.
 
 ## Verify & RED
 
@@ -168,6 +172,8 @@ Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/ad
 
 - RED (2026-12-02, revision page without the 100 bound and the filter passing `fields` through): pass 2, fail 2 (AC-04 bound, AC-05 pass-through).
 - GREEN: pass 4, fail 0, skipped 0.
+
+A2 unit (2026-12-04, `bun test` from `apps/api`): `src/admin-catalog/catalog-drafts.unit.spec.ts` and `src/admin-catalog/catalog-draft-body.unit.spec.ts` pass 7, fail 0, together with the A1 and FEAT-ADM-02 command unit specs (17 pass). A2 Supertest `src/admin-catalog/catalog-draft.supertest.spec.ts` (manifest 511) was written and type-checked but not run by the author (no database locally); expected RED on the base: 404 for the POST and PATCH routes.
 
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-catalog/admin-catalog.supertest.spec.ts` with an injected PostgreSQL `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
 

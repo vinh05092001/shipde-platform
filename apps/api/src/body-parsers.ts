@@ -88,6 +88,7 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The catalog reader also keeps the draft create and row edit body text (FEAT-ADM-01 A2 D12).
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
