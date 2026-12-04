@@ -1511,6 +1511,10 @@ export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
 export type StatementWaybillMatchResponse = components['schemas']['StatementWaybillMatchResponse'];
+export type StatementWaybillMatchLine = components['schemas']['StatementWaybillMatchLine'];
+export type StatementWaybillMatchLinePage = components['schemas']['StatementWaybillMatchLinePage'];
+export type StatementWaybillMatchLineResponse =
+  components['schemas']['StatementWaybillMatchLineResponse'];
 export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
 export type CarrierStatementLineUnlinkInput =
   components['schemas']['CarrierStatementLineUnlinkInput'];

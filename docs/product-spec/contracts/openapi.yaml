@@ -9484,6 +9484,62 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementWaybillMatches
+      description: >-
+        FEAT-MAT-01 C1. The stored waybill match results (matchCarrierStatementWaybills) of one
+        STAGED statement import, one per line in row order, one page at a time. Each item carries the
+        normalized waybill, the rule, the status, the reason and the matched shipment id; the
+        shipment id is null with shipment_in_scope false when the matched shipment is outside the
+        caller's order read scope. An import not matched yet is an empty page. Nothing is decided or
+        written. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Every query parameter may appear at most once;
+        an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the
+        carrier account scope. The request takes no body (400, answered after 401/403). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of the stored per-line results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillMatchLineResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: matchCarrierStatementWaybills
@@ -19244,6 +19300,64 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/StatementWaybillMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StatementWaybillMatchLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, rule, status, reason, shipment_id, shipment_in_scope]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+          description: The normalized waybill of the line (normalization version of the run).
+        rule:
+          type: string
+          enum: [PRIMARY_EXACT, SECONDARY_EXACT]
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+        reason:
+          type: [string, 'null']
+          enum: [NO_CANDIDATE, NO_SOURCE_ORDER_ID, AMBIGUOUS_CANDIDATES, null]
+          description: Null when MATCHED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The matched shipment; null when the line is not MATCHED or the shipment is outside the
+            caller's order read scope.
+        shipment_in_scope:
+          type: boolean
+          description: False only when a matched shipment is withheld as outside the caller's scope.
+    StatementWaybillMatchLinePage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StatementWaybillMatchLine'
+        next_cursor:
+          type: [string, 'null']
+    StatementWaybillMatchLineResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillMatchLinePage'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
