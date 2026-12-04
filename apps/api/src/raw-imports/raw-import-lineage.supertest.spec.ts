@@ -105,7 +105,7 @@ test('AC-IMP-01-15 tenant, session, permission and body checks come in order and
   const [a, b] = [await stored(), await stored()];
   const theirs = await stored(foreign.token);
   const body = { replacement_raw_import_id: b };
-  assert.equal((await supersede(a, body, null).expect(401)).body.error.code, 'SESSION_INVALID');
+  assert.equal((await supersede(a, body, null).expect(401)).body.error.code, 'UNAUTHENTICATED');
   await supersede(a, '{"broken', warehouse.token).expect(403);
   await supersede(a, { replacement_raw_import_id: theirs }).expect(404);
   await supersede(theirs, body).expect(404);
