@@ -175,6 +175,9 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
         const req = request(app.getHttpServer()).post(route).set('Authorization', auth).type(type);
         return (key ? req.set('Idempotency-Key', key) : req).send(body);
       },
+      // FEAT-RET-02 A2 (D10): read one receipt; the id is sent as written, even undecodable.
+      receipt: (id: string) =>
+        request(app.getHttpServer()).get(`${route}/${id}`).set('Authorization', auth),
     };
   }
 
@@ -304,5 +307,98 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
     const gone = await revoked.scan({ waybill: p.waybill }, key()).expect(401);
     assert.equal(gone.body.error.next_action, 'LOGIN');
     assert.equal(await receipts(p.id), 0);
+  });
+
+  await t.test(
+    'AC-RET-02-06: an offline scan keeps its device time beside the server time',
+    async () => {
+      const p = await parcel(A, A.w1, 'RETURNING');
+      const k = key();
+      const device = new Date(Date.now() - 3 * 60 * 60 * 1000);
+      const local = `${new Date(device.getTime() + 7 * 3600_000).toISOString().slice(0, 19)}+07:00`;
+      const first = await ownerA
+        .scan({ waybill: p.waybill, device_scanned_at: local }, k)
+        .expect(201);
+      // The +07:00 spelling names the device instant, to the second, and comes back in UTC.
+      const instant = new Date(Math.floor(device.getTime() / 1000) * 1000).toISOString();
+      assert.equal(first.body.data.device_scanned_at, instant);
+      assert.ok(Date.parse(first.body.data.received_at) > device.getTime());
+      const row = await db.returnRecord.findFirst({ where: { shipment_id: p.id } });
+      assert.equal(row?.device_scanned_at?.toISOString(), first.body.data.device_scanned_at);
+      const replay = await ownerA
+        .scan({ waybill: p.waybill, device_scanned_at: local }, k)
+        .expect(201);
+      assert.deepEqual(replay.body.data, first.body.data);
+      const moved = { waybill: p.waybill, device_scanned_at: new Date().toISOString() };
+      assert.equal(
+        (await ownerA.scan(moved, k).expect(409)).body.error.code,
+        'IDEMPOTENCY_CONFLICT'
+      );
+      const plain = await parcel(A, A.w1, 'RETURNING');
+      const none = await ownerA.scan({ waybill: plain.waybill }, key()).expect(201);
+      assert.equal(none.body.data.device_scanned_at, null);
+    }
+  );
+
+  await t.test(
+    'AC-RET-02-07: a device time without offset or outside the window is 400',
+    async () => {
+      const p = await parcel(A, A.w1, 'RETURNING');
+      const ahead = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const old = new Date(Date.now() - 31 * 24 * 3600_000).toISOString();
+      for (const device_scanned_at of [
+        '2026-12-04T08:30:00',
+        ahead,
+        old,
+        17,
+        '2026-02-30T00:00:00Z',
+      ]) {
+        const res = await ownerA.scan({ waybill: p.waybill, device_scanned_at }, key()).expect(400);
+        assert.deepEqual(
+          res.body.error.fields.map((f: { field: string }) => f.field),
+          ['device_scanned_at']
+        );
+        assert.equal(JSON.stringify(res.body).includes(String(device_scanned_at)), false);
+      }
+      assert.equal(await receipts(p.id), 0);
+    }
+  );
+
+  await t.test('AC-RET-02-08: a receipt is read by id inside the shop and scope only', async () => {
+    const p = await parcel(A, A.w1, 'RETURNING');
+    const made = await ownerA.scan({ waybill: p.waybill }, key()).expect(201);
+    const id: string = made.body.data.id;
+    const read = await ownerA.receipt(id.toUpperCase()).expect(200);
+    assert.deepEqual(read.body.data, made.body.data);
+    assert.equal(read.headers['cache-control'], 'private, no-store');
+    assert.equal(read.headers.etag, undefined);
+    const far = await parcel(A, A.w2, 'RETURNING');
+    const farId: string = (await ownerA.scan({ waybill: far.waybill }, key()).expect(201)).body.data
+      .id;
+    const scoped = await member(A.merchantId, 'WAREHOUSE', [A.w1]);
+    await scoped.receipt(id).expect(200);
+    const unscanned = await db.returnRecord.create({
+      data: {
+        merchant_id: A.merchantId,
+        shipment_id: (await parcel(A, A.w1, 'RETURNING')).id,
+        tracking_code: 'X',
+      },
+    });
+    const refusals: [typeof ownerA, string][] = [
+      [ownerB, id],
+      [scoped, farId],
+      [ownerA, unscanned.id],
+      [ownerA, randomUUID()],
+      [ownerA, 'not-a-uuid'],
+      [ownerA, '%FF'],
+    ];
+    for (const [who, target] of refusals) {
+      const res = await who.receipt(target).expect(404);
+      assert.equal(res.body.error.code, 'RESOURCE_NOT_FOUND');
+    }
+    await request(app.getHttpServer()).get(`${route}/${id}`).expect(401);
+    await request(app.getHttpServer()).get(`${route}/%FF`).expect(401);
+    const finance = await member(A.merchantId, 'ACCOUNTANT');
+    assert.equal((await finance.receipt(id).expect(403)).body.error.code, 'FORBIDDEN');
   });
 });

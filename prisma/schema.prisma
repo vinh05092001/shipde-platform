@@ -2050,6 +2050,8 @@ model ReturnRecord {
   // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
   receipt_idempotency_key String?        @db.VarChar(128)
   receipt_request_hash String?           @db.Char(64)
+  // FEAT-RET-02 A2: the device's own scan time from the offline queue, beside the server received_at.
+  device_scanned_at    DateTime?         @db.Timestamptz
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)

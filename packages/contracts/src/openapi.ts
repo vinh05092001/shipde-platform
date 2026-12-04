@@ -2089,9 +2089,29 @@ export interface paths {
     put?: never;
     /**
      * Record the receipt of a returned parcel by scanning its waybill (FEAT-RET-02)
-     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the shipment; tenant-wide search does not grant a receipt, and a shipment naming neither warehouse nor branch needs every grant. The waybill must belong to a shipment of the session shop whose canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline queue's scan id: the same key and waybill return the same receipt (201), the key with another waybill returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the shipment; tenant-wide search does not grant a receipt, and a shipment naming neither warehouse nor branch needs every grant. The waybill must belong to a shipment of the session shop whose canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline queue's scan id: the same key and waybill return the same receipt (201), the key with another waybill returns 409 IDEMPOTENCY_CONFLICT. An offline scan may send device_scanned_at, the device's own scan time with an offset, within 30 days before and 5 minutes after the server time; it is stored beside the server received_at and joins the request hash, so the key with another device time is also 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
      */
     post: operations['scanReturn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/scans/{receipt_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one return scan receipt (FEAT-RET-02)
+     * @description Requires shipment:receive_return. The receipt must be a scanned return record of the session shop whose shipment the caller can read (tenant-wide search may read); foreign, unknown, unscanned, out-of-scope or malformed ids return the same 404. Nothing is written. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     */
+    get: operations['getReturnScanReceipt'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6651,6 +6671,11 @@ export interface components {
     ReturnScanInput: {
       /** @description Waybill as scanned; visible ASCII without spaces, matched upper-case. */
       waybill: string;
+      /**
+       * Format: date-time
+       * @description When the device read the label (offline queue), RFC 3339 with an offset; within 30 days before and 5 minutes after the server time.
+       */
+      device_scanned_at?: string;
     };
     ReturnScanReceipt: {
       /**
@@ -6676,6 +6701,11 @@ export interface components {
        * @description User who scanned the parcel.
        */
       received_by: string;
+      /**
+       * Format: date-time
+       * @description The device's own scan time in UTC as the offline queue reported it, or null.
+       */
+      device_scanned_at: string | null;
     };
     ReturnScanReceiptEnvelope: {
       data: components['schemas']['ReturnScanReceipt'];
@@ -16110,6 +16140,33 @@ export interface operations {
       };
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getReturnScanReceipt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The receipt */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnScanReceiptEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
