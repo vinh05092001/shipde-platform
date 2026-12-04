@@ -189,7 +189,7 @@ function decodeList<T, Totals>(
   return { items: body.data as T[], totals: (totals ? body.totals : null) as Totals };
 }
 
-function correlationOf(res: Response, body: unknown): string | null {
+export function correlationOf(res: Response, body: unknown): string | null {
   const meta = isObject(body) && isObject(body.meta) ? body.meta : {};
   const id =
     typeof meta.correlation_id === 'string'
