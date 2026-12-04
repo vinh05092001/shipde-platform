@@ -2180,8 +2180,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
-     * @description FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session, permission, account grants and branch/warehouse grants are re-read in one snapshot. The waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased) and compared with the shipments of the given carrier account only, never another account or shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A foreign, missing or out-of-scope account, and a match on a shipment outside the caller's branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
+     * Exact match of one waybill, then of one source order id, within one carrier account (FEAT-MAT-01, FEAT-MAT-02)
+     * @description FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session, permission, account grants and branch/warehouse grants are re-read in one snapshot. The waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased) and compared with the shipments of the given carrier account only, never another account or shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A foreign, missing or out-of-scope account, and a match on a shipment outside the caller's branch/warehouse scope, return the same 404. FEAT-MAT-02: only when the primary rule finds nothing and source_order_id is given, the shipments of the same account whose order code is exactly that id are candidates (rule SECONDARY_EXACT); exactly one is MATCHED, none is NO_MATCH with reason NO_CANDIDATE, two or more (or more than 20) is AMBIGUOUS with reason AMBIGUOUS_CANDIDATES. A primary AMBIGUOUS is never resolved by the secondary rule; a primary NO_MATCH without source_order_id has reason NO_SOURCE_ORDER_ID. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
      */
     get: operations['matchWaybill'];
     put?: never;
@@ -6472,13 +6472,20 @@ export interface components {
       normalized_waybill: string;
       /** @enum {integer} */
       normalization_version: 1;
-      /** @enum {string} */
-      rule: 'PRIMARY_EXACT';
+      /** @description The trimmed source order id given, or null when none was given. */
+      source_order_id: string | null;
+      /**
+       * @description The rule that decided. SECONDARY_EXACT only after a primary NO_MATCH.
+       * @enum {string}
+       */
+      rule: 'PRIMARY_EXACT' | 'SECONDARY_EXACT';
       /**
        * @description Only MATCHED carries a shipment.
        * @enum {string}
        */
       status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+      /** @description Null exactly when MATCHED; otherwise why the line stays unmatched. */
+      reason: null | ('NO_CANDIDATE' | 'AMBIGUOUS_CANDIDATES' | 'NO_SOURCE_ORDER_ID');
       shipment: null | {
         /** Format: uuid */
         id: string;
@@ -11726,6 +11733,8 @@ export interface operations {
         carrier_account_id: string;
         /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming surrounding whitespace. The 64-character limit applies to the trimmed value, so the schema sets no maxLength on the submitted value. */
         waybill: string;
+        /** @description FEAT-MAT-02. The shop's order code as the carrier reported it; 1-128 characters after trimming, no control character. Compared exactly (case kept). */
+        source_order_id?: string;
       };
       header?: never;
       path?: never;
