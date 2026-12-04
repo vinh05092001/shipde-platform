@@ -8674,6 +8674,68 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/cod-findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementCodFindings
+      description: >-
+        FEAT-AUD-02 A2. Every stored COD result of one checked STAGED statement import, in row
+        order, one per line: MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT or UNVERIFIABLE. outcome
+        filters on one of them. The expected COD, difference and suspected amount are present only
+        on a compared outcome (MATCHED, COD_SHORT, COD_OVER) and null otherwise; a stored compared
+        result whose status or arithmetic does not hold is listed as UNVERIFIABLE without amounts
+        and never under a COD filter, so a filtered page can hold fewer items than limit. Requires
+        reconciliation:run_review_audit, the carrier account scope and the order read scope over
+        every stored shipment of the import (403 otherwise, as on the check's replay). Foreign,
+        missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import
+        returns 409 IMPORT_NOT_STAGED and an import never checked 409 COD_CHECK_NOT_RUN. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. The request
+        takes no body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import and outcome filter; any other value
+            is 400 INVALID_CURSOR.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of the stored COD results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodResultPageResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: checkCarrierStatementCod
@@ -9058,6 +9120,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ManualMatchQueueResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/waybill-processing-statuses:
+    get:
+      tags: [Reconciliation]
+      operationId: listStatementWaybillProcessingStatuses
+      description: >-
+        FEAT-MAT-04 A2. One processing status per distinct normalized waybill of one carrier
+        statement import, in the order of each waybill's first row, derived only from the
+        statement's stored snapshot: its waybill match results and its active manual links. On a
+        STAGED import a line's shipment is its active manual link, else its MATCHED automatic
+        result; a line still AMBIGUOUS without a link, or lines naming two or more shipments, make
+        the waybill AMBIGUOUS; exactly one shipment is MATCHED; none is CARRIER_ONLY. Every waybill
+        of a BLOCKED import is DATA_INCOMPLETE (lines without a waybill are not listed).
+        SOURCE_ONLY never appears here. A STAGED import whose lines were never matched is 409
+        WAYBILL_MATCH_NOT_RUN. A MATCHED item names its shipment only when the shipment is inside
+        the caller's order read scope. Malformed, unknown, foreign and out-of-account-scope ids
+        return the same 404. Every query parameter may appear at most once; an unknown or repeated
+        parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope.
+        The request takes no body (400, answered after 401/403). Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of waybill processing statuses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillProcessingStatusResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -18482,6 +18605,72 @@ components:
           $ref: '#/components/schemas/CodCheck'
         meta:
           $ref: '#/components/schemas/Meta'
+    CodResultItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null for NO_SHIPMENT.
+        shipment_status:
+          type: [string, 'null']
+          description: The shipment status when the check ran; null for NO_SHIPMENT.
+        outcome:
+          type: string
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: Null unless the outcome is MATCHED, COD_SHORT or COD_OVER.
+        difference_vnd:
+          type: [integer, 'null']
+          description: Carrier COD minus expected COD, integer VND; null when not compared.
+        suspected_amount_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: The absolute difference, a suspected amount only; null when not compared.
+    CodResultPage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, outcome, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        outcome:
+          type: [string, 'null']
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE, null]
+          description: The outcome filter of this listing; null when unfiltered.
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CodResultItem'
+        next_cursor:
+          type: [string, 'null']
+    CodResultPageResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodResultPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
       type: object
       additionalProperties: false
@@ -21875,6 +22064,57 @@ components:
           required: [correlation_id]
           properties:
             correlation_id: { type: string }
+    StatementWaybillProcessingStatus:
+      type: object
+      additionalProperties: false
+      required: [normalized_waybill, status, first_row_number, line_count, matched_shipment]
+      properties:
+        normalized_waybill: { type: string }
+        status:
+          type: string
+          enum: [MATCHED, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE]
+        first_row_number: { type: integer, minimum: 1 }
+        line_count: { type: integer, minimum: 1 }
+        matched_shipment:
+          description: >-
+            Set only when status is MATCHED. id is null when the shipment is outside the caller's
+            order read scope.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, in_scope]
+              properties:
+                id: { type: [string, 'null'], format: uuid }
+                in_scope: { type: boolean }
+    StatementWaybillProcessingStatusPage:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, import_status, normalization_version, items, next_cursor]
+      properties:
+        import_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        import_status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        normalization_version: { type: integer, enum: [1] }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StatementWaybillProcessingStatus'
+        next_cursor:
+          type: [string, 'null']
+    StatementWaybillProcessingStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillProcessingStatusPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ClaimEvidenceSource:
       type: object
       additionalProperties: false
