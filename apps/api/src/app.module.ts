@@ -68,6 +68,7 @@ import { AddressesModule } from './addresses/addresses.module';
 import { ReturnScansModule } from './return-scans/return-scans.module';
 import { PickupRequestsModule } from './pickup-requests/pickup-requests.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
+import { ServiceabilityModule } from './serviceability/serviceability.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
@@ -150,6 +151,7 @@ import { BillingModule } from './billing/billing.module';
     DraftsModule,
     AddressesModule,
     SettlementThresholdsModule,
+    ServiceabilityModule,
     AuditLogModule,
     ShipmentDraftsModule,
     PickupRequestsModule,

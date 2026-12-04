@@ -1,6 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerFindingsPathGuard } from './audit-findings/findings-path-guard';
-import { registerAddressBodyParser } from './addresses/address-body-parser';
+import {
+  registerAddressBodyParser,
+  registerRouteJsonReader,
+} from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
@@ -60,6 +63,10 @@ import { registerConditionPathGuard } from './return-scans/return-condition-path
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerReturnsBodyGuard } from './returns/returns-body-guard';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
+import {
+  SERVICEABILITY_BODY_LIMIT,
+  SERVICEABILITY_PATH,
+} from './serviceability/serviceability-input';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
@@ -97,6 +104,7 @@ import {
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
+ * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * support replies FEAT-SUP-01, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
@@ -196,6 +204,7 @@ export function applyBodyParsers(
   registerAuditDashboardBodyDrain(app);
   registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerRouteJsonReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);

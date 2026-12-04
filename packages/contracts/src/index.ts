@@ -1272,6 +1272,9 @@ export type RawImportRevision = components['schemas']['RawImportRevision'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
 export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
+export type ServiceabilityInput = components['schemas']['ServiceabilityInput'];
+export type ServiceabilityOption = components['schemas']['ServiceabilityOption'];
+export type ServiceabilityResponse = components['schemas']['ServiceabilityResponse'];
 
 // FEAT-TRK-03: raw carrier tracking status -> canonical status resolution.
 export type TrackingCanonicalStatus = components['schemas']['TrackingCanonicalStatus'];
