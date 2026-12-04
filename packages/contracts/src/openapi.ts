@@ -98,6 +98,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/support/requests/{id}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Read the reply thread of a ticket belonging to the authenticated shop
+     * @description Requires support:request_read. Oldest first. Unknown query parameters return 400.
+     */
+    get: operations['listSupportReplies'];
+    put?: never;
+    /**
+     * Post a shop reply on a ticket belonging to the authenticated shop
+     * @description Requires support:request_reply. A reply on WAITING_FOR_SHOP moves the ticket to IN_PROGRESS; every reply increments version. The same user, ticket and key with the same message returns the original reply. Responses are sent with Cache-Control private, no-store.
+     */
+    post: operations['addSupportReply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -3422,6 +3448,21 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    SupportReplyCreate: {
+      /** @description Unicode code points after NFC; must not be blank. */
+      message: string;
+    };
+    SupportReply: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      request_id: string;
+      /** @enum {string} */
+      author_role: 'SHOP' | 'SHIPDE_OPERATOR';
+      message: string;
+      /** Format: date-time */
+      created_at: string;
     };
     AdminCreateShopInput: {
       merchant_name: string;
@@ -7882,6 +7923,97 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  listSupportReplies: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Replies in ascending creation order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportReply'][];
+            meta: {
+              correlation_id: string;
+              limit: number;
+              offset: number;
+            };
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  addSupportReply: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportReplyCreate'];
+      };
+    };
+    responses: {
+      /** @description Reply created or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportReply'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getFormDraft: {

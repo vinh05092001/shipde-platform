@@ -206,6 +206,82 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}/replies:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Support]
+      operationId: addSupportReply
+      summary: Post a shop reply on a ticket belonging to the authenticated shop
+      description: >-
+        Requires support:request_reply. A reply on WAITING_FOR_SHOP moves the ticket to IN_PROGRESS;
+        every reply increments version. The same user, ticket and key with the same message returns the
+        original reply. Responses are sent with Cache-Control private, no-store.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportReplyCreate' }
+      responses:
+        '201':
+          description: Reply created or replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportReply' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a
+            resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Support]
+      operationId: listSupportReplies
+      summary: Read the reply thread of a ticket belonging to the authenticated shop
+      description: Requires support:request_read. Oldest first. Unknown query parameters return 400.
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+      responses:
+        '200':
+          description: Replies in ascending creation order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportReply' } }
+                  meta:
+                    type: object
+                    required: [correlation_id, limit, offset]
+                    properties:
+                      correlation_id: { type: string }
+                      limit: { type: integer }
+                      offset: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -7459,6 +7535,21 @@ components:
         context_id: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SupportReplyCreate:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 5000, description: 'Unicode code points after NFC; must not be blank.' }
+    SupportReply:
+      type: object
+      required: [id, request_id, author_role, message, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        request_id: { type: string, format: uuid }
+        author_role: { type: string, enum: [SHOP, SHIPDE_OPERATOR] }
+        message: { type: string }
+        created_at: { type: string, format: date-time }
     AdminCreateShopInput:
       type: object
       required:
