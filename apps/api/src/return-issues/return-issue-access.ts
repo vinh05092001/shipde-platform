@@ -1,0 +1,31 @@
+import { resolveReturnScope, returnScopes } from '../attachments/return-scope';
+import { isUuid } from '../orders/order-input';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { ActorContext } from '../rbac/rbac.dto';
+import type { RbacService } from '../rbac/rbac.service';
+import { returnNotFound } from './return-issue-input';
+
+type ScopeProbe = Parameters<typeof resolveReturnScope>[2];
+
+/**
+ * The checks every return issue case operation runs before its own work (D5, D8): permission 403,
+ * a malformed, unknown or other-shop return 404, then the scope of the exact row the path names
+ * (`exactId`: never a return whose tracking code happens to equal this UUID) 403.
+ */
+export async function authorizeReturn(
+  prisma: PrismaService,
+  rbac: RbacService,
+  actor: ActorContext,
+  returnId: string
+) {
+  const scopes = await returnScopes(prisma, rbac, actor);
+  if (!isUuid(returnId)) throw returnNotFound();
+  const found = await prisma.returnRecord.findFirst({
+    where: { id: returnId, merchant_id: actor.merchantId },
+    select: { id: true },
+  });
+  if (!found) throw returnNotFound();
+  const probe = { entity_id: found.id } as ScopeProbe;
+  await resolveReturnScope(prisma, actor, probe, scopes, { exactId: true });
+  return { returnId: found.id, scopes };
+}
