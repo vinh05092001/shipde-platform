@@ -100,7 +100,7 @@ export class AttachmentsService {
     });
     if ('cached' in intent) return authorizeReplay(intent.cached);
     try {
-      await this.storage.putObject(storageKey, buffer, dto.mime_type.toLowerCase());
+      await this.storage.putObject(storageKey, buffer, dto.mime_type.trim().toLowerCase());
     } catch {
       await recordFailure(
         this.prisma,
@@ -123,7 +123,7 @@ export class AttachmentsService {
             merchant_id: actor.merchantId,
             file_name: sanitizedName,
             file_size: BigInt(buffer.length),
-            mime_type: dto.mime_type.toLowerCase(),
+            mime_type: dto.mime_type.trim().toLowerCase(),
             checksum_sha256: computedSha256,
             storage_key: storageKey,
             storage_bucket: storageBucket,
