@@ -49,6 +49,7 @@ import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.modul
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodDrillDownModule } from './cod-drill-down/cod-drill-down.module';
+import { BatchDrillDownModule } from './batch-drill-down/batch-drill-down.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
@@ -130,6 +131,7 @@ import { BillingModule } from './billing/billing.module';
     NotificationsModule,
     CodLedgerModule,
     CodDrillDownModule,
+    BatchDrillDownModule,
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
