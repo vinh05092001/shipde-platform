@@ -93,6 +93,7 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203153000_feat
 - `docs/product-spec/contracts/openapi.yaml:4645` — `/pickup-requests` paths (`:4648` list, `:4786` cancel); `:15082` `PickupRequest*` schemas.
 - A2: `apps/api/src/pickup-requests/pickup-lifecycle.service.ts:49` cancel transition, `:72` handed-over refusal, `:112` list with `:123` scope filter; `pickup-list-input.ts:48` closed list query, `:30` cursor; `pickup-request-access.ts:66` read rule as a query filter, `:120` shared view; `pickup-handover.service.ts:163` cancelled refusal, `:214` HANDED_OVER transition; `pickup-requests.controller.ts:68` list, `:76` cancel; `prisma/migrations/20261206160000_feat_pup_01_a2_pickup_lifecycle/migration.sql`.
 - B1: `apps/web/src/features/pickup-requests/pickup-list-api.ts` strict page decode, list and cancel calls; `usePickupList.ts` pages; `useCancelPickup.ts` one cancel at a time; `PickupListPanel.tsx` rows, states and cancel; `PickupRequestsPage.tsx` date and status filters; `apps/web/src/app/pickups/page.tsx` route.
+- B2: `apps/web/src/features/pickup-requests/pickup-create-api.ts` id parsing, strict 201 decode, failure mapping and the POST; `pickup-create-key.ts` held key and `keyFor`; `useCreatePickup.ts` one send at a time; `PickupCreateForm.tsx` form, refusals and the recorded request; `create-labels.ts` fixed texts; `PickupCreatePage.tsx` and `apps/web/src/app/pickups/new/page.tsx` route.
 
 ## Acceptance matrix
 
@@ -137,7 +138,7 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203153000_feat
 - [x] T09 B1 screen, unit and interaction tests.
 - [ ] T10 B1 independent review.
 - [x] T11 B2 plan: decisions D16–D18, AC-09 and AC-15, register and traceability rows.
-- [ ] T12 B2 form, unit and interaction tests.
+- [x] T12 B2 form, unit and interaction tests.
 - [ ] T13 B2 independent review.
 
 ## Constitution check
@@ -159,6 +160,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-PUP-01-02, 04, 06 (review round 1) | `apps/api/src/pickup-requests/pickup-requests.unit.spec.ts` | RED (Claude, 2026-12-03), one mutation at a time on the fixed code: carrier-account check removed → 9 pass / 1 fail (carrier-account test); stored-request replay check removed → 9 / 1 (same test, replay case); clock not merged into structural errors → 9 / 1 (unknown field + past date); mixed-batch errors thrown before the date rule → 9 / 1 (mixed + past date); unknown key echoed by name → 8 / 2. GREEN: 10 pass / 0 fail. |
 | AC-PUP-01-10…12 | `apps/api/src/pickup-requests/pickup-lifecycle.unit.spec.ts`, `pickup-handover.unit.spec.ts` (AC-11 case) | RED (Claude, 2026-12-04), one mutation at a time: repeat cancel not idempotent → 10 pass / 1 fail; list scope filter dropped → 10 / 1; cancel write-scope check dropped → 10 / 1; handover status check dropped → 10 / 1; handed-over cancel allowed → 10 / 1. GREEN: 22 pass / 0 fail across the three pickup unit files. |
 | AC-PUP-01-13, 14 | `apps/web/src/tests/pickup-requests.test.ts` | RED (Claude, 2026-12-04), one mutation at a time: list date check dropped → 6 pass / 1 fail; cancel conflict code not matched → 5 / 2. GREEN: 7 pass / 0 fail. |
+| AC-PUP-01-09, 15 | `apps/web/src/tests/pickup-create.test.ts` | RED (Claude, 2026-12-04), one mutation at a time: held key never reused → 5 pass / 1 fail; 201 answer for other shipments or shift accepted → 4 / 2; 401 drops the held key → 5 / 1. GREEN: 6 pass / 0 fail. |
+| AC-PUP-01-09, 15 | `apps/web/e2e/pickup-create.interactions.spec.ts` | Written and type-checked, not run by the author (no local Playwright by rule); runs in the CI interactions job. |
 | AC-PUP-01-13, 14 | `apps/web/e2e/pickup-requests.interactions.spec.ts` | Written and type-checked, not run by the author (no local Playwright by rule); runs in the CI interactions job. |
 | AC-PUP-01-10…12 | `apps/api/src/pickup-requests/pickup-lifecycle.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). |
 | AC-PUP-01-01…03, 05…07 | `apps/api/src/pickup-requests/pickup-requests.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
