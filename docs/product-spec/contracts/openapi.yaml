@@ -9033,6 +9033,51 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /rates/versions/effective:
+    get:
+      tags: [Rates]
+      operationId: getEffectiveRateVersion
+      description: >-
+        FEAT-RATE-04 A1. The APPROVED rate version of a carrier account and service that covers one
+        calendar date (effective_from and effective_to inclusive, a null effective_to open-ended).
+        Give exactly one date basis: `date`, the calendar date itself, or `at`, an RFC 3339 instant
+        whose calendar date in Vietnam (UTC+07:00) is used. Drafts, pending and rejected versions are
+        never effective; approved versions of one account and service never overlap, so at most one
+        covers a date. No covering version is 200 with coverage UNCOVERED and version null
+        (data-incomplete, BR-RATE-02), not an error. Requires reconciliation:view_contract_rates; an
+        unknown parameter is reported on `query`; a carrier account outside the session shop or the
+        caller's carrier account grants is 404. A body sent with the read is drained, never parsed.
+      parameters:
+        - { in: query, name: carrier_account_id, required: true, schema: { type: string, format: uuid } }
+        - in: query
+          name: service_code
+          required: true
+          schema: { type: string, pattern: '^[A-Z0-9][A-Z0-9_]{0,63}$' }
+        - { in: query, name: date, required: false, schema: { type: string, format: date } }
+        - { in: query, name: at, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Coverage of the date by an approved version
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateEffectiveVersionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /rates/versions/{id}:
     get:
       tags: [Rates]
@@ -18763,6 +18808,45 @@ components:
             Why the version is rejected. The server normalizes it to NFC and then requires 1 to 500
             code points, no control characters and not only whitespace (VALIDATION_ERROR, field
             reason); it is stored untrimmed as review_note. maxLength 2000 is only the wire bound.
+    RateEffectiveVersion:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, date, basis, coverage, version]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string }
+        date:
+          type: string
+          format: date
+          description: The calendar date coverage was decided on (the Vietnam date of `at`).
+        basis:
+          type: string
+          enum: [DATE, INSTANT_VN]
+        coverage:
+          type: string
+          enum: [COVERED, UNCOVERED]
+        version:
+          description: The covering approved version; null exactly when coverage is UNCOVERED.
+          oneOf:
+            - $ref: '#/components/schemas/RateEffectiveVersionRef'
+            - type: 'null'
+    RateEffectiveVersionRef:
+      type: object
+      additionalProperties: false
+      required: [id, version, effective_from, effective_to]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        effective_from: { type: string, format: date }
+        effective_to: { type: [string, 'null'], format: date }
+    RateEffectiveVersionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateEffectiveVersion'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RateVersionResponse:
       type: object
       required: [data, meta]
