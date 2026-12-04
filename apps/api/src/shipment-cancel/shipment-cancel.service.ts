@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type ShipmentCancelRequest } from '@prisma/client';
+import {
+  denyCarrierAction,
+  permitsCarrierAction,
+} from '../carrier-accounts/carrier-action-ceiling';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CapabilityRefusal } from '../carrier-capabilities/capability-check';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,9 +47,11 @@ import {
 
 type Tx = Prisma.TransactionClient;
 type Shipment = LockedShipment;
-type Live = Exclude<Plan, { kind: 'DONE' }>;
+type Live = Exclude<Plan, { kind: 'DONE' | 'OBSERVE_ONLY' }>;
+type Account = { environment: string; permission_profile: string | null };
 type Plan =
   | { kind: 'DONE'; id: string }
+  | { kind: 'OBSERVE_ONLY'; id: string; account_id: string; permission_profile: string | null }
   | {
       kind: 'SEND' | 'RECONCILE';
       id: string;
@@ -92,6 +98,18 @@ export class ShipmentCancelService {
     const idempotency_key = cancelKey(key);
     const input = cancelInput(body);
     const plan = await this.begin(actor, id, idempotency_key, input, cid);
+    // FEAT-CAR-03 D-CMD3: nothing was claimed or sent; the refusal is audited after planning ended.
+    if (plan.kind === 'OBSERVE_ONLY')
+      return denyCarrierAction(this.db, {
+        merchant_id: actor.merchantId,
+        user_id: actor.userId,
+        entity_type: 'Shipment',
+        entity_id: plan.id,
+        carrier_account_id: plan.account_id,
+        command: 'CANCEL',
+        permission_profile: plan.permission_profile,
+        correlation_id: cid,
+      });
     if (plan.kind !== 'DONE') {
       const recorded = this.dispatch(actor, plan, cid);
       // Past the wait the call is still in flight: the answer shows PENDING and the outcome is
@@ -181,7 +199,16 @@ export class ShipmentCancelService {
     // D7: the stored status and the status tracking shows must both still allow a cancel; read in
     // this transaction after the lock, so an event committed before the lock was granted counts.
     await assertCancellable(tx, merchant_id, shipment.id, shipment.current_status);
-    const { environment, refusal } = await this.decide(tx, shipment);
+    // FEAT-CAR-03 D-CMD2: the shop's profile ceiling decides before the request, capability or call.
+    const account = await this.account(tx, shipment);
+    if (!permitsCarrierAction(account.permission_profile))
+      return {
+        kind: 'OBSERVE_ONLY',
+        id: shipment.id,
+        account_id: shipment.carrier_account_id,
+        permission_profile: account.permission_profile,
+      };
+    const { environment, refusal } = await this.decide(tx, shipment, account.environment);
     const request = await tx.shipmentCancelRequest.create({
       data: {
         id: randomUUID(),
@@ -239,16 +266,20 @@ export class ShipmentCancelService {
     const request = { ...prior, status: 'PENDING', attempt };
     await audit(tx, actor, 'SHIPMENT_CANCEL_RECONCILE', request, cid);
     // Reconciliation only reads the carrier's state (it never resends), so no capability gates it.
-    const reconcile = target(shipment, await this.environment(tx, shipment), request);
+    const { environment } = await this.account(tx, shipment);
+    const reconcile = target(shipment, environment, request);
     return { kind: 'RECONCILE', id: prior.id, request, target: reconcile };
   }
 
-  private async environment(tx: Tx, shipment: Shipment): Promise<string> {
+  private async account(tx: Tx, shipment: Shipment): Promise<Account> {
     const account = await tx.carrierAccount.findFirst({
       where: { id: shipment.carrier_account_id, merchant_id: shipment.merchant_id },
-      select: { environment: true },
+      select: { environment: true, permission_profile: true },
     });
-    return account?.environment ?? '';
+    return {
+      environment: account?.environment ?? '',
+      permission_profile: account?.permission_profile ?? null,
+    };
   }
 
   /**
@@ -256,9 +287,8 @@ export class ShipmentCancelService {
    * adapter, or a refused or unverified CANCEL capability is the safe fallback: the request is
    * recorded MANUAL_REQUIRED and the shipment is left as it is.
    */
-  private async decide(tx: Tx, shipment: Shipment) {
+  private async decide(tx: Tx, shipment: Shipment, environment: string) {
     const merchant_id = shipment.merchant_id;
-    const environment = await this.environment(tx, shipment);
     if (!environment || !this.gateway.supportsCancel(shipment.carrier_code))
       return { environment, refusal: 'CARRIER_UNSUPPORTED' as FailureCode };
     const decision = await this.registry.check(tx, {
