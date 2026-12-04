@@ -73,6 +73,7 @@ export async function createHarness(t: TestContext, load?: Extra) {
   const { ShipmentDraftsModule } = await import('../shipment-drafts/shipment-drafts.module');
   const { ShipmentCreateModule } = await import('./shipment-create.module');
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
+  const { ShipmentCreateReconciler } = await import('./shipment-create-reconciler');
   const { applyBodyParsers } = await import('../body-parsers');
 
   const extra = load ? await load() : { imports: [], overrides: [] };
@@ -94,6 +95,9 @@ export async function createHarness(t: TestContext, load?: Extra) {
   const correlation = new CorrelationMiddleware();
   app.use(correlation.use.bind(correlation));
   await app.init();
+  // The scripted carrier answers in queue order: the background reconciler runs only when a test
+  // calls its sweep, never on its timer (FEAT-SHP-02 D13).
+  app.get(ShipmentCreateReconciler).onModuleDestroy();
   await app.get(RbacService).seedPromise;
 
   const merchants: string[] = [];
@@ -234,6 +238,13 @@ export async function createHarness(t: TestContext, load?: Extra) {
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-02 A2 manual settle of a command that waits for a person.
+      settle: (id: string, body: object) =>
+        http()
+          .post(`${route}/${id}/create/reconcile`)
+          .set('Authorization', auth)
+          .type('application/json')
+          .send(body),
       // FEAT-SHP-03 bulk create; a string body is sent as raw JSON text.
       bulk: (body: object | string, k?: string) => {
         const req = http()
