@@ -7423,6 +7423,59 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down:
+    get:
+      tags: [Reconciliation]
+      operationId: getSettlementLineDrillDown
+      description: >-
+        FEAT-REP-01 A2. One member line of a settlement batch with the source it came from: the
+        summary exactly as listSettlementBatchWaybills shows it, the net rule FEAT-BAT-01/D16 with
+        the fee components the carrier reported, the staged statement row (row number, status,
+        batch reference, row SHA-256) and the imported file revision with its promotion and held
+        raw file. The raw carrier payload, row issues, storage path and file name are never
+        returned. A period outside the actor's carrier-account or warehouse grants, another
+        shop's period, batch or line, a batch of another period or a line of another batch is
+        404. Any query parameter is 400 on query. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: lineId
+          in: path
+          required: true
+          description: Settlement line id in that batch; a malformed or foreign id is 404.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The line with its rule, source row and file evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementLineDrillDownResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/close:
     post:
       tags: [Reconciliation]
@@ -20327,6 +20380,138 @@ components:
           $ref: '#/components/schemas/CodDrillDown'
         meta:
           type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementLineDrillDownRule:
+      type: object
+      additionalProperties: false
+      required: [rule_id, fee_components]
+      properties:
+        rule_id:
+          type: string
+          const: FEAT-BAT-01/D16
+          description: The line net rule, net_vnd = cod_vnd - fee_total_vnd (FEAT-BAT-01 D16).
+        fee_components:
+          type: object
+          additionalProperties: false
+          description: >-
+            Fees the carrier reported on the source row, integer VND as reported (not re-added);
+            null when the carrier left a component out.
+          # prettier-ignore
+          required: [base_vnd, surcharge_vnd, cod_fee_vnd, insurance_vnd, return_vnd, vat_vnd, total_vnd]
+          properties:
+            base_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            surcharge_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            cod_fee_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            insurance_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            return_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            vat_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            total_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+    SettlementLineDrillDownSource:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_line_id, row_number, line_status, waybill, source_order_id, batch_ref, reported_on, row_sha256]
+      properties:
+        import_line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+          description: Row of the staged statement import the line was promoted from.
+        line_status:
+          type: string
+          description: Staged validation status of the row.
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        row_sha256:
+          type: string
+          description: SHA-256 of the raw row as imported.
+    SettlementLineDrillDownFile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, import_status, file_sha256, mapping_version, normalization_version, imported_at, promoted_at, raw_source_file_id]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+        import_status:
+          type: string
+        file_sha256:
+          type: string
+          description: SHA-256 of the imported statement file.
+        mapping_version:
+          type: integer
+        normalization_version:
+          type: integer
+        imported_at:
+          type: string
+          format: date-time
+        promoted_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the import was promoted into batches; null when no promotion is recorded.
+        raw_source_file_id:
+          type: [string, 'null']
+          format: uuid
+          description: The held raw source file (FEAT-IMP-01) of the same checksum; null when none is held.
+    SettlementLineDrillDown:
+      type: object
+      additionalProperties: false
+      required: [summary, rule, source_line, file]
+      properties:
+        summary:
+          $ref: '#/components/schemas/SettlementBatchWaybill'
+        rule:
+          $ref: '#/components/schemas/SettlementLineDrillDownRule'
+        source_line:
+          $ref: '#/components/schemas/SettlementLineDrillDownSource'
+        file:
+          $ref: '#/components/schemas/SettlementLineDrillDownFile'
+    SettlementLineDrillDownResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementLineDrillDown'
+        meta:
+          type: object
+          additionalProperties: false
           required: [correlation_id]
           properties:
             correlation_id:

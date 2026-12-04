@@ -1639,6 +1639,12 @@ export type CodDrillDownEvidence = components['schemas']['CodDrillDownEvidence']
 export type CodDrillDownSourceRow = components['schemas']['CodDrillDownSourceRow'];
 export type CodDrillDown = components['schemas']['CodDrillDown'];
 export type CodDrillDownResponse = components['schemas']['CodDrillDownResponse'];
+export type SettlementLineDrillDownRule = components['schemas']['SettlementLineDrillDownRule'];
+export type SettlementLineDrillDownSource = components['schemas']['SettlementLineDrillDownSource'];
+export type SettlementLineDrillDownFile = components['schemas']['SettlementLineDrillDownFile'];
+export type SettlementLineDrillDown = components['schemas']['SettlementLineDrillDown'];
+export type SettlementLineDrillDownResponse =
+  components['schemas']['SettlementLineDrillDownResponse'];
 export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];

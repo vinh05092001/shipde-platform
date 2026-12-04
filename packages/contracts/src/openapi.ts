@@ -3294,6 +3294,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-REP-01 A2. One member line of a settlement batch with the source it came from: the summary exactly as listSettlementBatchWaybills shows it, the net rule FEAT-BAT-01/D16 with the fee components the carrier reported, the staged statement row (row number, status, batch reference, row SHA-256) and the imported file revision with its promotion and held raw file. The raw carrier payload, row issues, storage path and file name are never returned. A period outside the actor's carrier-account or warehouse grants, another shop's period, batch or line, a batch of another period or a line of another batch is 404. Any query parameter is 400 on query. Requires reconciliation:run_review_audit. */
+    get: operations['getSettlementLineDrillDown'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods/{id}/close': {
     parameters: {
       query?: never;
@@ -9459,6 +9476,72 @@ export interface components {
     };
     CodDrillDownResponse: {
       data: components['schemas']['CodDrillDown'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    SettlementLineDrillDownRule: {
+      /**
+       * @description The line net rule, net_vnd = cod_vnd - fee_total_vnd (FEAT-BAT-01 D16).
+       * @constant
+       */
+      rule_id: 'FEAT-BAT-01/D16';
+      /** @description Fees the carrier reported on the source row, integer VND as reported (not re-added); null when the carrier left a component out. */
+      fee_components: {
+        base_vnd: number | null;
+        surcharge_vnd: number | null;
+        cod_fee_vnd: number | null;
+        insurance_vnd: number | null;
+        return_vnd: number | null;
+        vat_vnd: number | null;
+        total_vnd: number | null;
+      };
+    };
+    SettlementLineDrillDownSource: {
+      /** Format: uuid */
+      import_line_id: string;
+      /** @description Row of the staged statement import the line was promoted from. */
+      row_number: number;
+      /** @description Staged validation status of the row. */
+      line_status: string;
+      waybill: string | null;
+      source_order_id: string | null;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      /** @description SHA-256 of the raw row as imported. */
+      row_sha256: string;
+    };
+    SettlementLineDrillDownFile: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      import_status: string;
+      /** @description SHA-256 of the imported statement file. */
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      /** Format: date-time */
+      imported_at: string;
+      /**
+       * Format: date-time
+       * @description When the import was promoted into batches; null when no promotion is recorded.
+       */
+      promoted_at: string | null;
+      /**
+       * Format: uuid
+       * @description The held raw source file (FEAT-IMP-01) of the same checksum; null when none is held.
+       */
+      raw_source_file_id: string | null;
+    };
+    SettlementLineDrillDown: {
+      summary: components['schemas']['SettlementBatchWaybill'];
+      rule: components['schemas']['SettlementLineDrillDownRule'];
+      source_line: components['schemas']['SettlementLineDrillDownSource'];
+      file: components['schemas']['SettlementLineDrillDownFile'];
+    };
+    SettlementLineDrillDownResponse: {
+      data: components['schemas']['SettlementLineDrillDown'];
       meta: {
         correlation_id: string;
       };
@@ -18929,6 +19012,40 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SettlementBatchWaybillListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getSettlementLineDrillDown: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+        /** @description Settlement batch id in that period; a malformed or foreign id is 404. */
+        batchId: string;
+        /** @description Settlement line id in that batch; a malformed or foreign id is 404. */
+        lineId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The line with its rule, source row and file evidence */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementLineDrillDownResponse'];
         };
       };
       400: components['responses']['Error'];
