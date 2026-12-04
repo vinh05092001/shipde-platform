@@ -69,6 +69,7 @@ import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 
 @Module({
@@ -133,6 +134,7 @@ import { BillingModule } from './billing/billing.module';
     WaybillMatchModule,
     LabelsModule,
     TrackingPollModule,
+    ClaimSubmissionsModule,
     BillingModule,
   ],
   controllers: [HealthController],
