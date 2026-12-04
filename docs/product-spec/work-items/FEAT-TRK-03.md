@@ -115,7 +115,7 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 |---|---|
 | A1 — Versioned mapping store and resolve API (this PR) | Two platform tables with DB-enforced non-overlap and taxonomy, a pure mapper, one guarded read-only endpoint, OpenAPI and generated types. About 470 hand-written production TypeScript lines plus a 50-line migration, 30 schema lines, 90 OpenAPI lines and 118 generated; every file under 300. AC-01 to AC-08. |
 | A2 — Publish a version (this PR) | `POST /api/v1/admin/tracking-status-mappings/versions` for platform operators (D9–D12) and a data migration that publishes the CAR-01 golden GHN/GHTK crosswalk as the first versions (D13). OpenAPI and generated types. AC-09. Deferred: the admin screen (B), the unmapped queue (A3) and re-derivation (A4). |
-| A3 — Unmapped status work queue (this PR) | The queue and its polling feed shipped in FEAT-TRK-02 A3 (#988). This slice: `GET /api/v1/admin/tracking-status-mappings/unmapped-statuses` for platform operators with today's reading of every row (D14–D17), OpenAPI and generated types. AC-13, AC-14; AC-10 is met for polling by FEAT-TRK-02 and for webhooks by FEAT-TRK-01. Deferred: the screen (B), re-derivation (A4), filtering by today's reading. |
+| A3 — Unmapped status work queue (this PR) | The queue and its polling feed shipped in FEAT-TRK-02 A3 (#988). This slice: `GET /api/v1/admin/tracking-status-mappings/unmapped-statuses` for platform operators with today's reading of every row (D14–D17), OpenAPI and generated types. About 290 hand-written production TypeScript lines, 77 OpenAPI lines and 103 generated; every file under 300. AC-13, AC-14; AC-10 is met for polling by FEAT-TRK-02 and for webhooks by FEAT-TRK-01. Deferred: the screen (B), re-derivation (A4), filtering by today's reading. |
 | A4 — Canonical history under new versions | Explicit, audited re-derivation of canonical history (with FEAT-TRK-04). AC-11. |
 | B — Mapping admin screen | Versions, entries and the unmapped queue. AC-12. |
 
@@ -127,7 +127,7 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 - [x] T06 — A2: record decisions D9–D13 and the slice scope.
 - [x] T07 — A2: implement the publish command, the crosswalk migration and the contract; unit tests GREEN; write the HTTP spec.
 - [x] T08 — A3: record decisions D14–D17 and the slice scope.
-- [ ] T09 — A3: implement the unmapped-queue read and the contract; unit tests GREEN; write the HTTP spec.
+- [x] T09 — A3: implement the unmapped-queue read and the contract; unit tests GREEN; write the HTTP spec.
 
 ## Verify & RED
 
@@ -140,6 +140,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/tracking-sta
 | AC-TRK-03-06, 08 (review round 2) | `status-mapper.unit.spec.ts` AC-TRK-03-08 test, extended: PermissionsGuard's real 403 `FORBIDDEN` with its sentence `next_action` | RED (2026-12-02, Claude): against the round-2 filter (upper-snake `next_action` only) the case failed (4 passed, 1 failed: `HTTP_ERROR` for `FORBIDDEN`); a scratch probe also showed SessionGuard's 2FA 403 `FORBIDDEN` becoming `HTTP_ERROR`. GREEN after accepting any string `next_action`, as the carrier-fallback filter does: 5 passed, 0 failed; probe: both 403s keep `FORBIDDEN` and `next_action`, 401 `SESSION_INVALID`/`LOGIN` unchanged, RbacSeedGuard's 503 stays a retryable 503 `SERVICE_UNAVAILABLE` (5xx branch). |
 | AC-TRK-03-09 (A2) | `publish-input.unit.spec.ts`, `publish.service.unit.spec.ts`, `golden-crosswalk.unit.spec.ts` (`bun test`, from `apps/api`) | RED (2026-12-04, Claude): with the latest-start check removed, the publish service spec failed (2 passed, 1 failed); with GHN `delivery_fail` seeded as `RETURNING`, the crosswalk spec failed (0 passed, 2 failed). GREEN: 9 passed, 0 failed. |
 | AC-TRK-03-09 (A2) | `publish.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). |
+| AC-TRK-03-13, 14 (A3) | `unmapped-query.unit.spec.ts`, `unmapped-queue.service.unit.spec.ts` (`bun test`, from `apps/api`) | RED (2026-12-04, Claude): with the version read not bounded by the request instant (a future version counted as in force), AC-TRK-03-13 failed (2 passed, 1 failed); with the query validated before `authorizePlatformAdmin`, AC-TRK-03-14 failed (2 passed, 1 failed: 400 instead of 403 for a shop user). GREEN: 6 passed, 0 failed. |
+| AC-TRK-03-13, 14 (A3) | `unmapped-queue.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL); listed in `apps/api/test-manifest/542-tracking-status-mapping-unmapped.txt`. |
 | AC-TRK-03-04–08 | `apps/api/src/tracking-status-mapping/tracking-status-mapping.supertest.spec.ts` | Written, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `tsx --tsconfig tsconfig.json --test src/tracking-status-mapping/tracking-status-mapping.supertest.spec.ts`. |
 
 ## Verification
