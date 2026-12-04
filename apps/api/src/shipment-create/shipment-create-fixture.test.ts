@@ -116,6 +116,7 @@ export async function createHarness(t: TestContext, load?: Extra) {
       await db.shipmentUpdateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentCreateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentBulkCreateBatch.deleteMany({ where: { merchant_id } });
+      await db.shipmentBulkCreateJob.deleteMany({ where: { merchant_id } });
       await db.shipmentDraft.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });
       await db.order.deleteMany({ where: { merchant_id } });
@@ -267,6 +268,14 @@ export async function createHarness(t: TestContext, load?: Extra) {
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-03 A2 background job: start it, then read its progress and report.
+      bulkJob: (body: object, k: string) =>
+        http()
+          .post(`${route}/bulk-create-jobs`)
+          .set('Authorization', auth)
+          .set('Idempotency-Key', k)
+          .send(body),
+      job: (id: string) => http().get(`${route}/bulk-create-jobs/${id}`).set('Authorization', auth),
     };
   }
 
