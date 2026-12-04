@@ -260,6 +260,13 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
     await check(await ownerA.scan('{"waybill":', key()), 400, 'VALIDATION_ERROR');
     await check(await ownerA.scan({ waybill: 'x'.repeat(5000) }, key()), 413, 'PAYLOAD_TOO_LARGE');
     await check(await ownerA.scan({ waybill: 'A B' }, key()), 400, 'VALIDATION_ERROR');
+    // D2: a numeric waybill, even a fraction, is the validator's `waybill` INVALID.
+    const fraction = await ownerA.scan('{"waybill":1.5}', key());
+    await check(fraction, 400, 'VALIDATION_ERROR');
+    assert.deepEqual(
+      fraction.body.error.fields.map((f: { field: string; code: string }) => [f.field, f.code]),
+      [['waybill', 'INVALID']]
+    );
     await check(await ownerA.scan({ waybill: 'ABC' }), 400, 'VALIDATION_ERROR');
     await check(await ownerA.scan('{}', key(), 'text/plain'), 415, 'UNSUPPORTED_MEDIA_TYPE');
   });
@@ -267,6 +274,12 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
   await t.test('AC-RET-02-05: no session, permission or live session is refused', async () => {
     const none = await request(app.getHttpServer()).post(route).send({ waybill: 'A' }).expect(401);
     assert.ok(none.body.meta.correlation_id);
+    // D4: valid JSON is never judged before the session guard, a fraction included.
+    await request(app.getHttpServer())
+      .post(route)
+      .type('application/json')
+      .send('{"waybill":1.5}')
+      .expect(401);
     const finance = await member(A.merchantId, 'ACCOUNTANT');
     const denied = await finance.scan({ waybill: 'NOT-VALIDATED' }, 'short').expect(403);
     assert.equal(denied.body.error.code, 'FORBIDDEN');

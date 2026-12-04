@@ -48,10 +48,57 @@ export function declaredLength(value: string | undefined): number | null {
   return /^\d{1,15}$/.test(value) ? Number.parseInt(value, 10) : Number.NaN;
 }
 
-/** JSON.parse, refusing any object that repeats a key (the hidden first value is never validated). */
-export function parseScanJson(
-  bytes: Buffer
-): { ok: true; value: unknown } | { ok: false; problem: Problem } {
+/** A JSON number token at a given index (sticky). */
+const NUMBER = /-?\d*(?:\.\d*)?(?:[eE][+-]?\d*)?/y;
+
+/**
+ * FEAT-RET-03 D2: the field holding a number written with a fraction or an exponent, or `null` when
+ * there is none. JSON.parse turns `2.0` or `1e0` into an integer, so a count must be refused on its
+ * literal text. The field is the top-level key whose value holds the literal (`received_quantity`
+ * for a checklist), or `body` when the literal is not under a top-level key.
+ * Called on text JSON.parse accepted, so a key slice is a valid JSON string.
+ */
+export function nonIntegerField(text: string): string | null {
+  const stack: string[] = [];
+  let topKey: string | null = null;
+  let lastString: string | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '"') {
+      const begin = i;
+      for (i += 1; i < text.length && text[i] !== '"'; i += 1) if (text[i] === '\\') i += 1;
+      lastString = text.slice(begin, i + 1);
+    } else if (char === '{' || char === '[') {
+      stack.push(char);
+    } else if (char === '}' || char === ']') {
+      stack.pop();
+      if (stack.length === 0) topKey = null;
+    } else if (char === ':') {
+      if (stack.length === 1 && lastString !== null) topKey = JSON.parse(lastString) as string;
+    } else if (char === '-' || (char >= '0' && char <= '9')) {
+      // A number token outside a string (`true`/`false` hold an `e` but are not numbers).
+      NUMBER.lastIndex = i;
+      const token = NUMBER.exec(text)?.[0] ?? char;
+      if (/[.eE]/.test(token)) return stack[0] === '{' && topKey !== null ? topKey : 'body';
+      i += Math.max(token.length, 1) - 1;
+    }
+  }
+  return null;
+}
+
+/** True when the JSON text holds a non-integer number literal (D2). */
+export const hasNonIntegerNumber = (text: string): boolean => nonIntegerField(text) !== null;
+
+type Parsed =
+  | { ok: true; value: unknown; nonIntegerField?: string }
+  | { ok: false; problem: Problem };
+
+/**
+ * JSON.parse, refusing any object that repeats a key (the hidden first value is never validated).
+ * Valid JSON with a non-integer number literal is not refused here: the reader runs before the
+ * guards, so it only notes the field holding it (FEAT-RET-03 D2) for a route to raise after them.
+ */
+export function parseScanJson(bytes: Buffer): Parsed {
   let text: string;
   let value: unknown;
   try {
@@ -60,8 +107,20 @@ export function parseScanJson(
   } catch {
     return { ok: false, problem: 'invalid_json' };
   }
-  return hasDuplicateKey(text) ? { ok: false, problem: 'duplicate_key' } : { ok: true, value };
+  if (hasDuplicateKey(text)) return { ok: false, problem: 'duplicate_key' };
+  const field = nonIntegerField(text);
+  return field === null ? { ok: true, value } : { ok: true, value, nonIntegerField: field };
 }
+
+/** The non-integer literal the reader noted on a request, by request object (FEAT-RET-03 D2). */
+const NON_INTEGER = new WeakMap<object, string>();
+
+/**
+ * The top-level field holding a non-integer number literal in this request's body, or `null`. A
+ * route that needs integers raises it after its guards; FEAT-RET-02 ignores it, so a scan keeps its
+ * own validation (`waybill` INVALID) and its guard order (401/403 first).
+ */
+export const nonIntegerFieldOf = (req: object): string | null => NON_INTEGER.get(req) ?? null;
 
 /**
  * Route-scoped reader for /returns/scans (D6). Registered before the global JSON parser, it consumes
@@ -94,8 +153,11 @@ export function registerReturnScanBodyParser(app: { use: (...args: any[]) => unk
         done = true;
         if (!problem && post) {
           const parsed = parseScanJson(Buffer.concat(chunks));
-          if (parsed.ok) req.body = parsed.value;
-          else problem = parsed.problem;
+          if (parsed.ok) {
+            req.body = parsed.value;
+            // `""` is a field name too: test for presence, never truthiness.
+            if (parsed.nonIntegerField !== undefined) NON_INTEGER.set(req, parsed.nonIntegerField);
+          } else problem = parsed.problem;
         }
         chunks.length = 0;
         if (problem) problems.set(req, problem);
