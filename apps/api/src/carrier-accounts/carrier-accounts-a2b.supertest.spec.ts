@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { Test } from '@nestjs/testing';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -200,10 +201,10 @@ test('AC-CAR-02-10 legacy rows survive a rerun of the migration and alias is uni
   // Applied twice on the live table and rolled back, so other suites never see the backfill.
   const seen = await db
     .$transaction(async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '10s'");
+      await tx.$executeRaw`SET LOCAL lock_timeout = '10s'`;
       const runs = [];
       for (let i = 0; i < 2; i++) {
-        for (const statement of statements) await tx.$executeRawUnsafe(statement);
+        for (const statement of statements) await tx.$executeRaw(Prisma.raw(statement));
         runs.push(await tx.carrierAccount.findFirstOrThrow({ where: { id: legacy } }));
       }
       throw Object.assign(new Error('rollback'), { runs });
