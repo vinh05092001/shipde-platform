@@ -112,6 +112,7 @@ test('FEAT-SHP-06 shipment cancel over HTTP + PostgreSQL', async (t) => {
         label: randomUUID(),
         encrypted_credentials: 'x',
         environment: 'sandbox',
+        permission_profile: 'ACTION',
       },
     });
     return { merchantId, w1: warehouses[0], w2: warehouses[1], account: account.id };
@@ -306,4 +307,48 @@ test('FEAT-SHP-06 shipment cancel over HTTP + PostgreSQL', async (t) => {
     carrier.wired = false;
     await scoped(await shipment(A, 'PICKING', A.w2.id), confirmed).expect(200);
   });
+
+  await t.test(
+    'AC-CAR-03-06: an observe-only account stops the cancel before dispatch',
+    async () => {
+      carrier.wired = true;
+      carrier.cancel = { kind: 'SUCCEEDED' };
+      const calls = carrier.calls;
+      const id = await shipment(A);
+      const key = newKey();
+      for (const profile of ['OBSERVE', null]) {
+        await db.carrierAccount.update({
+          where: { merchant_id_id: { merchant_id: A.merchantId, id: A.account } },
+          data: { permission_profile: profile },
+        });
+        const res = await ownerA(id, confirmed, key).expect(409);
+        assert.deepEqual(
+          [res.body.error.code, res.body.error.retryable, res.body.error.next_action],
+          ['CARRIER_ACTION_NOT_PERMITTED', false, 'GRANT_CARRIER_ACTION']
+        );
+        assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
+      }
+      assert.equal(carrier.calls, calls, 'no carrier call');
+      assert.equal(await db.shipmentCancelRequest.count({ where: { shipment_id: id } }), 0);
+      assert.equal(await status(id), 'PICKING');
+      const denied = await db.auditLog.findMany({
+        where: { merchant_id: A.merchantId, entity_id: id },
+      });
+      const facts = denied.map(
+        (a) => `${a.action}:${(a.new_value as { permission_profile: unknown }).permission_profile}`
+      );
+      assert.deepEqual(facts.sort(), [
+        'CARRIER_ACTION_DENIED:OBSERVE',
+        'CARRIER_ACTION_DENIED:null',
+      ]);
+      // ACTION lets the same key through to the capability check and the carrier.
+      await db.carrierAccount.update({
+        where: { merchant_id_id: { merchant_id: A.merchantId, id: A.account } },
+        data: { permission_profile: 'ACTION' },
+      });
+      const sent = await ownerA(id, confirmed, key).expect(200);
+      assert.equal(sent.body.data.status, 'CANCELLED');
+      assert.equal(carrier.calls, calls + 1);
+    }
+  );
 });
