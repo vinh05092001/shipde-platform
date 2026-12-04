@@ -7458,7 +7458,8 @@ paths:
         caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside
         the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not
         eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second
-        link. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body.
+        link; one a Finance approver unlinked (FEAT-BNK-01 A2) is UNLINKED and never linked again.
+        The link carries no amount (allocation is FEAT-BNK-03). The command takes no body.
         Requires reconciliation:allocate_bank_receipt.
       parameters:
         - name: import_id
@@ -7570,6 +7571,99 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-reference-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankReferenceMatches
+      description: >-
+        FEAT-BNK-01 A2. Lists the exact-reference links of one bank statement import (import_id, any
+        status, in bank row order) or of one carrier batch (carrier_account_id with batch_ref, exact,
+        oldest first), at most 200 with has_more. Exactly one selector. Only links whose carrier
+        account is inside the caller's grants are listed. An unknown, malformed or foreign import, and
+        an unknown, foreign or out-of-scope account, are each one identical 404. A link carries no
+        amount. Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: import_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: carrier_account_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: batch_ref
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$' }
+      responses:
+        '200':
+          description: The selected import's or batch's links inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankReferenceMatchListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-reference-matches/{id}/unlink:
+    post:
+      tags: [Reconciliation]
+      operationId: unlinkBankReferenceMatch
+      description: >-
+        FEAT-BNK-01 A2. A Finance approver removes an exact-reference link with a listed reason code
+        and a note: the link is kept, every field copied, as an unlink record and removed from the
+        live links. The exact-reference run never links that transaction again (outcome UNLINKED).
+        Unlinking the same link again with the same reason code and note returns the stored unlink
+        with 200; anything else is 409 MATCH_UNLINKED. Requires reconciliation:allocate_bank_receipt
+        and the Finance approver grant reconciliation:approve_rate_policy; a link of an account
+        outside the caller's grants is not found.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankReferenceUnlinkRequest'
+      responses:
+        '200':
+          description: Unlinked now, or the stored unlink of the same request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankReferenceUnlinkResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: MATCH_UNLINKED, or CONFLICT (retryable) when a concurrent write won.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -8757,6 +8851,70 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/match-queue:
+    get:
+      tags: [Reconciliation]
+      operationId: listManualMatchQueue
+      description: >-
+        FEAT-MAT-03 A2. The manual match queue of one STAGED carrier statement import, in row order.
+        Only VALID and WARNING lines are listed. state=OPEN (default) lists the lines whose automatic
+        waybill result is not MATCHED (NO_MATCH, AMBIGUOUS or not run) and that hold no active
+        manual link; state=LINKED lists the lines holding an active manual link. Each item carries
+        the automatic result and the active link; the linked shipment id is null when the shipment
+        is outside the caller's order read scope. A BLOCKED import is 409 IMPORT_NOT_STAGED.
+        Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:run_review_audit and the carrier account scope. The request takes no body
+        (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no
+        ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, LINKED]
+            default: OPEN
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import and state; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of the queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualMatchQueueResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -16624,7 +16782,7 @@ components:
           maxLength: 128
         outcome:
           type: string
-          enum: [MATCHED, ALREADY_MATCHED, AMBIGUOUS, NO_MATCH]
+          enum: [MATCHED, ALREADY_MATCHED, UNLINKED, AMBIGUOUS, NO_MATCH]
         batch:
           description: The new link for MATCHED; null for every other outcome.
           oneOf:
@@ -16634,7 +16792,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [import_id, match_kind, eligible_count, matched_count, already_matched_count, ambiguous_count, no_match_count, outcomes, outcomes_truncated]
+      required: [import_id, match_kind, eligible_count, matched_count, already_matched_count, unlinked_count, ambiguous_count, no_match_count, outcomes, outcomes_truncated]
       properties:
         import_id:
           type: string
@@ -16651,6 +16809,10 @@ components:
         already_matched_count:
           type: integer
           minimum: 0
+        unlinked_count:
+          type: integer
+          minimum: 0
+          description: Transactions a Finance approver unlinked; never linked again (FEAT-BNK-01 A2).
         ambiguous_count:
           type: integer
           minimum: 0
@@ -16948,6 +17110,87 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankAllocationReversal'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankReferenceMatchLink:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, bank_line_id, import_id, row_number, transaction_id, carrier_account_id, carrier_statement_import_id, batch_ref, match_kind, matched_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        bank_line_id: { type: string, format: uuid }
+        import_id: { type: string, format: uuid }
+        row_number: { type: integer, minimum: 1 }
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_statement_import_id: { type: string, format: uuid }
+        batch_ref: { type: string }
+        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        matched_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    BankReferenceMatchList:
+      type: object
+      additionalProperties: false
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/BankReferenceMatchLink'
+        has_more:
+          type: boolean
+    BankReferenceMatchListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankReferenceMatchList'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankReferenceUnlinkRequest:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [WRONG_BATCH, WRONG_REFERENCE, DUPLICATE, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: NFC, not blank, no control characters. Kept in the unlink record, not the audit log.
+    BankReferenceUnlink:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [match_id, bank_line_id, transaction_id, carrier_account_id, carrier_statement_import_id, batch_ref, match_kind, matched_by, matched_at, unlinked_by, unlinked_at, reason_code, note]
+      properties:
+        match_id: { type: string, format: uuid }
+        bank_line_id: { type: string, format: uuid }
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_statement_import_id: { type: string, format: uuid }
+        batch_ref: { type: string }
+        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        matched_by: { type: string, format: uuid }
+        matched_at: { type: string, format: date-time }
+        unlinked_by: { type: string, format: uuid }
+        unlinked_at: { type: string, format: date-time }
+        reason_code:
+          type: string
+          enum: [WRONG_BATCH, WRONG_REFERENCE, DUPLICATE, OTHER]
+        note: { type: string }
+    BankReferenceUnlinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankReferenceUnlink'
         meta:
           $ref: '#/components/schemas/Meta'
     BankAllocationInput:
@@ -17530,6 +17773,100 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementLineMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ManualMatchQueueItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [line_id, row_number, status, waybill, source_order_id, batch_ref, reported_on, auto_match, active_match]
+      properties:
+        line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING]
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        auto_match:
+          description: The stored automatic waybill result, or null when matching has not run.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [status, reason]
+              properties:
+                status:
+                  type: string
+                  enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+                reason:
+                  type: [string, 'null']
+                  enum: [NO_CANDIDATE, NO_SOURCE_ORDER_ID, AMBIGUOUS_CANDIDATES, null]
+        active_match:
+          description: The active manual link of the line, or null.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              # prettier-ignore
+              required: [id, shipment_id, shipment_in_scope, link_reason, linked_by, linked_at]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                shipment_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: Null when the shipment is outside the caller's order read scope.
+                shipment_in_scope:
+                  type: boolean
+                link_reason:
+                  type: string
+                linked_by:
+                  type: string
+                  format: uuid
+                linked_at:
+                  type: string
+                  format: date-time
+    ManualMatchQueuePage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, state, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [OPEN, LINKED]
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ManualMatchQueueItem'
+        next_cursor:
+          type: [string, 'null']
+    ManualMatchQueueResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ManualMatchQueuePage'
         meta:
           $ref: '#/components/schemas/Meta'
     LateDeliveryFinding:
