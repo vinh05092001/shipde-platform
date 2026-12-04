@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Two approved versions covering one day, or a draft treated as effective, would make an audit call a correct carrier charge wrong (BR-RATE-01); a wrong time zone moves a shipment handed over near midnight onto the wrong contract. |
-| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261205010000_feat_rate_04_approved_coverage/`, the PGlite extension registration in `packages/testkit/src/database.ts` (round-3 review), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261206130000_feat_rate_04_approved_coverage/`, the PGlite extension registration in `packages/testkit/src/database.ts` (round-3 review), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-rate-04-a1` |
 | Pull Request | pending, proposed title `[FEAT-RATE-04] Plan + Slice A1: select the approved rate version effective on a date, with non-overlapping approved coverage` |
@@ -130,7 +130,7 @@ git diff --check
 
 - `apps/api/src/rate-versions/rate-effective.service.ts:54` — ordered checks and the coverage read.
 - `apps/api/src/rate-versions/rate-effective-input.ts:59` — Vietnam date of an instant; `:79` strict query.
-- `prisma/migrations/20261205010000_feat_rate_04_approved_coverage/migration.sql:1` — extension, CHECK and exclusion constraint.
+- `prisma/migrations/20261206130000_feat_rate_04_approved_coverage/migration.sql:1` — extension, CHECK and exclusion constraint.
 
 ## Verify & RED
 

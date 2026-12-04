@@ -20,6 +20,8 @@ import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http'
 import { RateEffectiveService } from './rate-effective.service';
 import { calculateRate } from './rate-calculation';
 import { rateSimulationInput } from './rate-simulation-input';
+import { rateTestExampleInput } from './rate-test-example-input';
+import { RateTestExamplesService } from './rate-test-examples.service';
 import { rateVersionInput } from './rate-version-input';
 import { emptyReviewInput, rejectReviewInput } from './rate-version-review-input';
 import { APPROVE_PERMISSION, RateVersionReviewService } from './rate-version-review.service';
@@ -40,9 +42,9 @@ type RateRequest = IncomingMessage & {
 /**
  * FEAT-RATE-02 A1: createRateVersion and getRateVersion; FEAT-RATE-03 A1: submit, approve and
  * reject by a reviewer who is neither the author nor the submitter; FEAT-RATE-04 A1:
- * getEffectiveRateVersion; FEAT-RATE-05 A1: simulateRateVersion. Answers are written with
- * `res.end` and `Cache-Control: private, no-store`, so no ETag is produced and a 304 is
- * unreachable (D7).
+ * getEffectiveRateVersion; FEAT-RATE-05 A1: simulateRateVersion; FEAT-RATE-05 A2:
+ * createRateTestExample and listRateTestExamples. Answers are written with `res.end` and
+ * `Cache-Control: private, no-store`, so no ETag is produced and a 304 is unreachable (D7).
  */
 @Controller('api/v1/rates/versions')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
@@ -51,7 +53,8 @@ export class RateVersionsController {
   constructor(
     @Inject(RateVersionsService) private readonly rates: RateVersionsService,
     @Inject(RateEffectiveService) private readonly effective: RateEffectiveService,
-    @Inject(RateVersionReviewService) private readonly review: RateVersionReviewService
+    @Inject(RateVersionReviewService) private readonly review: RateVersionReviewService,
+    @Inject(RateTestExamplesService) private readonly examples: RateTestExamplesService
   ) {}
 
   /** The tenant comes only from the session; a session without a shop is 403 before any read. */
@@ -152,6 +155,38 @@ export class RateVersionsController {
     const rate_version = await this.rates.get(actor, id);
     const input = rateSimulationInput(req.originalUrl ?? req.url ?? '');
     const data = { rate_version, input, calculation: calculateRate(rate_version, input) };
+    sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
+  }
+
+  /**
+   * FEAT-RATE-05 A2 (D9): a named test example on a DRAFT version. The version is authorized and
+   * found (404) inside the service before the body is read, so a foreign id learns nothing.
+   */
+  @Post(':id/examples')
+  @RequirePermissions(AUTHOR_PERMISSION)
+  async addExample(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = correlationOf(req, res);
+    const data = await this.examples.create(
+      actor,
+      id,
+      () => rateTestExampleInput(body),
+      correlation_id
+    );
+    sendJson(res, 201, { data, meta: { correlation_id } });
+  }
+
+  /** FEAT-RATE-05 A2 (D11): every example of a visible version, re-run on its current terms. */
+  @Get(':id/examples')
+  @RequirePermissions(VIEW_PERMISSION)
+  async listExamples(@Req() req: RateRequest, @Res() res: ServerResponse, @Param('id') id: string) {
+    const actor = this.actor(req);
+    const data = await this.examples.list(actor, id);
     sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
   }
 }

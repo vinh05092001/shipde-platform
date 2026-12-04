@@ -8,16 +8,23 @@ import {
 } from '@shipde/contracts';
 import { resolveExportRuleVersion } from '@shipde/config';
 import { sanitizeMetadataFilters } from './export-filters';
+
+/** A job's stored filters without internal markers, masked unless the viewer holds pii:unmask. */
+export function viewerJobFilters(
+  storedFilters: unknown,
+  viewerHasPiiUnmask: boolean
+): Record<string, unknown> {
+  const rawFilters = (storedFilters as Record<string, unknown>) || {};
+  const { __unmasked_pii, __effective_scopes, __worker_lease, ...cleanFilters } = rawFilters;
+  return viewerHasPiiUnmask ? cleanFilters : sanitizeMetadataFilters(cleanFilters, false);
+}
+
 export function formatExportJobItem(
   job: any,
   explicitMetadata?: ExportGenerationMetadata,
   viewerHasPiiUnmask = false
 ): ExportJobItem {
-  const rawFilters = (job.filters as Record<string, unknown>) || {};
-  const { __unmasked_pii, __effective_scopes, __worker_lease, ...cleanFilters } = rawFilters;
-  const sanitizedCleanFilters = viewerHasPiiUnmask
-    ? cleanFilters
-    : sanitizeMetadataFilters(cleanFilters, false);
+  const sanitizedCleanFilters = viewerJobFilters(job.filters, viewerHasPiiUnmask);
 
   let metadata = explicitMetadata;
   if (!metadata && job.generation_metadata) {

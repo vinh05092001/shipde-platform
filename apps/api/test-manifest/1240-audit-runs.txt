@@ -1,0 +1,4 @@
+# Immutable audit runs (FEAT-AUD-08)
+bun test ./src/audit-runs/audit-runs.unit.spec.ts
+bun test ./src/audit-runs/audit-run-snapshot.unit.spec.ts
+bun test ./src/audit-runs/audit-runs.supertest.spec.ts

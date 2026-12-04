@@ -31,7 +31,7 @@ export const PLATFORM_QUOTE_TTL_MS = 15 * 60_000;
 export const MAX_QUOTE_TTL_MS = 24 * 60 * 60_000;
 
 const MAX_FEE_LINES = 16;
-const MAX_SLA_DAYS = 60;
+export const MAX_SLA_DAYS = 60;
 const SERVICE_CODE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const FEE_CODE = /^[A-Z][A-Z_]{0,39}$/;
 const QUOTE_KEYS = [

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
   Inject,
   Param,
@@ -19,7 +20,9 @@ import { SessionGuard } from '../session/session.guard';
 import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-access';
 import { ShipmentDraftErrorFilter } from '../shipment-drafts/shipment-draft-error.filter';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { ShipmentBulkCreateJobService } from './shipment-bulk-create-job.service';
 import { ShipmentBulkCreateService } from './shipment-bulk-create.service';
+import { ShipmentManualSettleService } from './shipment-create-manual';
 import { ShipmentCreateService } from './shipment-create.service';
 
 type ShopRequest = IncomingMessage & {
@@ -39,7 +42,9 @@ export class ShipmentCreateController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(ShipmentCreateService) private readonly commands: ShipmentCreateService,
-    @Inject(ShipmentBulkCreateService) private readonly bulk: ShipmentBulkCreateService
+    @Inject(ShipmentBulkCreateService) private readonly bulk: ShipmentBulkCreateService,
+    @Inject(ShipmentBulkCreateJobService) private readonly jobs: ShipmentBulkCreateJobService,
+    @Inject(ShipmentManualSettleService) private readonly manual: ShipmentManualSettleService
   ) {}
 
   /** FEAT-SHP-03: many drafts in one request, one outcome per row (no all-or-nothing answer). */
@@ -56,6 +61,29 @@ export class ShipmentCreateController {
     sendJson(res, 200, await this.bulk.create(actor, body, key, cid));
   }
 
+  /** FEAT-SHP-03 A2: up to 100 drafts as a background job; 202 with the job (D9). */
+  @Post('bulk-create-jobs')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async startBulkJob(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 202, await this.jobs.start(actor, body, key, cid));
+  }
+
+  /** FEAT-SHP-03 A2: a job's progress and stored per-row report, for its creator only (D11). */
+  @Get('bulk-create-jobs/:id')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async bulkJob(@Req() req: ShopRequest, @Res() res: ServerResponse, @Param('id') id: string) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.jobs.get(actor, id, cid));
+  }
+
   @Post(':id/create')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async create(
@@ -68,6 +96,20 @@ export class ShipmentCreateController {
     const actor = await this.shopActor(req);
     const cid = correlationOf(req, res);
     sendJson(res, 200, await this.commands.create(actor, id, body, key, cid));
+  }
+
+  /** FEAT-SHP-02 D12: a person settles a command that waits for manual reconciliation. */
+  @Post(':id/create/reconcile')
+  @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
+  async settle(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.manual.settle(actor, id, body, cid));
   }
 
   private async shopActor(req: ShopRequest) {
