@@ -33,6 +33,7 @@ import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
+import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
@@ -56,6 +57,7 @@ import { SettlementPeriodsModule } from './settlement-periods/settlement-periods
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
+import { ManualMatchModule } from './manual-matching/manual-match.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
@@ -123,7 +125,9 @@ import { BillingModule } from './billing/billing.module';
     SettlementBatchesModule,
     AdminJobsModule,
     CarrierStatementsModule,
+    ManualMatchModule,
     OrdersModule,
+    SourceOrderImportsModule,
     DraftsModule,
     AddressesModule,
     SettlementThresholdsModule,
