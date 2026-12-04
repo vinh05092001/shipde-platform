@@ -1382,6 +1382,11 @@ export type BankMatchSuggestionLine = components['schemas']['BankMatchSuggestion
 export type BankMatchSuggestionList = components['schemas']['BankMatchSuggestionList'];
 export type BankMatchSuggestionListResponse =
   components['schemas']['BankMatchSuggestionListResponse'];
+export type BankMatchSuggestionDecisionRequest =
+  components['schemas']['BankMatchSuggestionDecisionRequest'];
+export type BankMatchSuggestionDecision = components['schemas']['BankMatchSuggestionDecision'];
+export type BankMatchSuggestionDecisionResponse =
+  components['schemas']['BankMatchSuggestionDecisionResponse'];
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
@@ -1513,6 +1518,9 @@ export type ManualMatchQueueResponse = components['schemas']['ManualMatchQueueRe
 export type CodFinding = components['schemas']['CodFinding'];
 export type CodCheck = components['schemas']['CodCheck'];
 export type CodCheckResponse = components['schemas']['CodCheckResponse'];
+export type CodResultItem = components['schemas']['CodResultItem'];
+export type CodResultPage = components['schemas']['CodResultPage'];
+export type CodResultPageResponse = components['schemas']['CodResultPageResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
 export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];

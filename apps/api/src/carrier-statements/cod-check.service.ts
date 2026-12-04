@@ -1,14 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import { accountScope } from '../carrier-accounts/carrier-account-scope';
-import {
-  orderInScope,
-  orderOrigin,
-  orderScopes,
-  type OrderOrigin,
-  type OrderScopes,
-} from '../orders/order-scope';
+import { orderScopes } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
 import type { StatementActor } from './carrier-statements.service';
@@ -18,27 +11,20 @@ import {
   type ShipmentSnapshot,
   type StoredFinding,
 } from './cod-check-rules';
+import {
+  assertShipmentScope,
+  assertStoredScope,
+  chunks,
+  findCodStatement,
+  importNotStaged,
+} from './cod-check-scope';
 import { UUID } from './statement-input';
 
 /** D1: the RBAC matrix "Run/review audit" grant (Owner, Accountant, Finance). */
 export const RUN_AUDIT_PERMISSION = 'reconciliation:run_review_audit';
 const ATTEMPTS = 3;
-const CHUNK = 1000;
 
 type Tx = Prisma.TransactionClient;
-
-const notFound = (): never => {
-  throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy bảng kê');
-};
-const outOfScope = (): never => {
-  throw new CanonicalApiException(403, 'FORBIDDEN', 'Bảng kê có vận đơn ngoài phạm vi của bạn');
-};
-
-function chunks<T>(items: T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
-  return out;
-}
 
 /** FEAT-AUD-02 A1: compare each staged statement line's COD with the shipment's expected COD. */
 @Injectable()
@@ -73,24 +59,15 @@ export class CodCheckService {
       RUN_AUDIT_PERMISSION,
     ]);
     const { merchantId, userId } = actor;
-    const statement = await this.findStatement(tx, actor, importId);
+    const { statement } = await findCodStatement(tx, actor, importId);
     // D5: a BLOCKED import is not audit input (no invalid blocking row enters an audit snapshot).
-    if (statement.status !== 'STAGED') {
-      throw new CanonicalApiException(
-        409,
-        'IMPORT_NOT_STAGED',
-        'Bảng kê chưa đủ điều kiện kiểm tra'
-      );
-    }
+    if (statement.status !== 'STAGED') importNotStaged();
     const scopes = await orderScopes(tx, actorSnapshot, permSet);
     const where = { import_id: statement.id, merchant_id: merchantId };
     const stored = await tx.codFinding.findMany({ where, orderBy: { row_number: 'asc' } });
     if (stored.length) {
-      const ids = [...new Set(stored.flatMap((f) => (f.shipment_id ? [f.shipment_id] : [])))];
-      const current = await this.shipments(tx, merchantId, { id: ids });
-      // A shipment removed since the check has no origin left to authorize: only tenant-wide reads.
-      if (current.length !== ids.length && !scopes.tenantWide) outOfScope();
-      await this.assertScope(tx, merchantId, scopes, current);
+      const ids = stored.flatMap((f) => (f.shipment_id ? [f.shipment_id] : []));
+      await assertStoredScope(tx, merchantId, scopes, ids);
       return { created: false, data: codCheckView(statement, stored) };
     }
     const lines = await tx.carrierStatementImportLine.findMany({
@@ -103,11 +80,8 @@ export class CodCheckService {
       throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Bảng kê không có dòng', false);
     }
     const waybills = [...new Set(lines.map((l) => l.waybill ?? ''))];
-    const found = await this.shipments(tx, merchantId, {
-      tracking_code: waybills,
-      carrier_account_id: statement.carrier_account_id,
-    });
-    await this.assertScope(tx, merchantId, scopes, found);
+    const found = await this.shipments(tx, merchantId, waybills, statement.carrier_account_id);
+    await assertShipmentScope(tx, merchantId, scopes, found);
     const byWaybill = new Map(found.map((s) => [s.tracking_code, s as ShipmentSnapshot]));
     const data = lines.map(({ row_number, waybill, cod_vnd }) => {
       // A STAGED import has no ERROR line, so every line carries its waybill and COD (IMP-04 D9).
@@ -146,48 +120,17 @@ export class CodCheckService {
     return { created: true, data: view };
   }
 
-  /** Foreign, missing, malformed and out-of-account-scope imports are the same 404 (D1). */
-  private async findStatement(tx: Tx, actor: StatementActor, importId: string) {
-    if (!UUID.test(importId)) notFound();
-    const user = await tx.user.findFirst({
-      where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: {
-        role: true,
-        custom_role_id: true,
-        store_scopes: true,
-        warehouse_scopes: true,
-        carrier_account_scopes: true,
-      },
-    });
-    if (!user || user.role === 'PLATFORM_ADMIN') notFound();
-    const { role, custom_role_id, ...grants } = user!;
-    const scope = accountScope({ owner: role === 'OWNER' && !custom_role_id, ...grants });
-    const statement = await tx.carrierStatementImport.findFirst({
-      where: {
-        id: importId.toLowerCase(),
-        merchant_id: actor.merchantId,
-        carrier_account: { is: scope },
-      },
-      select: { id: true, carrier_account_id: true, status: true },
-    });
-    return statement ?? notFound();
-  }
-
   private async shipments(
     tx: Tx,
     merchant_id: string,
-    by: { id: string[] } | { tracking_code: string[]; carrier_account_id: string }
+    waybills: string[],
+    carrier_account_id: string
   ) {
-    const keys = 'id' in by ? by.id : by.tracking_code;
     const found = [];
-    for (const part of chunks(keys)) {
-      const filter =
-        'id' in by
-          ? { id: { in: part } }
-          : { tracking_code: { in: part }, carrier_account_id: by.carrier_account_id };
+    for (const part of chunks(waybills)) {
       found.push(
         ...(await tx.shipment.findMany({
-          where: { merchant_id, ...filter },
+          where: { merchant_id, tracking_code: { in: part }, carrier_account_id },
           select: {
             id: true,
             tracking_code: true,
@@ -200,18 +143,5 @@ export class CodCheckService {
       );
     }
     return found;
-  }
-
-  /** D1: every compared shipment must be readable under the order read rule, or nothing is shown. */
-  private async assertScope(tx: Tx, merchant_id: string, scopes: OrderScopes, rows: OrderOrigin[]) {
-    if (scopes.tenantWide) return;
-    const origins = new Map(rows.map((r) => [JSON.stringify([r.branch_id, r.warehouse_id]), r]));
-    for (const origin of origins.values()) {
-      const resolved = await orderOrigin(tx, merchant_id, {
-        branch_id: origin.branch_id,
-        warehouse_id: origin.warehouse_id,
-      });
-      if (!orderInScope(scopes, resolved)) outOfScope();
-    }
   }
 }
