@@ -17,6 +17,7 @@ import {
   User,
   Shield,
   LifeBuoy,
+  Banknote,
   ScrollText,
 } from 'lucide-react';
 
@@ -77,6 +78,14 @@ const targets: NavTarget[] = [
     href: '/?view=reconciliation',
     group: 'Đối soát',
     icon: DollarSign,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
+    id: 'cod-ledger',
+    label: 'Sổ COD theo vận đơn',
+    href: '/reconciliation/cod-ledger',
+    group: 'Đối soát',
+    icon: Banknote,
     permissions: ['reconciliation:run_review_audit'],
   },
   {
