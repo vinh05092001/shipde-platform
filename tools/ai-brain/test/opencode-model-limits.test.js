@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { mockTmpdir } = require('./helpers/mock-tmpdir');
 const assert = require('node:assert/strict');
 const cp = require('node:child_process');
 const fs = require('node:fs');
@@ -150,7 +151,7 @@ test('writer-loop forwards candidate contextWindow and maxOutputTokens to isolat
 test('Mutation C: getIsolatedLauncher() writes candidate/registry limits into worker opencode.json for both vinh combo and member', (t) => {
   const area = fs.mkdtempSync(path.join(os.tmpdir(), 'shipde-opencode-limits-'));
   t.after(() => fs.rmSync(area, { recursive: true, force: true }));
-  t.mock.method(os, 'tmpdir', () => area);
+  mockTmpdir(t, () => area);
   const prevLocalAppData = process.env.LOCALAPPDATA;
   const prevKey = process.env.NINEROUTER_API_KEY;
   process.env.LOCALAPPDATA = area;

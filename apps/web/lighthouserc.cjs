@@ -8,7 +8,7 @@ const base = `http://127.0.0.1:${port}`;
 module.exports = {
   ci: {
     collect: {
-      startServerCommand: `pnpm exec next start -p ${port}`,
+      startServerCommand: `bun run next start -p ${port}`,
       startServerReadyPattern: 'Ready',
       url: ['/', '/register', '/forgot-password', '/reset-password'].map((p) => base + p),
       numberOfRuns: 3,

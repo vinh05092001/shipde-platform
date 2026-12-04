@@ -46,8 +46,7 @@ async function assertLiveSession(tx: Prisma.TransactionClient, actor: ActorConte
 /**
  * D5: read-only route, so session, user, role and permissions are ordinary reads in the caller's
  * RepeatableRead snapshot (no FOR UPDATE: a read never queues behind role administration). Returns
- * the actor with its live role and the live permission set. FEAT-AUD-01 reuses it with its own
- * denial message.
+ * the actor with its live role and the live permission set.
  */
 export async function readTrackingActor(
   tx: Prisma.TransactionClient,
