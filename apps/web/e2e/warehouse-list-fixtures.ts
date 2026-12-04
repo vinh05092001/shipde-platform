@@ -52,7 +52,7 @@ export const pageFor = (q: Query, total: number, status = 'active') => {
 /** Bundles the real warehouses page with esbuild, so the suites need no app server. */
 export async function buildPageScript(): Promise<string> {
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';
