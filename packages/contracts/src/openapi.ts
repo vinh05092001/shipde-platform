@@ -2252,6 +2252,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{id}/evidence': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Assemble the evidence already stored for one claim into the claim policy checklist
+     * @description FEAT-CLM-02 A1, read-only. Requires claim:verify_submit; the session, permission and branch/warehouse grants are re-read in one snapshot. A claim is visible when its shipment passes the order read rule and every branch or warehouse the claim itself names is granted. Foreign, missing, out-of-scope and malformed ids return the same 404. The checklist always lists the seven ClaimPolicyEvidence codes in their fixed order. RETURN_RECEIPT_PHOTO counts active, unexpired return evidence uploads and a return record with stored receipt photos; DELIVERY_PROOF counts DELIVERED tracking events; CARRIER_STATEMENT counts carrier statement rows matched to the shipment or behind the claim's discrepancy. Records naming a branch or warehouse the reader is not granted are left out. The other codes have no stored source yet and are never available. Each item lists at most 20 sources, newest first, and says when more exist. Only ids and times are returned, never file names, links or contents. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getClaimEvidence'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking/events': {
     parameters: {
       query?: never;
@@ -6880,6 +6900,42 @@ export interface components {
       data: components['schemas']['WaybillMatch'];
       meta: {
         correlation_id: string;
+      };
+    };
+    ClaimEvidenceSource: {
+      /** @enum {string} */
+      kind: 'RETURN_ATTACHMENT' | 'RETURN_RECORD' | 'TRACKING_EVENT' | 'CARRIER_STATEMENT_ROW';
+      /** Format: uuid */
+      ref_id: string;
+      /**
+       * Format: date-time
+       * @description Upload time, return receipt time (else record creation), event occurrence or statement creation.
+       */
+      recorded_at: string;
+    };
+    ClaimEvidenceItem: {
+      code: components['schemas']['ClaimPolicyEvidence'];
+      available: boolean;
+      sources: components['schemas']['ClaimEvidenceSource'][];
+      truncated: boolean;
+    };
+    ClaimEvidenceChecklist: {
+      /** Format: uuid */
+      claim_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      claim_type: string;
+      /** @enum {string} */
+      claim_status: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+      available_count: number;
+      items: components['schemas']['ClaimEvidenceItem'][];
+    };
+    ClaimEvidenceChecklistResponse: {
+      data: components['schemas']['ClaimEvidenceChecklist'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
       };
     };
     ShipmentTrackingEventPage: {
@@ -12254,6 +12310,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WaybillMatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimEvidence: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Evidence checklist with the stored sources per code */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimEvidenceChecklistResponse'];
         };
       };
       400: components['responses']['Error'];
