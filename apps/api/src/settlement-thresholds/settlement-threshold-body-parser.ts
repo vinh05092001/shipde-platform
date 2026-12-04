@@ -2,8 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CanonicalApiException } from '../auth/auth.service';
 import { THRESHOLD_FIELDS } from './settlement-threshold-input';
 
-/** The threshold route as Express matches it: case-insensitive, optional trailing slash. */
-const THRESHOLD_PATH = /^\/api\/v1\/policies\/settlement-thresholds\/?$/i;
+/** Every threshold route as Express matches it: case-insensitive, optional trailing slash. */
+const THRESHOLD_PATH =
+  /^\/api\/v1\/policies\/settlement-thresholds(?:\/effective|\/[^/]+\/approve)?\/?$/i;
+/** The create route, the only one whose body is required (D13: approve takes none or `{}`). */
+const CREATE_PATH = /^\/api\/v1\/policies\/settlement-thresholds\/?$/i;
+const APPROVE_PATH = /^\/api\/v1\/policies\/settlement-thresholds\/[^/]+\/approve\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** A plain JSON integer literal: no fraction, no exponent. */
@@ -142,12 +146,13 @@ export function throwBodyProblem(req: BodyRequest): void {
 }
 
 /**
- * Route-scoped body reader for /policies/settlement-thresholds (FEAT-SET-02 D8), registered in
- * applyBodyParsers before the global JSON parser. It never answers by itself: malformed JSON,
- * invalid UTF-8 or a repeated key (400), a body over 8 KiB (413), another media type, charset or
- * content encoding (415) and a body on the list route (400) are recorded on the request and thrown
- * by the controller after the guards, so a missing session is 401 and a session without a shop is
- * 403 whatever the body holds (D5).
+ * Route-scoped body reader for /policies/settlement-thresholds and its approve and effective routes
+ * (FEAT-SET-02 D8, D13), registered in applyBodyParsers before the global JSON parser. It never
+ * answers by itself: malformed JSON, invalid UTF-8 or a repeated key (400), a body over 8 KiB (413),
+ * another media type, charset or content encoding (415) and a body on a read route (400) are
+ * recorded on the request and thrown by the controller after the guards, so a missing session is
+ * 401 and a session without a shop is 403 whatever the body holds (D5). An approve without a body
+ * passes through unread.
  */
 export function registerSettlementThresholdBodyParser(app: { use: (...args: any[]) => unknown }) {
   app.use(function settlementThresholdBodyParser(
@@ -172,10 +177,12 @@ export function registerSettlementThresholdBodyParser(app: { use: (...args: any[
       next();
     };
     const length = contentLength(req);
-    if (req.method !== 'POST') {
-      if (req.headers['transfer-encoding'] === undefined && !length) return next();
-      return defer('unexpected');
+    const hasBody = req.headers['transfer-encoding'] !== undefined || Boolean(length);
+    const create = CREATE_PATH.test(pathname);
+    if (req.method !== 'POST' || !(create || APPROVE_PATH.test(pathname))) {
+      return hasBody ? defer('unexpected') : next();
     }
+    if (!create && !hasBody) return next();
     const encoding = String(req.headers['content-encoding'] ?? 'identity').toLowerCase();
     if (encoding !== 'identity' || !isJsonMediaType(req.headers['content-type'])) {
       return defer('media_type');

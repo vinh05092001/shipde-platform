@@ -6643,6 +6643,91 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/{id}/approve:
+    post:
+      tags: [Reconciliation]
+      operationId: approveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED).
+        Requires reconciliation:approve_rate_policy by a user other than the author (403
+        SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED
+        version of the same carrier account with the same effective_from is 409
+        EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is
+        404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415.
+        Deadlocks are retried, then 503 (retryable).
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdEmptyActionInput'
+      responses:
+        '200':
+          description: Version approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/effective:
+    get:
+      tags: [Reconciliation]
+      operationId: getEffectiveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the
+        APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are
+        never effective. An account outside the session shop or the caller's carrier-account
+        grants is null, like an account without an approved threshold. Requires
+        reconciliation:view_contract_rates. A request body is 400.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: on
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The effective version, or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -13165,7 +13250,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at]
+      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at, approved_by, approved_at]
       properties:
         id:
           type: string
@@ -13178,7 +13263,7 @@ components:
           minimum: 1
         status:
           type: string
-          enum: [DRAFT]
+          enum: [DRAFT, APPROVED]
         minimum_remittance_vnd:
           type: integer
           minimum: 0
@@ -13194,6 +13279,12 @@ components:
         created_at:
           type: string
           format: date-time
+        approved_by:
+          type: [string, 'null']
+          format: uuid
+        approved_at:
+          type: [string, 'null']
+          format: date-time
     SettlementThresholdResponse:
       type: object
       required: [data, meta]
@@ -13202,6 +13293,20 @@ components:
           $ref: '#/components/schemas/SettlementThreshold'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementThresholdEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/SettlementThreshold'
+            - type: 'null'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementThresholdEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
     SettlementThresholdListResponse:
       type: object
       required: [data, meta]

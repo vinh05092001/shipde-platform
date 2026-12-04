@@ -86,6 +86,9 @@ New table `settlement_threshold_versions` (additive migration; unique `(merchant
 - `apps/api/src/settlement-thresholds/settlement-threshold-body-parser.ts:106` — strict JSON (repeated keys, integer literals) and the deferring route-scoped reader (D5, D8).
 - `apps/api/src/settlement-thresholds/settlement-thresholds.filter.ts:87` — catch-all canonical envelope.
 - `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/migration.sql:1` — table, unique index, composite FK and CHECK.
+- A2: `apps/api/src/settlement-thresholds/settlement-threshold-approval.service.ts:89` — approval under the account lock in READ COMMITTED with masked audit (D10, D12, D14); `:161` effective-version selector for A3 (D11).
+- A2: `apps/api/src/settlement-thresholds/settlement-threshold-path-guard.ts:28` — undecodable approve id to the canonical 404 (D13).
+- A2: `prisma/migrations/20261205130000_feat_set_02_threshold_approval/migration.sql:1` — approval columns, status CHECK and the partial unique index per account and start date (D10, D11).
 
 ## Acceptance matrix
 
@@ -122,7 +125,8 @@ No UI in A1 or A2. The SCR-RATE-01 threshold tab (versions per account, create d
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D10–D14 and the A2 matrix (AC-SET-02-08…12).
-- [ ] T06 — Implement approval, effective selection, migration and contract; A2 unit rows GREEN.
+- [x] T06 — Implement approval, effective selection, migration and contract; A2 unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite (manifest 881) in the isolated gate.
 
 ## Constitution check
 
@@ -144,6 +148,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-SET-02-06 (round 1) | `apps/api/src/settlement-thresholds/settlement-thresholds.unit.spec.ts:100` | RED at `65c67c4d`: `new Array(1)` with carry 500 and threshold 500 gave `REMIT` (`Missing expected exception (RangeError)`). GREEN: pass. |
 | AC-SET-02-07 (round 1) | `apps/api/src/settlement-thresholds/settlement-threshold-request.unit.spec.ts:99` | RED at `65c67c4d`: a P2010 with `meta.code` `40001` escaped as the raw Prisma error (500). GREEN: retryable 503. |
 | AC-SET-02-01…05 | `apps/api/src/settlement-thresholds/settlement-thresholds.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/880-settlement-thresholds.txt` for the isolated gate. |
+| AC-SET-02-09 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts:171` | RED with the author check disabled in `assertApprovable`: the self-approval resolved instead of 403 SELF_REVIEW_FORBIDDEN. GREEN: pass. |
+| AC-SET-02-10 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts:181` | RED with the start-date check removed: the second approval for the same date was written. GREEN: pass. |
+| AC-SET-02-12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approve-request.unit.spec.ts:63` | RED with the path guard returning the URL unchanged: `%FF` stayed in the path. GREEN: pass. |
+| AC-SET-02-08, -11 (A2) | `settlement-threshold-approval.unit.spec.ts:135`, `:199`; `settlement-threshold-approve-request.unit.spec.ts:82`, `:104` | GREEN (bun test): lock order, READ COMMITTED, masked audit, selector query shape, body and order rules. |
+| AC-SET-02-08…12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/881-settlement-threshold-approval.txt`. |
 
 ## Verification commands
 
@@ -172,4 +181,4 @@ Review record:
 
 ## Residual limitations
 
-Drafts are not used yet (A2/A3). The HTTP + PostgreSQL suite and the migration were not executed locally. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
+Approved versions are not yet used by the missing-statement check (A3); a draft cannot be rejected or withdrawn (later slice). The HTTP + PostgreSQL suite and the migration were not executed locally. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
