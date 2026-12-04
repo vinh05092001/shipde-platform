@@ -77,13 +77,18 @@ New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCount
 
 ## WHERE (key files)
 
-- `apps/api/src/carrier-statements/cod-check.controller.ts:22` — route, guards and no-ETag response.
-- `apps/api/src/carrier-statements/cod-check.service.ts:52` — transaction and retries (D6).
-- `apps/api/src/carrier-statements/cod-check.service.ts:71` — scope, matching, storage and audit.
-- `apps/api/src/carrier-statements/cod-check.service.ts:206` — order read rule over matched shipments (D1).
+- `apps/api/src/carrier-statements/cod-check.controller.ts:38` — route, guards and no-ETag response.
+- `apps/api/src/carrier-statements/cod-check.service.ts:38` — transaction and retries (D6).
+- `apps/api/src/carrier-statements/cod-check.service.ts:57` — scope, matching, storage and audit.
+- `apps/api/src/carrier-statements/cod-check-scope.ts:36` — import lookup under the carrier account rule (D1, shared with A2).
+- `apps/api/src/carrier-statements/cod-check-scope.ts:89` — order read rule over every stored shipment (D1 replay, D10).
 - `apps/api/src/carrier-statements/cod-check-rules.ts:29` — expected COD and outcome (D2–D4).
-- `apps/api/src/carrier-statements/cod-check-rules.ts:105` — counts and findings response (D7).
-- `apps/api/src/carrier-statements/cod-check-guard.ts:45` — body-free route and path rewrite (D8).
+- `apps/api/src/carrier-statements/cod-check-rules.ts:163` — counts and findings response (D7).
+- `apps/api/src/carrier-statements/cod-check-guard.ts:48` — body-free route and path rewrite (D8, D12).
+- `apps/api/src/carrier-statements/cod-check.controller.ts:48` — A2 list route (D9).
+- `apps/api/src/carrier-statements/cod-findings.service.ts:29` — A2 snapshot read, scope and page (D10, D11).
+- `apps/api/src/carrier-statements/cod-findings-query.ts:15` — A2 query string and cursor binding (D9).
+- `apps/api/src/carrier-statements/cod-check-rules.ts:143` — A2 list item, fail-closed amounts (D11).
 
 ## Acceptance matrix
 
@@ -115,7 +120,7 @@ No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged,
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D9–D12 and the A2 matrix.
-- [ ] T06 — Write the A2 tests and implement the list; unit rows GREEN; causal RED recorded.
+- [x] T06 — Write the A2 tests and implement the list; unit rows GREEN; causal RED recorded.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -127,7 +132,7 @@ No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged,
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts src/carrier-statements/cod-check-schema.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrier-statements/cod-check.unit.spec.ts src/carrier-statements/cod-check-schema.unit.spec.ts` (A1) and `bun test ./src/carrier-statements/cod-findings.unit.spec.ts ./src/carrier-statements/cod-check.unit.spec.ts ./src/carrier-statements/cod-check-schema.unit.spec.ts` (A2).
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -142,6 +147,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-02-02 | `cod-check.unit.spec.ts`, `cod-check-schema.unit.spec.ts`, `cod-check.supertest.spec.ts` | Review mq2: RED at `01a663ac`: a stored COD_OVER row with status IN_TRANSIT (or LOST, or RETURNED expecting 5,000) was accepted by the CHECK and listed by the reader with that status. GREEN: the CHECK limits compared rows to the three final statuses and zero expected on returns; the reader counts such a row UNVERIFIABLE and does not list it; the supertest expects the CHECK to refuse IN_TRANSIT on a stored compared row (isolated gate). |
 | AC-AUD-02-01…05 | both unit specs | GREEN: 9 of 9 pass at `fc502d99`; round 2 rows run under a Bun harness of the same assertions (the specs need Node, not run locally by rule; CI is the gate). |
 | AC-AUD-02-03…05 | `apps/api/src/carrier-statements/cod-check.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1020-cod-findings.txt` for the isolated gate. |
+| AC-AUD-02-08 | `apps/api/src/carrier-statements/cod-findings.unit.spec.ts` | A2. RED with the stored-shipment scope check removed from the list: a WH-A reader paged an import whose second-page shipment sits in WH-B (1 fails). GREEN: 403 on every page, nothing written. |
+| AC-AUD-02-06 | same | A2. RED with the reported-outcome filter removed: a stored COD_OVER row with broken arithmetic was listed under `outcome=COD_OVER` (1 fails). GREEN: listed only unfiltered, as UNVERIFIABLE without amounts. |
+| AC-AUD-02-07 | same | A2. RED with the route guard back to POST only: a GET or HEAD with a body passed through to the global parser (1 fails). GREEN: canonical 400 unread; `%FF` rewritten. |
+| AC-AUD-02-01…08 | `cod-findings.unit.spec.ts`, `cod-check.unit.spec.ts`, `cod-check-schema.unit.spec.ts` | A2: GREEN 19 of 19 under `bun test` (the A1 guard row now expects a GET body refused and PUT untouched; the A1 service uses the shared scope helpers unchanged in behaviour). |
+| AC-AUD-02-06…08 | `apps/api/src/carrier-statements/cod-findings.supertest.spec.ts` | A2. Written and type-checked (`tsconfig.spec.json`), not run locally (no database by rule). Listed in `apps/api/test-manifest/1022-cod-findings-list.txt` for the isolated gate. |
 
 ## Verification commands
 
@@ -170,4 +180,4 @@ git diff --check
 
 ## Residual limitations
 
-The expected COD follows Ship Dễ's stored shipment status; a parcel the carrier delivered but Ship Dễ still shows in transit is UNVERIFIABLE until tracking catches up (D2). Results are fixed at the first run; a rerun with newer shipment data needs FEAT-AUD-08 runs. Only the first 100 findings are returned (D7). The HTTP + PostgreSQL suite was not executed locally.
+The expected COD follows Ship Dễ's stored shipment status; a parcel the carrier delivered but Ship Dễ still shows in transit is UNVERIFIABLE until tracking catches up (D2). Results are fixed at the first run; a rerun with newer shipment data needs FEAT-AUD-08 runs. Only the first 100 findings are returned by the check (D7); A2 pages every result. The HTTP + PostgreSQL suites (A1 and A2) were not executed locally. The A2 list applies the order read rule over every stored shipment of the import on each page, one indexed read per page; a filtered page can hold fewer items than `limit` only when a stored compared row is broken (D11).
