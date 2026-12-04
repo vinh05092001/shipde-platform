@@ -6719,6 +6719,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/claims/effective:
+    get:
+      tags: [Claims]
+      operationId: getEffectiveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim
+        category whose inclusive effective range holds the local day `on` (default today in
+        Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is
+        422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated
+        query keys are 400. Read-only. Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_code
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCarrier'
+        - name: claim_category
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: 'on'
+          in: query
+          description: Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The approved version in force on that day
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}:
     get:
       tags: [Claims]
@@ -14048,6 +14096,21 @@ components:
           properties:
             correlation_id:
               type: string
+    ClaimPolicyEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, effective_on]
+          properties:
+            correlation_id:
+              type: string
+            effective_on:
+              type: string
+              format: date
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
