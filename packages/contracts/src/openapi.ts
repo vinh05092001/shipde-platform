@@ -2018,6 +2018,46 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/pickup-requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a pickup for a batch of shipments (FEAT-PUP-01)
+     * @description Requires shipment:print_handover, a warehouse (and branch) grant and a carrier-account grant over every shipment; tenant-wide search does not grant a write. A replay is refused unless the stored request's warehouse and carrier account are in scope too. One 400 lists every invalid field; an unknown property is reported against body without its name. All shipments share one carrier account and one pickup warehouse, await pickup and are in no open pickup request. The date lies between today and today + 6 in Vietnam and the shift has not ended. One Idempotency-Key names one request of this shop; repeating it with the same shipments, date and shift returns that request, with another body IDEMPOTENCY_CONFLICT. A1 records the request as REQUESTED; nothing is sent to the carrier yet. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not cacheable.
+     */
+    post: operations['createPickupRequest'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/pickup-requests/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one pickup request with its shipments, window and status
+     * @description Requires shipment:print_handover and read scope over the pickup warehouse and its carrier account (tenant-wide search widens reads). Foreign, missing, malformed and out-of-scope ids return the same 404. A request body is refused with 400.
+     */
+    get: operations['getPickupRequest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/waybill-link': {
     parameters: {
       query?: never;
@@ -2500,6 +2540,26 @@ export interface paths {
     get: operations['getUsageStatement'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/adjustments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Waive or reinstate one billed waybill, once per Idempotency-Key
+     * @description FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
+     */
+    post: operations['adjustBillableEvent'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5680,6 +5740,48 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    PickupRequestCreateInput: {
+      shipment_ids: string[];
+      /**
+       * Format: date
+       * @description Pickup date in Vietnam (UTC+7), today to today + 6
+       */
+      pickup_date: string;
+      /**
+       * @description MORNING 08:00-12:00, AFTERNOON 13:00-17:00, EVENING 18:00-21:00 Vietnam time
+       * @enum {string}
+       */
+      shift: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    };
+    PickupRequestEnvelope: {
+      data: components['schemas']['PickupRequest'];
+      meta: components['schemas']['Meta'];
+    };
+    PickupRequest: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'REQUESTED';
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** Format: uuid */
+      warehouse_id: string;
+      /** Format: date */
+      pickup_date: string;
+      /** @enum {string} */
+      shift: 'MORNING' | 'AFTERNOON' | 'EVENING';
+      /** Format: date-time */
+      window_start: string;
+      /** Format: date-time */
+      window_end: string;
+      shipment_ids: string[];
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
     ShipmentDraftDiscardInput: {
       /** @description The version the operator saw when choosing to discard. */
       version: number;
@@ -7901,6 +8003,44 @@ export interface components {
         page_size: number;
         /** @description Ledger lines in the period across all pages */
         total: number;
+      };
+    };
+    BillingAdjustmentRequest: {
+      /** Format: uuid */
+      billable_event_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION';
+    };
+    BillingAdjustment: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      billable_event_id: string;
+      waybill: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {integer} */
+      units: -1 | 1;
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'GOODWILL' | 'CORRECTION';
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * @description The charge's net units after this adjustment
+       * @enum {integer}
+       */
+      charge_net_units: 0 | 1;
+    };
+    BillingAdjustmentResponse: {
+      data: components['schemas']['BillingAdjustment'];
+      meta: {
+        correlation_id: string;
       };
     };
     ShipmentCancelInput: {
@@ -12865,6 +13005,76 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  createPickupRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PickupRequestCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Pickup request recorded or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; PICKUP_NOT_ALLOWED with one field per shipment that is already requested or no longer awaits pickup; PICKUP_ALREADY_REQUESTED when a concurrent request took a shipment */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getPickupRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pickup request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   linkShipmentWaybill: {
     parameters: {
       query?: never;
@@ -13712,6 +13922,48 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  adjustBillableEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BillingAdjustmentRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the adjustment already made with this key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      /** @description The adjustment was made */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
