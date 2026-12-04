@@ -15,7 +15,7 @@
 | Risk | HIGH. A pickup request commits a warehouse to hand parcels to a carrier in a time window; a duplicate or misgrouped request sends a courier to the wrong place or twice. |
 | Allowed paths | `apps/api/src/pickup-requests/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/860-pickup-requests.txt`, `apps/api/test-manifest/861-pickup-requests-a2.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/**`, `prisma/migrations/20261206160000_feat_pup_01_a2_pickup_lifecycle/**`, `apps/web/src/features/pickup-handover/handover-api.ts`, `apps/web/src/features/pickup-handover/labels.ts`, `apps/web/src/tests/pickup-handover.test.ts`, `apps/web/e2e/pickup-handover.interactions.spec.ts` (A2: the FEAT-PUP-02 screen decodes the widened request), `apps/web/src/features/pickup-requests/**`, `apps/web/src/app/pickups/page.tsx`, `apps/web/src/tests/pickup-requests.test.ts`, `apps/web/e2e/pickup-requests.interactions.spec.ts` (B1), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-pup-01-b` (A1 merged in #797, A2 merged in #998) |
+| Branch | `feat/feat-pup-01-b` |
 | Pull Request | A1 #797 (merged). A2 #998 (merged). B1 pending, proposed title `[FEAT-PUP-01] Slice B1: warehouse keepers see the day's pickup requests and cancel one on the pickup screen`. |
 
 ## Business outcome
