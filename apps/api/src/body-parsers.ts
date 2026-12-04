@@ -38,6 +38,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
+import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
@@ -102,6 +103,7 @@ import {
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
@@ -185,6 +187,7 @@ export function applyBodyParsers(
   registerTrackingBodyGuard(app);
   registerDashboardBodyGuard(app);
   registerCodCheckGuard(app);
+  registerFindingCaseGuard(app);
   registerSourceOrderProfileReader(app, importFileBytes);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
