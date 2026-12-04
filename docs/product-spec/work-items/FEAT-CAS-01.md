@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 115, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `discrepancies` table (the findings). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked case exposes another shop's or another warehouse's money findings; a duplicated case splits evidence and double-counts a claim; a rounded amount misstates money. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/finding-cases/**`, one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/850-finding-cases.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/app/reconciliation/findings/[id]/page.tsx`, `apps/web/src/features/finding-cases/**`, `apps/web/src/tests/finding-case-*.test.ts`, `apps/web/e2e/finding-case.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/850-finding-cases.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-01-a1-open-read-case` |
-| Implementation checkout | `.worktrees/cas01` from main `2aaac0b7`. |
-| Pull Request | Pending. Proposed title `[FEAT-CAS-01] Slice A1: open and read the one case of a reconciliation finding`. |
+| Branch | `feat/feat-cas-01-b` |
+| Implementation checkout | A1 on `feat/feat-cas-01-a1-open-read-case` (merged #793) from `.worktrees/cas01`, main `2aaac0b7`; `.worktrees/cas01b` from main `b37d62dc` (Slice B). |
+| Pull Request | A1 merged as #793. Slice B pending, proposed title `[FEAT-CAS-01] Slice B: finance staff see and open the case of a reconciliation finding on its screen`. |
 
 ## Business outcome
 
@@ -90,7 +90,32 @@ New operations `openFindingCase` and `getFindingCase` with schemas `FindingCase`
 
 ## UI states
 
-No UI in A1. The case panel (loading, empty, forbidden, not opened and error states) is Slice B and consumes these operations.
+No UI in A1. Slice B ships the case panel on the finding: loading, empty (the finding has no case yet, `CASE_NOT_OPENED`, which offers the open action), success (the case), forbidden (403), not found (404 `RESOURCE_NOT_FOUND`), signed out (401), session replaced in another tab, and error (5xx, network or an answer outside the contract) with retry.
+
+## Slice B — Case panel on the finding
+
+Status: IN_PROGRESS on `feat/feat-cas-01-b` (author Claude, 2026-12-04). Consumes the merged `getFindingCase` and `openFindingCase` (A1) unchanged; no API, contract or migration change.
+
+Scope: the screen `/reconciliation/findings/{id}` (SCR-CASE-01 for a finding) shows the case panel of that finding. It reads the case once on mount; a finding without a case shows the empty state with "Mở hồ sơ", which sends the idempotent open and then shows the case. The panel shows the case state, the finding (type, status, waybill), the suspected amount and the three later money levels read-only exactly as the API returns them, the opener and the opening time in Vietnam time.
+
+Decisions (author, 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any):
+
+9. **D9 — Route.** SCR-CASE-01's published path `/claims/cases/:id` is addressed by a claim id (FEAT-CLM-03). A finding case is addressed by its finding (D1), so the panel lives at `/reconciliation/findings/{id}`, beside SCR-AUD-01 whose findings link to it in a later slice. The id is URL-encoded into the API path; any id the API refuses is its canonical 404.
+10. **D10 — Sections.** The panel renders an ordered list of sections, each a title and a body over the decoded case. Slice B ships "Phát hiện" (finding) and "Số tiền" (the four levels, read-only); FEAT-CAS-02/03/04 Slice B add their sections (record money, move the state, carry forward) as entries of that list without changing the panel's states.
+11. **D11 — Requests.** Both operations go through the merged owner-bound `sessionRequest` (`features/claim-policies/session-request.ts`): nothing is sent unless the stored token and shop are the screen's, an answer for a session another tab replaced is never used and its 401 never signs out. The open is a POST without body or `Content-Type` (the API refuses any body). A 401 for the stored session signs out and shows sign-in with the lookup code.
+12. **D12 — Decoding.** Only a 200/201 whose body is exactly `FindingCaseResponse` for the requested finding counts as a case: closed objects, a known state and finding type and status, integer VND in 0..9007199254740991 (null allowed for the three later levels), UUID ids and a valid timestamp. Anything else is the error state. Only `error.code` is read from an error body, never `error.message`; a 404 is "not opened" only for `CASE_NOT_OPENED`.
+13. **D13 — Open outcomes.** 201 shows "Đã mở hồ sơ"; 200 shows that the finding already had this case (D2). A press while an open is in flight sends nothing. 409 `CONFLICT`, 5xx, a network failure or an off-contract answer leave the outcome unknown: "Thử lại" resends the same POST, which is safe because a repeat returns the stored case (D2). 403 locks the panel as forbidden; a 404 on open (the finding is readable but outside the caller's write scope, D6, or gone) says the case cannot be opened by this account and keeps the read view.
+14. **D14 — Money display.** Integer VND with `.` thousands grouping and the `đ` suffix, computed from the integer (no float, no locale data); null is "Chưa ghi nhận", never 0.
+
+Deferred to Slice B2: the case list. No list operation exists on main (A1 is open and read only); B2 adds `GET /findings/cases` (scoped, paginated) and its screen.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-01-07 | B. A finance user opens the screen of a finding with a case. | A loading state, then one GET with the bearer token; the state, finding type, status and waybill, the suspected amount in VND and "Chưa ghi nhận" for each null level, opener and Vietnam time. | web unit + e2e (stubbed HTTP) |
+| AC-CAS-01-08 | B. The finding has no case. | Empty state with "Mở hồ sơ"; one POST without body; 201 shows "Đã mở hồ sơ" and the case; 200 says the case already existed; a second press while pending sends nothing. | web unit + e2e |
+| AC-CAS-01-09 | B. 403, 404 `RESOURCE_NOT_FOUND`, and 404 on the open. | Dedicated forbidden state; not-found state; the open's 404 says this account cannot open the case and shows no case. Lookup code shown, server text never. | web unit + e2e |
+| AC-CAS-01-10 | B. A 401, and an answer for a session another tab replaced. | Signs out and shows sign-in with the lookup code; a replaced session's answer is not shown and does not sign out. | web unit + e2e |
+| AC-CAS-01-11 | B. 5xx, network failure or an off-contract body on read; 409, 5xx or network failure on open. | Read: error state with "Thử lại" that reads again. Open: unknown outcome with "Thử lại" that resends the same POST; the retried open settles. | web unit + e2e |
 
 ## Slice plan and task breakdown
 
@@ -99,7 +124,8 @@ No UI in A1. The case panel (loading, empty, forbidden, not opened and error sta
 | A1 — Open and read (this branch) | Table, idempotent open, read, contract, AC-01…06. About 450 production lines incl. contract. |
 | A2 — Assignment and notes | Owner assignment within scope and append-only notes, each with audit. |
 | A3 — Evidence and timeline | Attachment links and a case timeline from the audit rows. |
-| B — Screens | Case panel on the finding and the case list. |
+| B — Screens (`feat/feat-cas-01-b`) | Case panel on the finding: every state, read and open, extensible sections (D9–D14, AC-07…11). |
+| B2 — Case list | List operation and screen of the shop's finding cases (needs a new scoped list API). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
