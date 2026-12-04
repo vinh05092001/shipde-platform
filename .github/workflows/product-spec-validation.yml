@@ -11,6 +11,12 @@ on:
       - "docs/product-spec/**"
       - ".github/workflows/product-spec-validation.yml"
 
+# Cancel a superseded run on the same pull request; pushes to main and merge-queue runs are
+# never cancelled (TASK-AI-278).
+concurrency:
+  group: product-spec-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest

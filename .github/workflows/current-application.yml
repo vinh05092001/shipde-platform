@@ -7,6 +7,12 @@ on:
     branches: [main]
   merge_group:
 
+# Cancel a superseded run on the same pull request; pushes to main and merge-queue runs are
+# never cancelled (TASK-AI-278).
+concurrency:
+  group: current-application-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
