@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing; A2 stores the file, every row and an audit row per shop. |
-| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206150000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. |
+| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-imp-03-a2` |
 | Implementation checkout | `.worktrees/imp03a2` from main `489e49c0` |
@@ -107,7 +107,7 @@ No UI in A1. Slice B covers upload, profiling, blocked with issues, not blocked 
 
 ## API, event and data impact
 
-New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `SourceOrderImportFieldMetric`, `SourceOrderImportIssue`, `SourceOrderImportProfile`, `SourceOrderImportProfileEnvelope`; generated types in `@shipde/contracts`. No migration, event, job or change to an existing operation in A1. A2 adds operation `stageSourceOrderImport`, schemas `SourceOrderImportRevision` and `SourceOrderImportRevisionEnvelope`, and migration `20261206150000_feat_imp_03_source_order_imports` (two tables, tenant-composite foreign key, CHECK constraints on status, counts, hashes and amounts). No event or job.
+New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `SourceOrderImportFieldMetric`, `SourceOrderImportIssue`, `SourceOrderImportProfile`, `SourceOrderImportProfileEnvelope`; generated types in `@shipde/contracts`. No migration, event, job or change to an existing operation in A1. A2 adds operation `stageSourceOrderImport`, schemas `SourceOrderImportRevision` and `SourceOrderImportRevisionEnvelope`, and migration `20261206170000_feat_imp_03_source_order_imports` (two tables, tenant-composite foreign key, CHECK constraints on status, counts, hashes and amounts). No event or job.
 
 ## Acceptance matrix
 
@@ -165,7 +165,7 @@ git diff --check
 - A2: `apps/api/src/source-order-imports/source-order-staging.service.ts:36` — shop lock, re-authorization, same-bytes replay, storage, revision, rows in chunks, audit (D12–D14).
 - A2: `apps/api/src/source-order-imports/source-order-staging.ts:53` — stored row lineage (D10); `source-order-profile.ts:105` exposes the analysed rows.
 - A2: `apps/api/src/source-order-imports/source-order-body-reader.ts:6` — the reader on the exact staging path.
-- A2: `prisma/migrations/20261206150000_feat_imp_03_source_order_imports/migration.sql` — tables, tenant-composite foreign key, CHECK constraints.
+- A2: `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/migration.sql` — tables, tenant-composite foreign key, CHECK constraints.
 
 ## Verify & RED
 
