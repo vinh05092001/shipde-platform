@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
 import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
+import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
 
 export interface FieldError {
   field: string;
@@ -270,6 +271,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
+  // Every auth change reaches the exceptions 401 record, whichever page is mounted (FEAT-EXC-02
+  // D10): a sign-in anywhere discards an older session's record.
+  useEffect(() => forgetOtherSessionEnd(token), [token]);
 
   // Every token change (restore, sign-in, sign-out) reaches module-memory stores even when the
   // screen that owns them is not mounted (FEAT-COD-01 D14).

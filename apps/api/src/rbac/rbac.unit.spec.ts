@@ -2975,10 +2975,10 @@ describe('FEAT-RBAC-01 — Roles and Permissions Unit Test Suite', () => {
 
     // 3. Invoke deleteRole with an actor that omits merchantId
     // The service must resolve the actor tenant under lock and write the non-empty validated merchantId to audit_logs
-    const actorWithoutMerchantId: ActorContext = {
+    const actorWithoutMerchantId = {
       userId: OWNER_ACTOR.userId,
       role: 'OWNER',
-    };
+    } as ActorContext;
 
     try {
       await service.deleteRole(

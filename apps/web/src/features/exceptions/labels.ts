@@ -1,0 +1,83 @@
+import type { ExceptionWorkItem } from '@shipde/contracts';
+import { formatVietnamTime, parseTimestamp, wholeMinutesBetween } from './timestamp';
+
+/** Left out of the default list by the API (FEAT-EXC-02 D3); shown only when asked for by name. */
+export const FINISHED: readonly string[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
+
+export const TYPE_LABEL: Record<ExceptionWorkItem['exception_type'], string> = {
+  PICKUP_DELAY: 'Chậm lấy hàng',
+  STUCK_IN_TRANSIT: 'Kẹt khi vận chuyển',
+  DELIVERY_FAIL: 'Giao thất bại',
+  STATUS_MISMATCH: 'Lệch trạng thái',
+};
+
+export const STATUS_LABEL: Record<ExceptionWorkItem['status'], string> = {
+  OPEN: 'Mới mở',
+  ASSIGNED: 'Đã giao người xử lý',
+  CONTACTING: 'Đang liên hệ',
+  WAITING_CUSTOMER: 'Chờ người nhận',
+  REATTEMPT_REQUESTED: 'Đã yêu cầu giao lại',
+  WAITING_REATTEMPT: 'Chờ giao lại',
+  RESCUED: 'Đã cứu đơn',
+  RETURNING: 'Đang hoàn',
+  RETURNED: 'Đã hoàn',
+  UNRESOLVED: 'Không xử lý được',
+};
+
+export const SHIPMENT_STATUS_LABEL: Record<ExceptionWorkItem['shipment_status'], string> = {
+  DRAFT: 'Nháp',
+  PICKING: 'Đang lấy hàng',
+  IN_TRANSIT: 'Đang vận chuyển',
+  OUT_FOR_DELIVERY: 'Đang giao',
+  DELIVERED: 'Đã giao',
+  RETURNING: 'Đang hoàn',
+  RETURNED: 'Đã hoàn',
+  CANCELLED: 'Đã huỷ',
+  LOST: 'Thất lạc',
+  DAMAGED: 'Hư hỏng',
+};
+
+export const CARRIER_LABEL: Record<ExceptionWorkItem['carrier_code'], string> = {
+  GHN: 'GHN',
+  GHTK: 'GHTK',
+  VIETTEL_POST: 'Viettel Post',
+  JT: 'J&T Express',
+};
+
+/** Colour is always paired with the label text (DESIGN.md §1). */
+export const DUE_BADGE: Record<
+  ExceptionWorkItem['due_state'],
+  { label: string; className: string }
+> = {
+  OVERDUE: { label: 'Quá hạn', className: 'badge-risk' },
+  DUE_SOON: { label: 'Sắp đến hạn', className: 'badge-warn' },
+  ON_TRACK: { label: 'Còn hạn', className: 'badge-ok' },
+};
+
+/** Deadline in Vietnam time; '—' for a value the parser rejects (never throws). */
+export const formatDateTime = (iso: string) => formatVietnamTime(iso);
+
+/** Integer VND with Vietnamese digit grouping; the API already guarantees 0..MAX_SAFE_INTEGER. */
+export const formatCod = (amount: number) => `${amount.toLocaleString('vi-VN')} ₫`;
+
+/**
+ * Case age at the server's evaluation time, never the browser clock: the floor of the exact
+ * difference in whole minutes (no rounding of fractional seconds), 0 when not positive (D8).
+ */
+export function formatAge(createdAt: string, evaluatedAt: string): string {
+  const [created, evaluated] = [parseTimestamp(createdAt), parseTimestamp(evaluatedAt)];
+  if (created === null || evaluated === null) return '—';
+  const minutes = Math.max(0, wholeMinutesBetween(created, evaluated));
+  if (minutes < 60) return `${minutes} phút`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} giờ`;
+  return `${Math.floor(hours / 24)} ngày ${hours % 24} giờ`;
+}
+
+type Item = ExceptionWorkItem;
+/** The closed value sets, taken from the label tables so each value has exactly one label. */
+export const TYPES = Object.keys(TYPE_LABEL) as Item['exception_type'][];
+export const STATUSES = Object.keys(STATUS_LABEL) as Item['status'][];
+export const SHIPMENT_STATUSES = Object.keys(SHIPMENT_STATUS_LABEL);
+export const CARRIERS = Object.keys(CARRIER_LABEL);
+export const DUE_STATES = Object.keys(DUE_BADGE);
