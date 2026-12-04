@@ -37,6 +37,7 @@ import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
@@ -109,6 +110,7 @@ import {
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
@@ -117,6 +119,7 @@ export function applyBodyParsers(
   maxImportFileBytes?: number
 ): void {
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
+  applyQueryParser(app);
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
