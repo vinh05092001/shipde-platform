@@ -2286,6 +2286,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/reports/dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read today's source-order counts for the caller's role dashboard
+     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getRoleDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/expected-fee': {
     parameters: {
       query?: never;
@@ -2764,6 +2784,23 @@ export interface paths {
     };
     /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
     get: operations['listCodLedger'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
+    get: operations['getAuditDashboard'];
     put?: never;
     post?: never;
     delete?: never;
@@ -6550,6 +6587,62 @@ export interface components {
         page_size: number;
       };
     };
+    /** @enum {string} */
+    AuditDiscrepancyType:
+      | 'D1_WEIGHT'
+      | 'D2_FREIGHT'
+      | 'D3_SURCHARGE'
+      | 'D4_DUPLICATE'
+      | 'D5_COD_MISMATCH'
+      | 'D6_OVERDUE_COD'
+      | 'D7_MISSING';
+    /** @enum {string} */
+    AuditMoneyLevel: 'suspected' | 'verified' | 'carrier_accepted' | 'bank_received';
+    AuditMoneyAmount: {
+      count: number;
+      /** @description Sum of the positive amounts at this level, integer VND. */
+      amount_vnd: number;
+    };
+    AuditDashboard: {
+      /** @description Statement data quality; null for a branch- or warehouse-scoped reader, because statement rows and import lines belong to a carrier account, not to a branch or warehouse. */
+      data_quality: null | {
+        /** @description Statement rows of the shop's carrier statements by match status. */
+        statement_rows: {
+          matched_exact: number;
+          matched_fuzzy: number;
+          unmatched: number;
+          ambiguous: number;
+        };
+        /** @description Stored carrier statement import lines (every revision) by line status. */
+        import_lines: {
+          valid: number;
+          warning: number;
+          error: number;
+        };
+      };
+      /** @description Every shipment status in a fixed order, zero counts included. */
+      shipment_statuses: {
+        status: components['schemas']['ShipmentStatus'];
+        count: number;
+      }[];
+      /** @description Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and CARRIED_FORWARD; closed covers WAIVED and RESOLVED. */
+      findings: {
+        type: components['schemas']['AuditDiscrepancyType'];
+        open_count: number;
+        closed_count: number;
+      }[];
+      /** @description The four money levels, separate and never summed. suspected: OPEN discrepancies; verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted: accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts. */
+      money_levels: {
+        suspected: components['schemas']['AuditMoneyAmount'];
+        verified: components['schemas']['AuditMoneyAmount'];
+        carrier_accepted: components['schemas']['AuditMoneyAmount'];
+        bank_received: components['schemas']['AuditMoneyAmount'];
+      };
+    };
+    AuditDashboardResponse: {
+      data: components['schemas']['AuditDashboard'];
+      meta: components['schemas']['Meta'];
+    };
     ReturnCustodyEvent: {
       seq: number;
       /** @enum {string} */
@@ -7278,6 +7371,33 @@ export interface components {
       events: components['schemas']['ShipmentTrackingEvent'][];
       events_total: number;
       events_truncated: boolean;
+    };
+    RoleDashboard: {
+      /**
+       * Format: date
+       * @description The calendar day in time_zone that contains meta.evaluated_at.
+       */
+      business_date: string;
+      /** @enum {string} */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /**
+       * @description SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+       * @enum {string}
+       */
+      scope: 'SHOP' | 'GRANTED';
+      orders: {
+        created_today: number;
+        /** @description Orders created from 00:00 six days before business_date up to meta.evaluated_at. */
+        created_last_7_days: number;
+      };
+    };
+    RoleDashboardResponse: {
+      data: components['schemas']['RoleDashboard'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
@@ -13003,6 +13123,31 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getRoleDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Today's counts inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleDashboardResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getShipmentExpectedFee: {
     parameters: {
       query?: never;
@@ -14005,6 +14150,64 @@ export interface operations {
         };
       };
       /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getAuditDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Audit dashboard of the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditDashboardResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR with field query for any query parameter; names and values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum exceeds the safe integer range. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE when a dependency fails */
       503: {
         headers: {
           [name: string]: unknown;
