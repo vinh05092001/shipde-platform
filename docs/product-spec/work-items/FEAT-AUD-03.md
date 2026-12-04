@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-AUD-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 100, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-AUD-01` Slice A1 (branch `feat/feat-aud-01-a1-expected-fee`, PASSed, not merged): it reuses that slice's snapshot, permissions, order read rule and expected base freight. Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04` and the carrier account scope of `FEAT-CAR-01`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A1 merged (#852) on `FEAT-AUD-01` A1: it reuses that slice's snapshot, permissions, order read rule and expected base freight. Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04` and the carrier account scope of `FEAT-CAR-01`. Slice A2 adds the merged approved rate versions of `FEAT-RATE-02/03/04` (#861). It does not depend on the unmerged `FEAT-AUD-01` A2. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's, warehouse's or carrier account's parcels, statement charges and contract prices; a wrong outcome could make Finance dispute a correct charge. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/expected-fees/**`, the path rewrite in `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1130-fee-discrepancy.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/expected-fees/**`, `apps/api/test-manifest/1135-fee-discrepancy-vat.txt` (A2), the path rewrite in `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1130-fee-discrepancy.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-03-a1` |
-| Implementation checkout | `.worktrees/aud03`, stacked on base branch `feat/feat-aud-01-a1-expected-fee` at `dd8eac38` (FEAT-AUD-01 head, which contains main `539302b1`). |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-03] Slice A1: compare each fee component a carrier statement charged for a shipment with the expected fee`. |
+| Branch | `feat/feat-aud-03-a2` (Slice A2); Slice A1 was `feat/feat-aud-03-a1`, merged as #852. |
+| Implementation checkout | A2: `.worktrees/aud03a2` from main `6b335c6e`. A1 was `.worktrees/aud03`. |
+| Pull Request | A1: #852 (merged). A2: pending, proposed title `[FEAT-AUD-03] Slice A2: check the VAT a carrier statement charged against the approved rate version`. |
 
 ## Business outcome
 
@@ -36,6 +36,8 @@ Finance opens one shipment and sees, for every staged carrier statement line of 
 
 `carrier_statement_import_lines` (FEAT-IMP-04) hold each line's upper-case waybill, carrier weight and six fee columns in integer VND; a STAGED import has no ERROR line. FEAT-AUD-01 A1 computes the expected base freight from the foundation rate card. No rule exists yet for surcharges, COD fee, insurance or VAT. This slice adds no table and no migration.
 
+Slice A2: `rate_contract_versions` (FEAT-RATE-02) carry, per carrier account and service, the VAT terms `vat_rate_bps`, `prices_include_vat` and `vat_rounding`; only `APPROVED` versions are effective (FEAT-RATE-03/04). They carry no surcharge, COD fee, insurance or return terms. A shipment records no service code. A2 adds no table and no migration.
+
 ## Decisions and clarification markers
 
 All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
@@ -48,11 +50,20 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 6. **D6 — Bounds.** At most 50 lines are returned (`lines_truncated`); counts and sums cover the returned lines. Paging is a later slice.
 7. **D7 — HTTP.** As FEAT-AUD-01: `res.end` with `Cache-Control: private, no-store` (no ETag), a GET body gets the canonical 400 unread (the expected-fee body guard now matches both routes), an undecodable id is rewritten before routing (tracking path guard), errors through the `/orders` filter.
 
+### Slice A2 decisions (2026-12-04)
+
+8. **D8 — VAT terms from approved rate versions.** In the same snapshot, after the D1 account check, Ship Dễ reads the shop's `APPROVED` rate versions on the shipment's carrier account that cover the shipment's rate date (the FEAT-AUD-01 Vietnam calendar date; both ends inclusive, an open end covers every later date, as FEAT-RATE-04). A shipment records no service code, so every covering service counts. The read groups by the three VAT terms and takes at most 2 groups. One group: `vat_rule.status = APPLIED` with its terms. None: `NO_APPROVED_RATE`. Two or more (services disagree): `RATE_VERSION_AMBIGUOUS`. Ship Dễ never picks one. Same permissions as A1: `reconciliation:view_contract_rates` is the rate versions' own view permission.
+9. **D9 — Expected VAT of a line.** The VAT base is the sum of the five charged non-VAT columns of that line (freight, surcharge, COD fee, insurance, return), as charged. The check tests the carrier's VAT arithmetic on its own charges, so a freight error is counted once (on FREIGHT) and never again through VAT (BR-AUD-01). Prices exclusive of VAT: expected = base × bps / 10000. Prices inclusive of VAT: expected = base − base × 10000 / (10000 + bps). Both are rounded as `vat_rounding` says, with the FEAT-RATE-05 `divide` (exact BigInt). A null non-VAT column makes the VAT check `UNVERIFIABLE`/`VAT_BASE_INCOMPLETE` (BR-AUD-02: only VAT is affected); a null VAT column stays `NOT_REPORTED`.
+10. **D10 — VAT reasons.** VAT without an `APPLIED` rule is `UNVERIFIABLE` with the `vat_rule.status` as its reason (`NO_APPROVED_RATE`, `RATE_VERSION_AMBIGUOUS`), never `NO_RULE`. SURCHARGE, COD_FEE and INSURANCE stay `NO_RULE`: approved versions have no terms for them. `authoritative` stays false: freight still comes from the unapproved foundation card, and the result is not yet a stored finding.
+11. **D11 — Evidence.** The report gains `vat_rule {status, vat_rate_bps, prices_include_vat, vat_rounding}` (terms null unless `APPLIED`). Money rules are unchanged (D5).
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/shipments/{id}/fee-discrepancies`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: stored findings and audit runs (FEAT-AUD-07/08), rules for surcharges, COD fee, insurance and VAT (approved rate versions, FEAT-RATE-02/03), weight findings (FEAT-AUD-04), duplicate deductions (FEAT-AUD-05), a per-statement view, paging and the SCR-AUD-01 screen.
+A2 in scope: the VAT rule of D8–D11 on the same route, its contract fields, unit tests and HTTP + PostgreSQL tests.
+
+Out of scope: stored findings in the audit run (Slice A3), rules for surcharges, COD fee and insurance (approved rate versions have no terms for them yet), weight findings (FEAT-AUD-04), duplicate deductions (FEAT-AUD-05), a per-statement view, paging and the SCR-AUD-01 screen.
 
 ## Business rules and edge cases
 
@@ -80,6 +91,9 @@ New operation `getShipmentFeeDiscrepancies` with schemas `FeeDiscrepancyReport`,
 | AC-AUD-03-03 | A1. Line query. | Shop, carrier account, STAGED import, non-ERROR line and exact waybill; at most 51 rows read; a BLOCKED import ignored. | unit + integration |
 | AC-AUD-03-04 | A1. Account outside the grants, another shop, unknown, malformed id, missing rates permission. | Same audited 404 (`FEE_DISCREPANCY_READ_DENIED`, no client correlation value); 403 without view_contract_rates. | unit + integration |
 | AC-AUD-03-05 | A1. Undecodable id, a body on the GET, no session, no permission. | Rewritten id, 400 VALIDATION_ERROR unread, 401, 403; no-store. | unit + integration |
+| AC-AUD-03-06 | A2. One approved version covering the date, prices exclusive and inclusive of VAT, each rounding mode; a VAT charge equal to, above and below the expectation. | `vat_rule` APPLIED with its terms; VAT expected from the line's charged base; MATCHED, OVERCHARGED or UNDERCHARGED with signed difference counted in the separate totals. | unit + integration |
+| AC-AUD-03-07 | A2. No approved version (draft or in-review only, or none covering the date), two services with different VAT terms, a null non-VAT column. | NO_APPROVED_RATE or RATE_VERSION_AMBIGUOUS on `vat_rule` and as the VAT reason; VAT_BASE_INCOMPLETE for VAT only, other components still compared. | unit + integration |
+| AC-AUD-03-08 | A2. Version query. | Shop, shipment's carrier account, APPROVED, effective_from ≤ rate date, effective_to null or ≥ rate date; grouped by the three VAT terms, at most 2 groups; read only after the account grant passes. | unit |
 
 ## UI states
 
@@ -90,13 +104,16 @@ No UI in A1. SCR-AUD-01 shows the comparison in a later slice.
 | Slice | Deliverable |
 |---|---|
 | A1 — Per-shipment component comparison (this branch) | Read-only comparison, contract, AC-01…05. About 330 hand-written production lines plus 290 OpenAPI and generated contract lines. |
-| A2 — Rules and stored findings | Surcharge, insurance and VAT rules from approved rate versions; findings stored in the audit run. |
+| A2 — VAT rule from approved rate versions (this branch) | D8–D11, AC-06…08: VAT checked against the approved version's VAT terms on the same route. |
+| A3 — Stored findings | Over- and undercharged components stored as findings in the FEAT-AUD-08 audit run (new rule set and version), read by FEAT-AUD-07; surcharge, COD fee and insurance rules once approved rate versions carry their terms. |
 | B — Screen | Fee comparison panel in SCR-AUD-01. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement the route and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D8–D11 and AC-06…08.
+- [ ] T06 — A2: implement the VAT rule and contract; unit rows GREEN.
 
 ## Constitution check
 
@@ -142,4 +159,4 @@ git diff --check
 
 ## Residual limitations
 
-Results are never authoritative until approved rate versions exist (D5). Only freight, and the return fee of a delivered parcel, have an expectation; the other components are reported but not judged (D4). Counts cover at most 50 lines (D6). The branch is stacked on FEAT-AUD-01 and must merge after it. The HTTP + PostgreSQL suite was not executed locally.
+Results are never authoritative (D5, D10). A2: VAT is judged only when every approved version covering the shipment's account and date agrees on its VAT terms, because a shipment records no service code (D8). Only freight, and the return fee of a delivered parcel, have an expectation; the other components are reported but not judged (D4). Counts cover at most 50 lines (D6). The branch is stacked on FEAT-AUD-01 and must merge after it. The HTTP + PostgreSQL suite was not executed locally.
