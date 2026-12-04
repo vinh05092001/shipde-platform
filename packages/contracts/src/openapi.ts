@@ -2018,6 +2018,46 @@ export interface paths {
     patch: operations['updateShipmentDraft'];
     trace?: never;
   };
+  '/pickup-requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a pickup for a batch of shipments (FEAT-PUP-01)
+     * @description Requires shipment:print_handover, a warehouse (and branch) grant and a carrier-account grant over every shipment; tenant-wide search does not grant a write. A replay is refused unless the stored request's warehouse and carrier account are in scope too. One 400 lists every invalid field; an unknown property is reported against body without its name. All shipments share one carrier account and one pickup warehouse, await pickup and are in no open pickup request. The date lies between today and today + 6 in Vietnam and the shift has not ended. One Idempotency-Key names one request of this shop; repeating it with the same shipments, date and shift returns that request, with another body IDEMPOTENCY_CONFLICT. A1 records the request as REQUESTED; nothing is sent to the carrier yet. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not cacheable.
+     */
+    post: operations['createPickupRequest'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/pickup-requests/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one pickup request with its shipments, window and status
+     * @description Requires shipment:print_handover and read scope over the pickup warehouse and its carrier account (tenant-wide search widens reads). Foreign, missing, malformed and out-of-scope ids return the same 404. A request body is refused with 400.
+     */
+    get: operations['getPickupRequest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/waybill-link': {
     parameters: {
       query?: never;
@@ -5679,6 +5719,48 @@ export interface components {
       updated_by: string;
       /** Format: date-time */
       updated_at: string;
+    };
+    PickupRequestCreateInput: {
+      shipment_ids: string[];
+      /**
+       * Format: date
+       * @description Pickup date in Vietnam (UTC+7), today to today + 6
+       */
+      pickup_date: string;
+      /**
+       * @description MORNING 08:00-12:00, AFTERNOON 13:00-17:00, EVENING 18:00-21:00 Vietnam time
+       * @enum {string}
+       */
+      shift: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    };
+    PickupRequestEnvelope: {
+      data: components['schemas']['PickupRequest'];
+      meta: components['schemas']['Meta'];
+    };
+    PickupRequest: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'REQUESTED';
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** Format: uuid */
+      warehouse_id: string;
+      /** Format: date */
+      pickup_date: string;
+      /** @enum {string} */
+      shift: 'MORNING' | 'AFTERNOON' | 'EVENING';
+      /** Format: date-time */
+      window_start: string;
+      /** Format: date-time */
+      window_end: string;
+      shipment_ids: string[];
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
     };
     ShipmentDraftDiscardInput: {
       /** @description The version the operator saw when choosing to discard. */
@@ -12878,6 +12960,76 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createPickupRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PickupRequestCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Pickup request recorded or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; PICKUP_NOT_ALLOWED with one field per shipment that is already requested or no longer awaits pickup; PICKUP_ALREADY_REQUESTED when a concurrent request took a shipment */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getPickupRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pickup request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

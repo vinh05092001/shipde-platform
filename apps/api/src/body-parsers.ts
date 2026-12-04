@@ -34,6 +34,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
+import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
@@ -94,6 +95,7 @@ import {
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
@@ -142,6 +144,7 @@ export function applyBodyParsers(
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
+  registerPickupRequestBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
