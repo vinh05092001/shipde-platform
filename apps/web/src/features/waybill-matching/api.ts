@@ -79,7 +79,7 @@ export function decodeMatch(body: unknown, importId: string): StatementWaybillMa
   return valid ? (d as unknown as StatementWaybillMatch) : null;
 }
 
-/** The lookup code: body `meta.correlation_id`, else the `x-correlation-id` header (D18). */
+/** The lookup code of an answer: its meta correlation id, else the response header (D18). */
 export function correlationOf(body: unknown, res: Response): string | null {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
   if (typeof meta === 'string' && SAFE_ID.test(meta)) return meta;
