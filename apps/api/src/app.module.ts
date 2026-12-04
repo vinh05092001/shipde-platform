@@ -22,9 +22,11 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankAllocationsModule } from './bank-allocations/bank-allocations.module';
 import { BankMatchesModule } from './bank-matches/bank-matches.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
 import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -36,6 +38,7 @@ import { SettlementPoliciesModule } from './settlement-policies/settlement-polic
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
@@ -46,6 +49,7 @@ import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
@@ -58,15 +62,19 @@ import { SettlementThresholdsModule } from './settlement-thresholds/settlement-t
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
+import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 
 @Module({
@@ -85,14 +93,17 @@ import { BillingModule } from './billing/billing.module';
     RawImportsModule,
     ExportsModule,
     BankStatementsModule,
+    BankAllocationsModule,
     BankMatchesModule,
     AttachmentsModule,
+    ReturnEvidenceModule,
     ReturnIssueModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
     AdminCatalogModule,
     CarrierAccountsModule,
+    CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,
@@ -105,6 +116,7 @@ import { BillingModule } from './billing/billing.module';
     QuotesModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    ClaimDeadlinesModule,
     ClaimTrackingModule,
     RateVersionsModule,
     SettlementPeriodsModule,
@@ -121,14 +133,18 @@ import { BillingModule } from './billing/billing.module';
     SettlementPoliciesModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
+    ShipmentUpdateModule,
     ShippingRecoveryModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    ExpectedFeeModule,
     WaybillMatchModule,
+    ClaimEvidenceModule,
     LabelsModule,
     TrackingPollModule,
+    ClaimSubmissionsModule,
     BillingModule,
   ],
   controllers: [HealthController],

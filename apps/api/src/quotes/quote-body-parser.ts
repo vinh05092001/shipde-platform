@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The live-quote route as Express matches it: case-insensitive, optional trailing slash. */
-const QUOTE_PATH = /^\/api\/v1\/shipping-options\/live-quotes\/?$/i;
+/**
+ * The live-quote and comparison (FEAT-SEL-01) routes as Express matches them: case-insensitive,
+ * optional trailing slash.
+ */
+const QUOTE_PATH = /^\/api\/v1\/shipping-options\/(?:live-quotes|comparison)\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** 25 account IDs and 20 service codes fit many times over. */
@@ -50,7 +53,8 @@ function reject(req: QuoteRequest, res: ServerResponse, status: 400 | 413) {
 }
 
 /**
- * Route-scoped JSON reader for POST /shipping-options/live-quotes (FEAT-QTE-01 D8). Register it
+ * Route-scoped JSON reader for POST /shipping-options/live-quotes (FEAT-QTE-01 D8) and
+ * /shipping-options/comparison (FEAT-SEL-01). Register it
  * before the global JSON parser: a malformed, empty, non-JSON or compressed body is a canonical 400
  * (so the global parser's 415 is unreachable here) and an oversized one a canonical 413, both with
  * `meta.correlation_id`. It also stamps the receipt time the 8 s budget counts from (D3), before
