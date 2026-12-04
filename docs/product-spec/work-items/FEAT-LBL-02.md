@@ -80,6 +80,11 @@ New operation `printShipmentLabels` (200/400/401/403/404/409/413/500/503) and sc
 - `apps/api/src/labels/label-print-body-parser.ts:57` — route-scoped JSON reader that records, never answers (D1).
 - `apps/api/src/labels/label-print-body-parser.ts:24` — the recorded 400/413 envelope, answered by the controller at `label-print.controller.ts:36` after the shop check (D1).
 - `apps/api/src/labels/label.service.ts:126` — shared `loadLabel` and `dbNow`.
+- `apps/web/src/features/labels/label-print-api.ts:54`, `:97`, `:114`, `:147` — Slice B: id list check (D7.2), closed in-order response decoding (D7.4), refusal by envelope code (D7.5), the POST.
+- `apps/web/src/features/labels/useLabelPrint.ts:17`, `:34` — one print at a time under the reused session binding.
+- `apps/web/src/features/labels/ShipmentLabelScreen.tsx:92` — "In nhãn" records, then opens the dialog; reload shows the fresh label.
+- `apps/web/src/features/labels/BulkLabelPrintScreen.tsx:19`, `:91` — `/shipments/labels?ids=`, the portalled print batch on named pages (D7.3).
+- `apps/web/src/features/labels/LabelPrintParts.tsx:19`, `:113` — paper pages and the refusal panels; `LabelPanel.tsx:53` — the session frame moved out of the label screen unchanged.
 
 ## Acceptance matrix
 
@@ -103,13 +108,13 @@ No UI in A1. Slice B (D7): on `/shipments/{id}/label`, "In nhãn" records the pr
 | Slice | Deliverable |
 |---|---|
 | A1 — Print and reprint (this branch) | The operation, print numbers, audit, AC-01…05. |
-| B — Screen (this branch) | Single print from the label screen and bulk print on `/shipments/labels?ids=` (D7, AC-06…08). About 550 production lines. Selecting shipments in a shipment list follows when that list screen exists. |
+| B — Screen (this branch) | Single print from the label screen and bulk print on `/shipments/labels?ids=` (D7, AC-06…08). 751 production lines added and 105 removed (about 95 of them moved unchanged from the label screen into `LabelPanel.tsx`). Selecting shipments in a shipment list follows when that list screen exists. |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests; causal RED on unit rows.
 - [x] T03 — Implement the operation, table and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [ ] T05 — Slice B: the print screen (D7) with decoder, list and settle unit tests and stubbed interaction tests.
+- [x] T05 — Slice B: the print screen (D7) with decoder, list and settle unit tests and stubbed interaction tests.
 
 ## Constitution check
 
@@ -132,6 +137,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-02-05 | `apps/api/src/labels/label-print.unit.spec.ts` | Round 3 fix (one shared retry budget). RED on `65ec4360`: a transaction stub failing 40001, 40001, then P2002 let a fourth snapshot run and commit the print (no refusal). GREEN: every mix of 40001/P2002 over three attempts gives 409 `PRINT_IN_PROGRESS`, retryable, after exactly 3 snapshots, nothing printed or audited; 40001 then P2002 then success prints on the third. |
 | AC-LBL-02-01…05 | `apps/api/src/labels/label-print.unit.spec.ts` | GREEN: 10 of 10. |
 | AC-LBL-02-01…05 | `apps/api/src/labels/label-print.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1070-shipment-label-print.txt` for the isolated gate. |
+| AC-LBL-02-06/07 | `apps/web/src/tests/shipment-label-print.test.ts` | Slice B. RED with the reprint check reduced to `typeof reprint === 'boolean'`: the row "reprint on number 1" decoded. GREEN: 7 of 7 (`bun test ./src/tests/shipment-label-print.test.ts` from `apps/web`); the full web unit run (`bun scripts/run-unit-tests.mjs`) passes 71 files. |
+| AC-LBL-02-06…08 | `apps/web/e2e/shipment-label-print.interactions.spec.ts`, `apps/web/e2e/shipment-label.interactions.spec.ts` | Written and type-checked, not run locally (no Playwright by rule): single print and reprint, bulk print with print-only batch, invalid selection, five refusals, retry after PRINT_IN_PROGRESS. The FEAT-LBL-01 print row now routes the print call before the dialog. |
 
 ## Verification commands
 
@@ -157,8 +164,11 @@ git diff --check
 - Review round 4: CHANGES_REQUIRED against `29a32df` (the Slice A1 head, before rounds 1-3). P1: body 400/413 answered before 401/403 (`label-print-body-parser.ts`); P1: serialization exhaustion reached 500 (`label-print.service.ts`). Both were already fixed on this branch: the reviewer confirmed at `9bf292a` that the parser records the error and the controller answers after the session, permission and shop checks (round 1 fix), and that one RepeatableRead loop shares three attempts across 40001/P2002 and ends in retryable 409 `PRINT_IN_PROGRESS` (round 2 and 3 fixes, unit rows above). No code change this round. origin/main merged: FEAT-LBL-01 (PR 830) and FEAT-LBL-03 (PR 837) taken from main; `LabelsModule` imports the shared `PrismaModule`; the only LBL-01 file changes left are the shared `loadLabel`/`dbNow` extraction in `label.service.ts` (printer defaults in the sender select) and the generic `assertSender`, both needed by the print.
 - Review round 5: pending.
 - Round 1: pending.
+- Slice B review round 1: pending (independent Claude subagent review of the exact head).
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 
 ## Residual limitations
 
 Labels are printed from structured data by the screen; device bytes are later work. The print-number retry is proven with a simulated unique violation in unit tests; the HTTP + PostgreSQL suite and real concurrency were not executed locally.
+
+Slice B: the browser cannot pick the device, so the warehouse printer name and dpi are shown for the user to choose in the dialog, and a dialog cancelled after the print was recorded still counts as a print ("Mở lại hộp thoại in" reprints the same record without a new number). A network failure after the request was sent may leave a recorded print the screen never saw; the next print is then numbered as a reprint. Selecting shipments from a shipment list waits for that list screen; until then any screen links to `/shipments/labels?ids=`. The Playwright interaction specs were not run locally.
