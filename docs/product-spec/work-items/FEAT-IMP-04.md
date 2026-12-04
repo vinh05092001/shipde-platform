@@ -189,6 +189,10 @@ git diff --check
 - A2 `apps/api/src/carrier-statements/statement-read-actor.ts:39` — actor re-read with the shop bound in every query (D17/D18 round 5).
 - A2 `apps/api/src/carrier-statements/statement-read-json.ts:12` — JSONB columns re-read as text and strictly decoded (D17 round 2).
 - A2 `apps/api/src/carrier-statements/statement-reads-guard.ts:45` — `%FF` id rewrite and GET body refusal (D20).
+- A3 `apps/api/src/carrier-statements/statement-promotion.service.ts` — shop lock, grant re-read, import in the carrier account/warehouse grants, period `FOR SHARE`, held batches `FOR UPDATE`, writes, raw file link, audit (D23–D28).
+- A3 `apps/api/src/carrier-statements/statement-promotion-plan.ts` — grouping, net amount and supersede decisions, all or nothing (D24, D25).
+- A3 `apps/api/src/carrier-statements/statement-promotion-http.ts` — route reader, `%FF` rewrite, strict body, stored result decoder (D22, D26).
+- A3 `prisma/migrations/20261205130000_feat_imp_04_statement_promotion/migration.sql` — `settlement_lines`, `carrier_statement_promotions`, `settlement_batches.source_import_id`, tenant-bound keys and CHECKs.
 
 ## Verify & RED
 
@@ -219,6 +223,7 @@ a.csv"` and a lone surrogate are rejected on the raw value. |
 | AC-IMP-04-12 (A2 round 4) | `apps/api/src/carrier-statements/statement-read-views.unit.spec.ts` | RED with `merchant_id` removed from the `withImportJson` SQL, and separately from the `withLineJson` SQL: the test fails (the SQL lacks the merchant binding and another merchant's id still returns the row). GREEN: both queries carry `merchant_id = $::uuid` in their WHERE; the owner's id reads the text back; another merchant's id with the same entity ids returns nothing and fails closed with a non-retryable 500. |
 | AC-IMP-04-11 (A2 round 5) | `apps/api/src/carrier-statements/statement-read-actor.unit.spec.ts` | RED on `a1032a6c` (service still on the shared `readActorPermissions` + `getActorPermissions`): the session read is `{ id, user_id }` and the user read `{ id }`, without `merchant_id`, for the token's own shop and for another shop. RED again with `merchant_id` removed from the new user query: `user read binds merchant_id` fails. GREEN: the session, user and custom-role reads all carry the token's `merchant_id`; the owner passes the grant; a token naming another shop is refused (401/403) before any shop read. |
 | AC-IMP-04-12 (A2 round 6) | `apps/api/src/carrier-statements/statement-read-views.unit.spec.ts` | RED on `3af2f593` (the Codex repro, `issues = 'null'::jsonb` on a VALID line): `withLineJson` decoded the text `null` to the same value as SQL NULL and the line showed `issues: []` (`Missing expected rejection: JSONB null issues`). GREEN after a non-NULL text that decodes to `null` is corrupt: the text `null` (and ` null`) is a non-retryable 500; SQL NULL on a VALID line still reads `[]`. Same class guarded: JSONB `null` in `raw_payload` and `batches` is a 500. |
+| AC-IMP-04-13…17 (A3) | `apps/api/src/carrier-statements/statement-promotion.unit.spec.ts`, `statement-promotion-http.unit.spec.ts` | `bun test` from `apps/api`: 13 pass. The service runs against an in-memory transaction that records every query and write. RED with `carrier_account: { is: scope }` removed from the import read: the grants test fails (AC-17). RED with the period account check removed: an other-account period was accepted (AC-17). RED with the newer-revision check weakened: an older revision overwrote a batch from revision 3 (AC-15). |
 | AC-IMP-04-07…11 (A2) | `apps/api/src/carrier-statements/statement-reads.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; runs in CI through `apps/api/test-manifest/1650-carrier-statement-reads.txt`, not locally (no database by rule). |
 
 ## Codex review record
@@ -244,6 +249,7 @@ a.csv"` and a lone surrogate are rejected on the raw value. |
   1. `PermissionsGuard` reads the user and device session by `id` alone before the handler (`rbac/rbac.service.ts`). Not changed: shared platform code on main used by every merged route, outside this Work Item's paths; the slice's own queries all bind `merchant_id` and its in-transaction actor re-read refuses an actor outside the shop. Recorded as decision D21 and the existing platform follow-up (D17).
   2. A stored JSONB `null` in `issues` on a VALID line decoded like SQL NULL and gave 200 `issues: []`. Fixed: `withLineJson` keeps SQL NULL (no text) apart from the text `null`, which is corrupt (non-retryable 500, D17). Same class: JSONB `null` in `raw_payload` and `batches` is covered by the same test and already fails closed.
 - Slice A2 round 7: pending.
+- Slice A3 round 1: pending (independent Claude subagent review of the exact head).
 
 ## PR receipt metrics
 
@@ -251,4 +257,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-A3 promotes STAGED imports; there is no unpromote, and a batch fully dropped from a newer revision keeps its earlier lines until that revision is promoted with it. The one-import read keeps the A1 issue list (issues of the first 100 lines that have any); the full list is paged through the lines read with `status` or `issue_code`. The A2 HTTP + PostgreSQL suite runs only in CI. Only the canonical template v1 is accepted: carrier exports must be mapped to it until carrier layouts exist. Negative adjustments are rejected. The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The HTTP + PostgreSQL suite and the migration were not executed locally.
+A3 promotes STAGED imports; there is no unpromote, and a batch fully dropped from a newer revision keeps its earlier lines until that revision is promoted with it. The one-import read keeps the A1 issue list (issues of the first 100 lines that have any); the full list is paged through the lines read with `status` or `issue_code`. The A2 HTTP + PostgreSQL suite runs only in CI. Only the canonical template v1 is accepted: carrier exports must be mapped to it until carrier layouts exist. Negative adjustments are rejected. The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The HTTP + PostgreSQL suite and the migration were not executed locally. A3 has unit evidence only (in-memory transaction); its HTTP + PostgreSQL suite is a follow-up and the A3 migration runs first in CI.

@@ -9,6 +9,8 @@ import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
 import { LateDeliveryController } from './late-delivery.controller';
 import { LateDeliveryService } from './late-delivery.service';
+import { StatementPromotionController } from './statement-promotion.controller';
+import { StatementPromotionService } from './statement-promotion.service';
 import { StatementReadsController } from './statement-reads.controller';
 import { StatementReadsService } from './statement-reads.service';
 import { StatementValidationController } from './statement-validation.controller';
@@ -24,6 +26,7 @@ import { WeightCheckService } from './weight-check.service';
     WeightCheckController,
     StatementReadsController,
     LateDeliveryController,
+    StatementPromotionController,
   ],
   providers: [
     StorageService,
@@ -32,6 +35,7 @@ import { WeightCheckService } from './weight-check.service';
     WeightCheckService,
     StatementReadsService,
     LateDeliveryService,
+    StatementPromotionService,
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
   ],
 })

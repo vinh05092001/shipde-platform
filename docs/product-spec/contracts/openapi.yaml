@@ -6419,6 +6419,65 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/promotion:
+    post:
+      tags: [Reconciliation]
+      operationId: promoteCarrierStatementImport
+      description: >-
+        FEAT-IMP-04 A3. Promotes a STAGED carrier statement import into settlement batches and lines
+        of an OPEN audit period of the same carrier account: one batch per batch reference with the
+        control amount COD minus fees in integer VND, and one settlement line per statement line
+        with its import and row lineage. A batch reference already promoted from an older revision
+        is superseded (its lines replaced, its amount updated and its bank status recomputed from
+        the stored bank total). The raw source file (FEAT-IMP-01) with the same SHA-256 is linked
+        when held. The first request promotes (201); the same import with the same period returns
+        the stored result (200). Requires reconciliation:import_settlement_bank and the carrier
+        account and warehouse grants over the import's account; foreign, missing, malformed and
+        out-of-grant ids return the same 404, and a foreign, unknown or other-account period is 400
+        period_id NOT_FOUND. 409 IMPORT_NOT_STAGED, PERIOD_CLOSED, ALREADY_PROMOTED,
+        REVISION_SUPERSEDED, BATCH_EXISTS, BATCH_IN_OTHER_PERIOD and BATCH_NET_NEGATIVE write
+        nothing. Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementPromotionRequest'
+      responses:
+        '200':
+          description: The import was already promoted into this period; the stored result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementPromotionResponse'
+        '201':
+          description: The import was promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementPromotionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims:
     get:
       tags: [Claims]
@@ -13196,6 +13255,78 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/WeightCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementPromotionRequest:
+      type: object
+      additionalProperties: false
+      required: [period_id]
+      properties:
+        period_id:
+          type: string
+          format: uuid
+    CarrierStatementPromotedBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [settlement_batch_id, external_batch_ref, line_count, carrier_reported_amount_vnd, outcome, superseded_import_id]
+      properties:
+        settlement_batch_id:
+          type: string
+          format: uuid
+        external_batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+        line_count:
+          type: integer
+          minimum: 1
+        carrier_reported_amount_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        outcome:
+          type: string
+          enum: [CREATED, SUPERSEDED]
+        superseded_import_id:
+          type: [string, 'null']
+          format: uuid
+    CarrierStatementPromotion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, period_id, raw_source_file_id, promoted_by, promoted_at, batches]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        period_id:
+          type: string
+          format: uuid
+        raw_source_file_id:
+          type: [string, 'null']
+          format: uuid
+        promoted_by:
+          type: string
+          format: uuid
+        promoted_at:
+          type: string
+          format: date-time
+        batches:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CarrierStatementPromotedBatch'
+    CarrierStatementPromotionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementPromotion'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:

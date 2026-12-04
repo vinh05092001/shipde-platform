@@ -1384,6 +1384,12 @@ export type CarrierStatementLine = components['schemas']['CarrierStatementLine']
 export type CarrierStatementLineListResponse =
   components['schemas']['CarrierStatementLineListResponse'];
 export type WeightFinding = components['schemas']['WeightFinding'];
+export type CarrierStatementPromotionRequest =
+  components['schemas']['CarrierStatementPromotionRequest'];
+export type CarrierStatementPromotedBatch = components['schemas']['CarrierStatementPromotedBatch'];
+export type CarrierStatementPromotion = components['schemas']['CarrierStatementPromotion'];
+export type CarrierStatementPromotionResponse =
+  components['schemas']['CarrierStatementPromotionResponse'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];

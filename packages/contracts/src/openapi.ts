@@ -2906,6 +2906,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/promotion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-04 A3. Promotes a STAGED carrier statement import into settlement batches and lines of an OPEN audit period of the same carrier account: one batch per batch reference with the control amount COD minus fees in integer VND, and one settlement line per statement line with its import and row lineage. A batch reference already promoted from an older revision is superseded (its lines replaced, its amount updated and its bank status recomputed from the stored bank total). The raw source file (FEAT-IMP-01) with the same SHA-256 is linked when held. The first request promotes (201); the same import with the same period returns the stored result (200). Requires reconciliation:import_settlement_bank and the carrier account and warehouse grants over the import's account; foreign, missing, malformed and out-of-grant ids return the same 404, and a foreign, unknown or other-account period is 400 period_id NOT_FOUND. 409 IMPORT_NOT_STAGED, PERIOD_CLOSED, ALREADY_PROMOTED, REVISION_SUPERSEDED, BATCH_EXISTS, BATCH_IN_OTHER_PERIOD and BATCH_NET_NEGATIVE write nothing. Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['promoteCarrierStatementImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims': {
     parameters: {
       query?: never;
@@ -6282,6 +6299,39 @@ export interface components {
     };
     WeightCheckResponse: {
       data: components['schemas']['WeightCheck'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementPromotionRequest: {
+      /** Format: uuid */
+      period_id: string;
+    };
+    CarrierStatementPromotedBatch: {
+      /** Format: uuid */
+      settlement_batch_id: string;
+      external_batch_ref: string;
+      line_count: number;
+      carrier_reported_amount_vnd: number;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'SUPERSEDED';
+      /** Format: uuid */
+      superseded_import_id: string | null;
+    };
+    CarrierStatementPromotion: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      /** Format: uuid */
+      period_id: string;
+      /** Format: uuid */
+      raw_source_file_id: string | null;
+      /** Format: uuid */
+      promoted_by: string;
+      /** Format: date-time */
+      promoted_at: string;
+      batches: components['schemas']['CarrierStatementPromotedBatch'][];
+    };
+    CarrierStatementPromotionResponse: {
+      data: components['schemas']['CarrierStatementPromotion'];
       meta: components['schemas']['Meta'];
     };
     ClaimPolicy: {
@@ -14172,6 +14222,49 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  promoteCarrierStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierStatementPromotionRequest'];
+      };
+    };
+    responses: {
+      /** @description The import was already promoted into this period; the stored result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementPromotionResponse'];
+        };
+      };
+      /** @description The import was promoted */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementPromotionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
