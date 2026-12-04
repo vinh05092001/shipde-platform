@@ -4514,6 +4514,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/fee-discrepancies:
+    get:
+      tags: [Reconciliation]
+      operationId: getShipmentFeeDiscrepancies
+      summary: Compare each fee component a carrier statement charged for one shipment with the expected fee
+      description: >-
+        FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as
+        getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's
+        carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of
+        STAGED carrier statement imports on the shipment's carrier account whose normalized
+        waybill equals the tracking code, ordered by import revision then row number; at most 50
+        are returned (lines_truncated) and counts and suspected amounts cover the returned lines.
+        Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately.
+        FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line
+        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any
+        other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged
+        minus expected (integer VND). Overcharges and undercharges are summed separately, never
+        netted. authoritative is always false (BR-RATE-01): findings are suspected only.
+        Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets
+        400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Per-line, per-component fee comparison
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeDiscrepancyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /waybill-matches:
     get:
       tags: [Reconciliation]
@@ -14509,6 +14550,137 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ShipmentExpectedFee'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    FeeDiscrepancyReport:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          carrier_code,
+          tracking_code,
+          shipment_status,
+          authoritative,
+          lines,
+          lines_truncated,
+          counts,
+          suspected_overcharge_vnd,
+          suspected_undercharge_vnd,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        shipment_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        authoritative:
+          type: boolean
+          const: false
+        lines:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/FeeDiscrepancyLine'
+        lines_truncated: { type: boolean }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
+          properties:
+            MATCHED: { type: integer, minimum: 0 }
+            OVERCHARGED: { type: integer, minimum: 0 }
+            UNDERCHARGED: { type: integer, minimum: 0 }
+            UNVERIFIABLE: { type: integer, minimum: 0 }
+        suspected_overcharge_vnd: { type: integer, minimum: 0 }
+        suspected_undercharge_vnd: { type: integer, minimum: 0 }
+    FeeDiscrepancyLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          import_id,
+          import_revision,
+          row_number,
+          batch_ref,
+          reported_on,
+          charged_weight_g,
+          expected_fee,
+          components,
+        ]
+      properties:
+        import_id: { type: string, format: uuid }
+        import_revision: { type: integer, minimum: 1 }
+        row_number: { type: integer, minimum: 1 }
+        batch_ref: { type: [string, 'null'] }
+        reported_on:
+          type: [string, 'null']
+          format: date
+        charged_weight_g: { type: [integer, 'null'], minimum: 0 }
+        expected_fee:
+          type: object
+          additionalProperties: false
+          required: [status, reasons, weight_basis, chargeable_g]
+          properties:
+            status:
+              type: string
+              enum: [CALCULATED, DATA_INCOMPLETE, NO_RATE, RATE_AMBIGUOUS]
+            reasons:
+              type: array
+              items:
+                type: string
+                enum:
+                  [
+                    WEIGHT_MISSING,
+                    DIMENSIONS_INVALID,
+                    ROUTE_UNRESOLVED,
+                    NO_RATE_CARD,
+                    RATE_CARD_OVERLAP,
+                    RATE_CARD_INVALID,
+                    NO_TIER,
+                    TIER_OVERLAP,
+                    TIER_INVALID,
+                    TOO_MANY_TIERS,
+                  ]
+            weight_basis:
+              type: [string, 'null']
+              enum: [CARRIER_CHARGED, SHOP_DECLARED, VOLUMETRIC, null]
+            chargeable_g: { type: [integer, 'null'], minimum: 1 }
+        components:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [component, charged_vnd, expected_vnd, difference_vnd, outcome, reason]
+            properties:
+              component:
+                type: string
+                enum: [FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN, VAT]
+              charged_vnd: { type: [integer, 'null'], minimum: 0 }
+              expected_vnd: { type: [integer, 'null'], minimum: 0 }
+              difference_vnd: { type: [integer, 'null'] }
+              outcome:
+                type: string
+                enum: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
+              reason:
+                type: [string, 'null']
+                enum: [NOT_REPORTED, EXPECTED_FEE_UNAVAILABLE, NO_RULE, null]
+    FeeDiscrepancyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FeeDiscrepancyReport'
         meta:
           type: object
           required: [correlation_id, evaluated_at]
