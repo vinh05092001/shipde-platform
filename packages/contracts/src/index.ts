@@ -1181,6 +1181,8 @@ export type OrderValidation = components['schemas']['OrderValidation'];
 export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type PickupRequest = components['schemas']['PickupRequest'];
 export type PickupRequestCreateInput = components['schemas']['PickupRequestCreateInput'];
+export type PickupHandover = components['schemas']['PickupHandover'];
+export type PickupHandoverCreateInput = components['schemas']['PickupHandoverCreateInput'];
 export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
 export type ShipmentDraftCreateInput = components['schemas']['ShipmentDraftCreateInput'];
 export type ShipmentDraftUpdateInput = components['schemas']['ShipmentDraftUpdateInput'];
@@ -1212,6 +1214,11 @@ export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEn
 export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
 export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
 export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
+// FEAT-RET-02: return scan receipt.
+export type ReturnScanInput = components['schemas']['ReturnScanInput'];
+export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];
+export type ReturnScanReceiptEnvelope = components['schemas']['ReturnScanReceiptEnvelope'];
+export type ReturnScanConflictError = components['schemas']['ReturnScanConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1459,9 +1466,13 @@ export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport']
 export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
+export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
+export type WaybillProcessingStatusResponse =
+  components['schemas']['WaybillProcessingStatusResponse'];
 export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
 export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
 export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];
+export type ClaimEvidenceCompleteness = components['schemas']['ClaimEvidenceCompleteness'];
 export type ClaimEvidenceChecklistResponse =
   components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =
