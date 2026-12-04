@@ -7903,6 +7903,36 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/tracking-reconciliation:
+    post:
+      tags: [Admin]
+      operationId: reconcileShopTracking
+      description: >-
+        FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store.
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The reconciliation run's outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingReconciliationResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -14831,6 +14861,68 @@ components:
             scheduled_at:
               type: string
               format: date-time
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    TrackingReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [merchant_id, run_id, expedited, seeded, claimed, stored, unmapped, lost, outcomes]
+          properties:
+            merchant_id:
+              type: string
+              format: uuid
+            run_id:
+              type: string
+              format: uuid
+            expedited:
+              type: integer
+              minimum: 0
+              description: Waiting shipments made due now by this command.
+            seeded:
+              type: integer
+              minimum: 0
+              description: Moving shipments scheduled for the first time (history backfill).
+            claimed:
+              type: integer
+              minimum: 0
+              description: Shipments this run polled or skipped, at most 50.
+            stored:
+              type: integer
+              minimum: 0
+              description: New tracking events stored; a scan already stored is not counted.
+            unmapped:
+              type: integer
+              minimum: 0
+              description: Scans with a carrier status not yet mapped, counted and not stored.
+            lost:
+              type: integer
+              minimum: 0
+              description: Shipments whose lease another run took over; nothing of theirs was written.
+            outcomes:
+              type: object
+              additionalProperties: false
+              description: Shipments per poll outcome in this run.
+              properties:
+                SUCCEEDED: { type: integer, minimum: 0 }
+                FINAL: { type: integer, minimum: 0 }
+                SKIPPED: { type: integer, minimum: 0 }
+                NOT_FOUND: { type: integer, minimum: 0 }
+                REJECTED: { type: integer, minimum: 0 }
+                RATE_LIMITED: { type: integer, minimum: 0 }
+                UNAVAILABLE: { type: integer, minimum: 0 }
+                INVALID_RESPONSE: { type: integer, minimum: 0 }
+                TIMEOUT: { type: integer, minimum: 0 }
+                DEFERRED: { type: integer, minimum: 0 }
         meta:
           type: object
           additionalProperties: false
