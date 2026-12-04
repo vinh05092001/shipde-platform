@@ -177,6 +177,7 @@ model Merchant {
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
   claim_submissions ClaimSubmission[]
+  support_access_grants SupportAccessGrant[]
   recommendation_weight_versions RecommendationWeightVersion[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
@@ -2485,6 +2486,23 @@ model ClaimPolicyVersion {
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
+}
+
+/// FEAT-SEC-02: a shop's time-bound consent for Ship De support to access its data.
+model SupportAccessGrant {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  purpose     String    @db.VarChar(32)
+  granted_by  String    @db.Uuid
+  granted_at  DateTime  @db.Timestamptz
+  expires_at  DateTime  @db.Timestamptz
+  revoked_by  String?   @db.Uuid
+  revoked_at  DateTime? @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@index([merchant_id, granted_at])
+  @@map("support_access_grants")
 }
 
 /// FEAT-SEL-02 A1: versioned shop weights for ranking carrier options. Whole percents adding to 100.
