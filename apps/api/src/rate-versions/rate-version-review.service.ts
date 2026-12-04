@@ -5,6 +5,7 @@ import type { RateVersion } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
+import { assertExamplesPass } from './rate-test-example-check';
 import { assertServiceInCatalog } from './rate-version-catalog';
 import { isUuid } from './rate-version-input';
 import {
@@ -60,6 +61,8 @@ interface Transition {
   checker: boolean;
   /** D9: approval also needs the service code in the carrier's live service catalog. */
   catalog?: boolean;
+  /** FEAT-RATE-05 D12: approval re-runs every stored test example first. */
+  examples?: boolean;
   data: (userId: string, now: Date) => Prisma.RateContractVersionUpdateManyMutationInput;
 }
 
@@ -94,6 +97,7 @@ export class RateVersionReviewService {
       action: 'rate_version.approved',
       checker: true,
       catalog: true,
+      examples: true,
       data: (userId, now) => ({ status: 'APPROVED', reviewed_by: userId, reviewed_at: now }),
     });
   }
@@ -118,7 +122,8 @@ export class RateVersionReviewService {
    * D4: READ COMMITTED with the version row locked FOR UPDATE. A second transition on the same
    * version waits for the lock, then reads the committed status and gets 409; the conditional
    * update on the expected status is the backstop. A deadlock or serialization failure is 409
-   * CONFLICT (retryable). Order (D5): grant, session, carrier account grant, state, maker-checker, catalog (D9).
+   * CONFLICT (retryable). Order (D5): grant, session, carrier account grant, state, maker-checker,
+   * catalog (D9), then (approve only) every stored test example (FEAT-RATE-05 D12).
    */
   private async run(actor: RateActor, id: string, correlationId: string, step: Transition) {
     const { merchantId, userId } = actor;
@@ -147,6 +152,15 @@ export class RateVersionReviewService {
           if (step.checker && (same(row.created_by, userId) || same(row.submitted_by, userId)))
             selfReview();
           if (step.catalog) await assertServiceInCatalog(tx, merchantId, row);
+          // FEAT-RATE-05 D12: the row lock freezes terms and examples; a failure writes nothing.
+          let examplesChecked: number | undefined;
+          if (step.examples) {
+            const { test_examples, ...terms } = await tx.rateContractVersion.findFirstOrThrow({
+              where: { id: row.id, merchant_id: merchantId },
+              include: { rules: true, test_examples: true },
+            });
+            examplesChecked = assertExamplesPass(toRateVersion(terms), test_examples);
+          }
           const updated = await tx.rateContractVersion.updateMany({
             where: { id: row.id, merchant_id: merchantId, status: step.from },
             data: step.data(userId, new Date()),
@@ -166,6 +180,7 @@ export class RateVersionReviewService {
             from_status: step.from,
             to_status: step.to,
             ...(step.to === 'REJECTED' && { reason_present: true }),
+            ...(examplesChecked !== undefined && { examples_checked: examplesChecked }),
           };
           await tx.auditLog.create({
             data: {

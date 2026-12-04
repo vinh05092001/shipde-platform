@@ -1251,6 +1251,7 @@ model RateContractVersion {
 
   carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
   rules                  RateRule[]
+  test_examples          RateTestExample[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, carrier_account_id, service_code, version])
@@ -1273,6 +1274,27 @@ model RateRule {
 
   @@unique([version_id, zone, weight_from_g])
   @@map("rate_rules")
+}
+
+// FEAT-RATE-05 A2: a named parcel with one expected total (NULL = must not be priced), re-run at approval.
+model RateTestExample {
+  id                 String              @id @default(uuid()) @db.Uuid
+  merchant_id        String              @db.Uuid
+  version_id         String              @db.Uuid
+  name               String              @db.VarChar(120)
+  zone               String              @db.VarChar(32)
+  actual_weight_g    Int
+  length_cm          Int?
+  width_cm           Int?
+  height_cm          Int?
+  expected_total_vnd BigInt?
+  created_by         String              @db.Uuid
+  created_at         DateTime            @default(now()) @db.Timestamptz
+
+  rate_version       RateContractVersion @relation(fields: [merchant_id, version_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, version_id, name])
+  @@map("rate_test_examples")
 }
 
 // ----------------------------------------------------------------------------
@@ -2152,10 +2174,30 @@ model FindingCase {
   opened_at            DateTime    @default(now()) @db.Timestamptz
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  periods              FindingCasePeriod[]
 
   @@unique([discrepancy_id])
+  // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
+  @@unique([id, merchant_id])
   @@index([merchant_id, status])
   @@map("finding_cases")
+}
+
+// FEAT-CAS-04: carry-forward is a case-period link, not a case state (BR-CAS-03). One row per
+// period a case was carried into; the period is a `YYYY-MM` calendar month (D2).
+model FindingCasePeriod {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  case_id              String      @db.Uuid
+  period               String      @db.VarChar(7)
+  carried_by           String      @db.Uuid
+  carried_at           DateTime    @default(now()) @db.Timestamptz
+
+  finding_case         FindingCase @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([case_id, period])
+  @@index([merchant_id, period])
+  @@map("finding_case_periods")
 }
 
 // ----------------------------------------------------------------------------

@@ -71,6 +71,7 @@ import { SettlementThresholdsModule } from './settlement-thresholds/settlement-t
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
@@ -156,6 +157,7 @@ import { BillingModule } from './billing/billing.module';
     ShipmentCreateModule,
     ShipmentUpdateModule,
     ShippingRecoveryModule,
+    CarrierSwitchModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
