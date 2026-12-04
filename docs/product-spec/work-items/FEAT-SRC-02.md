@@ -109,6 +109,8 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - B: `apps/web/src/features/order-ingestion/ingestion-api.ts` — `parseBatch` (D21), `decodeIngestion` and `fieldIssues` (D22), `ingestFailureOf` and `postIngestion` (D23); `OrderIngestionPanel.tsx` — form, single in-flight send, resend and failure states; `IngestionResult.tsx` — counts and row table; route `apps/web/src/app/orders/ingestions/page.tsx`.
 - B2: `apps/web/src/features/order-ingestion/order-view-api.ts` — `decodeOrderView`, `orderFailureOf` and `getOrderView` (D25); `OrderView.tsx` — the in-place order and its failure states; `IngestionResult.tsx` — "Xem đơn" per created or replayed row.
 
+- B3: `apps/api/src/orders/ingest-history.ts` — `storeOutcomes` and `storedRow` (D26), `rowOutcome`, `readsEveryBatch` (D28) and `historyQuery` (D27); `apps/api/src/orders/orders.ingest-history.service.ts` — `list` and `detail` in one unlocked snapshot; `orders.ingest.service.ts` stores the outcomes after the audit row; `orders.controller.ts` — `GET ingestions` and `GET ingestions/:batchId`, declared before `:id`; migration `20261206120000_feat_src_02_ingestion_history`.
+
 ## Acceptance matrix
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
@@ -150,7 +152,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - [x] T12 B2 unit tests (causal RED), in-place order view, interactions tests.
 - [ ] T13 B2 interactions tests in the CI gate; independent review.
 - [x] T14 B3 plan: D26–D29, AC-11, AC-12, register and traceability rows.
-- [ ] T15 B3 unit tests, stored outcomes, read API, migration and contracts.
+- [x] T15 B3 unit tests (causal RED), stored outcomes, read API, migration and contracts.
 - [ ] T16 B3 HTTP + PostgreSQL spec in the CI gate; independent review.
 
 ## Constitution check
@@ -173,6 +175,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-02-09 (B) | `apps/web/src/tests/order-ingestion.test.ts` (`bun test ./src/tests/order-ingestion.test.ts` in `apps/web`) | RED (Claude, 2026-12-04): with the count tally check and the safe field-path check removed, 3 fail / 3 pass. GREEN: 6 pass / 0 fail. |
 | AC-SRC-02-08 (B) | `apps/web/e2e/order-ingestion.interactions.spec.ts` | Written and type-checked, not run by the author (no local browser by rule); runs in the CI interactions job. |
 | AC-SRC-02-10 (B2) | `apps/web/src/tests/order-ingestion-open.test.ts` and the B2 tests in `apps/web/e2e/order-ingestion.interactions.spec.ts` | RED (Claude, 2026-12-04): with the requested-id check and the 404 state removed from `order-view-api.ts`, 1 pass / 3 fail. GREEN: 4 pass / 0 fail (`bun test ./src/tests/order-ingestion-open.test.ts` in `apps/web`). Interactions tests written and type-checked, not run by the author (no local browser by rule); they run in the CI interactions job. |
+| AC-SRC-02-12, AC-SRC-02-11 (read rule) (B3) | `apps/api/src/orders/ingest-history.unit.spec.ts` (`bun test ./src/orders/ingest-history.unit.spec.ts` in `apps/api`) | RED (Claude, 2026-12-04): with `readsEveryBatch` always true and field messages kept in stored rows, 1 pass / 3 fail. GREEN: 4 pass / 0 fail. |
+| AC-SRC-02-11 (B3) | `apps/api/src/orders/ingest-history.supertest.spec.ts` | Written, not run by the author (no local database by rule); listed in test manifest `1765-order-ingestion-history.txt`. |
 | AC-SRC-02-01, 02, 04, 05 | `apps/api/src/orders/ingest.supertest.spec.ts` | Written, not run by the author (no local database by rule). Uses `DATABASE_URL`, falls back to the `.env.example` URL only when `GITHUB_ACTIONS=true`, otherwise fails fast. |
 
 ## Verification commands

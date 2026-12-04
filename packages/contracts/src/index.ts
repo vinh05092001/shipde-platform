@@ -1242,6 +1242,11 @@ export type ReturnConditionConflictError = components['schemas']['ReturnConditio
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderIngestionBatchSummary = components['schemas']['OrderIngestionBatchSummary'];
+export type OrderIngestionBatch = components['schemas']['OrderIngestionBatch'];
+export type OrderIngestionBatchListResponse =
+  components['schemas']['OrderIngestionBatchListResponse'];
+export type OrderIngestionStoredRow = components['schemas']['OrderIngestionStoredRow'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
