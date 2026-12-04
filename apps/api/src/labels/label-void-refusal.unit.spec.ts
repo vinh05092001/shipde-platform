@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import { labelValidity } from './label-validity';
+import { labelValidity, type Waybill } from './label-validity';
 import { assertLabelValid } from './label-view';
 
-const WAYBILL = { carrier_code: 'GHN', tracking_code: 'GHN1' } as const;
+const WAYBILL: Waybill = { carrier_code: 'GHN', tracking_code: 'GHN1' };
 
 function refusal(run: () => void) {
   try {
