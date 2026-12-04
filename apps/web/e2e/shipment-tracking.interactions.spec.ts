@@ -175,6 +175,8 @@ test('an answer for a session replaced in another tab is hidden and clears nothi
   page,
 }) => {
   allow(page, 401);
+  // The stale 401 body is never read; "Tải lại trang" drops it, which Chromium may report as failed.
+  allowAbort(page);
   let release: () => void = () => {};
   const held = new Promise<void>((done) => (release = done));
   await serve(page, async () => {
