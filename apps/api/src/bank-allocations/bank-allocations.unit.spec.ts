@@ -76,6 +76,8 @@ function fakeDb(opts: {
     $queryRaw: async (strings: TemplateStringsArray) => {
       const text = strings.join('?');
       calls.sql.push(text.replace(/\s+/g, ' ').trim().slice(0, 40));
+      // FEAT-BAT-03 A2: the batch was never promoted into a settlement period.
+      if (text.includes('FOR SHARE OF p')) return [];
       if (text.includes('FOR UPDATE OF l')) {
         return opts.line === null
           ? []

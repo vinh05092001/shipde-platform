@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from '../bank-statements/bank-statement-input';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
+import { assertBatchPeriodOpen } from '../settlement-periods/closed-period-guard';
 import type { AllocationInput } from './allocation-input';
 import { refused, refuseAllocation, safeVnd, type AllocationTotals } from './allocation-rules';
 import {
@@ -91,6 +92,8 @@ export class BankAllocationsService {
             }
             return { created: false, data: view(same, line.transaction_id!, totals) };
           }
+          // FEAT-BAT-03 D10/D12: a new link to a batch of a CLOSED period is refused; replays above.
+          await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
           const refusal = refuseAllocation(input.amount_vnd, totals);
           if (refusal) refused(refusal);
           const row = await tx.bankAllocation.create({
