@@ -10,7 +10,9 @@ import {
 } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { screenOwner } from '@/features/claim-policies/session-request';
+import type { AccountName } from './account-names';
 import { PAGE_SIZE } from './settlement-policies-api';
+import { SettlementPolicyCreate } from './SettlementPolicyCreate';
 import { SettlementPolicyRow } from './SettlementPolicyRow';
 import { useSettlementPolicies } from './useSettlementPolicies';
 
@@ -25,6 +27,18 @@ function byAccount(items: SettlementPolicy[]) {
   return groups;
 }
 
+/** Every account the screen knows: named ones, then ids on the page and the chosen one (D19). */
+function knownAccounts(
+  names: AccountName[] | null,
+  items: SettlementPolicy[],
+  chosen: string | null
+) {
+  const known = new Map((names ?? []).map((account) => [account.id, account.label]));
+  for (const id of [...items.map((p) => p.carrier_account_id.toLowerCase()), chosen ?? ''])
+    if (id && !known.has(id)) known.set(id, id);
+  return known;
+}
+
 /** SCR-RATE-01 settlement policy tab: version history and review actions (FEAT-SET-01 B1). */
 export function SettlementPolicyList({
   token,
@@ -35,9 +49,11 @@ export function SettlementPolicyList({
 }) {
   const [owner] = useState(() => screenOwner(token));
   const { user } = useAuth();
-  const { page, setPage, retry, loading, data, error, access, busy, outcome, review } =
-    useSettlementPolicies(owner, onSessionInvalid);
+  const state = useSettlementPolicies(owner, onSessionInvalid);
+  const { page, setPage, account, setAccount, names, retry, loading, data, error } = state;
+  const { access, busy, outcome, review } = state;
   const items = data?.items ?? [];
+  const accounts = knownAccounts(names, items, account);
 
   if (error?.kind === 'forbidden')
     return (
@@ -84,15 +100,20 @@ export function SettlementPolicyList({
       </section>
     );
   else
-    body = byAccount(items).map(({ account, versions }) => (
+    body = byAccount(items).map(({ account: group, versions }) => (
       <div
-        key={account}
-        data-testid={`account-${account}`}
+        key={group}
+        data-testid={`account-${group}`}
         className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)"
       >
         <table className="modern-table">
           <caption className="p-3 text-left text-sm font-semibold">
-            Tài khoản hãng <code className="font-mono break-all">{account}</code>
+            Tài khoản hãng{' '}
+            {accounts.get(group.toLowerCase()) !== group.toLowerCase() ? (
+              <span data-testid="account-name">{accounts.get(group.toLowerCase())}</span>
+            ) : (
+              <code className="font-mono break-all">{group}</code>
+            )}
           </caption>
           <thead>
             <tr>
@@ -123,6 +144,30 @@ export function SettlementPolicyList({
 
   return (
     <div className="space-y-4">
+      {access.author && (
+        <SettlementPolicyCreate
+          owner={owner}
+          names={names}
+          onSessionInvalid={onSessionInvalid}
+          onWritten={retry}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label htmlFor="settlement-account-filter">Tài khoản hãng</label>
+        <select
+          id="settlement-account-filter"
+          className="input max-w-md"
+          value={account ?? ''}
+          onChange={(event) => setAccount(event.target.value || null)}
+        >
+          <option value="">Tất cả tài khoản</option>
+          {[...accounts].map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
       {outcome && (
         <section
           role={outcome.kind === 'done' ? 'status' : 'alert'}

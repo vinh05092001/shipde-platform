@@ -1,0 +1,3 @@
+# FEAT-PUP-01 Slice A2 pickup lifecycle (cancel, list, handover transition)
+bun test ./src/pickup-requests/pickup-lifecycle.unit.spec.ts
+bun test ./src/pickup-requests/pickup-lifecycle.supertest.spec.ts

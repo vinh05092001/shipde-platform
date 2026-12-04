@@ -11,6 +11,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const REQUEST_KEYS = [
   ...['id', 'status', 'carrier_account_id', 'carrier_code', 'warehouse_id', 'pickup_date'],
   ...['shift', 'window_start', 'window_end', 'shipment_ids', 'created_by', 'created_at'],
+  ...['cancelled_at', 'cancelled_by'],
 ];
 const HANDOVER_KEYS = [
   ...['id', 'pickup_request_id', 'status', 'expected_count', 'handed_over_count'],
@@ -21,6 +22,7 @@ const CONFLICTS = [
   'HANDOVER_ALREADY_RECORDED',
   'PICKUP_NOT_DUE',
   'HANDOVER_NOT_ALLOWED',
+  'PICKUP_NOT_OPEN',
 ] as const;
 
 export type HandoverFailure =
@@ -71,10 +73,16 @@ export function decodeRequest(body: unknown, requestId: string): Answer<PickupRe
   const d = env?.data;
   if (!env || !hasExactly(d, REQUEST_KEYS)) return null;
   const ids = d.shipment_ids;
+  // FEAT-PUP-01 A2 (D9): the cancel fields are set exactly when the request is cancelled.
+  const cancelled =
+    d.status === 'CANCELLED'
+      ? isTimestamp(d.cancelled_at) && isUuid(d.cancelled_by)
+      : d.cancelled_at === null && d.cancelled_by === null;
   const valid =
+    cancelled &&
     isUuid(d.id) &&
     sameId(d.id, requestId) &&
-    d.status === 'REQUESTED' &&
+    oneOf(d.status, ['REQUESTED', 'HANDED_OVER', 'CANCELLED']) &&
     [d.carrier_account_id, d.warehouse_id, d.created_by].every(isUuid) &&
     oneOf(d.carrier_code, ['GHN', 'GHTK', 'VIETTEL_POST', 'JT']) &&
     typeof d.pickup_date === 'string' &&

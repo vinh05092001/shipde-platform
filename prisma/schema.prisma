@@ -170,7 +170,9 @@ model Merchant {
   return_condition_checks ReturnConditionCheck[]
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
+  source_order_imports  SourceOrderImport[]
   bank_reference_matches BankReferenceMatch[]
+  bank_reference_unlinks BankReferenceUnlink[]
   bank_allocations  BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   discrepancies     Discrepancy[]
@@ -867,6 +869,7 @@ model CarrierStatementImport {
   carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
+  bank_reference_unlinks BankReferenceUnlink[]
   bank_allocations      BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   weight_findings       WeightFinding[]
@@ -1091,6 +1094,7 @@ model CarrierAccount {
   statement_imports    CarrierStatementImport[]
   audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
+  bank_reference_unlinks BankReferenceUnlink[]
   bank_allocations     BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   quote_snapshots      QuoteSnapshot[]
@@ -1432,7 +1436,7 @@ model ShipmentDraftVersion {
 }
 
 /// FEAT-PUP-01: one pickup request groups shipments of one carrier account and one warehouse for a
-/// pickup date and shift. A1 records it as REQUESTED; submission to the carrier is a later slice.
+/// pickup date and shift: REQUESTED, then HANDED_OVER or CANCELLED (A2). Carrier submission is A3.
 model PickupRequest {
   id                 String          @id @default(uuid()) @db.Uuid
   merchant_id        String          @db.Uuid
@@ -1448,6 +1452,8 @@ model PickupRequest {
   request_hash       String          @db.Char(64)
   created_by         String          @db.Uuid
   created_at         DateTime        @default(now()) @db.Timestamptz
+  cancelled_at       DateTime?       @db.Timestamptz
+  cancelled_by       String?         @db.Uuid
 
   merchant        Merchant            @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account CarrierAccount      @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
@@ -1458,6 +1464,7 @@ model PickupRequest {
   @@unique([id, merchant_id])
   @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, warehouse_id, pickup_date])
+  @@index([merchant_id, pickup_date, window_start, id], map: "pickup_requests_merchant_id_pickup_date_window_start_idx")
   @@map("pickup_requests")
 }
 
@@ -1911,6 +1918,21 @@ model TrackingPollState {
 
   @@index([next_poll_at])
   @@map("tracking_poll_states")
+}
+
+// FEAT-TRK-02 A3: raw carrier statuses no FEAT-TRK-03 version maps, one row per carrier and raw
+// status (D20). Platform data: no merchant, shipment, tracking code or payload. CHECKs in the migration.
+model TrackingUnmappedStatus {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  carrier_code  CarrierCodeEnum
+  raw_status    String          @db.VarChar(128)
+  first_seen_at DateTime        @default(now()) @db.Timestamptz
+  last_seen_at  DateTime        @default(now()) @db.Timestamptz
+  seen_count    Int             @default(1)
+  last_reason   String          @db.VarChar(32)
+
+  @@unique([carrier_code, raw_status])
+  @@map("tracking_unmapped_statuses")
 }
 
 // FEAT-LBL-02: one row per label printed; print_number counts per shipment (1 = first print).
@@ -2671,6 +2693,62 @@ model AuditRun {
 }
 
 // ----------------------------------------------------------------------------
+// FEAT-IMP-03 A2: staged source-order file revisions with row lineage (integer VND)
+// ----------------------------------------------------------------------------
+
+model SourceOrderImport {
+  id                     String   @id @default(uuid()) @db.Uuid
+  merchant_id            String   @db.Uuid
+  revision               Int
+  status                 String   @db.VarChar(16)
+  file_name              String   @db.VarChar(255)
+  file_size_bytes        Int
+  file_sha256            String   @db.Char(64)
+  storage_path           String   @db.VarChar(512)
+  mapping_version        Int
+  normalization_version  Int
+  row_count              Int
+  valid_row_count        Int
+  warning_row_count      Int
+  error_row_count        Int
+  expected_cod_total_vnd BigInt
+  profile                Json     @db.JsonB
+  created_by             String   @db.Uuid
+  created_at             DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant               @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows     SourceOrderImportRow[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, revision])
+  @@unique([merchant_id, file_sha256])
+  @@map("source_order_imports")
+}
+
+model SourceOrderImportRow {
+  id               String  @id @default(uuid()) @db.Uuid
+  import_id        String  @db.Uuid
+  merchant_id      String  @db.Uuid
+  row_number       Int
+  status           String  @db.VarChar(16)
+  raw_payload      Json    @db.JsonB
+  raw_sha256       String  @db.Char(64)
+  source_order_id  String? @db.VarChar(128)
+  expected_cod_vnd BigInt?
+  carrier_code     String? @db.VarChar(32)
+  waybill          String? @db.VarChar(64)
+  delivery_status  String? @db.VarChar(32)
+  canonical        Json    @db.JsonB
+  issues           Json?   @db.JsonB
+
+  import SourceOrderImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, source_order_id])
+  @@map("source_order_import_rows")
+}
+
+// ----------------------------------------------------------------------------
 // FEAT-IMP-05: staged bank statement imports with line lineage (integer VND)
 // ----------------------------------------------------------------------------
 
@@ -2725,6 +2803,7 @@ model BankStatementImportLine {
   allocations     BankAllocation[]
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
+  reference_unlinks BankReferenceUnlink[]
   bank_transaction BankTransaction?
 
   @@unique([id, merchant_id])
@@ -2857,6 +2936,33 @@ model BankReferenceMatch {
   @@unique([merchant_id, transaction_id])
   @@index([merchant_id, carrier_account_id, batch_ref])
   @@map("bank_reference_matches")
+}
+
+// FEAT-BNK-01 A2 (D14): an unlinked exact-reference link, every field kept, keyed by the link id.
+// The run never links its transaction again (D15).
+model BankReferenceUnlink {
+  match_id                    String   @id @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  transaction_id              String   @db.VarChar(128)
+  carrier_account_id          String   @db.Uuid
+  carrier_statement_import_id String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  match_kind                  String   @db.VarChar(24)
+  matched_by                  String   @db.Uuid
+  matched_at                  DateTime @db.Timestamptz
+  unlinked_by                 String   @db.Uuid
+  reason_code                 String   @db.VarChar(32)
+  note                        String   @db.VarChar(500)
+  unlinked_at                 DateTime @default(now()) @db.Timestamptz
+
+  merchant                 Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line                BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account          CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  carrier_statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, transaction_id])
+  @@map("bank_reference_unlinks")
 }
 
 model AuditLog {

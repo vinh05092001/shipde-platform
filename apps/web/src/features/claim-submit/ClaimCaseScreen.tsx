@@ -3,11 +3,12 @@
 import React, { useCallback, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
+import { ClaimTrackingPanel } from '../claim-tracking/ClaimTrackingPanel';
 import { ClaimSubmitPanel } from './ClaimSubmitPanel';
 
 /**
- * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9). Only the submission section exists until a
- * claim read API publishes amounts, deadline, evidence and timeline.
+ * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9): the submission section and the carrier
+ * tracking section (FEAT-CLM-04 Slice B1, D14). Deadline and evidence wait for their read APIs.
  */
 export function ClaimCaseScreen({ claimId }: { claimId: string }) {
   const { token, isHydrating, logout } = useAuth();
@@ -28,12 +29,20 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
         <p className="mt-1 font-mono text-sm break-all text-(--text-secondary)">{claimId}</p>
       </header>
       {token ? (
-        <ClaimSubmitPanel
-          key={`${token}:${claimId}`}
-          token={token}
-          claimId={claimId}
-          onSessionInvalid={onSessionInvalid}
-        />
+        <>
+          <ClaimSubmitPanel
+            key={`${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimTrackingPanel
+            key={`tracking:${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+        </>
       ) : (
         <div className="space-y-2" data-testid="signed-out">
           <SignInPanel />

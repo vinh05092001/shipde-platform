@@ -90,7 +90,8 @@ function serviceWith(
         const data = (created[0] as { data?: Record<string, unknown> } | undefined)?.data;
         if (where.id !== 'p1' || !data) return null;
         const items = shipments.map((s) => ({ shipment_id: s.id }));
-        return { ...data, id: 'p1', created_at: NOW, items };
+        const stored = { status: 'REQUESTED', cancelled_at: null, cancelled_by: null };
+        return { ...stored, ...data, id: 'p1', created_at: NOW, items };
       },
       create: async (args: unknown) => (created.push(args), { id: 'p1' }),
     },
@@ -283,6 +284,8 @@ describe('FEAT-PUP-01 pickup request', () => {
       shipment_ids: [S1],
       created_by: 'u1',
       created_at: NOW.toISOString(),
+      cancelled_at: null,
+      cancelled_by: null,
     });
   });
 });

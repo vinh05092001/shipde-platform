@@ -8,6 +8,7 @@ import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
+import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
 import { registerBankPromotionRouteGuard } from './bank-statements/bank-promotion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
@@ -56,6 +57,7 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
+import { registerManualQueueGuard } from './manual-matching/manual-queue-guard';
 import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
@@ -138,7 +140,8 @@ import {
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
- * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position; A2 reads its staging
+ * route with the same reader.
  * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-RET-03 adds the return condition path guard among the path guards and shares the FEAT-RET-02
  * reader.
@@ -147,6 +150,8 @@ import {
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-05 adds its own route-scoped reader or guard in the same position.
  * The recommendation weights reader (FEAT-SEL-02) also serves the routing policy (FEAT-SEL-03 A2).
+ * FEAT-BNK-01 A2 adds its own route-scoped reader for the bank reference unlink in the same
+ * position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -248,10 +253,16 @@ export function applyBodyParsers(
   // FEAT-BNK-03 bank allocation and its A2 reversal: set aside unread like FEAT-IMP-05; the
   // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
+  // FEAT-BNK-01 A2 bank reference unlink: set aside unread like FEAT-IMP-05 and read by the
+  // controller after the guards and the shop check (D16); an undecodable id is rewritten first.
+  registerUnlinkBodyParser(app);
   registerCasePeriodGuard(app);
   registerWeightCheckGuard(app);
   registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
+  // FEAT-MAT-03 A2 queue read: an undecodable import id is rewritten and a body is drained
+  // unread, then answered 400 after the guards (D13).
+  registerManualQueueGuard(app);
   registerReturnIssueBodyParser(app);
   registerCaseTransitionBodyParser(app);
   registerUsageRequestGuard(app);
