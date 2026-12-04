@@ -4232,6 +4232,55 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/create/reconcile:
+    post:
+      tags: [Shipping]
+      operationId: settleShipmentCreate
+      summary: Settle a create command that waits for manual reconciliation (FEAT-SHP-02 A2)
+      description: >-
+        Requires shipment:create_update and write scope over the source order; foreign, missing,
+        out-of-scope and malformed draft ids return the same 404. Only a command whose outcome is
+        unknown and that waits for a person (next_action MANUAL_RECONCILIATION) can be settled, at
+        the attempt the caller saw. outcome CREATED records the carrier's waybill_code and writes the
+        shipment (shipment_id); NOT_CREATED records CREATE_FAILED with failure_code
+        CONFIRMED_NOT_CREATED and frees the order for a new draft. Repeating a settle that already
+        produced the same result returns 200 with the command. The settle is audited with the acting
+        user. A body with a repeated key or a non-integer number literal is 400. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentCreateSettleInput'
+      responses:
+        '200':
+          description: The settled create command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentCreateCommandEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            RECONCILIATION_NOT_REQUIRED when the draft has no command or the command does not wait
+            for a person; VERSION_CONFLICT (with current_attempt) when the command is at another
+            attempt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/update:
     post:
       tags: [Shipping]
@@ -6692,6 +6741,54 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/effective:
+    get:
+      tags: [Claims]
+      operationId: getEffectiveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim
+        category whose inclusive effective range holds the local day `on` (default today in
+        Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is
+        422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated
+        query keys are 400. Read-only. Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_code
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCarrier'
+        - name: claim_category
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: 'on'
+          in: query
+          description: Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The approved version in force on that day
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -11381,6 +11478,23 @@ components:
         carrier_account_id:
           type: string
           format: uuid
+    ShipmentCreateSettleInput:
+      type: object
+      additionalProperties: false
+      required: [attempt, outcome]
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: The command attempt being settled; it must be the current one.
+        outcome:
+          type: string
+          enum: [CREATED, NOT_CREATED]
+        waybill_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The carrier's waybill; required for CREATED, absent or null for NOT_CREATED.
     ShipmentBulkCreateInput:
       type: object
       additionalProperties: false
@@ -11550,9 +11664,16 @@ components:
         waybill_code:
           type: [string, 'null']
           description: The carrier waybill; set exactly when status is CREATED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The shipment written when the command became CREATED (A2); null before, and when the
+            shop already had a shipment with that tracking code.
         failure_code:
           type: [string, 'null']
-          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+          description: CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, CONFIRMED_NOT_CREATED, null]
         next_action:
           type: [string, 'null']
           description: >-
@@ -14023,6 +14144,21 @@ components:
           properties:
             correlation_id:
               type: string
+    ClaimPolicyEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, effective_on]
+          properties:
+            correlation_id:
+              type: string
+            effective_on:
+              type: string
+              format: date
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
