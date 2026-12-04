@@ -145,6 +145,8 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 ## Verify & RED
 
 ```sh
+# B (bun, from apps/web)
+bun test ./src/tests/shipment-bulk-create-api.test.ts ./src/tests/shipment-bulk-create-outcome.test.ts
 # A2 (bun, from apps/api)
 bun test ./src/shipment-create/shipment-bulk-create-job.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/shipment-create/shipment-bulk-create.unit.spec.ts
@@ -157,6 +159,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-03-02 (review round 1) | `shipment-bulk-create.unit.spec.ts` › a refusal on a replay of a row that already has a command is never REJECTED | RED (Claude, 2026-12-03, at `e2565383`): replayed row whose command exists under its key, then `ACCOUNT_NOT_USABLE`, came back `REJECTED` and counted in `summary.rejected`; 3 pass / 1 fail. GREEN after the key lookup in the row's catch: 4 pass / 0 fail. |
 | AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.unit.spec.ts` | RED (Claude, 2026-12-04): with answered rows run again and the creator check removed, 3 pass / 3 fail (both resume tests and the conflict test). GREEN: 6 pass / 0 fail. |
 | AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.supertest.spec.ts` | Written, not run by the author (no local database by rule). |
+| AC-SHP-03-06 | `apps/web/src/tests/shipment-bulk-create-api.test.ts` | RED (Claude, 2026-12-04): with the row draft-id and row-order checks removed from `decodeJob`, 4 pass / 1 fail. GREEN: 5 pass / 0 fail. |
+| AC-SHP-03-06 | `apps/web/src/tests/shipment-bulk-create-outcome.test.ts` | RED (Claude, 2026-12-04): with a refusal on a replayed row read as ROW_NOT_CONFIRMED, 2 pass / 1 fail. GREEN: 3 pass / 0 fail. |
+| AC-SHP-03-06 | `apps/web/e2e/shipment-bulk-create.interactions.spec.ts` | Written, not run by the author (no Playwright locally by rule); runs in CI's interactions job. |
 | AC-SHP-03-01 to 04 | `apps/api/src/shipment-create/shipment-bulk-create.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
