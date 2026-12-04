@@ -3688,6 +3688,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /shipping-options/comparison:
+    post:
+      tags: [Shipping]
+      operationId: compareQuotes
+      description: >-
+        FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission
+        shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE
+        option that has not expired when the last carrier answered. CHEAPEST is the lowest total
+        payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days;
+        BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally
+        across the options that state an SLA. Ties: CHEAPEST falls to the lower
+        sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower
+        fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then
+        input order. Input order is account creation, then carrier answer order. min_days breaks
+        ties for FASTEST only. An option without an SLA can be CHEAPEST but
+        never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history
+        is unavailable and never changes a badge. A read: nothing is chosen, routed or stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: The live-quote results plus the compared options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteComparisonResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -9974,11 +10020,24 @@ components:
     LiveQuoteOption:
       type: object
       additionalProperties: false
-      required: [service_code, total_fee_vnd, expires_at]
+      required: [service_code, total_fee_vnd, expires_at, sla_days]
       properties:
         service_code: { type: string }
         total_fee_vnd: { type: integer, minimum: 0 }
         expires_at: { type: [string, 'null'], format: date-time }
+        sla_days:
+          description: The carrier's delivery promise in whole days; null when it states none.
+          oneOf:
+            - $ref: '#/components/schemas/QuoteSlaDays'
+            - type: 'null'
+    QuoteSlaDays:
+      type: object
+      additionalProperties: false
+      required: [min_days, max_days]
+      description: min_days <= max_days.
+      properties:
+        min_days: { type: integer, minimum: 0, maximum: 60 }
+        max_days: { type: integer, minimum: 0, maximum: 60 }
     LiveQuoteResult:
       type: object
       additionalProperties: false
@@ -10016,6 +10075,65 @@ components:
             truncated:
               type: boolean
               description: True when more than 25 accounts were eligible and only the first 25 were asked.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ComparedQuoteOption:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, service_code, total_fee_vnd, sla_days, expires_at, balanced_score, badges, historical_performance]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        sla_days:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteSlaDays'
+            - type: 'null'
+        expires_at: { type: [string, 'null'], format: date-time }
+        balanced_score:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 100
+          description: Null when the option states no SLA.
+        badges:
+          type: array
+          uniqueItems: true
+          maxItems: 3
+          items: { type: string, enum: [CHEAPEST, FASTEST, BALANCED] }
+        historical_performance:
+          type: 'null'
+          description: No carrier performance source is connected yet (see history).
+    QuoteComparisonResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated, compared_at, options, history]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated: { type: boolean }
+            compared_at:
+              type: string
+              format: date-time
+              description: Options expiring at or before this instant are left out of options.
+            options:
+              type: array
+              description: Bookable options in account creation and carrier order.
+              items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+            history:
+              type: object
+              additionalProperties: false
+              required: [available, reason_code]
+              properties:
+                available: { type: boolean, const: false }
+                reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
