@@ -113,7 +113,7 @@ No UI in A1. Slice B ships SCR-LABEL-01 for one shipment (D9) with loading (skel
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [ ] T05 — Slice B: SCR-LABEL-01 (D9) with decoder and barcode unit tests and stubbed interaction tests.
+- [x] T05 — Slice B: SCR-LABEL-01 (D9) with decoder and barcode unit tests and stubbed interaction tests.
 
 ## Constitution check
 
@@ -135,6 +135,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-01-02 | `apps/api/src/labels/label.unit.spec.ts` | Round 1 fix. RED on `ef161a7b`: a PICKING row whose latest event is CANCELLED returned 200 with the recipient read. GREEN: 409 CANCELLED for event-cancelled and row-cancelled shipments, no recipient read; `status` reports IN_TRANSIT from the latest event. |
 | AC-LBL-01-01…05 | `apps/api/src/labels/label.unit.spec.ts` | GREEN: 9 of 9 pass; the tracking unit suite still passes. |
 | AC-LBL-01-01…05 | `apps/api/src/labels/label.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/870-shipment-label.txt` for the isolated gate. |
+| AC-LBL-01-06…08 | `apps/web/src/tests/shipment-label.test.ts` | Slice B. GREEN: 7 of 7 pass with `bun test` (Code 128 B table, parity and check symbol; closed decoder with 24 off-contract cases; 409 reasons; status-line decisions with a fetch stub; stale-session settle). The merged tracking suite still passes. |
+| AC-LBL-01-06…08 | `apps/web/e2e/shipment-label.interactions.spec.ts` | Slice B. Stubbed Playwright interaction spec (render, print stylesheet, reload, four 409 reasons, 403, 404, 401, replaced session, 503 and off-contract retry); not run locally (no Playwright by rule), runs in CI. |
 
 ## Verification commands
 
