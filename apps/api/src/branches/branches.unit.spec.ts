@@ -395,7 +395,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
   describe('BranchesService: Business Rules & Scope Enforcement', () => {
     it('AC-ORG-02-01: Owner lists all tenant branches', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -411,7 +411,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-02: Scoped user only sees assigned branches in store_scopes', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -427,7 +427,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-03: Create new branch with code uppercase normalization and audit', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -461,7 +461,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-04: Reject duplicate branch code in same tenant with 409 BRANCH_CODE_EXISTS', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -489,7 +489,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-07: Setting is_default = true atomically resets other branches to is_default = false', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -515,7 +515,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-10: Reject deactivating default branch with 400 CANNOT_DEACTIVATE_DEFAULT_BRANCH', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -537,7 +537,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Reject deleting default branch with 400 CANNOT_DELETE_DEFAULT_BRANCH', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -559,7 +559,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Owner successfully deactivates non-default branch and records audit log', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -584,7 +584,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Owner successfully deletes non-default branch and records audit log', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -611,7 +611,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-11: Scoped user attempting to access out-of-scope branch receives 403 FORBIDDEN', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -633,7 +633,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('AC-ORG-02-12: Cross-tenant branch access rejected with 404 BRANCH_NOT_FOUND', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -675,7 +675,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         p2002Error.code = 'P2002';
         throw p2002Error;
       };
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -708,7 +708,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         p2002Error.code = 'P2002';
         throw p2002Error;
       };
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-owner-1',
@@ -737,7 +737,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 3: createBranch rejects out-of-scope creation by scoped actor with 403 FORBIDDEN', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -765,7 +765,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 1: activateBranch rejects out-of-scope branch for scoped actor with 403 FORBIDDEN', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -787,7 +787,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 1: deactivateBranch rejects out-of-scope branch for scoped actor with 403 FORBIDDEN', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -809,7 +809,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 1: deleteBranch rejects out-of-scope branch for scoped actor with 403 FORBIDDEN', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       const actor: ActorContext = {
         userId: 'u-scoped-1',
@@ -835,7 +835,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
     for (const operation of ['activate', 'deactivate', 'delete'] as const) {
       it(`Tenant isolation: ${operation}Branch on another tenant's branch returns 404 BRANCH_NOT_FOUND`, async () => {
         const mockPrisma = createMockPrismaService();
-        const service = new BranchesService(mockPrisma as any);
+        const service = new BranchesService(mockPrisma as any, undefined as never);
         const actor: ActorContext = {
           userId: 'u-owner-1',
           merchantId: 'm-tenant-1',
@@ -875,7 +875,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
     ] as const) {
       it(`Scope isolation: a non-owner with ${label} sees an empty list`, async () => {
         const mockPrisma = createMockPrismaService();
-        const service = new BranchesService(mockPrisma as any);
+        const service = new BranchesService(mockPrisma as any, undefined as never);
         const actor: ActorContext = { userId, merchantId: 'm-tenant-1', role: 'OPS_CSKH' };
 
         const result = await service.listBranches(
@@ -891,7 +891,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 3: createBranch rejects is_default: true when an existing default branch is outside actor scope (out-of-scope default remains unchanged)', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       // u-scoped-tb has scope on ['HCM-TB', 'HCM-NEW-SCOPED'].
       // The current default branch is B1_ID ('HCM-Q3'), which is outside this user's scope.
@@ -927,7 +927,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
 
     it('Finding 3: updateBranch rejects is_default: true when an existing default branch is outside actor scope (out-of-scope default remains unchanged)', async () => {
       const mockPrisma = createMockPrismaService();
-      const service = new BranchesService(mockPrisma as any);
+      const service = new BranchesService(mockPrisma as any, undefined as never);
 
       // u-scoped-tb has scope on ['HCM-TB', 'HCM-NEW-SCOPED'].
       // Target B2_ID ('HCM-TB') is in scope, but current default B1_ID ('HCM-Q3') is out of scope.
@@ -997,7 +997,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
             return cb(tx);
           });
         };
-        const service = new BranchesService(db as any);
+        const service = new BranchesService(db as any, undefined as never);
         const actor: ActorContext = {
           userId: 'u-scoped-tb',
           merchantId: 'm-tenant-1',
@@ -1057,7 +1057,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
           });
         };
 
-        const service = new BranchesService(db as any);
+        const service = new BranchesService(db as any, undefined as never);
         const actor: ActorContext = {
           userId: 'u-owner-1',
           merchantId: 'm-tenant-1',
@@ -1118,7 +1118,7 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
           });
         };
 
-        const service = new BranchesService(db as any);
+        const service = new BranchesService(db as any, undefined as never);
         const actor: ActorContext = {
           userId: 'u-owner-1',
           merchantId: 'm-tenant-1',
@@ -1277,7 +1277,8 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
         actorHasPermissions: async (actor: any, perms: string[]) =>
           Boolean(
             (perms.includes('iam:shop_config') && actor.hasPerm) ||
-            (perms.includes('iam:shop_view') && actor.customRoleId === 'role-authoritative-finance')
+              (perms.includes('iam:shop_view') &&
+                actor.customRoleId === 'role-authoritative-finance')
           ),
       };
       const controller = new BranchesController(mockBranchesService, mockRbacService);

@@ -217,6 +217,11 @@ export async function seedDatabase(client?: PrismaClient): Promise<{
   usersCount: number;
   accountsCount: number;
   tokensCount: number;
+  carriersCount: number;
+  servicesCount: number;
+  statusesCount: number;
+  feeComponentsCount: number;
+  mappingsCount: number;
 }> {
   const prisma = client || new PrismaClient();
   try {
