@@ -13,10 +13,10 @@
 | Difficulty | L4 |
 | Risk | HIGH — granting authority on a private account |
 | Reuse Decision | IN_REPO |
-| Allowed paths | `apps/api/src/carrier-accounts/`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
+| Allowed paths | `apps/api/src/carrier-accounts/`, Slice CMD: `apps/api/src/shipment-cancel/`, `apps/api/src/shipment-create/shipment-create-account.ts`, `apps/api/test-manifest/`; `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
 | Reviewer | Independent high-tier Claude review of exact implementation head |
-| Branch | feat/feat-car-03-a1 |
-| Checkout and base | .worktrees/car03-a1 at 8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d |
+| Branch | feat/feat-car-03-a1 (A1, merged #719); feat/feat-car-03-cmd (Slice CMD) |
+| Checkout and base | A1: .worktrees/car03-a1 at 8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d; CMD: .worktrees/car03cmd at 81a6a03a5 |
 | Pull Request | Local writer handoff to controller |
 
 ## Business outcome and source references
@@ -36,7 +36,13 @@ A shop owner can grant or withdraw action permission on one connected account an
 4. **A2, delegated manager (AC-04).** Require explicit delegation to an operations manager with the grant and applicable shop, warehouse and carrier-account scopes. A system role name alone is insufficient.
 5. **B, settings (AC-05).** Confirm ACTION on SCR-CAR-01, refetch after commit or ambiguous response, and show verification separately. Cover loading, empty, validation, forbidden/session expiry, partial verification, success and retry. Label controls in Vietnamese and restore keyboard focus.
 6. **Command integration (AC-06).** Enforce the profile ceiling at each real action entry point as its verified capability and adapter ship. Command owners retain authorization, idempotency and timeout reconciliation. A1 only records the shop's decision.
-7. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
+7. **Slice CMD, command ceiling (AC-06).** Audit of the real carrier command entry points on main: shipment create (first attempt, retry and lookup) and shipment update already read the account through `activeAccount`, which refuses any profile but ACTION with 400 ACCOUNT_NOT_USABLE before a write or a carrier call. Shipment cancel read only the account environment, so an OBSERVE or legacy account could dispatch a cancel. Quotes, tracking polls and the recovery/fallback plans only read and stay open to OBSERVE. No pickup, label-fetch, claim or redelivery adapter is wired yet, so those paths have nothing to dispatch.
+   - **D-CMD1.** One predicate `permitsCarrierAction` in `carrier-accounts/carrier-action-ceiling.ts` is the ceiling. `activeAccount` and the cancel planner both call it. Only the stored value ACTION permits; OBSERVE, null and any other value refuse.
+   - **D-CMD2.** A new cancel is refused before the request row, the capability check and the adapter. The refusal is 409 CARRIER_ACTION_NOT_PERMITTED, not retryable, `next_action` GRANT_CARRIER_ACTION, and the shipment is unchanged. The planner checks the ceiling after the actor and shipment locks, the idempotent replay, the open-request check and the cancellable-state check. The capability check and dispatch follow only under ACTION. Nothing is recorded under the key, so the same key works after the owner grants ACTION.
+   - **D-CMD3.** Each refusal commits one `CARRIER_ACTION_DENIED` audit row in its own write after the planning transaction ends. The row holds the shipment as entity, the account ID, the command name, a UUID-only correlation ID and the stored profile. It holds no tracking code or recipient data.
+   - **D-CMD4.** Replaying a recorded request and reconciling an unknown outcome only read the carrier's state, so OBSERVE allows them. A withdrawal that commits after the planning transaction does not stop a cancel already claimed. This is the same check-then-act window every command has between authorization and dispatch.
+   - **Deferred.** Create and update keep their existing 400 ACCOUNT_NOT_USABLE contract and add no denial audit. Pickup, label fetch, claim and redelivery commands must call `permitsCarrierAction` when their adapters ship. A2 and B remain pending.
+8. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
 
 ## Acceptance matrix
 
@@ -62,4 +68,4 @@ From apps/api run `pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/carrier
 
 ## Verification commands
 
-Run `pnpm.cmd contract:generate`, `pnpm.cmd contract:check`, the focused unit specs, `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd security:secrets`, `python docs/product-spec/scripts/validate_docs.py`, strict Work Item validation, `pnpm.cmd test:specs` with merge-base BASE_SHA and `git diff --check`. The controller owns isolated ai:check and independent exact-head review. A2, B and command integration remain pending.
+Run `pnpm.cmd contract:generate`, `pnpm.cmd contract:check`, the focused unit specs, `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd security:secrets`, `python docs/product-spec/scripts/validate_docs.py`, strict Work Item validation, `pnpm.cmd test:specs` with merge-base BASE_SHA and `git diff --check`. The controller owns isolated ai:check and independent exact-head review. A2 and B remain pending. Slice CMD runs `bun test ./src/carrier-accounts/carrier-action-ceiling.unit.spec.ts` and the shipment-cancel unit specs from apps/api. The supertest adds an OBSERVE case for CI.
