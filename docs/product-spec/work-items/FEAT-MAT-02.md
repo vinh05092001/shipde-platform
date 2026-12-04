@@ -15,9 +15,9 @@
 | Risk | HIGH. A wrong secondary match attaches a carrier charge or COD to the wrong parcel. The rule therefore only ever matches one exact candidate of the same shop and carrier account and never overrides a primary conflict. A1 is read-only. A2 writes the secondary result into the same immutable per-line row FEAT-MAT-01 A2 stores; no new table, migration or carrier call. |
 | Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/test-manifest/1220-source-order-matching.txt`, A2: `apps/api/test-manifest/1750-statement-source-order-matching.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A1 `feat/feat-mat-02-a1` (merged, #888); A2 `feat/feat-mat-02-a2` |
+| Branch | `feat/feat-mat-02-a2` |
 | Implementation checkout | A1 `.worktrees/mat02` from `feat/feat-mat-01-a1-primary-exact-match` `3d034afa`; A2 `.worktrees/mat02a2` from main `fd23f13d`. |
-| Pull Request | A1 #888 (merged). A2 pending, proposed title `[FEAT-MAT-02] Slice A2: tie a statement line to its shipment by source order id when its waybill finds nothing`. |
+| Pull Request | A1 #888 (merged, branch `feat/feat-mat-02-a1`). A2 pending, proposed title `[FEAT-MAT-02] Slice A2: tie a statement line to its shipment by source order id when its waybill finds nothing`. |
 
 ## Business outcome
 
