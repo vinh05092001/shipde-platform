@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 112, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `53ced3d8`, bank statement lines, merged with main `7f5cedcd`), which carries the merged `FEAT-IMP-04` A1 carrier statement batches. Independent of the unmerged `FEAT-BNK-01` exact-reference links. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A loose match taken as a settled receipt would prove that a carrier paid money it did not pay (BR-BNK-04), and a suggestion naming another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-match-suggestions/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1410-bank-match-suggestions.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-match-suggestions/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard and (A2) decision reader registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1410-bank-match-suggestions.txt`, (A2) `apps/api/test-manifest/1411-bank-match-decisions.txt`, (A2) one migration `prisma/migrations/20261206220000_feat_bnk_02_suggestion_decisions` and its `prisma/schema.prisma` model, (A2, D14) the stored `match_kind` in the two FEAT-BNK-01 link views (`apps/api/src/bank-matches/match-list.service.ts`, `unlink.service.ts`), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-02-a1` |
-| Implementation checkout | `.worktrees/bnk02` from `feat/feat-imp-05-a1` `53ced3d8` |
-| Pull Request | pending, proposed title `[FEAT-BNK-02] Slice A1: suggest carrier batches for a bank receipt by amount, date and payer, for a person to confirm` |
+| Branch | `feat/feat-bnk-02-a2` (A1 `feat/feat-bnk-02-a1`, merged as #872) |
+| Implementation checkout | A2: `.worktrees/bnk02a2` from origin/main (A1: `.worktrees/bnk02` from `feat/feat-imp-05-a1` `53ced3d8`) |
+| Pull Request | A1 #872 (merged). A2 pending, proposed title `[FEAT-BNK-02] Slice A2: confirm a suggested bank match as a link or reject it, with audit` |
 
 ## Business outcome
 
@@ -56,6 +56,16 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 9. **D9 — Response and money.** Counts of eligible and suggested lines, then the first 100 suggested lines in row order (`lines_truncated`), each with transaction id, instant, amount, masked payer name and candidates (account, carrier, carrier statement import, reference, batch date, days after, counterparty, confidence). BIGINT amounts are converted only inside 0…MAX_SAFE_INTEGER; anything else fails closed with 500 `INTERNAL_ERROR` (not retryable). SQL is tagged `$queryRaw` with bound arrays.
 10. **D10 — Transport.** The read takes no body: a route guard registered before every reader answers any GET body with the canonical 400 `NOT_ALLOWED` without reading it (`Content-Length: 00` is no body), and rewrites an undecodable import id (`%FF`) to a fixed unknown value so the guards answer 401/403 first and the service the canonical 404. Errors reuse FEAT-IMP-05's catch-all filter through a thin route filter that only adds the D8 connectivity 503. Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304).
 
+### Slice A2 decisions (2026-12-04)
+
+11. **D11 — Decision route and body.** `POST /api/v1/bank-statements/imports/{import_id}/match-suggestions/decisions` with a strict JSON body `{transaction_id, carrier_account_id, batch_ref, decision, reason_code}`: `decision` is `CONFIRM` or `REJECT`; `reason_code` is required for `REJECT` (`WRONG_BATCH`, `WRONG_PAYER`, `NOT_A_SETTLEMENT`, `OTHER`) and must be absent for `CONFIRM`. No free-text note, so nothing needs masking. Unknown or duplicated keys, a non-JSON media type or invalid UTF-8 are 400 `VALIDATION_ERROR` naming the field, never the value; more than 4 KiB is 413. The body is set aside unread by a route reader registered before the global JSON parser (FEAT-IMP-05 helper) and read only after the guards and the shop-session check; an undecodable import id (`%FF`) is rewritten to a fixed unknown value, so the answer is 401/403 first and the canonical 404 after authorization.
+12. **D12 — Permission, lock and snapshot.** `reconciliation:allocate_bank_receipt`, the grant D8 names for the person who confirms (the FEAT-BNK-01 exact run writes links with the same grant). One READ COMMITTED transaction takes the shop lock (`merchants … FOR NO KEY UPDATE`, the lock of the exact run and of the unlink, so decisions, runs and unlinks of a shop never interleave), then re-checks the permission under lock (`lockAndAuthorizeActor`) and the session (`assertSession`, 401 `SESSION_INVALID` with `LOGIN`), as FEAT-BNK-01 A2.
+13. **D13 — Only a current suggestion can be decided.** Under the lock the import must be the shop's and STAGED (else 404 / 409 `IMPORT_NOT_STAGED`), the line is the import's D2-eligible line with that `transaction_id` (else 404 `transaction_id`), and the account must be in the caller's grants (else the identical 404 `carrier_account_id`, so an out-of-scope account is indistinguishable from an unknown one). The candidate is recomputed with A1's batch read restricted to that account and A1's rules (D3–D7); when the named batch is not a current candidate (unknown reference, a newer revision changed its net, outside the window, an exact-reference batch) the answer is 409 `SUGGESTION_NOT_AVAILABLE`.
+14. **D14 — Confirm creates a link of kind `SUGGESTED`.** Confirmation writes a row in FEAT-BNK-01's `bank_reference_matches` with `match_kind = SUGGESTED` and the batch's latest carrier statement import; the migration widens the A1 CHECK (and the unlink copy's CHECK) to `EXACT_REFERENCE` or `SUGGESTED`. Its unique keys keep one live link per line and per transaction, so a later exact run reports the line `ALREADY_MATCHED`, and a wrong confirmation is undone by FEAT-BNK-01's Finance-approver unlink. FEAT-BNK-01's link list and unlink views now report the stored kind instead of a constant, and the contract's `match_kind` enum gains `SUGGESTED`.
+15. **D15 — Reject is recorded, and the read hides what was decided.** A rejection is a row in `bank_match_suggestion_rejections` keyed by (shop, line, account, batch reference) with the reason, who and when. From A2 the suggestion read omits lines that already have a live link of either kind (they no longer count as eligible) and omits rejected candidates; other candidates of the line stay.
+16. **D16 — Idempotency and conflicts.** Confirming a line already linked as `SUGGESTED` to the same batch is a replay: 200 with the same link, `replayed: true`, nothing written. A line linked otherwise is 409 `LINE_ALREADY_LINKED` (confirm or reject). Rejecting the same candidate with the same reason is a replay (200, nothing written); with another reason, or confirming a rejected candidate, is 409 `SUGGESTION_REJECTED`. A unique-key race is 409 `CONFLICT` (retryable). Unexpected failures propagate to the route filter (connectivity 503, else 500).
+17. **D17 — Audit with ids only.** One audit row per new decision, in the same transaction: `bank_reference_match.suggestion_confirmed` (entity the link) or `bank_match_suggestion.rejected` (entity the rejection), with the bank line, account and carrier statement import ids, the kind or the reason code, and the correlation id; no transaction id, batch reference, amount or payer name. Replays write no audit row.
+
 ## Author boundary
 
 Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-IMP-04 or FEAT-IMP-05 modules, `.github/`, gate configs or the lockfile.
@@ -64,8 +74,8 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Suggest (this branch) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 542 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, route filter 27, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
-| A2 — Confirm or reject | Record a person's confirmation (creating a link of kind `SUGGESTED` next to FEAT-BNK-01's `EXACT_REFERENCE`) or rejection, with audit; hide lines already linked. |
+| A1 — Suggest (merged, #872) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 542 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, route filter 27, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
+| A2 — Confirm or reject (this branch, `feat/feat-bnk-02-a2`) | Record a person's confirmation (creating a link of kind `SUGGESTED` next to FEAT-BNK-01's `EXACT_REFERENCE`) or rejection, with audit; hide lines already linked and rejected candidates (D11–D17, AC-BNK-02-07…11). One migration: widened link CHECKs and the rejection table. |
 | A3 — Promoted sources | Read promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; versioned payer-name table per shop. |
 | B — SCR-BATCH-01 | Show suggestions with their signals and confirm or reject them. |
 
@@ -111,6 +121,11 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 | AC-BNK-02-04 | A1. The caller's grants exclude an account. | That account's batches are never read or shown; an empty scope reads none. | unit + integration |
 | AC-BNK-02-05 | A1. Expired session, no session, a role without the grant, another shop's import, a malformed or unknown id, a BLOCKED import, an out-of-range amount. | 401 SESSION_INVALID with LOGIN, 401, 403, 404, 404, 404, 409 IMPORT_NOT_STAGED, 500; canonical envelope. | unit + integration |
 | AC-BNK-02-06 | A1. A request body, `Content-Length: 00`, an undecodable id. | Body is 400 NOT_ALLOWED unread; `00` is no body; `%FF` is 401 without a session and the canonical 404 with one. | unit + integration |
+| AC-BNK-02-07 | A2. A person with the allocate grant confirms a current suggestion. | 200 `CONFIRM`; one `bank_reference_matches` row of kind `SUGGESTED` for the line and batch, one audit row with ids only; the suggestion read no longer lists the line; FEAT-BNK-01's views report `SUGGESTED`. | unit + integration |
+| AC-BNK-02-08 | A2. A person rejects a current suggestion with a reason. | 200 `REJECT`; one rejection row with the reason, one audit row with ids only; the read omits that candidate and keeps the line's other candidates. | unit + integration |
+| AC-BNK-02-09 | A2. The same decision again; a conflicting decision; a batch that is no longer a candidate. | Same-decision replay is 200 with nothing written; a line linked otherwise is 409 LINE_ALREADY_LINKED; a rejected candidate confirmed or rejected with another reason is 409 SUGGESTION_REJECTED; a stale or unknown batch is 409 SUGGESTION_NOT_AVAILABLE. | unit + integration |
+| AC-BNK-02-10 | A2. Shop lock, permission removed before the lock, expired session, another shop's import, an unknown line, an out-of-scope account, a BLOCKED import. | The shop lock is taken first; 403, 401 SESSION_INVALID with LOGIN, 404, 404 `transaction_id`, 404 `carrier_account_id`, 409 IMPORT_NOT_STAGED; nothing written. | unit + integration |
+| AC-BNK-02-11 | A2. A malformed body; a reason with CONFIRM; no reason with REJECT; an oversized body; an undecodable import id. | 400 VALIDATION_ERROR naming fields, never values; 413; the body is read only after the guards; `%FF` is 401 without a session and 404 with one. | unit + integration |
 
 ## Task breakdown
 
@@ -118,6 +133,9 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D11–D17 and the A2 matrix (AC-BNK-02-07…11).
+- [ ] T06 — Implement the decision route, migration and contract; unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Author checklist
 
@@ -171,4 +189,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Suggestions read staged lines until both promotions exist (A3). They cannot be confirmed or rejected yet (A2), and a line already linked by FEAT-BNK-01 (unmerged) is still listed until A2 hides linked lines. Payer names are matched by initials only, because FEAT-IMP-05 stores nothing more; the v1 table is code, not per-shop data. Amounts must be equal: partial or combined payments are not suggested (FEAT-BNK-03). Suggestions are recomputed on every read, bounded by one import's lines and the shop's in-scope batches with a matching amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+Suggestions read staged lines until both promotions exist (A3, needs the promoted sources of #961; not built in A2). From A2 a suggestion is confirmed into a `SUGGESTED` link or rejected with a reason; a rejection cannot be withdrawn in A2 (a later slice may add it), and a confirmed link is undone with FEAT-BNK-01's unlink. Payer names are matched by initials only, because FEAT-IMP-05 stores nothing more; the v1 table is code, not per-shop data. Amounts must be equal: partial or combined payments are not suggested (FEAT-BNK-03). Suggestions are recomputed on every read, bounded by one import's lines and the shop's in-scope batches with a matching amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
