@@ -17,7 +17,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
-import { listInput, policyInput } from './claim-policy-input';
+import { effectiveInput, listInput, policyInput } from './claim-policy-input';
 import { emptyReviewInput, rejectInput } from './claim-policy-review-input';
 import { ClaimPoliciesExceptionFilter } from './claim-policies.filter';
 import {
@@ -30,7 +30,7 @@ import { APPROVE_PERMISSION, ClaimPolicyReviewService } from './claim-policy-rev
 
 type PolicyRequest = Request & { correlationId?: string; actorContext?: ActorContext };
 
-/** FEAT-CLP-01 A1/A2: create, list, get, submit, approve and reject claim policy versions. */
+/** FEAT-CLP-01 A1–A3: create, list, resolve the effective, get, submit, approve and reject versions. */
 @Controller('api/v1/policies/claims')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(ClaimPoliciesExceptionFilter)
@@ -73,6 +73,16 @@ export class ClaimPoliciesController {
       data,
       meta: { correlation_id: this.correlation(req), page: q.page, page_size: q.page_size },
     };
+  }
+
+  /** D24: declared before `:id`, so `effective` is never read as a policy id. */
+  @Get('effective')
+  @RequirePermissions(VIEW_PERMISSION)
+  async effective(@Req() req: PolicyRequest, @Query() query: Record<string, unknown>) {
+    const { merchantId } = this.actor(req);
+    const q = effectiveInput(query);
+    const data = await this.policies.effective(merchantId, q);
+    return { data, meta: { correlation_id: this.correlation(req), effective_on: q.on } };
   }
 
   @Get(':id')
