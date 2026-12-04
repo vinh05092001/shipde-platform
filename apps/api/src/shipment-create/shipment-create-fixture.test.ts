@@ -66,6 +66,7 @@ export async function createHarness(t: TestContext) {
   const { ShipmentDraftsModule } = await import('../shipment-drafts/shipment-drafts.module');
   const { ShipmentCreateModule } = await import('./shipment-create.module');
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
+  const { ShipmentCreateReconciler } = await import('./shipment-create-reconciler');
   const { applyBodyParsers } = await import('../body-parsers');
 
   const db = new PrismaService({ datasourceUrl: url });
@@ -84,6 +85,9 @@ export async function createHarness(t: TestContext) {
   const correlation = new CorrelationMiddleware();
   app.use(correlation.use.bind(correlation));
   await app.init();
+  // The scripted carrier answers in queue order: the background reconciler runs only when a test
+  // calls its sweep, never on its timer (FEAT-SHP-02 D13).
+  app.get(ShipmentCreateReconciler).onModuleDestroy();
   await app.get(RbacService).seedPromise;
 
   const merchants: string[] = [];
