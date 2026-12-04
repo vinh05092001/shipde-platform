@@ -25,6 +25,7 @@ import { ExportsModule } from './exports/exports.module';
 import { BankMatchesModule } from './bank-matches/bank-matches.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
 import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -87,6 +88,7 @@ import { BillingModule } from './billing/billing.module';
     BankStatementsModule,
     BankMatchesModule,
     AttachmentsModule,
+    ReturnEvidenceModule,
     ReturnIssueModule,
     OnboardingModule,
     SearchModule,
