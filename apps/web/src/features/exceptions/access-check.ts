@@ -33,6 +33,8 @@ export interface AccessCheck {
   answer: Access;
   request: string | null;
   error: WorkboxError | null;
+  /** The signed-in user's id from the decoded /me, on `allowed` only (Slice B2 "Tôi phụ trách"). */
+  userId?: string;
 }
 
 interface Settled<T> {
@@ -106,7 +108,8 @@ export async function loadAccess(
   if (!profile || !list) return decided(await roles, 'unavailable');
   try {
     const granted = resolveRolePermissions(profile, list);
-    if (granted.includes(PERMISSION)) return { answer: 'allowed', request: null, error: null };
+    if (granted.includes(PERMISSION))
+      return { answer: 'allowed', request: null, error: null, userId: profile.id };
     return { answer: 'forbidden', request: null, error: null };
   } catch {
     return decided(await roles, 'unavailable');

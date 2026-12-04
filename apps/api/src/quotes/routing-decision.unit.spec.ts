@@ -151,7 +151,9 @@ test('AC-SEL-03-06 the body is the live-quote body plus a strategy and an option
   );
   assert.equal(routingDecisionInput({ ...body, override: null }).override, null);
   const { strategy: _s, ...noStrategy } = body;
-  assert.deepEqual(fieldOf(noStrategy), ['strategy']);
+  // A2 (D9): an absent strategy defers to the shop's policy; null is still invalid.
+  assert.equal(routingDecisionInput(noStrategy).strategy, null);
+  assert.deepEqual(fieldOf({ ...body, strategy: null }), ['strategy']);
   assert.deepEqual(fieldOf({ ...body, strategy: 'SECRET' }), ['strategy']);
   assert.deepEqual(fieldOf({ ...body, strategy: ['CHEAPEST'] }), ['strategy']);
   assert.deepEqual(fieldOf({ ...body, override: 'SECRET' }), ['override']);

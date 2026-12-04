@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma, ShipmentUpdateCommand } from '@prisma/client';
-import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { isUuid } from '../orders/order-input';
@@ -38,6 +37,8 @@ import {
   type CarrierUpdateGateway,
   type CarrierUpdateRequest,
 } from './carrier-update-gateway';
+import { auditUpdate, settleUpdate } from './shipment-update-outcome';
+import { assertBeforePickup } from './shipment-update-stage';
 import {
   OPEN_STATUSES,
   priceAffecting,
@@ -134,6 +135,8 @@ export class ShipmentUpdateService {
         'Trạng thái vận đơn không cho phép sửa',
         draft.status === 'DRAFT' ? 'EDIT_DRAFT' : 'RELOAD_SHIPMENT'
       );
+    // A2 D9: once the shipment row exists, tracking decides whether the parcel is still before pickup.
+    if (created.shipment_id) await assertBeforePickup(tx, merchant_id, created.shipment_id);
     const open = await tx.shipmentUpdateCommand.findFirst({
       where: { merchant_id, draft_id: draft.id, status: { in: OPEN_STATUSES } },
       select: { id: true },
@@ -186,7 +189,7 @@ export class ShipmentUpdateService {
         created_by: actor.userId,
       },
     });
-    await this.audit(tx, actor.userId, 'SHIPMENT_UPDATE_REQUESTED', command, cid, {
+    await auditUpdate(tx, actor.userId, 'SHIPMENT_UPDATE_REQUESTED', command, cid, {
       base_version: draft.version,
       new_version,
       changed_fields,
@@ -222,34 +225,27 @@ export class ShipmentUpdateService {
     }
   }
 
-  /** One carrier call, outside any transaction and bounded by the deadline; then the outcome. */
+  /**
+   * One carrier call, outside any transaction and bounded by the deadline; then the outcome. An
+   * unknown outcome on a carrier the reconciler cannot look up waits for a person at once (A2 D11).
+   */
   private async send(command: ShipmentUpdateCommand, request: CarrierUpdateRequest, ctx: Ctx) {
     const outcome = await withDeadline(() => this.gateway.update(request), normalizeUpdate, {
       kind: 'OUTCOME_UNKNOWN',
     } as const);
     const result = updateResult(outcome, command.price_affecting);
-    return inScopeSnapshot(this.db, async (tx) => {
-      const { id, merchant_id } = command;
-      const now = new Date();
-      const moved = await tx.shipmentUpdateCommand.updateMany({
-        where: { id, merchant_id, status: 'UPDATING' },
-        data: { ...result, updated_at: now },
-      });
-      if (moved.count === 1) {
-        // Only an applied update makes the new content current; the base must still be current.
-        if (result.status === 'UPDATED')
-          await tx.shipmentDraft.updateMany({
-            where: { id: command.draft_id, merchant_id, version: command.base_version },
-            data: { version: command.new_version, updated_by: ctx.actor.userId, updated_at: now },
-          });
-        await this.audit(tx, ctx.actor.userId, 'SHIPMENT_UPDATE_OUTCOME', command, ctx.cid, {
-          status: result.status,
-          failure_code: result.failure_code,
-          fee_recorded: result.fee_vnd !== null,
-        });
+    const manual =
+      result.status === 'UPDATE_OUTCOME_UNKNOWN' &&
+      !this.gateway.supportsLookup(request.carrier_code);
+    return settleUpdate(
+      this.db,
+      command,
+      result,
+      { cid: ctx.cid, user_id: ctx.actor.userId },
+      {
+        manual,
       }
-      return tx.shipmentUpdateCommand.findFirstOrThrow({ where: { id, merchant_id } });
-    });
+    );
   }
 
   private refuse(unavailable: boolean): never {
@@ -270,31 +266,5 @@ export class ShipmentUpdateService {
       'Vận đơn đang có một yêu cầu sửa chưa có kết quả',
       'RELOAD_SHIPMENT'
     );
-  }
-
-  /** Ids, versions, field names and codes only: never the new values, the note or the fee. */
-  private audit(
-    tx: Tx,
-    user_id: string,
-    action: string,
-    command: ShipmentUpdateCommand,
-    cid: string,
-    facts: object
-  ) {
-    return tx.auditLog.create({
-      data: {
-        merchant_id: command.merchant_id,
-        user_id,
-        actor: user_id,
-        action,
-        entity_type: 'ShipmentUpdateCommand',
-        entity_id: command.id,
-        new_value: {
-          draft_id: command.draft_id,
-          correlation_id: auditCorrelationId(cid),
-          ...facts,
-        } as Prisma.InputJsonObject,
-      },
-    });
   }
 }

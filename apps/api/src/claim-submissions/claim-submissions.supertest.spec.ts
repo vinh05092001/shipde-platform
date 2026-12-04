@@ -65,11 +65,37 @@ async function warehouse(merchant: string, code: string) {
   });
 }
 
-/** A DRAFT claim on a shipment stored at `wh`; returns the claim id. */
+/** An APPROVED GHN claim policy version of `merchant`, open-ended from 2020-01-01 (A2, D14). */
+async function policy(merchant: string, category: string, version: number, evidence: string[]) {
+  await db.claimPolicyVersion.create({
+    data: {
+      merchant_id: merchant,
+      carrier_code: 'GHN',
+      claim_category: category,
+      version,
+      status: 'APPROVED',
+      trigger_event: 'DELIVERED',
+      deadline_days: 30,
+      evidence_requirements: evidence,
+      source_reference: 'Fixture policy',
+      effective_from: new Date('2020-01-01T00:00:00Z'),
+      created_by: randomUUID(),
+      submitted_by: randomUUID(),
+      submitted_at: new Date(),
+      reviewed_by: randomUUID(),
+      reviewed_at: new Date(),
+    },
+  });
+}
+
+/**
+ * A DRAFT claim on a shipment stored at `wh`; returns the claim id. By default the shipment has a
+ * DELIVERED event, the DELIVERY_PROOF the shop's approved LOST policy requires (A2).
+ */
 async function claim(
   merchant: string,
   wh: string | null,
-  opts: { deadline?: Date; amount?: bigint } = {}
+  opts: { deadline?: Date; amount?: bigint; type?: string; delivered?: boolean } = {}
 ) {
   const account = await db.carrierAccount.create({
     data: {
@@ -102,11 +128,21 @@ async function claim(
       current_status: 'DELIVERED',
     },
   });
+  if (opts.delivered !== false)
+    await db.shipmentEvent.create({
+      data: {
+        shipment_id: shipment.id,
+        raw_status: 'raw-DELIVERED',
+        normalized_status: 'DELIVERED',
+        occurred_at: new Date(Date.now() - HOUR),
+        source: 'WEBHOOK',
+      },
+    });
   const row = await db.claim.create({
     data: {
       merchant_id: merchant,
       shipment_id: shipment.id,
-      claim_type: 'LOST',
+      claim_type: opts.type ?? 'LOST',
       requested_amount: opts.amount ?? BigInt(350_000),
       deadline_at: opts.deadline ?? new Date(Date.now() + 72 * HOUR),
     },
@@ -176,6 +212,8 @@ before(async () => {
   });
   await warehouse(shop, HN);
   await warehouse(shop, HCM);
+  await policy(shop, 'LOST', 1, ['DELIVERY_PROOF']);
+  await policy(other, 'LOST', 1, ['DELIVERY_PROOF']);
   owner = (await session(shop, 'OWNER')).token;
   scoped = (await session(shop, 'ACCOUNTANT', [HN])).token;
   warehouseRole = (await session(shop, 'WAREHOUSE')).token;
@@ -211,6 +249,7 @@ test('AC-CLM-03-01 a confirmed DRAFT claim is submitted once as MANUAL_REQUIRED 
   const value = audits[0].new_value as Record<string, unknown>;
   assert.equal(value.correlation_id, body.meta.correlation_id);
   assert.equal(value.submission_id, body.data.submission_id);
+  assert.equal(value.policy_version, 1);
   assert.doesNotMatch(JSON.stringify(audits[0]), new RegExp(idemKey));
 });
 
@@ -305,4 +344,31 @@ test('AC-CLM-03-06 the confirmation body and key are strict', async () => {
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await submit(scoped, id, spaced)).body.meta.replayed, true);
   assert.equal(await statusOf(id), 'SUBMITTED');
+});
+
+test('AC-CLM-03-16/17 no approved policy or missing required evidence refuses; nothing is written', async () => {
+  // DAMAGED: this shop has no approved DAMAGED policy (another shop's never applies).
+  await policy(other, 'DAMAGED', 1, ['DELIVERY_PROOF']);
+  const unruled = await claim(shop, HN, { type: 'DAMAGED' });
+  const noPolicy = await submit(scoped, unruled);
+  fail(noPolicy, 409, 'CLAIM_POLICY_NOT_APPROVED');
+  assert.deepEqual(
+    noPolicy.body.error.fields.map((f: { field: string; code: string }) => [f.field, f.code]),
+    [['policy', 'NO_APPROVED_POLICY']]
+  );
+  const bare = await claim(shop, HN, { delivered: false });
+  const missing = await submit(scoped, bare);
+  fail(missing, 409, 'CLAIM_EVIDENCE_INCOMPLETE');
+  assert.deepEqual(
+    missing.body.error.fields.map((f: { field: string; code: string }) => [f.field, f.code]),
+    [['evidence', 'DELIVERY_PROOF']]
+  );
+  for (const id of [unruled, bare]) {
+    assert.equal(await statusOf(id), 'DRAFT');
+    assert.equal(await submissions(id), 0);
+    const audits = await db.auditLog.count({
+      where: { merchant_id: shop, entity_id: id, action: 'CLAIM_SUBMITTED' },
+    });
+    assert.equal(audits, 0);
+  }
 });

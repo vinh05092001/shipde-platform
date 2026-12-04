@@ -203,7 +203,7 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
         device_id: 'dev-lock',
       };
       let rawQueryExecuted: string | null = null;
-      let tempStatus = sessionInDb.status;
+      let tempStatus: SessionStatusEnum = sessionInDb.status;
 
       const mockPrisma: any = {
         deviceSession: {

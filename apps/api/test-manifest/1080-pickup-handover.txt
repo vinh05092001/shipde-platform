@@ -1,0 +1,3 @@
+# FEAT-PUP-02 Pickup handover
+bun test ./src/pickup-requests/pickup-handover.unit.spec.ts
+bun test ./src/pickup-requests/pickup-handover.supertest.spec.ts

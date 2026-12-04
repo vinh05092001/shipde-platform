@@ -1,0 +1,3 @@
+# FEAT-EXC-04 Redelivery
+bun test ./src/exception-redelivery/redelivery.unit.spec.ts
+bun test ./src/exception-redelivery/redelivery.supertest.spec.ts

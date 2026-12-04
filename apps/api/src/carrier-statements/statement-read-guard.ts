@@ -2,12 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
 /**
- * The validation read as Express matches it: optional absolute-form origin, case-insensitive,
- * optional trailing slash. Groups: prefix, import id, `/validation` plus the rest of the target.
+ * The validation reads (A1 report, A2 issue lines) as Express matches them: optional absolute-form
+ * origin, case-insensitive, optional trailing slash. Groups: prefix, import id, `/validation` (or
+ * `/validation/issues`) plus the rest of the target.
  */
 const VALIDATION_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/carrier-statements\/imports\/)([^/?#]+)(\/validation\/?(?:[?#].*)?)$/is;
-const VALIDATION_PATH = /^\/api\/v1\/carrier-statements\/imports\/[^/]+\/validation\/?$/i;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/carrier-statements\/imports\/)([^/?#]+)(\/validation(?:\/issues)?\/?(?:[?#].*)?)$/is;
+const VALIDATION_PATH =
+  /^\/api\/v1\/carrier-statements\/imports\/[^/]+\/validation(?:\/issues)?\/?$/i;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
