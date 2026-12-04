@@ -55,6 +55,9 @@ export function PickupRequestsPage() {
                 ))}
               </select>
             </label>
+            <Link className="btn-primary" href="/pickups/new" data-testid="pickup-create-link">
+              Tạo yêu cầu lấy hàng
+            </Link>
           </div>
           <PickupListPanel
             key={`${token}:${date}:${status ?? ''}`}

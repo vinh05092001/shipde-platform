@@ -18,6 +18,7 @@ import { StatementReadsController } from './statement-reads.controller';
 import { StatementReadsService } from './statement-reads.service';
 import { StatementValidationController } from './statement-validation.controller';
 import { StatementValidationService } from './statement-validation.service';
+import { StatementValidationIssuesService } from './statement-validation-issues.service';
 import { WeightCheckController } from './weight-check.controller';
 import { WeightCheckService } from './weight-check.service';
 
@@ -38,6 +39,7 @@ import { WeightCheckService } from './weight-check.service';
     CodCheckService,
     CodFindingsService,
     StatementValidationService,
+    StatementValidationIssuesService,
     WeightCheckService,
     StatementReadsService,
     LateDeliveryService,

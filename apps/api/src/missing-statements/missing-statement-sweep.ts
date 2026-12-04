@@ -69,6 +69,8 @@ function checkIds(...values: (string | undefined)[]) {
 /**
  * D10: DELIVERED waybills with no statement line, or whose latest entry is still a missing state,
  * after `after` in (merchant_id, shipment_id) order. Ids are type-checked before the query.
+ * The cursor bound and the order use the native uuid columns, so the unique (merchant_id, id)
+ * index serves both and the scan stops at the limit instead of sorting every later row.
  */
 export function sweepCandidatesSql(
   after: SweepCursor | null,
@@ -89,7 +91,8 @@ export function sweepCandidatesSql(
   return Prisma.sql`
     SELECT c.merchant_id, c.shipment_id, c.carrier_account_id, c.delivered_at, c.has_statement_line
     FROM (
-      SELECT s.merchant_id::text AS merchant_id, s.id::text AS shipment_id,
+      SELECT s.merchant_id AS merchant_key, s.id AS shipment_key,
+             s.merchant_id::text AS merchant_id, s.id::text AS shipment_id,
              s.carrier_account_id::text AS carrier_account_id, s.delivered_at,
              (EXISTS (
                 SELECT 1 FROM waybill_match_results r
@@ -109,7 +112,7 @@ export function sweepCandidatesSql(
     ) c
     WHERE NOT c.has_statement_line
        OR (c.last_outcome IS NOT NULL AND c.last_outcome <> 'STATEMENT_RECEIVED')
-    ORDER BY c.merchant_id, c.shipment_id
+    ORDER BY c.merchant_key, c.shipment_key
     LIMIT ${limit}`;
 }
 
