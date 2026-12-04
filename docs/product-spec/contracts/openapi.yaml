@@ -4178,6 +4178,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShipmentExpectedFeeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /waybill-matches:
     get:
       tags: [Reconciliation]

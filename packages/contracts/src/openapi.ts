@@ -11381,6 +11381,12 @@ export interface operations {
           'application/json': components['schemas']['ShipmentExpectedFeeResponse'];
         };
       };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   matchWaybill: {
