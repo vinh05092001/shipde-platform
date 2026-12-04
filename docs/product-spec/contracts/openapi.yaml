@@ -4426,7 +4426,10 @@ paths:
         warehouse (tenant-wide search never grants it); a shipment the caller may read but not write
         is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404.
         Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409
-        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
+        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The shipment's
+        carrier account must hold permission profile ACTION (FEAT-CAR-03); an OBSERVE, legacy or
+        missing account is 409 CARRIER_ACTION_NOT_PERMITTED (next_action GRANT_CARRIER_ACTION) with nothing
+        recorded under the key, nothing sent and one CARRIER_ACTION_DENIED audit row. The carrier CANCEL
         capability decides before any call; when it is not confirmed for the account, or no carrier
         adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
         Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
@@ -4606,6 +4609,38 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getRoleDashboard
+      summary: Read today's source-order counts for the caller's role dashboard
+      description: >-
+        FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
+        grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
+        lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six
+        days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later
+        than meta.evaluated_at is never counted. Only orders the caller may read
+        are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
+        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      responses:
+        '200':
+          description: Today's counts inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDashboardResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5865,6 +5900,63 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /audit-dashboard:
+    get:
+      tags: [Reconciliation]
+      operationId: getAuditDashboard
+      description: >-
+        FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality,
+        shipment statuses, discrepancy findings by type and the four money levels (suspected,
+        verified, carrier accepted, bank received), each reported separately and never summed.
+        Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and
+        shipments follow the order branch and warehouse scopes, findings and claims count only when
+        their shipment belongs to the session shop, and data_quality is null for a scoped reader.
+        Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is
+        ignored.
+      responses:
+        '200':
+          description: Audit dashboard of the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDashboardResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR with field query for any query parameter; names and values are never
+            echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: >-
+            INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum
+            exceeds the safe integer range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: SERVICE_UNAVAILABLE when a dependency fails
           content:
             application/json:
               schema:
@@ -13830,6 +13922,115 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    AuditDiscrepancyType:
+      type: string
+      enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+    AuditMoneyLevel:
+      type: string
+      enum: [suspected, verified, carrier_accepted, bank_received]
+    AuditMoneyAmount:
+      type: object
+      additionalProperties: false
+      required: [count, amount_vnd]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        amount_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the positive amounts at this level, integer VND.
+    AuditDashboard:
+      type: object
+      additionalProperties: false
+      required: [data_quality, shipment_statuses, findings, money_levels]
+      properties:
+        data_quality:
+          description: >-
+            Statement data quality; null for a branch- or warehouse-scoped reader, because statement
+            rows and import lines belong to a carrier account, not to a branch or warehouse.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [statement_rows, import_lines]
+              properties:
+                statement_rows:
+                  type: object
+                  additionalProperties: false
+                  description: Statement rows of the shop's carrier statements by match status.
+                  required: [matched_exact, matched_fuzzy, unmatched, ambiguous]
+                  properties:
+                    matched_exact: { type: integer, minimum: 0 }
+                    matched_fuzzy: { type: integer, minimum: 0 }
+                    unmatched: { type: integer, minimum: 0 }
+                    ambiguous: { type: integer, minimum: 0 }
+                import_lines:
+                  type: object
+                  additionalProperties: false
+                  description: Stored carrier statement import lines (every revision) by line status.
+                  required: [valid, warning, error]
+                  properties:
+                    valid: { type: integer, minimum: 0 }
+                    warning: { type: integer, minimum: 0 }
+                    error: { type: integer, minimum: 0 }
+        shipment_statuses:
+          type: array
+          description: Every shipment status in a fixed order, zero counts included.
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, count]
+            properties:
+              status:
+                $ref: '#/components/schemas/ShipmentStatus'
+              count:
+                type: integer
+                minimum: 0
+        findings:
+          type: array
+          description: >-
+            Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and
+            CARRIED_FORWARD; closed covers WAIVED and RESOLVED.
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, open_count, closed_count]
+            properties:
+              type:
+                $ref: '#/components/schemas/AuditDiscrepancyType'
+              open_count:
+                type: integer
+                minimum: 0
+              closed_count:
+                type: integer
+                minimum: 0
+        money_levels:
+          type: object
+          additionalProperties: false
+          description: >-
+            The four money levels, separate and never summed. suspected: OPEN discrepancies;
+            verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted:
+            accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts.
+          required: [suspected, verified, carrier_accepted, bank_received]
+          properties:
+            suspected:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            verified:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            carrier_accepted:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            bank_received:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+    AuditDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditDashboard'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ReturnCustodyEvent:
       type: object
       additionalProperties: false
@@ -15170,6 +15371,44 @@ components:
             $ref: '#/components/schemas/ShipmentTrackingEvent'
         events_total: { type: integer, minimum: 0 }
         events_truncated: { type: boolean }
+    RoleDashboard:
+      type: object
+      additionalProperties: false
+      required: [business_date, time_zone, scope, orders]
+      properties:
+        business_date:
+          type: string
+          format: date
+          description: The calendar day in time_zone that contains meta.evaluated_at.
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope:
+          type: string
+          enum: [SHOP, GRANTED]
+          description: SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+        orders:
+          type: object
+          additionalProperties: false
+          required: [created_today, created_last_7_days]
+          properties:
+            created_today: { type: integer, minimum: 0 }
+            created_last_7_days:
+              type: integer
+              minimum: 0
+              description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+    RoleDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RoleDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     ShipmentTrackingResponse:
       type: object
       required: [data, meta]
