@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { RoleEnum } from '@prisma/client';
+import type { CarrierCodeEnum, RoleEnum } from '@prisma/client';
 import type { SettlementPeriodResponse } from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
@@ -143,7 +143,7 @@ before(async () => {
   accountant = await session(shop, 'ACCOUNTANT');
   warehouse = await session(shop, 'WAREHOUSE');
   otherOwner = await session(other, 'OWNER');
-  const carrierAccount = async (carrier_code: string) =>
+  const carrierAccount = async (carrier_code: CarrierCodeEnum) =>
     (
       await db.carrierAccount.create({
         data: {
