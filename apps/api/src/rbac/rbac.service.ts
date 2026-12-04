@@ -12,7 +12,7 @@ import { CanonicalApiException as BaseCanonicalApiException } from '../auth/auth
 import {
   formatStructuredLog,
   sanitizeErrorMessage,
-  AppConfig,
+  type AppConfig,
   WORKSPACE_ENV,
 } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';

@@ -9,6 +9,7 @@ import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
+import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
@@ -40,6 +41,7 @@ import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolv
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
+import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
@@ -57,8 +59,10 @@ import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
  * path guard and reader FEAT-CLM-04 D7), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
  * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
- * read (FEAT-BIL-02), then the global JSON parser.
+ * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
+ * undecodable import id), then the global JSON parser.
  * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -103,6 +107,7 @@ export function applyBodyParsers(
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
   registerFindingCaseGuard(app);
+  registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
@@ -113,5 +118,6 @@ export function applyBodyParsers(
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
+  registerLateDeliveryGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
