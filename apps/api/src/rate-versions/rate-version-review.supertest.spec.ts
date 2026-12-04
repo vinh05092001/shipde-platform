@@ -206,7 +206,9 @@ test('AC-RATE-03-01 the author submits and a different reviewer approves, with m
 });
 
 test('AC-RATE-03-02 the author or submitter cannot approve or reject their own version', async () => {
-  const own = await pending();
+  // Its own service: AC-RATE-03-01 already approved STANDARD on accountA from 2027-01-01 with no
+  // end, and FEAT-RATE-04 D4 forbids a second overlapping APPROVED version of that service.
+  const own = await pending(ownerA, { service_code: 'SAME_DAY' });
   denied(await act(ownerA.token, own.id, 'approve'), 403, 'SELF_REVIEW_FORBIDDEN');
   denied(
     await act(ownerA.token, own.id, 'reject', { reason: 'Tu tu choi' }),
