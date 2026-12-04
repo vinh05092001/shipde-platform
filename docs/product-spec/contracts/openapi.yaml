@@ -4232,6 +4232,55 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/create/reconcile:
+    post:
+      tags: [Shipping]
+      operationId: settleShipmentCreate
+      summary: Settle a create command that waits for manual reconciliation (FEAT-SHP-02 A2)
+      description: >-
+        Requires shipment:create_update and write scope over the source order; foreign, missing,
+        out-of-scope and malformed draft ids return the same 404. Only a command whose outcome is
+        unknown and that waits for a person (next_action MANUAL_RECONCILIATION) can be settled, at
+        the attempt the caller saw. outcome CREATED records the carrier's waybill_code and writes the
+        shipment (shipment_id); NOT_CREATED records CREATE_FAILED with failure_code
+        CONFIRMED_NOT_CREATED and frees the order for a new draft. Repeating a settle that already
+        produced the same result returns 200 with the command. The settle is audited with the acting
+        user. A body with a repeated key or a non-integer number literal is 400. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentCreateSettleInput'
+      responses:
+        '200':
+          description: The settled create command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentCreateCommandEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            RECONCILIATION_NOT_REQUIRED when the draft has no command or the command does not wait
+            for a person; VERSION_CONFLICT (with current_attempt) when the command is at another
+            attempt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/update:
     post:
       tags: [Shipping]
@@ -6703,6 +6752,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/claims/effective:
+    get:
+      tags: [Claims]
+      operationId: getEffectiveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim
+        category whose inclusive effective range holds the local day `on` (default today in
+        Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is
+        422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated
+        query keys are 400. Read-only. Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_code
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCarrier'
+        - name: claim_category
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: 'on'
+          in: query
+          description: Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The approved version in force on that day
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}:
     get:
       tags: [Claims]
@@ -7910,6 +8007,36 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/tracking-reconciliation:
+    post:
+      tags: [Admin]
+      operationId: reconcileShopTracking
+      description: >-
+        FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store.
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The reconciliation run's outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingReconciliationResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -11357,6 +11484,23 @@ components:
         carrier_account_id:
           type: string
           format: uuid
+    ShipmentCreateSettleInput:
+      type: object
+      additionalProperties: false
+      required: [attempt, outcome]
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: The command attempt being settled; it must be the current one.
+        outcome:
+          type: string
+          enum: [CREATED, NOT_CREATED]
+        waybill_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The carrier's waybill; required for CREATED, absent or null for NOT_CREATED.
     ShipmentBulkCreateInput:
       type: object
       additionalProperties: false
@@ -11526,9 +11670,16 @@ components:
         waybill_code:
           type: [string, 'null']
           description: The carrier waybill; set exactly when status is CREATED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The shipment written when the command became CREATED (A2); null before, and when the
+            shop already had a shipment with that tracking code.
         failure_code:
           type: [string, 'null']
-          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+          description: CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, CONFIRMED_NOT_CREATED, null]
         next_action:
           type: [string, 'null']
           description: >-
@@ -14038,6 +14189,21 @@ components:
           properties:
             correlation_id:
               type: string
+    ClaimPolicyEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, effective_on]
+          properties:
+            correlation_id:
+              type: string
+            effective_on:
+              type: string
+              format: date
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
@@ -14952,6 +15118,68 @@ components:
             scheduled_at:
               type: string
               format: date-time
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    TrackingReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [merchant_id, run_id, expedited, seeded, claimed, stored, unmapped, lost, outcomes]
+          properties:
+            merchant_id:
+              type: string
+              format: uuid
+            run_id:
+              type: string
+              format: uuid
+            expedited:
+              type: integer
+              minimum: 0
+              description: Waiting shipments made due now by this command.
+            seeded:
+              type: integer
+              minimum: 0
+              description: Moving shipments scheduled for the first time (history backfill).
+            claimed:
+              type: integer
+              minimum: 0
+              description: Shipments this run polled or skipped, at most 50.
+            stored:
+              type: integer
+              minimum: 0
+              description: New tracking events stored; a scan already stored is not counted.
+            unmapped:
+              type: integer
+              minimum: 0
+              description: Scans with a carrier status not yet mapped, counted and not stored.
+            lost:
+              type: integer
+              minimum: 0
+              description: Shipments whose lease another run took over; nothing of theirs was written.
+            outcomes:
+              type: object
+              additionalProperties: false
+              description: Shipments per poll outcome in this run.
+              properties:
+                SUCCEEDED: { type: integer, minimum: 0 }
+                FINAL: { type: integer, minimum: 0 }
+                SKIPPED: { type: integer, minimum: 0 }
+                NOT_FOUND: { type: integer, minimum: 0 }
+                REJECTED: { type: integer, minimum: 0 }
+                RATE_LIMITED: { type: integer, minimum: 0 }
+                UNAVAILABLE: { type: integer, minimum: 0 }
+                INVALID_RESPONSE: { type: integer, minimum: 0 }
+                TIMEOUT: { type: integer, minimum: 0 }
+                DEFERRED: { type: integer, minimum: 0 }
         meta:
           type: object
           additionalProperties: false
