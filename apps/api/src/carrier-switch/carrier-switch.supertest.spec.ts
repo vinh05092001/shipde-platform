@@ -107,16 +107,23 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
     return { merchantId, w1: await warehouse(merchantId), w2: await warehouse(merchantId) };
   }
 
+  // D4 lists accounts oldest first with the id as tie-break. Back-to-back inserts can share a
+  // created_at millisecond, and then the random id decides the order, so each fixture account
+  // gets its own second and the expected order is the creation order.
+  const createdBase = Date.now() - 3_600_000;
+  let created = 0;
   async function account(
     merchant_id: string,
     carrier_code: CarrierCodeEnum,
     status: string,
     warehouse_id: string | null = null
   ) {
+    created += 1;
     const row = await db.carrierAccount.create({
       data: {
         ...{ merchant_id, carrier_code, label: randomUUID(), encrypted_credentials: 'synthetic' },
         ...{ status, environment: 'sandbox', permission_profile: 'ACTION', warehouse_id },
+        created_at: new Date(createdBase + created * 1000),
       },
     });
     return row.id;
