@@ -2078,6 +2078,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/pickup-requests/{id}/handover': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the handover of a pickup request, expected against handed-over parcels
+     * @description Requires shipment:print_handover and read scope over the request's warehouse and carrier account (tenant-wide search widens reads). Foreign, missing, malformed and out-of-scope ids, and a request without a handover, return the same 404. A request body is refused with 400.
+     */
+    get: operations['getPickupHandover'];
+    put?: never;
+    /**
+     * Record the parcels handed to the courier for a pickup request (FEAT-PUP-02)
+     * @description Requires shipment:print_handover, read scope over the request's warehouse and carrier account (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403); tenant-wide search does not grant a write. The body lists the shipments the courier took (0 to 100, no repeats); every one must be an open shipment of this request. Each expected shipment is stored as HANDED_OVER or MISSING, and missing shipments leave the request so they can be booked again. A request has one handover, recorded from 00:00 of its pickup date in Vietnam. One Idempotency-Key names one handover of this shop; repeating it with the same request and shipments returns that handover, with another body IDEMPOTENCY_CONFLICT. One 400 lists every invalid field; an unknown property is reported against body without its name. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not cacheable.
+     */
+    post: operations['recordPickupHandover'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/waybill-link': {
     parameters: {
       query?: never;
@@ -6002,6 +6026,40 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+    };
+    PickupHandoverCreateInput: {
+      /** @description The request's shipments the courier took; an empty list records that none were taken */
+      handed_over_shipment_ids: string[];
+    };
+    PickupHandoverEnvelope: {
+      data: components['schemas']['PickupHandover'];
+      meta: components['schemas']['Meta'];
+    };
+    PickupHandover: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      pickup_request_id: string;
+      /**
+       * @description COMPLETE when every expected shipment was handed over
+       * @enum {string}
+       */
+      status: 'COMPLETE' | 'PARTIAL';
+      expected_count: number;
+      handed_over_count: number;
+      missing_count: number;
+      /** @description Every expected shipment, sorted by id */
+      items: components['schemas']['PickupHandoverItem'][];
+      /** Format: uuid */
+      recorded_by: string;
+      /** Format: date-time */
+      recorded_at: string;
+    };
+    PickupHandoverItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'HANDED_OVER' | 'MISSING';
     };
     ShipmentDraftDiscardInput: {
       /** @description The version the operator saw when choosing to discard. */
@@ -13607,6 +13665,78 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getPickupHandover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pickup handover */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupHandoverEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordPickupHandover: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PickupHandoverCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Handover recorded or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupHandoverEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with another body; HANDOVER_ALREADY_RECORDED when the request already has a handover; PICKUP_NOT_DUE before the pickup date; HANDOVER_NOT_ALLOWED with one NOT_IN_REQUEST field per listed shipment that is not an open shipment of the request */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
