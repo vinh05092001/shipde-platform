@@ -117,7 +117,8 @@ No UI in A1. SCR-RET-01 consumes this operation later: 201/200 show the case and
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T04 — Record D8–D11 and the A2 matrix (AC-RET-06-09…13).
-- [ ] T05 — Write the A2 tests; implement the reads and contract; unit rows GREEN.
+- [x] T05 — Write the A2 tests; implement the reads and contract; unit rows GREEN with causal RED.
+- [ ] T06 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -143,6 +144,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-06-07 | `return-issue-http.unit.spec.ts` | Round 6 RED at `097c6060`: with the reader before `express.json()`, an absolute-form `POST http://api.example/api/v1/returns/{id}/issue-cases` with duplicate `issue_type` keys skipped the reader, and the global parser collapsed it to one value (no 400 marker). GREEN: the reader matches `req.path`; duplicate keys, `{` and oversized bodies record 400/413, `%FF` maps to `invalid`, mixed-case and trailing-slash variants are read, `%72eturns` is 404. |
 | AC-RET-06-01…08 | both unit files | GREEN: 13 of 13 pass. |
 | AC-RET-06-01, 03, 04, 05 | `return-issue.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1280-return-issue-case.txt` for the isolated gate. |
+| AC-RET-06-12 | `return-issue-read.unit.spec.ts` | A2 RED with the BR-COM06-05 `AND: scope` removed from the evidence query: a reader granted only `warehouse` saw the `restricted` attachments. GREEN: they are neither listed nor counted; a wildcard reader sees all. |
+| AC-RET-06-13 | `return-issue-read-http.unit.spec.ts` | A2 RED with the `GET` rewrite disabled: `%FF` reached the route undecoded. GREEN: return and case ids map to `invalid` in origin form, the query is kept, a `GET` body is left to the global parser. |
+| AC-RET-06-09…13 | both A2 unit files, with the A1 unit files | GREEN: `bun test` 19 of 19 pass (6 A2, 13 A1 after the shared `authorizeReturn` refactor). |
+| AC-RET-06-09, 10, 11 | `return-issue-read.supertest.spec.ts` | Written, not run locally (no database by rule). Listed in `apps/api/test-manifest/1285-return-issue-read.txt` for the isolated gate. |
 
 ## Verification commands
 
@@ -172,8 +177,9 @@ git diff --check
 | 5 | `b4b0c862` | CHANGES_REQUIRED (Codex) | P0 the scope check passed the path UUID to `resolveReturnScope`, which matches `id OR tracking_code`, so an in-scope return whose waybill equals another return's UUID authorized that other return; the transaction then locked it by ID and could return its case (D5, D6). Fix: `resolveReturnScope` takes `{ exactId?: boolean }` (same shape as FEAT-RET-04) and both scope checks in the module pass `exactId: true`; COM-06 callers unchanged. |
 | 6 | `097c6060` | CHANGES_REQUIRED (Codex) | P1 the body reader matched the raw `req.url`, so an absolute-form request target skipped it and the global JSON parser collapsed duplicate `issue_type` keys instead of the canonical 400 (D7, AC-RET-06-07). Fix: match `req.path` (the pathname Express routes on) and rebuild a rewritten `%FF` target in origin form, as FEAT-RET-04 does. No other reader in the module matches the raw target. |
 | 7 | pending | pending | Fresh exact-head review. |
+| A2-1 | pending | pending | Fresh exact-head review of Slice A2. |
 | post-merge | this PR | pending | `ReturnIssueModule` imports the shared `PrismaModule` (one client and pool per app, FEAT-COM-07 #873) instead of providing its own `PrismaService`, which opened a second pool and adds to CI "too many clients". |
 
 ## Residual limitations
 
-Cases cannot be listed, closed or valued in A1. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
+Cases cannot be closed or valued (A1, A2); A2 lists and shows them. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
