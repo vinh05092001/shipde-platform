@@ -25,6 +25,8 @@ let period: string;
 let nextPeriod: string;
 let promoted: string;
 let manual: string;
+/** Imports are unique per (shop, account, revision), so each fixture import takes the next one. */
+let importRevision = 0;
 
 /** A session; non-owners act inside `carrierAccounts` and `warehouses` (D18), all by default. */
 async function session(
@@ -82,7 +84,7 @@ async function batchWithLines(
     data: {
       merchant_id: shop,
       carrier_account_id: account,
-      revision: 1,
+      revision: ++importRevision,
       status: 'STAGED',
       file_name: `${ref}.csv`,
       file_size_bytes: 1,
@@ -223,6 +225,8 @@ before(async () => {
 
 after(async () => {
   try {
+    // Batches first: their source-import FK is NO ACTION, so a merchant cascade can trip it.
+    if (db) await db.settlementBatch.deleteMany({ where: { merchant_id: { in: [shop, other] } } });
     if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
   } finally {
     await app?.close();
@@ -298,7 +302,7 @@ test('AC-BAT-01-13 foreign, wrong-period, malformed or out-of-grant ids are 404;
   for (const token of [otherAccount, otherWarehouse])
     denied(await get(token, url(period, promoted)), 404, 'NOT_FOUND');
   denied(await get(warehouse, url(period, promoted)), 403, 'FORBIDDEN');
-  denied(await get(null, url(period, promoted)), 401, 'SESSION_INVALID');
+  denied(await get(null, url(period, promoted)), 401, 'UNAUTHENTICATED');
   const granted = (await session(shop, 'ACCOUNTANT', [account])).token;
   assert.equal((await get(granted, url(period, promoted))).status, 200);
 });
