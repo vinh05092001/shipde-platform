@@ -15,8 +15,8 @@
 | Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. One new append-only table, no route. |
 | Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mis-02-a1` (A1, merged #828); `feat/feat-mis-02-a2` (A2) |
-| Implementation checkout | A1: `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. |
+| Branch | `feat/feat-mis-02-a2` |
+| Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. |
 | Pull Request | A1: #828 (merged). A2: pending, proposed title `[FEAT-MIS-02] Slice A2: every delivered waybill's missing-statement history is re-evaluated on a schedule as time, statement lines and policies change`. |
 
 ## Business outcome
