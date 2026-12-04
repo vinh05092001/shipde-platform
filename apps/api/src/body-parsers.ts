@@ -52,6 +52,7 @@ import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-li
 import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
+import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
 import {
   registerClaimEvidenceBodyGuard,
@@ -95,7 +96,8 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
- * The quote selection reader (FEAT-QTE-03 A2 D17) does the same and rewrites an undecodable order or snapshot id.
+ * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-QTE-03 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -128,6 +130,7 @@ export function applyBodyParsers(
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
+  registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
