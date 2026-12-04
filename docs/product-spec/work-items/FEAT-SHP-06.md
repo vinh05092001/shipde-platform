@@ -15,8 +15,8 @@
 | Risk | HIGH. A cancel recorded locally that the carrier never applied lets a parcel ship and collect COD against a shipment the shop believes is cancelled; a blind resend after a timeout can act on a state nobody checked. |
 | Allowed paths | `apps/api/src/shipment-cancel/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1120-shipment-cancel.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204021500_feat_shp_06_shipment_cancel_requests/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. Slice B adds `apps/web/src/features/shipment-cancel/**`, `apps/web/src/app/shipments/[id]/cancel/page.tsx`, `apps/web/src/tests/shipment-cancel*.test.ts` and `apps/web/e2e/shipment-cancel*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-06-b` (A1 merged as #802 from `feat/feat-shp-06-a1`; A2 is open as #901) |
-| Pull Request | A1 #802 (merged). Slice B pending, proposed title `[FEAT-SHP-06] Slice B: an operator cancels a shipment from its screen after confirming a reason and sees the carrier's real outcome with its next action`. |
+| Branch | `feat/feat-shp-06-b` |
+| Pull Request | A1 #802 (merged from `feat/feat-shp-06-a1`); A2 open as #901. Slice B pending, proposed title `[FEAT-SHP-06] Slice B: an operator cancels a shipment from its screen after confirming a reason and sees the carrier's real outcome with its next action`. |
 
 ## Business outcome
 
@@ -82,6 +82,7 @@ In scope (B, D11–D14): the SCR-SHIP-01 cancel action — `apps/web/src/feature
 - `apps/api/src/shipment-cancel/cancel-input.ts:68` — closed body with the confirmation.
 - `apps/api/src/shipment-cancel/cancel-body-parser.ts:57` — strict route-scoped reader.
 - `prisma/migrations/20261204021500_feat_shp_06_shipment_cancel_requests/migration.sql:24` — one request in flight per shipment; CHECK lists below it.
+- `apps/web/src/features/shipment-cancel/ShipmentCancelPanel.tsx` — Slice B: reason list, confirmation, held-key send and retry, outcome and error states; `cancel-api.ts` strict decode and failure mapping; `cancel-key.ts` the held Idempotency-Key; `CancelDialog.tsx` the confirmation sheet.
 
 ## Acceptance matrix
 
@@ -136,6 +137,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-06-05, D7 (round 5) | `shipment-cancel.flight.unit.spec.ts` (`fakeDb` root client answers as `db.model.method`) | RED (Claude, 2026-12-03, the test changed to model the ordering — snapshot without the event, the event committed, then the lock granted — on the reviewed head `2241e6d1`): flight 8 pass / 1 fail — the snapshot read missed the `IN_TRANSIT` event and the cancel went past the state check (no 409 `SHIPMENT_NOT_CANCELLABLE`). GREEN: flight 9 pass / 0 fail, unit 5 pass / 0 fail. |
 | AC-SHP-06-05, D4, D7 (round 6) | `shipment-cancel.lock.unit.spec.ts` (new; the D4/D7 tests moved here from the flight spec; `fakeDb` routes raw queries on `shipments` to `lock`, records each transaction's options and logs a root-client call made while a transaction is open) | RED (Claude, 2026-12-03, the new spec run against the reviewed head `18eb753f` sources): 0 pass / 5 fail — the event committed before the lock was granted was not read in the transaction (the cancel went past the check), a first cancel called `db.shipmentEvent.findFirst` on the root client while its transaction was open, and planning ran at `RepeatableRead`, not `ReadCommitted` (different-key open request, confirmed cancel, deadlock retry). GREEN: lock 5 pass / 0 fail, flight 7 pass / 0 fail, unit 5 pass / 0 fail. |
 | AC-SHP-06-06, D2, D4 (round 7) | `shipment-cancel.lock.unit.spec.ts` (two new tests split the log by transaction and flag a transaction opened while another is open; a non-Owner actor so grants resolve; `shipment.findFirst` answers the scope read) | RED (Claude, 2026-12-03, the spec run against the reviewed head `5f699ef1` sources): 0 pass / 7 fail — the scope (grants and stored origin) was resolved inside the READ COMMITTED planning transaction after `FOR SHARE` shop-row locks, with no repeatable-read transaction (options `[ReadCommitted]`, expected `[RepeatableRead, ReadCommitted]`); the grant `W1` against a shipment stored at `W2` was also decided in the planning transaction instead of before it. GREEN: lock 7 pass / 0 fail, flight 7 pass / 0 fail, unit 5 pass / 0 fail. |
+| AC-SHP-06-08 (B) | `apps/web/src/tests/shipment-cancel.test.ts` (`cd apps/web && bun test ./src/tests/shipment-cancel.test.ts`) | RED (Claude, 2026-12-04, mutation of `cancel-api.ts`: shipment id not compared, every failure keeps the key, no sign-out on the 401 status line): 3 pass / 3 fail. GREEN: 6 pass / 0 fail. |
+| AC-SHP-06-08 (B) | `apps/web/e2e/shipment-cancel.interactions.spec.ts` | Written and type-checked, not run by the author (no Playwright locally by rule); runs in CI `test:interactions`. |
 | AC-SHP-06-01 to 06 | `apps/api/src/shipment-cancel/shipment-cancel.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
