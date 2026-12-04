@@ -15,8 +15,8 @@
 | Risk | MEDIUM. A wrong or rounded amount misstates money owed or recovered; a leaked or foreign write changes another shop's case. No carrier call and no money movement. |
 | Allowed paths | Slice B: `apps/web/src/features/finding-cases/**`, the method type of `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-money-*.test.ts`, `apps/web/e2e/finding-case-money.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1110-finding-case-money.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-02-a1` (A1, merged #957); `feat/feat-cas-02-b` (Slice B) |
-| Implementation checkout | A1: `.worktrees/cas02`, stacked on the FEAT-CAS-01 head `6ae1095d`. Slice B: `.worktrees/cas02b` from main `757982c4` (FEAT-CAS-01 Slice B merged). |
+| Branch | `feat/feat-cas-02-b` |
+| Implementation checkout | A1: branch `feat/feat-cas-02-a1` (merged #957) in `.worktrees/cas02`, stacked on the FEAT-CAS-01 head `6ae1095d`. Slice B: `.worktrees/cas02b` from main `757982c4` (FEAT-CAS-01 Slice B merged). |
 | Pull Request | A1 merged as #957. Slice B pending, proposed title `[FEAT-CAS-02] Slice B: finance staff record the verified and accepted money of a case on its panel`. |
 
 ## Business outcome
@@ -147,6 +147,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-02-05, D9 (round 3) | `apps/api/src/finding-cases/case-money.unit.spec.ts` | RED on the round-2 head: `{"received_vnd":5000}` was accepted as a level (no canonical error) and would be stored. GREEN: 400 VALIDATION_ERROR, field `received_vnd`, code EVIDENCE_REQUIRED; the service writes nothing even if handed a received level. |
 | AC-CAS-02-01…05 | `apps/api/src/finding-cases/case-money.unit.spec.ts`, `apps/api/src/finding-cases/finding-case-guard.unit.spec.ts`, `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | GREEN: 21 of 21 pass (7 money rows incl. AC-05; the FEAT-CAS-01 unit rows still pass). |
 | AC-CAS-01-01, AC-CAS-01-06 (round 4) | `apps/api/src/finding-cases/finding-cases.unit.spec.ts` | RED on the round-3 head: the open view carried `verified_vnd: NaN` (fixture without the CAS-02 columns) and `vnd(undefined)` returned NaN. GREEN expected: null levels; a missing column throws 500. Not run locally (bun cannot load the API module graph with the stale `@shipde/config` dist); CI is the gate. |
+| AC-CAS-02-06/07 | `apps/web/src/tests/finding-case-money-input.test.ts` | Slice B. RED with every parsed level sent (no comparison with the stored value): unchanged levels were sent and "no change" still sent a PATCH. GREEN: only differing levels, `unchanged` sends nothing. |
+| AC-CAS-02-08 | `apps/web/src/tests/finding-case-money-requests.test.ts` | Slice B. RED with the 413 mapping removed: a too-large refusal read as an unknown outcome. GREEN: 413 is `money-rejected`; every refusal has its own notice and lookup code. |
+| AC-CAS-02-06…09 | `apps/web/src/tests/finding-case-money-{input,requests}.test.ts` | Slice B GREEN: 11 of 11 pass with `bun test` from `apps/web`; the FEAT-CAS-01 web rows (17) still pass. |
+| AC-CAS-02-06…09 | `apps/web/e2e/finding-case-money.interactions.spec.ts` | Slice B. Written and type-checked (`tsc --noEmit` over apps/web); Playwright is not run locally (no Node by rule), CI runs it. |
 | AC-CAS-02-01…05 | `apps/api/src/finding-cases/case-money.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1110-finding-case-money.txt` for the isolated gate. |
 
 ## Verification commands
