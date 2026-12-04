@@ -8,6 +8,7 @@ import { registerBankStatementBodyParser } from './bank-statements/bank-statemen
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
+import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
@@ -88,6 +89,7 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The billing adjustment reader (FEAT-BIL-02 A2 D15) sets its body aside unread like FEAT-BNK-03.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -149,6 +151,7 @@ export function applyBodyParsers(
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
+  registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

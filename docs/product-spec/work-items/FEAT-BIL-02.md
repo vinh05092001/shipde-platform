@@ -126,7 +126,7 @@ No UI in A1. SCR-BILL-01 (`/settings/billing`) is Slice B.
 - [x] T03 — Implement table, read and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9–D15 and AC-05…09.
-- [ ] T06 — A2: write the unit tests, observe RED, implement command, migration and contract; unit rows GREEN.
+- [x] T06 — A2: write the unit tests, observe RED, implement command, migration and contract; unit rows GREEN.
 - [ ] T07 — A2: run the HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -145,6 +145,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BIL-02-01 | `apps/api/src/billing/usage-statement.unit.spec.ts` | RED with the UTC+07:00 offset removed: `period_start` was `2026-12-01T00:00:00.000Z`. GREEN: pass. |
 | AC-BIL-02-03 | `apps/api/src/billing/usage-statement.unit.spec.ts` | RED with the shop-wide check removed: the warehouse-scoped accountant read the statement ("Missing expected rejection"). GREEN: pass. |
 | AC-BIL-02-02, 04 | `apps/api/src/billing/usage-statement.unit.spec.ts` | GREEN: pass. |
+| AC-BIL-02-06 | `apps/api/src/billing/usage-adjustment.unit.spec.ts` | A2 (`bun test ./src/billing/usage-adjustment.unit.spec.ts` from `apps/api`). RED with the WAIVER guard removed: a second waiver was written. GREEN: pass. |
+| AC-BIL-02-08 | `apps/api/src/billing/usage-adjustment.unit.spec.ts` | A2. RED with the shop-wide check removed: the warehouse-scoped accountant adjusted ("Missing expected rejection"). GREEN: pass. |
+| AC-BIL-02-05, 07, 09 | `apps/api/src/billing/usage-adjustment.unit.spec.ts` | A2. GREEN: pass (5/5 in the file). |
+| AC-BIL-02-05…09 | `apps/api/src/billing/usage-adjustment.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1255-usage-adjustment.txt` in the isolated gate. |
 | AC-BIL-02-01…04 | `apps/api/src/billing/usage-statement.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1250-usage-statement.txt` in the isolated gate. |
 
 ## Verification commands
