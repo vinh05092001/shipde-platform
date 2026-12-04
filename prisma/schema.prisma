@@ -170,6 +170,7 @@ model Merchant {
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  claim_submissions ClaimSubmission[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
   audit_logs        AuditLog[]
@@ -1754,10 +1755,31 @@ model Claim {
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
+}
+
+// FEAT-CLM-03 A1: the one confirmed submission of a claim, which is also its idempotency record.
+// mode CONFIRMED and carrier_status MANUAL_REQUIRED are the only values A1 writes (CHECK in SQL).
+model ClaimSubmission {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  claim_id        String   @unique @db.Uuid
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  mode            String   @db.VarChar(16)
+  carrier_status  String   @db.VarChar(24)
+  submitted_by    String   @db.Uuid
+  submitted_at    DateTime @db.Timestamptz
+
+  merchant        Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim           Claim    @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("claim_submissions")
 }
 
 // FEAT-CLM-04 A1: one follow-up step on a claim (carrier reference, carrier response, supplement),
