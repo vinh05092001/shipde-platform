@@ -2908,6 +2908,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/audit-periods/{id}/settlement-batches/{batchId}/waybills': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BAT-01 A3. Member waybills of a settlement batch (the settlement lines promoted from a carrier statement), ordered by statement row, each with COD, fee total and net. totals cover every line of the batch on every page and flag whether the line net sum equals the batch control amount (MATCHED, MISMATCH or NO_LINES). A period outside the actor's carrier-account or warehouse grants, another shop's period or batch, or a batch of another period is 404. Requires reconciliation:run_review_audit. */
+    get: operations['listSettlementBatchWaybills'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods/{id}/close': {
     parameters: {
       query?: never;
@@ -6566,6 +6583,48 @@ export interface components {
       bank_received_amount_vnd: number;
       /** @description Batches whose bank status is NO_DATA. */
       batches_without_bank_data: number;
+    };
+    SettlementBatchWaybill: {
+      /** Format: uuid */
+      id: string;
+      /** @description Row of the carrier statement import the line was promoted from. */
+      row_number: number;
+      waybill: string;
+      cod_vnd: number;
+      fee_total_vnd: number;
+      /** @description cod_vnd minus fee_total_vnd; negative when the fee exceeds the COD. */
+      net_vnd: number;
+    };
+    SettlementBatchWaybillTotals: {
+      line_count: number;
+      cod_vnd: number;
+      fee_total_vnd: number;
+      net_vnd: number;
+      /** @description The batch control amount. */
+      carrier_reported_amount_vnd: number;
+      /** @description net_vnd minus carrier_reported_amount_vnd; 0 exactly when MATCHED. */
+      difference_vnd: number;
+      /**
+       * @description MATCHED when net_vnd equals carrier_reported_amount_vnd, MISMATCH when it differs, NO_LINES when the batch has no member line (difference_vnd is then minus the amount).
+       * @enum {string}
+       */
+      control_status: 'MATCHED' | 'MISMATCH' | 'NO_LINES';
+      /** @description The waybill count the carrier stated for the batch; null when not stated. */
+      carrier_reported_waybill_count: number | null;
+      /**
+       * @description NOT_STATED when no count was stated, MATCHED when it equals line_count, else MISMATCH.
+       * @enum {string}
+       */
+      waybill_count_status: 'MATCHED' | 'MISMATCH' | 'NOT_STATED';
+    };
+    SettlementBatchWaybillListResponse: {
+      data: components['schemas']['SettlementBatchWaybill'][];
+      totals: components['schemas']['SettlementBatchWaybillTotals'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     BankMatchSuggestionCandidate: {
       /** Format: uuid */
@@ -15860,6 +15919,42 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSettlementBatchWaybills: {
+    parameters: {
+      query?: {
+        /** @description Page number, 1-based. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+        /** @description Settlement batch id in that period; a malformed or foreign id is 404. */
+        batchId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Member waybills of the batch with whole-batch line totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementBatchWaybillListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];

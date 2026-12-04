@@ -103,6 +103,8 @@ New table `audit_periods` (additive migration; FK to `merchants` with cascade an
 - `apps/api/src/settlement-batches/batch-totals.ts` — A2 `periodTotals`/`readPeriodTotals` (D12).
 - `apps/api/src/settlement-batches/settlement-batches.service.ts` — A2 `list`: grant-scoped period lookup (D13), page and totals in one snapshot.
 - `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/migration.sql:1` — A2 count column and CHECK (D11).
+- `apps/api/src/settlement-batches/batch-waybills.service.ts` — A3 read: grant-filtered period, batch bound to period and shop, whole-batch aggregate and the page in one RepeatableRead snapshot (D17, D18).
+- `apps/api/src/settlement-batches/batch-waybills.ts` — A3 per-line net, the amount and count flags and the exact-range checks (D16, D17, D20).
 
 ## Acceptance matrix
 
@@ -145,7 +147,7 @@ No UI in A1, A2 or A3. SCR-BATCH-01 (periods, batches, totals, member waybills) 
 - [x] T06 — A2: implement count, totals and scoped read; unit rows GREEN.
 - [ ] T07 — A2: HTTP + PostgreSQL suite green in CI.
 - [x] T08 — A3: record D15–D20 and AC-11…15.
-- [ ] T09 — A3: implement the waybill read; unit rows GREEN.
+- [x] T09 — A3: implement the waybill read; unit rows GREEN.
 - [ ] T10 — A3: HTTP + PostgreSQL suite green in CI.
 
 ## Constitution check
@@ -170,6 +172,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-01-08 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the missing-count term replaced by 0: the deep-equal fails on `batches_without_waybill_count`. GREEN: pass. |
 | AC-BAT-01-10 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the `carrier_account: { is: scope }` filter removed from the period lookup: the scoped accountant got the list instead of 404. GREEN: pass. |
 | AC-BAT-01-07, 08, 10 (A2) | `apps/api/src/settlement-batches/settlement-batches-totals.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1440-settlement-batch-totals.txt`. |
+| AC-BAT-01-11…15 (A3) | `apps/api/src/settlement-batches/batch-waybills.unit.spec.ts` (`bun test`) | 5 pass. RED by mutation: the grant filter dropped from the period read fails AC-11…15; `NO_LINES` folded into `MATCHED` fails AC-12; the batch not bound to its period fails AC-11…15; a per-line net checked unsigned fails AC-11 and AC-12; a stated count always `MATCHED` fails AC-15; a missing count compared as a number fails AC-12 and AC-15. |
+| AC-BAT-01-11…13, 15 (A3) | `apps/api/src/settlement-batches/batch-waybills.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1750-settlement-batch-waybills.txt`. |
 
 ## Verification commands
 
@@ -198,5 +202,7 @@ git diff --check
 | 3 | pending | pending | — |
 
 ## Residual limitations
+
+A3: both control flags are derived at read time, not stored or alerted on; member lines come only from statement promotion (no manual add or remove); the A3 HTTP + PostgreSQL suite was not executed locally.
 
 Periods cannot be closed, edited or deleted yet (FEAT-BAT-03), and nothing attaches to them until A2. Non-overlap is enforced by the account row lock, not a database exclusion constraint (D5). The HTTP + PostgreSQL suite and the migration were not executed locally. A carrier account with periods cannot be hard-deleted (FK NO ACTION); carrier accounts are disabled, not deleted, on main.
