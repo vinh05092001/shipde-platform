@@ -79,7 +79,7 @@ Claude authors API, persistence, contract, web and tests within the allowed path
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) adds a new revision table, because the D8 trigger forbids updating a stored row: the supersede command, the lineage read and the exported resolver (D14 to D18, about 400 production lines). Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 780 production lines of web code, one cohesive screen); B2 adds the download action over the A2 route (D23 to D25, about 200 production lines of web code); B3 adds revision and supersede history over the A3 routes. None of A1, A2, A3, B1 or B2 declares the feature complete.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) adds a new revision table, because the D8 trigger forbids updating a stored row: the supersede command, the lineage read and the exported resolver (D14 to D18, about 400 production lines). Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 780 production lines of web code, one cohesive screen); B2 adds the download action over the A2 route (D23 to D25, about 240 production lines of web code); B3 adds revision and supersede history over the A3 routes. None of A1, A2, A3, B1 or B2 declares the feature complete.
 
 ## In scope
 
@@ -232,6 +232,15 @@ B1 writer receipt, 2026-12-04 (Claude), from `apps/web`:
 | AC-IMP-01-18..21 | `apps/web/e2e/raw-imports.interactions.spec.ts` | Written, formatted and linted; Playwright is not run by the writer (no local browser toolchain), it runs in CI `test:interactions` with an axe check per state. |
 
 Local checks passed: `tsgo --noEmit` in `apps/web`, Biome format and lint, Oxlint on the changed files, `app-shell.test.tsx` with the new navigation entry.
+
+B2 writer receipt, 2026-12-04 (Claude), from `apps/web`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-22..24 | `apps/web/src/tests/raw-imports-download.test.ts` | GREEN: 3 passed, 0 failed (with the B1 web specs, 9 passed; `bun test`). Causal RED: dropping the SHA-256 comparison in `downloadRawImport` fails AC-23 (1 failed). |
+| AC-IMP-01-22..24 | `apps/web/e2e/raw-imports-download.interactions.spec.ts` | Written, formatted and linted; Playwright is not run by the writer (no local browser toolchain), it runs in CI `test:interactions` with an axe check per state. |
+
+Local checks passed: `tsgo --noEmit` in `apps/web`, Biome format and lint, Oxlint on the changed files.
 
 ## Codex review record
 
