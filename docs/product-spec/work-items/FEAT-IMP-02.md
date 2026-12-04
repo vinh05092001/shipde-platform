@@ -132,7 +132,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 |---|---|
 | A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 625 production lines (round 7: about 790, with the derivation module 137, checks 39 and the shape and sum queries; round 8: about 1 210, with the replay 280, lost lines and aggregate pins 136 and the line read; round 9: about 1 300, with the lost-row anchors 87; round 10: about 1 340, anchors 122; round 11: about 1 355, anchors 132) (report 101, stored-value checks 244, service 156, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
 | A2 — Issue lines | Page the issues of one import by severity, field and code with their row numbers (no values). |
-| B1 — SCR-IMPORT-01 validation panel (`feat/feat-imp-02-b`) | Blocking and non-blocking groups, line accounting and the promotable state on the statement card, AC-09…12, D13–D17. Web only, about 400 production lines. |
+| B1 — SCR-IMPORT-01 validation panel (`feat/feat-imp-02-b`) | Blocking and non-blocking groups, line accounting and the promotable state on the statement card, AC-09…12, D13–D17. Web only, 519 production lines (panel 179, decoder 116, labels 94, request 80, hook 40, card wiring 10) and 388 test lines. |
 | B2 — Issue lines on the panel | Page the issue lines by severity, field and code on the panel once A2 is on main. |
 
 ## In scope
