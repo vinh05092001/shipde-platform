@@ -123,7 +123,8 @@ function view(row: UnlinkRow): BankReferenceUnlink {
     carrier_account_id: row.carrier_account_id,
     carrier_statement_import_id: row.carrier_statement_import_id,
     batch_ref: row.batch_ref,
-    match_kind: 'EXACT_REFERENCE',
+    // FEAT-BNK-02 D14: the stored kind, EXACT_REFERENCE or a confirmed suggestion's SUGGESTED.
+    match_kind: row.match_kind as BankReferenceUnlink['match_kind'],
     matched_by: row.matched_by,
     matched_at: row.matched_at.toISOString(),
     unlinked_by: row.unlinked_by,
