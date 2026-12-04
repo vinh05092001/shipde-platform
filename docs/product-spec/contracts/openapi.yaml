@@ -8196,7 +8196,11 @@ paths:
         UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older
         case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours,
         else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and
-        carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier,
+        warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope;
+        each key at most once; a min above its max is 400 naming the max field. failed_attempts
+        counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping
+        version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count.
       parameters:
         - name: page
           in: query
@@ -8215,6 +8219,50 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/ExceptionCaseStatus'
+        - name: carrier_code
+          in: query
+          description: The shipment's carrier.
+          schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        - name: warehouse_id
+          in: query
+          description: >-
+            Lowercase id of a warehouse row; matches cases storing that id or the row's code (a code
+            equal to another row's id does not match).
+          schema: { type: string, format: uuid }
+        - name: assigned_to
+          in: query
+          description: A user id, or UNASSIGNED for cases nobody owns.
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { type: string, enum: [UNASSIGNED] }
+        - name: due_state
+          in: query
+          schema: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        - name: min_age_hours
+          in: query
+          description: Cases at least this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: max_age_hours
+          in: query
+          description: Cases at most this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: cod_min
+          in: query
+          description: Shipment COD at least this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: cod_max
+          in: query
+          description: Shipment COD at most this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: min_attempts
+          in: query
+          description: At least this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+        - name: max_attempts
+          in: query
+          description: At most this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
       responses:
         '200':
           description: One page of the exception workbox in the caller's scope
@@ -16053,6 +16101,7 @@ components:
           priority_score,
           deadline_at,
           due_state,
+          failed_attempts,
           created_at,
         ]
       properties:
@@ -16097,6 +16146,12 @@ components:
           description: Score stored by exception detection; shown, not used for ordering in A1.
         deadline_at: { type: string, format: date-time }
         due_state: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        failed_attempts:
+          type: integer
+          minimum: 0
+          description: >-
+            Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping
+            version in force at each event; unmapped raw statuses never count.
         created_at: { type: string, format: date-time }
     ExceptionWorkboxResponse:
       type: object

@@ -3551,7 +3551,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. */
+    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier, warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope; each key at most once; a min above its max is 400 naming the max field. failed_attempts counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count. */
     get: operations['listExceptionWorkbox'];
     put?: never;
     post?: never;
@@ -7698,6 +7698,8 @@ export interface components {
       deadline_at: string;
       /** @enum {string} */
       due_state: 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK';
+      /** @description Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping version in force at each event; unmapped raw statuses never count. */
+      failed_attempts: number;
       /** Format: date-time */
       created_at: string;
     };
@@ -16613,6 +16615,25 @@ export interface operations {
         page_size?: components['parameters']['PageSize'];
         type?: components['schemas']['ExceptionType'];
         status?: components['schemas']['ExceptionCaseStatus'];
+        /** @description The shipment's carrier. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+        /** @description Lowercase id of a warehouse row; matches cases storing that id or the row's code (a code equal to another row's id does not match). */
+        warehouse_id?: string;
+        /** @description A user id, or UNASSIGNED for cases nobody owns. */
+        assigned_to?: string | 'UNASSIGNED';
+        due_state?: 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK';
+        /** @description Cases at least this many whole hours old (since created_at). */
+        min_age_hours?: number;
+        /** @description Cases at most this many whole hours old (since created_at). */
+        max_age_hours?: number;
+        /** @description Shipment COD at least this many VND. */
+        cod_min?: number;
+        /** @description Shipment COD at most this many VND. */
+        cod_max?: number;
+        /** @description At least this many failed delivery attempts. */
+        min_attempts?: number;
+        /** @description At most this many failed delivery attempts. */
+        max_attempts?: number;
       };
       header?: never;
       path?: never;
