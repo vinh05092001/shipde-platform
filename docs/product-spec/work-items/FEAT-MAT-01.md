@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MAT-01` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 94, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`reconciliation:run_review_audit`), the carrier-account read rule (`FEAT-CAR-02`), the order read scope rule (`FEAT-SRC-01`), the non-locking in-snapshot actor reader (`FEAT-TRK-04`) and the foundation `shipments` and `carrier_accounts` tables. Slice A1 is merged (#851); Slice A2 is merged (#903). Slice B is web-only over the merged A2 command. Slice A2 uses the merged staged statement imports and lines (`FEAT-IMP-04` A1/A2) and the matched-result precedent of `FEAT-AUD-04` (`weight_findings`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice B, 2026-12-04, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`reconciliation:run_review_audit`), the carrier-account read rule (`FEAT-CAR-02`), the order read scope rule (`FEAT-SRC-01`), the non-locking in-snapshot actor reader (`FEAT-TRK-04`) and the foundation `shipments` and `carrier_accounts` tables. Slice A1 is merged (#851); Slice A2 is merged (#903). Slice B is merged (#943). Slice C1 adds one read over the stored A2 results and the per-line table on the Slice B screen. Slice A2 uses the merged staged statement imports and lines (`FEAT-IMP-04` A1/A2) and the matched-result precedent of `FEAT-AUD-04` (`weight_findings`). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, Slice B and Slice C1, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | HIGH. A wrong match attaches one carrier's charge or COD to another parcel; a match across accounts or shops leaks or corrupts settlement data. A1 is read-only. A2 writes one immutable result row per statement line and one audit row; no carrier call. Slice B adds no API, table or contract change. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, one import line in `apps/api/src/app.module.ts`, the body guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/890-waybill-matching.txt`, A2: `apps/api/test-manifest/1740-statement-waybill-matching.txt`, `prisma/schema.prisma` (one model and back-relations), `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/waybill-matching/**`, `apps/web/src/app/reconciliation/imports/[id]/waybill-matches/page.tsx`, `apps/web/src/tests/waybill-matching-decode.test.ts`, `apps/web/e2e/waybill-matching*.ts`. |
+| Risk | HIGH. A wrong match attaches one carrier's charge or COD to another parcel; a match across accounts or shops leaks or corrupts settlement data. A1 is read-only. A2 writes one immutable result row per statement line and one audit row; no carrier call. Slice B adds no API, table or contract change. Slice C1 adds one read operation; no table, migration or write. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, one import line in `apps/api/src/app.module.ts`, the body guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/890-waybill-matching.txt`, A2: `apps/api/test-manifest/1740-statement-waybill-matching.txt`, `prisma/schema.prisma` (one model and back-relations), `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/waybill-matching/**`, `apps/web/src/app/reconciliation/imports/[id]/waybill-matches/page.tsx`, `apps/web/src/tests/waybill-matching-decode.test.ts`, `apps/web/e2e/waybill-matching*.ts`. Slice C1: `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only if needed), `apps/api/test-manifest/1741-statement-match-lines.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, `apps/web/src/features/waybill-matching/**`, `apps/web/src/tests/waybill-matching-lines.test.ts`, `apps/web/e2e/waybill-matching*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-01-b` |
-| Implementation checkout | A1 `.worktrees/mat01` from main `89fca20e`; A2 `.worktrees/mat01a2` from main `69a06880`; B `.worktrees/mat01b` from main `fd23f13d`. |
-| Pull Request | A1 #851 (merged from `feat/feat-mat-01-a1-primary-exact-match`). A2 #903 (merged from `feat/feat-mat-01-a2`). B pending, proposed title `[FEAT-MAT-01] Slice B: run waybill matching for a staged carrier statement from its screen and see the result counts`. |
+| Branch | `feat/feat-mat-01-c` |
+| Implementation checkout | A1 `.worktrees/mat01` from main `89fca20e`; A2 `.worktrees/mat01a2` from main `69a06880`; B `.worktrees/mat01b` from main `fd23f13d`; C1 `.worktrees/mat01c` from main `61b5d187`. |
+| Pull Request | A1 #851 (merged from `feat/feat-mat-01-a1-primary-exact-match`). A2 #903 (merged from `feat/feat-mat-01-a2`). B #943 (merged from `feat/feat-mat-01-b`). C1 pending from `feat/feat-mat-01-c`, proposed title `[FEAT-MAT-01] Slice C1: see the stored waybill match result of every statement line on its screen`. |
 
 ## Business outcome
 
@@ -69,6 +69,14 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 17. **D17 — Outcomes.** 201 says the lines were just matched; 200 says the statement was already matched and shows when, with the stored counts, not re-run. Counts are shown per status (MATCHED, NO_MATCH, AMBIGUOUS) with the line count and normalization version. When any line is NO_MATCH or AMBIGUOUS a partial note says those lines need manual review (FEAT-MAT-03); when none matched it says so. The screen shows no waybill, shipment or amount (the API returns none).
 18. **D18 — Failures.** Fixed Vietnamese text per answer, never the server message, always with the lookup code (body `meta.correlation_id`, else the `x-correlation-id` header): 403 is a dedicated forbidden state (no permission, or a matched shipment outside the caller's scope; nothing was stored); 404 not found or outside the caller's carrier accounts; 409 `IMPORT_NOT_STAGED` blocked statement; 409 `CONFLICT` another run in progress, with retry; 401 signs the tab out only when it answered the session still stored (a stale tab cannot end a newer sign-in) and shows the sign-in state.
 
+### Slice C1 decisions (2026-12-04)
+
+19. **D19 — C is split.** Slice C1 is the per-line result read and its table on the Slice B screen. The single-waybill lookup screen (Slice C2) needs a carrier-account picker readable by finance roles (listing carrier accounts needs the connect permission accountants lack), so it stays deferred to C2 with that picker.
+20. **D20 — Read.** `GET /api/v1/carrier-statements/imports/{id}/waybill-matches` (`listCarrierStatementWaybillMatches`) returns the stored A2 results of one `STAGED` import in row order, one page at a time (`limit` 1–100, default 50; `cursor` the opaque `next_cursor` bound to the shop and the import, as the FEAT-IMP-04/FEAT-MAT-03 reads). Each item carries `row_number`, the normalized `waybill`, `rule`, `status`, `reason`, `shipment_id` and `shipment_in_scope`. An import not matched yet answers an empty page (`items: []`, `next_cursor: null`); nothing is decided or written by the read. No amount is returned.
+21. **D21 — Access.** Permission `reconciliation:run_review_audit`; one RepeatableRead snapshot with ordinary reads re-reads the session, user and role (`readStatementActorPermissions`), then the query, then the import under the carrier-account rule. Foreign, missing, malformed, undecodable and out-of-account-scope ids are the same 404; a `BLOCKED` import is 409 `IMPORT_NOT_STAGED`; unknown, repeated or malformed parameters are 400 naming only the field. A matched shipment outside the caller's order read scope is listed with `shipment_id: null` and `shipment_in_scope: false` (the FEAT-MAT-03 queue rule), so the read never names a shipment the caller cannot read. A body on the GET is drained unread before the global JSON parser and answered 400 `body`/`NOT_ALLOWED` after 401/403. No-store, no ETag. No audit row: the read returns no Restricted data.
+22. **D22 — Screen.** After a run or stored result is shown (Slice B), the button "Xem kết quả từng dòng" loads the first page and "Tải thêm dòng" the next; one click is one request. The table shows row, waybill, result, reason and the matched shipment (or "ngoài phạm vi của bạn"). Nothing is requested on open (D15 holds). The page is strictly decoded (closed items, rows strictly ascending and after the previous page, statuses, reasons and shipments consistent with D9); anything else is "outcome unknown" with retry and keeps the rows already shown.
+23. **D23 — Line failures.** Fixed text with the lookup code for 403, 404, 409 and unknown; a 401 signs the tab out only when it answered the stored session (D18). Signing out remounts the panel per session (AppShell), so no lookup code is promised after a 401.
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/waybill-matches`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
@@ -77,7 +85,9 @@ Slice B in scope: the per-statement match screen over the merged A2 command (D14
 
 Slice A2 in scope: `POST /api/v1/carrier-statements/imports/{id}/waybill-matches`, table `waybill_match_results`, the expression index, OpenAPI and contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: a per-line result read and its table on the screen (Slice C: needs a new read operation), the single-waybill lookup on a screen (Slice C: needs a carrier-account picker readable by finance roles), secondary match by source order id over statement lines (FEAT-MAT-02 A2), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), carrier alias handling of the account (the account id fixes the carrier), an expression index for bulk matching (A2), any screen.
+Slice C1 in scope: `listCarrierStatementWaybillMatches` and the per-line table on the Slice B screen (D19–D23), unit tests and stubbed browser journeys. No table, migration or write.
+
+Out of scope: the single-waybill lookup on a screen (Slice C2: needs a carrier-account picker readable by finance roles), secondary match by source order id over statement lines (FEAT-MAT-02 A2), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), carrier alias handling of the account (the account id fixes the carrier), an expression index for bulk matching (A2), any screen.
 
 ## Business rules and edge cases
 
@@ -128,10 +138,14 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 | AC-MAT-01-13 | B. The answer is a 5xx, a 400, no answer, a 2xx other than 200/201, or a body that breaks the contract (another import id, counts not adding up, an extra key). | "Outcome unknown" state, no partial counts; the retry resends the same POST and shows the stored counts. | unit + stubbed browser |
 | AC-MAT-01-14 | B. The API answers 403, 404, 409 `IMPORT_NOT_STAGED`, 409 `CONFLICT`. | Dedicated forbidden state; not-found; blocked-statement; busy with retry; fixed text, server message never shown, lookup code shown. | unit + stubbed browser |
 | AC-MAT-01-15 | B. The API answers 401 for the stored session; or for a session another tab already replaced. | The first signs out and shows the sign-in state; the second does not sign out the newer session. | stubbed browser |
+| AC-MAT-01-16 | C1. A matched statement's lines are read in pages; an import not matched yet. | 200, items in row order with waybill, rule, status, reason and shipment; `next_cursor` continues after the last row and is null on the last page; a cursor of another import or shop is 400 INVALID_CURSOR; an unmatched import is an empty page; no-store, no ETag. | unit + integration |
+| AC-MAT-01-17 | C1. A warehouse-scoped accountant reads a statement whose matched shipment is outside the grant; another shop's import; an out-of-account-scope import; a malformed id; a BLOCKED import; a role without the permission; unknown or repeated parameters; a body on the GET. | The line is listed with `shipment_id: null`, `shipment_in_scope: false`; 404, 404, 404; 409 IMPORT_NOT_STAGED; 403 FORBIDDEN; 400 naming the field only; 400 body NOT_ALLOWED after 401/403. | unit + integration |
+| AC-MAT-01-18 | C1. On the screen, after the counts, the user presses "Xem kết quả từng dòng" and then "Tải thêm dòng". | Nothing requested on open; one GET per click; the table shows each row's waybill, result, reason and shipment (or out of scope); "Tải thêm dòng" appends the next page and disappears on the last. | unit + stubbed browser |
+| AC-MAT-01-19 | C1. The line read answers off-contract (unsorted rows, MATCHED without a shipment, an extra key), 5xx, 403, 404, 409 or 401. | Outcome unknown with retry and the rows already shown kept; fixed text with the lookup code for 403/404/409; 401 signs out only the stored session. | unit + stubbed browser |
 
 ## UI states
 
-No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) covers ready (nothing sent), pending, success (just matched / stored), partial (lines needing review, none matched), outcome unknown with safe retry, forbidden, not found, blocked statement, busy with retry and session expired. Empty does not exist for a staged statement (at least one line); the per-line table is Slice C.
+No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) covers ready (nothing sent), pending, success (just matched / stored), partial (lines needing review, none matched), outcome unknown with safe retry, forbidden, not found, blocked statement, busy with retry and session expired. Empty does not exist for a staged statement (at least one line). Slice C1 adds the per-line table below the counts: ready (button), loading, rows, more, outcome unknown with retry, forbidden, not found, blocked and session expired.
 
 ## Slice plan and task breakdown
 
@@ -140,7 +154,8 @@ No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) cove
 | A1 — Exact rule as a read (this branch) | Normalizer v1, decision, scoped read, contract, AC-01…06. About 300 production lines. |
 | A2 — Statement line matching (branch `feat/feat-mat-01-a2`) | Apply the rule to FEAT-IMP-04 staged lines, persist one result per line with rule and normalization version, expression index (D8–D13, AC-07…11). |
 | B — Screen (branch `feat/feat-mat-01-b`) | Run the A2 match for one statement from its screen and see the stored counts (D14–D18, AC-12…15). |
-| C — Per-line results | A per-line result read with its table, and the single-waybill lookup on a screen. |
+| C1 — Per-line results (branch `feat/feat-mat-01-c`) | The stored per-line result read and its table on the Slice B screen (D19–D23, AC-16…19). |
+| C2 — Single lookup screen | The single-waybill lookup on a screen, with a carrier-account picker readable by finance roles. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -151,6 +166,8 @@ No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) cove
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 - [x] T08 — Record D14–D18 and the Slice B rows AC-12…15.
 - [x] T09 — Implement the Slice B screen with unit decode tests GREEN; stubbed browser tests run in CI (`test:interactions`).
+- [x] T10 — Record D19–D23 and the Slice C1 rows AC-16…19.
+- [ ] T11 — Implement Slice C1 (read, contract, table) with unit rows GREEN; HTTP suite and browser journeys run in CI.
 
 ## Constitution check
 
@@ -208,4 +225,4 @@ git diff --check
 
 ## Residual limitations
 
-A1's single lookup binds the trim set as a parameter, so it does not use the A2 expression index; switching it to the constant literal is a follow-up outside A2 (it would touch the A1 service that FEAT-MAT-04 also edits). A2 has no per-line read; Slice B shows counts only, and the per-line table and the single-waybill lookup screen are Slice C. Slice B's browser journeys run in CI only. The HTTP + PostgreSQL suite was not executed locally.
+A1's single lookup binds the trim set as a parameter, so it does not use the A2 expression index; switching it to the constant literal is a follow-up outside A2 (it would touch the A1 service that FEAT-MAT-04 also edits). A2 has no per-line read; Slice B shows counts only, and the per-line table is Slice C1 and the single-waybill lookup screen is Slice C2. Slice B's browser journeys run in CI only. The HTTP + PostgreSQL suite was not executed locally.
