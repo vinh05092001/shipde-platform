@@ -71,7 +71,11 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 
 test('D9 undecodable run ids are rewritten and a body on either route is refused', () => {
   const chain: unknown[][] = [];
-  const app = { use: (...a: unknown[]) => void chain.push(a), useBodyParser: () => undefined };
+  const app = {
+    use: (...a: unknown[]) => void chain.push(a),
+    useBodyParser: () => undefined,
+    set: () => undefined,
+  };
   applyBodyParsers(app as never, 1024);
   const first = chain[0][0] as Middleware;
   for (const [url, want] of [
