@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 114, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged `shipments`, `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule (`apps/api/src/orders/order-scope.ts`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong ledger line hides missing cash or invents a shortfall; a leaked line exposes another shop's COD amounts. |
-| Allowed paths | `apps/api/src/cod-ledger/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, the `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (byte-identical to the FEAT-ADR-02 hunk), `apps/api/test-manifest/610-cod-ledger.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/cod-ledger/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, the `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (byte-identical to the FEAT-ADR-02 hunk), `apps/api/test-manifest/610-cod-ledger.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B adds `apps/web/src/features/cod-ledger/**`, `apps/web/src/app/reconciliation/cod-ledger/page.tsx`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/cod-ledger*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/cod-ledger-session-decode.test.ts` and its entry in the `apps/web/package.json` `test` script (review round 1), and `apps/web/src/context/auth-events.ts` with one import and one token-change effect in `apps/web/src/context/AuthContext.tsx` (review round 2). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cod-01-a1` |
-| Implementation checkout | `.worktrees/cod01-a1` from main `ab248e6e`. |
-| Pull Request | Pending. Proposed title `[FEAT-COD-01] Show expected against carrier-reported COD per delivered shipment`. |
+| Branch | `feat/feat-cod-01-b-ledger-screen` |
+| Implementation checkout | B: `.worktrees/cod01b` from main `3a5a3a11`. A1 was `.worktrees/cod01-a1` from main `ab248e6e`. |
+| Pull Request | A1: #753 (merged from `feat/feat-cod-01-a1`). B: pending, proposed title `[FEAT-COD-01] Slice B: COD ledger screen with expected against carrier-reported COD, state filters and drill-down`. |
 
 ## Business outcome
 
@@ -51,12 +51,19 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 7. **D7 — Scope.** The FEAT-RBAC-02 order read rule applies to the shipment's own `branch_id` and `warehouse_id`: the system Owner and `search:tenant_wide` holders see all lines; others see a line only when every present dimension resolves to a granted row, and never a line with neither. Resolution matches order-scope exactly (a canonical UUID resolves to the row with that id first, then by code), expressed as a query filter so paging stays correct. Empty grants deny. A wildcard (`*`) grant covers its whole dimension, including a stored reference that no longer resolves, exactly as `allows()` in `order-scope.ts` decides it for orders.
 8. **D8 — Errors and caching.** A catch-all filter passes a canonical error only with string `code`/`message` and boolean `retryable`, rebuilds `fields` from strings, maps other 4xx by status and any 5xx to 503 SERVICE_UNAVAILABLE, and any non-HTTP error to 500 INTERNAL_ERROR with one structured log line (class name only; a non-UUID correlation id is withheld). Every response is `Cache-Control: private, no-store`, written with `res.end` so no ETag and never a 304. A body sent on the GET is drained unread by a route-scoped reader registered in `applyBodyParsers`, so the global JSON parser cannot answer it with a non-canonical 400/413/415.
 9. **D9 — Paging.** `page` 1–100000 (default 1) and `page_size` 1–200 (default 50); unknown query keys are rejected as `query` without echoing names or values. Order: newest delivery first, then shipment id.
+10. **D10 — Screen route and entry.** The information architecture lists no COD ledger screen, so B serves it at `/reconciliation/cod-ledger` beside the other reconciliation screens and adds one navigation entry in the Reconciliation group, shown as the shell resolves permissions (`GET /me` + roles through `resolveRolePermissions`) for `reconciliation:run_review_audit`, the permission `listCodLedger` requires. The API still decides access: a 403 is a dedicated forbidden state. The screen offers no action that changes data. It touches no FEAT-DASH-04 dashboard or FEAT-REP-01 evidence file; the per-statement evidence drill-down (rows, rule, file) is FEAT-REP-01's.
+11. **D11 — Filters.** Carrier is a server filter (`carrier_code`, page reset to 1). `listCodLedger` has no state parameter, so the state chips narrow the loaded page only; their legend says "on page N" and each chip shows its count on that page, so the chips never imply a shop-wide total. Changing carrier or page clears the chip. There is no total count: "next" is enabled only after a full page of 50.
+12. **D12 — Money and drill-down.** Every amount goes through the existing `Money` component (`tabular-nums`, `vi-VN` grouping, `đ`); the difference shows its sign. A null reported amount or difference shows a dash with a screen-reader reason, never 0. The per-line detail shows the state's meaning, the shipment id and each statement's own amount from `statement_reports`; MULTIPLE_STATEMENTS lines never show a summed amount. MATCHED reads "matches the carrier report" and the page says it is not bank receipt (DEC-009).
+13. **D13 — Strict decoding.** A 200 is used only with a non-empty `meta.correlation_id`, the requested `page`/`page_size`, at most 50 items, each exactly the closed `CodLedgerEntry` keys with UUIDs, known carrier and state, strict RFC 3339 `delivered_at` on a real calendar day (second below 60) or null, safe-integer VND with expected at least 1, and the A1 D5 invariants: `statement_count` equals the reports, AWAITING has none and MULTIPLE more than one with null reported and difference, and MATCHED/SHORT/OVER have one report equal to the reported amount with difference = reported − expected of the matching sign; the reports name distinct statements in strictly ascending `statement_id` order, as A1 emits them, so two reports of one statement can never pass as MULTIPLE_STATEMENTS (review round 1). Anything else is an error state, never partial data.
+14. **D14 — Errors and session.** The failure kind comes from the status alone, before the body is read (a 403 locks at once); the state shows the `x-correlation-id` header id at once, and the body's `meta.correlation_id` (else the header id, else a client request id) replaces it when the body has been read. Server text is never shown. A 401 calls `logout()` only when the token that got it is still the stored token; a stale tab's 401 shows "session changed in another tab" with a reload, leaving the newer login intact. Review round 1: signing out makes AppShell remount the page, so the 401 record (token, correlation id, stale) lives in a module-memory store (`session-end.ts`, read through `useSyncExternalStore`) bound to the exact token that got the 401: it is written at the status line with the header id before `logout()`, the body's id fills it in later, reports for any non-current token are dropped and never overwrite another token's record, and a new sign-in discards it. Review round 2: the discard no longer depends on the ledger page being mounted. `AuthProvider` announces every token change (restore, sign-in, sign-out) through `auth-events.ts`, which `session-end.ts` subscribes to at module load; every new sign-in in the tab (even with the same token string) starts a new sign-in generation and clears the record, and the record is shown only in the generation that created it, so signing in as B and out again on another screen and going Back to the ledger never shows A's code. Review round 3: every write is generation-checked, not only token-checked. Each request captures its sign-in (token and generation, announcing the token first so the first request after a sign-in never captures the previous generation) when it starts; every callback (answer, 401 status, 401 body, error body) carries it, the hook drops any callback once it is no longer the current sign-in, and `reportSessionEnd` records and calls `logout()` only for the current generation, so a delayed 401 body from before a same-token re-sign-in neither writes a record nor signs out the new sign-in. A request that got a 401 is never aborted, so unmounting on logout cannot cut off its body. Otherwise the list mounts with `key={token}`, and every filter, page or retry aborts the previous request and drops its answer.
 
 ## Author boundary and scope
 
 In scope: `GET /api/v1/cod-ledger` with `carrier_code` (canonical code or the shared VTP / JT_EXPRESS aliases, normalized by `normalizeCarrierCode` from `@shipde/contracts`), `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: the bank-received leg, ledger totals and period filters (A2); exports; the SCR ledger view (B); discrepancy findings and cases (FEAT-AUD-02, FEAT-CAS-01); any write or carrier call.
+Slice B scope: the ledger screen (D10–D14) over the merged `listCodLedger`; no API or contract change.
+
+Out of scope: the bank-received leg, ledger totals and period filters (A2); exports; discrepancy findings and cases (FEAT-AUD-02, FEAT-CAS-01); any write or carrier call.
 
 ## Business rules and edge cases
 
@@ -88,10 +95,13 @@ New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `C
 | AC-COD-01-04 | A1. In-transit and zero-COD shipments exist; carrier filter, paging, bad and unknown query values. | Only delivered COD lines; filter (aliases VTP and JT_EXPRESS normalized) and paging honoured with meta page/page_size; 400 VALIDATION_ERROR naming the field without echo. | unit + integration |
 | AC-COD-01-05 | A1. An accountant scoped to one warehouse. | Sees only lines in that warehouse (stored by code or id); lines with no branch or warehouse are hidden; empty grants deny. | unit + integration |
 | AC-COD-01-06 | A1. A non-HTTP failure, a 5xx, a forged field value, a GET with a malformed body, a revoked session. | 500 INTERNAL_ERROR without detail and one class-name log; 503; no echoed value; body ignored (200); 401 SESSION_INVALID with LOGIN; all `private, no-store`, no ETag. | unit + integration |
+| AC-COD-01-07 | B. A finance user opens the ledger with MATCHED, SHORT, AWAITING and MULTIPLE_STATEMENTS lines, opens a line, filters by carrier and pages. | Each line shows waybill, order, carrier, delivery time, expected, reported and signed difference in VND with its state; nulls show a dash; the detail lists each statement's own amount and never a sum; carrier goes to the API from page 1; paging and empty states offer the next step. Keyboard and axe clean. | e2e, browser with stubbed API |
+| AC-COD-01-08 | B. The user picks a state chip, including one with no line on the page. | Only that state's lines on the loaded page; counts per chip; no request is sent; an empty chip offers "show all". | e2e, browser with stubbed API |
+| AC-COD-01-09 | B. The API answers 400, 401 (current or stale token), 403 with an unreadable body, 503, an internally inconsistent line, or an older filter's answer arrives late. | Validation with clear-filter, sign-in after logout with the 401 id, stale-tab notice without logout, dedicated forbidden with the header id, retryable error with no partial rows; server text never shown; the late answer never renders. | e2e, browser with stubbed API |
 
 ## UI states
 
-No UI in A1. The ledger screen (filters, state chips, per-line drill-down) is Slice B and consumes this operation.
+No UI in A1. Slice B (`/reconciliation/cod-ledger`) covers loading (skeleton), empty (none yet, carrier filter, page past the end, state chip with no line), data with a per-line statement drill-down, validation, forbidden, session expired, stale-tab session and retryable error with correlation id.
 
 ## Slice plan and task breakdown
 
@@ -99,12 +109,13 @@ No UI in A1. The ledger screen (filters, state chips, per-line drill-down) is Sl
 |---|---|
 | A1 — Expected and carrier legs (this branch) | Read API, contract, AC-01…06. About 450 production lines. |
 | A2 — Bank leg and totals | Bank-received amount from confirmed allocations (after FEAT-BNK-01), totals per state and period filters. |
-| B — Screen | Ledger view with state filters and drill-down. |
+| B — Screen (this branch) | Ledger view with carrier and page-local state filters and per-line statement drill-down. AC-07…09. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — B: interaction specs, screen, causal RED per key behaviour.
 
 ## Constitution check
 
@@ -123,6 +134,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-COD-01-01 (D5, review round 1) | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with `cod-ledger-view.ts` at dcdd5212: expected 100 000 with two statements of 100 000 each gave `carrier_reported_cod_vnd` 200000 (expected null) and no `statement_reports`. GREEN: pass. |
 | AC-COD-01-04 (aliases, review round 1) | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | RED with `cod-ledger-input.ts` at dcdd5212: `carrier_code=VTP` threw 400 VALIDATION_ERROR on `carrier_code`. GREEN: VTP gives VIETTEL_POST, JT_EXPRESS gives JT; `vtp`, `constructor`, `__proto__` stay 400. |
 | AC-COD-01-04, 06 | `apps/api/src/cod-ledger/cod-ledger.unit.spec.ts` | GREEN: pass. |
+| AC-COD-01-07, 08 | `apps/web/e2e/cod-ledger.interactions.spec.ts` | GREEN: 4 passed (axe clean with a statement drill-down open). |
+| AC-COD-01-09 | `apps/web/e2e/cod-ledger-errors.interactions.spec.ts` | RED with the D5 consistency check removed from `isLedgerEntry`: the 503/off-contract test fails (the contradictory MATCHED line is rendered). RED with the stored-token comparison removed (every 401 logs out): the stale-tab test fails. GREEN: 7 passed; both specs 22/22 with `--repeat-each=2`. |
+| AC-COD-01-09 (D14, review round 1) | `apps/web/e2e/cod-ledger-errors.interactions.spec.ts`, harness now mounting the page inside the real `AppShell` | RED with page, hook and list at 8156eddb: "401 for the current session" fails (signed-out panel without `corr-401`: AppShell remounted the page) and "a 401 signs out at its status line with the header id" fails (no `corr-401-header`). GREEN: 12 passed across both cod-ledger specs. |
+| AC-COD-01-09 (D14, review round 2) | `apps/web/src/tests/cod-ledger-session-decode.test.ts`, `apps/web/e2e/cod-ledger-errors.interactions.spec.ts` | RED at a81802e5 (store with no auth-layer subscription): the Codex repro (401 for A, then only AuthProvider announcements B and null, the ledger page unmounted) keeps A's record with `corr-a`. GREEN: 6 passed in the unit file (repro, same-token re-sign-in starts a new generation); interaction spec "a sign-in elsewhere discards the 401 code before Back to the ledger" (sign in as B and out on another screen through the real AuthProvider, then back to the ledger: signed-out panel without `corr-401`), 9 passed in the errors spec. |
+| AC-COD-01-09 (D14, review round 3) | `apps/web/src/tests/cod-ledger-session-decode.test.ts` | RED at d041d76c (token-only checks): the Codex repro (401 headers, logout, same-token sign-in, release the old body) recreated the record and called `logout()` a second time. GREEN: 8 passed in the unit file (repro: no record, no logout, the new sign-in's own 401 still signs out once; the first request after a sign-in captures the new generation before AuthProvider's effect); both cod-ledger interaction specs 13 passed. |
+| AC-COD-01-09 (D13, D14, review round 1) | `apps/web/src/tests/cod-ledger-session-decode.test.ts` | RED with the distinct/ordered `statement_id` check removed: the Codex repro (MULTIPLE_STATEMENTS, `statement_count` 2, two reports of one statement, null amounts) decodes. GREEN: 4 passed (session-end store: header id then body id, an older session's late body dropped, stale tab keeps the newer login; MULTIPLE_STATEMENTS needs distinct, ordered statements). |
 | AC-COD-01-01…06 | `apps/api/src/cod-ledger/cod-ledger.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/610-cod-ledger.txt` in the isolated gate. |
 
 ## Verification commands
@@ -138,6 +155,11 @@ pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/cod-ledger/cod-ledger.unit.spec.ts src/cod-ledger/cod-ledger.supertest.spec.ts
 pnpm ai:check
 git diff --check
+# Slice B
+pnpm --filter @shipde/web typecheck
+pnpm --filter @shipde/web lint
+pnpm lint:style-money
+pnpm --filter @shipde/web test:interactions --workers=1
 ```
 
 ## Author checklist, review record and receipt
@@ -145,6 +167,10 @@ git diff --check
 - [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- Codex review round 1 at `8156eddb`: CHANGES_REQUIRED. P1 401 correlation id lost when AppShell remounts the page after `logout()` (and the body read aborted, header id never shown): fixed with the token-bound module-memory session-end store, status-line report with the header id, unaborted 401 body, harness through the real AppShell. P1 MULTIPLE_STATEMENTS accepted with repeated `statement_id`: decoder now requires distinct statements in strictly ascending id order.
+- Codex review round 2 at `a81802e5`: CHANGES_REQUIRED. P1 a new sign-in on another screen left A's 401 code visible on Back to the ledger (the store was cleared only when the ledger page saw a new token): fixed at the source, `AuthProvider` announces every token change through `auth-events.ts`, the store subscribes at module load, each sign-in starts a new generation and discards the record, and a record is shown only in its own generation.
+- Codex review round 3 at `d041d76c`: CHANGES_REQUIRED. P1 a delayed 401 body from before a same-token re-sign-in passed the token check, wrote a record in the new generation and called `logout()` again: fixed with generation-checked writes, each request captures its `LedgerSession` (token and generation) at start, every hook callback and every store report is dropped unless that is the current sign-in, and `logout()` runs only for the current generation.
+- Codex review round 4: pending.
 
 ## Residual limitations
 
