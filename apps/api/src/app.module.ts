@@ -64,6 +64,7 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { BillingModule } from './billing/billing.module';
@@ -125,6 +126,7 @@ import { BillingModule } from './billing/billing.module';
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    WaybillMatchModule,
     LabelsModule,
     TrackingPollModule,
     BillingModule,
