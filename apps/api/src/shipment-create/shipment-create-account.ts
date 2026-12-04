@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { permitsCarrierAction } from '../carrier-accounts/carrier-action-ceiling';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { orderOrigin } from '../orders/order-scope';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
@@ -53,7 +54,7 @@ export async function activeAccount(tx: Tx, merchant_id: string, id: string) {
       warehouse_id: true,
     },
   });
-  if (!row || row.status !== 'ACTIVE' || row.permission_profile !== 'ACTION') return null;
+  if (!row || row.status !== 'ACTIVE' || !permitsCarrierAction(row.permission_profile)) return null;
   if (row.environment !== 'sandbox' && row.environment !== 'production') return null;
   return { ...row, environment: row.environment } as Account;
 }
