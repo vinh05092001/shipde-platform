@@ -196,6 +196,15 @@ A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
 | AC-IMP-01-09/10 (A2 review round 1) | `apps/api/src/raw-imports/raw-import-download.unit.spec.ts` | RED at `bead8d98`: 4 failed — `NoSuchBucket`/404 gave 500 (expected 503), failed integrity audit gave 500 (expected 503), failed download audit threw the raw Prisma error (filter: 500 `INTERNAL_ERROR`; expected 503 `SERVICE_UNAVAILABLE`), `isMissingObject({$metadata:{httpStatusCode:404}})` true. GREEN: 7 passed, 0 failed. |
 | AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in the isolated gate). Registered in `apps/api/test-manifest/1690-raw-import-download.txt`. |
 
+B1 writer receipt, 2026-12-04 (Claude), from `apps/web`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-18..21 | `apps/web/src/tests/raw-imports-api.test.ts`, `raw-imports-session.test.ts` | GREEN: 6 passed, 0 failed (`bun test`). Causal RED: dropping the per-item decode in `fetchRawImports` fails AC-20 (1 failed). |
+| AC-IMP-01-18..21 | `apps/web/e2e/raw-imports.interactions.spec.ts` | Written, formatted and linted; Playwright is not run by the writer (no local browser toolchain), it runs in CI `test:interactions` with an axe check per state. |
+
+Local checks passed: `tsgo --noEmit` in `apps/web`, Biome format and lint, Oxlint on the changed files, `app-shell.test.tsx` with the new navigation entry.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
