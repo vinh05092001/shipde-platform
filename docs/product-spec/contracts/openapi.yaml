@@ -5192,6 +5192,61 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /billing/adjustments:
+    post:
+      tags: [Billing]
+      operationId: adjustBillableEvent
+      summary: Waive or reinstate one billed waybill, once per Idempotency-Key
+      description: >-
+        FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system
+        Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body
+        is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a
+        REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same
+        Idempotency-Key and request return the stored adjustment with 200; the same key with another
+        request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is
+        not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and
+        appears in the usage statement of the month it was made. Responses are Cache-Control
+        private, no-store.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[!-~]{16,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingAdjustmentRequest'
+      responses:
+        '200':
+          description: Replay of the adjustment already made with this key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAdjustmentResponse'
+        '201':
+          description: The adjustment was made
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAdjustmentResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -16524,6 +16579,81 @@ components:
               type: integer
               minimum: 0
               description: Ledger lines in the period across all pages
+    BillingAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [billable_event_id, kind, reason_code]
+      properties:
+        billable_event_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [WAIVER, REINSTATEMENT]
+        reason_code:
+          type: string
+          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, CORRECTION]
+    BillingAdjustment:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          billable_event_id,
+          waybill,
+          carrier_account_id,
+          kind,
+          units,
+          reason_code,
+          created_by,
+          created_at,
+          charge_net_units,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [WAIVER, REINSTATEMENT]
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        charge_net_units:
+          type: integer
+          enum: [0, 1]
+          description: The charge's net units after this adjustment
+    BillingAdjustmentResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BillingAdjustment'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentCancelInput:
       type: object
       additionalProperties: false
