@@ -1428,6 +1428,7 @@ export type ShipmentTrackingEventPageResponse =
 export type UsageStatementLine = components['schemas']['UsageStatementLine'];
 export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];
+export type UsagePriceVersion = components['schemas']['UsagePriceVersion'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
 export type ShipmentLabelPrintRequest = components['schemas']['ShipmentLabelPrintRequest'];

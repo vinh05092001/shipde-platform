@@ -7570,6 +7570,19 @@ export interface components {
          */
         billed_at: string;
       };
+      /** @description The shop's price version in effect at the charge's billed_at (an adjustment uses its charge's version); null when the charge predates every version of the shop */
+      price_version: components['schemas']['UsagePriceVersion'] | null;
+      /** @description units x unit_price_vnd in integer VND; null when the line is unpriced */
+      amount_vnd: number | null;
+    };
+    UsagePriceVersion: {
+      /** Format: uuid */
+      id: string;
+      code: string;
+      /** @description Integer VND per billable unit */
+      unit_price_vnd: number;
+      /** Format: date-time */
+      effective_from: string;
     };
     UsageStatement: {
       period: string;
@@ -7588,6 +7601,10 @@ export interface components {
         reinstated: number;
         /** @description charged_waybills - waived + reinstated; negative when older charges are waived */
         net_units: number;
+        /** @description Sum of every line's amount in the period (all pages), integer VND; null when any line of the period is unpriced */
+        amount_vnd: number | null;
+        /** @description Lines of the period without a price version */
+        unpriced_lines: number;
       };
       lines: components['schemas']['UsageStatementLine'][];
     };

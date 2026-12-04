@@ -175,13 +175,27 @@ In scope: the price-version table and migration, line and total amounts in the u
 |---|---|---|---|
 | AC-BIL-02-10 | A3. The shop has version `LIST-2026-11` (1 000 VND from 1 Nov) and `LIST-2026-12` (1 500 VND from 17:00Z on 30 Nov, the instant of the first December charge); December holds two charges and the waiver of the November charge. | Both charges priced by `LIST-2026-12` (+1 500 each, the boundary inclusive), the waiver by its charge's `LIST-2026-11` (−1 000); totals `amount_vnd` 2 000, `unpriced_lines` 0; November 1 000. | unit + integration |
 | AC-BIL-02-11 | A3. Another shop whose only version starts after its charge; the same shop without versions (A1 rows). | Its lines have `price_version` and `amount_vnd` null, totals `amount_vnd` null with `unpriced_lines` 2; its version never prices the first shop's lines. | unit + integration |
-| AC-BIL-02-12 | A3. A period sum beyond the safe integer range; a negative or fractional sum. | 500 fail closed, never a rounded amount. | unit |
+| AC-BIL-02-12 | A3. A period sum beyond the safe integer range or not an integer; a version row with a missing column or a negative price. | 500 fail closed, never a rounded or guessed amount (a negative period sum from waived older charges is valid). | unit |
 
 ### Slice A3 tasks
 
 - [x] T08 — A3: record D16–D21 and AC-10…12.
-- [ ] T09 — A3: write the unit tests, observe RED, implement table, read and contract; unit rows GREEN.
+- [x] T09 — A3: write the unit tests, observe RED, implement table, read and contract; unit rows GREEN.
 - [ ] T10 — A3: run the HTTP + PostgreSQL rows in the isolated gate.
+
+### Slice A3 verify and RED
+
+Unit rows, from `apps/api`: `bun test ./src/billing/usage-price.unit.spec.ts ./src/billing/usage-statement.unit.spec.ts` (manifest `apps/api/test-manifest/1252-usage-price.txt`).
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-BIL-02-11 | `apps/api/src/billing/usage-price.unit.spec.ts` | RED with the unpriced rule removed: a period with 2 unpriced lines showed `amount_vnd` 1500. RED with the shop filter removed from the version lookup: the lookup no longer carried the session shop. GREEN: pass. |
+| AC-BIL-02-10, 12 | `apps/api/src/billing/usage-price.unit.spec.ts` | GREEN: pass (4/4 in the file; 9/9 with the A1 unit file, whose totals now carry the amount fields). |
+| AC-BIL-02-10, 11 | `apps/api/src/billing/usage-statement.supertest.spec.ts` (last test, plus the A1 totals rows) | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1250-usage-statement.txt` in the isolated gate. |
+
+### Slice A3 residual limitations
+
+No price version can be published yet (A3b), so every shop's lines stay unpriced (`amount_vnd` null, counted in `unpriced_lines`) until a Ship Dễ operator publishes one. Discounts, taxes and invoices are out of scope. The HTTP + PostgreSQL rows were not executed locally.
 
 ## Residual limitations
 

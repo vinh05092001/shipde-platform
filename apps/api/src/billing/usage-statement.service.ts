@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { UsageStatement } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { readActorPermissions } from '../carrier-address-mapping/read-actor';
@@ -15,6 +15,7 @@ import {
   usageQuery,
   usageTotals,
 } from './usage-ledger';
+import { type AmountRow, amountTotals } from './usage-price';
 
 type Tx = Prisma.TransactionClient;
 
@@ -41,7 +42,42 @@ async function authorize(tx: Tx, rbac: RbacService, actor: ActorContext) {
     forbidden('Bảng kê phí sử dụng cần quyền trên toàn cửa hàng');
 }
 
-/** FEAT-BIL-02 A1: the shop's usage statement for one month, one explained line per ledger entry. */
+/**
+ * D4: charges recorded in the period and adjustments made in it, one ledger with each line's units
+ * and its charge's billed_at. Every branch is filtered by the session shop; an adjustment joins its
+ * charge inside the same shop.
+ */
+function ledgerSql(merchant_id: string, from: string, to: string) {
+  return Prisma.sql`
+    SELECT 'CHARGE' AS kind, e.id, e.recorded_at AS occurred_at, e.id AS billable_event_id,
+           e.waybill, e.carrier_account_id, e.shipment_id, e.statement_id, e.statement_row_id,
+           e.recorded_at AS billed_at, NULL::varchar AS reason_code, 1 AS units
+      FROM billable_events e
+     WHERE e.merchant_id = ${merchant_id}::uuid
+       AND e.recorded_at >= ${from}::timestamptz AND e.recorded_at < ${to}::timestamptz
+    UNION ALL
+    SELECT a.kind, a.id, a.created_at, e.id, e.waybill, e.carrier_account_id, e.shipment_id,
+           e.statement_id, e.statement_row_id, e.recorded_at, a.reason_code,
+           CASE a.kind WHEN 'WAIVER' THEN -1 WHEN 'REINSTATEMENT' THEN 1 END
+      FROM billing_adjustments a
+      JOIN billable_events e ON e.merchant_id = a.merchant_id AND e.id = a.billable_event_id
+     WHERE a.merchant_id = ${merchant_id}::uuid
+       AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz`;
+}
+
+/** D17/D20: the shop's version in effect at the ledger line's billed_at (latest at or before it). */
+function priceAtSql(merchant_id: string) {
+  return Prisma.sql`
+    LEFT JOIN LATERAL (
+      SELECT v.id, v.code, v.unit_price_vnd, v.effective_from
+        FROM billing_price_versions v
+       WHERE v.merchant_id = ${merchant_id}::uuid AND v.effective_from <= ledger.billed_at
+       ORDER BY v.effective_from DESC
+       LIMIT 1
+    ) p ON true`;
+}
+
+/** FEAT-BIL-02 A1/A3: the shop's month, one explained and priced line per ledger entry. */
 @Injectable()
 export class UsageStatementService {
   constructor(
@@ -72,26 +108,21 @@ export class UsageStatementService {
     const from = q.from.toISOString();
     const to = q.to.toISOString();
     const offset = (q.page - 1) * q.page_size;
-    // D4: charges recorded in the period and adjustments made in it, one ordered ledger. Every
-    // branch is filtered by the session shop; an adjustment joins its charge inside the same shop.
+    const ledger = ledgerSql(merchant_id, from, to);
+    const priceAt = priceAtSql(merchant_id);
     const rows = await tx.$queryRaw<LedgerRow[]>`
-      SELECT * FROM (
-        SELECT 'CHARGE' AS kind, e.id, e.recorded_at AS occurred_at, e.id AS billable_event_id,
-               e.waybill, e.carrier_account_id, e.shipment_id, e.statement_id, e.statement_row_id,
-               e.recorded_at AS billed_at, NULL::varchar AS reason_code
-          FROM billable_events e
-         WHERE e.merchant_id = ${merchant_id}::uuid
-           AND e.recorded_at >= ${from}::timestamptz AND e.recorded_at < ${to}::timestamptz
-        UNION ALL
-        SELECT a.kind, a.id, a.created_at, e.id, e.waybill, e.carrier_account_id, e.shipment_id,
-               e.statement_id, e.statement_row_id, e.recorded_at, a.reason_code
-          FROM billing_adjustments a
-          JOIN billable_events e ON e.merchant_id = a.merchant_id AND e.id = a.billable_event_id
-         WHERE a.merchant_id = ${merchant_id}::uuid
-           AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz
-      ) ledger
-      ORDER BY occurred_at, id
-      LIMIT ${q.page_size} OFFSET ${offset}`;
+      SELECT ledger.*, p.id AS price_version_id, p.code AS price_code, p.unit_price_vnd,
+             p.effective_from AS price_effective_from
+        FROM (${ledger}) ledger
+        ${priceAt}
+       ORDER BY ledger.occurred_at, ledger.id
+       LIMIT ${q.page_size} OFFSET ${offset}`;
+    // D18/D19: the amount of every line of the period, not only this page, in bigint VND.
+    const amounts = await tx.$queryRaw<AmountRow[]>`
+      SELECT COALESCE(SUM(ledger.units * p.unit_price_vnd), 0)::bigint AS amount_vnd,
+             COUNT(*) FILTER (WHERE p.id IS NULL)::int AS unpriced_lines
+        FROM (${ledger}) ledger
+        ${priceAt}`;
     // The evidence row's line number, read through its statement of the same shop.
     const evidence = await tx.statementRow.findMany({
       where: {
@@ -107,7 +138,7 @@ export class UsageStatementService {
         timezone: USAGE_TIMEZONE,
         period_start: q.from.toISOString(),
         period_end: q.to.toISOString(),
-        totals: usageTotals(charges, waivers, reinstatements),
+        totals: { ...usageTotals(charges, waivers, reinstatements), ...amountTotals(amounts[0]) },
         lines: rows.map((row) => ledgerLine(row, lineNumbers)),
       },
       total: charges + waivers + reinstatements,
