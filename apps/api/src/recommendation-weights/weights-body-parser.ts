@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The save route as Express matches it: case-insensitive, optional trailing slash. */
-const SAVE_PATH = /^\/api\/v1\/shipping-options\/recommendation-weights\/?$/i;
+/**
+ * The weights route and the FEAT-SEL-03 A2 routing policy route as Express matches them:
+ * case-insensitive, optional trailing slash. Both bodies are small integers, booleans and codes.
+ */
+const SAVE_PATH = /^\/api\/v1\/shipping-options\/(?:recommendation-weights|routing-policy)\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** Four small integers fit many times over. */

@@ -2,11 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CodLedgerBankLeg, CodLedgerEntry, CodLedgerSummary } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
-import { grantedAccounts } from '../bank-allocations/allocation-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import type { LedgerQuery } from './cod-ledger-input';
+import { accountGrants, type Granted } from './cod-bank-grants';
 import { bankLeg, batchHits, type BankShipment } from './cod-bank-leg';
 import { ledgerSummary, type SummaryLine } from './cod-ledger-summary';
 import { ledgerEntry, type LedgerShipment, type StatementCod } from './cod-ledger-view';
@@ -27,8 +27,6 @@ export const SUMMARY_CHUNK = 5000;
 
 type Tx = Prisma.TransactionClient;
 type Shipment = LedgerShipment & BankShipment;
-/** D16: whether a carrier account lies inside the caller's carrier account grants. */
-type Granted = (accountIds: string[]) => Promise<Set<string>>;
 
 const SELECT = {
   id: true,
@@ -60,7 +58,7 @@ export class CodLedgerService {
           throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem sổ COD');
         }
         const where = this.where(actor.merchantId, query, await shipmentScope(tx, fresh, permSet));
-        const granted = await this.granted(tx, actor);
+        const granted = await accountGrants(tx, actor);
         // D3: only DELIVERED shipments that carry COD owe a collection to the shop.
         const shipments = await tx.shipment.findMany({
           where,
@@ -95,25 +93,6 @@ export class CodLedgerService {
         query.period ? { delivered_at: { gte: query.period.start, lt: query.period.end } } : {},
         scope,
       ],
-    };
-  }
-
-  /** D16: the caller's carrier account grants (FEAT-BNK-03 D4), resolved per set of accounts. */
-  private async granted(tx: Tx, actor: ActorContext): Promise<Granted> {
-    const scope = await grantedAccounts(tx, {
-      ...actor,
-      merchantId: actor.merchantId,
-      userId: actor.userId as string,
-    });
-    return async (accountIds) => {
-      if (!scope || accountIds.length === 0) return new Set();
-      const rows = await tx.carrierAccount.findMany({
-        where: {
-          AND: [{ merchant_id: actor.merchantId, id: { in: [...new Set(accountIds)] } }, scope],
-        },
-        select: { id: true },
-      });
-      return new Set(rows.map((r) => r.id));
     };
   }
 
