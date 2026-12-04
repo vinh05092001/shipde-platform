@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-ADM-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 132, S11, Reporting, billing and administration |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 reads the existing `audit_logs` table and reuses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01/02` grants and scopes. Its first producer is the merged `FEAT-ORG-02` branch writer. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 reads the existing `audit_logs` table and reuses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01/02` grants and scopes. Its first producer is the merged `FEAT-ORG-02` branch writer. A3 consumes the merged `FEAT-SEC-02` A1 consent grants (`support_access_grants`, #766) and the merged `FEAT-ADM-02` platform operator check. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A3, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The log spans every resource of a shop. A tenant leak, a stored phone or address in free text, or a reader without audit authority would disclose operations across the shop. |
-| Allowed paths | A1 and A2 API, tests and contracts, and the Slice B web paths, all listed under Author boundary and scope; this Work Item, its delivery register row and its traceability row. |
+| Allowed paths | A1, A2 and A3 API, tests and contracts, and the Slice B web paths, all listed under Author boundary and scope; this Work Item, its delivery register row and its traceability row. |
 | Reviewer | Codex, fresh independent review of the exact implementation head |
-| Branch | `feat/feat-adm-03-b-audit-log-screen` |
-| Implementation checkout | A1 `.worktrees/adm03-a1` on main `d5d495ed`; A2 `.worktrees/adm03a2` on main `7279d0f3`; B `.worktrees/adm03b` on main `3a5a3a11`, merged with main `f368ad00` (A2). |
-| Pull Request | A1 #752 merged. A2 #832 merged. B pending, proposed title `[FEAT-ADM-03] Slice B: browse, filter and page the shop's audit log on SCR-AUDIT-01`. |
+| Branch | `feat/feat-adm-03-a3` (A3); B was `feat/feat-adm-03-b-audit-log-screen` |
+| Implementation checkout | A1 `.worktrees/adm03-a1` on main `d5d495ed`; A2 `.worktrees/adm03a2` on main `7279d0f3`; B `.worktrees/adm03b` on main `3a5a3a11`, merged with main `f368ad00` (A2); A3 `.worktrees/adm03next` on main `6b335c6e`. |
+| Pull Request | A1 #752 merged. A2 #832 merged. B #840 merged. A3 pending, proposed title `[FEAT-ADM-03] Slice A3: Ship Dễ support reads a shop's audit log only inside the shop's active consent, and every read is logged`. |
 
 ## Business outcome
 
@@ -57,6 +57,13 @@ Recorded by the writer (Claude) on 2026-12-02 under the Operator's standing auth
    4. *Paging.* "Tải thêm" follows `next_cursor`; repeated event IDs are shown once. A 400 on a continuation restarts from the newest entries with a notice. A failed continuation keeps the rows and offers "Thử tải thêm lại". "Tải lại" re-reads the first page.
    5. *Locks.* A 401 or 403 locks the screen as soon as the status line arrives, before the body, and hides every row and the filters, provided the token that received it is still the stored one. The 401 "Đăng nhập lại" action calls `logout()` (again only for that token) before opening the login entry. Apply, clear, refresh and Enter do nothing while a page is pending. Every accepted submission (Lọc, Enter, Xóa bộ lọc, Tải lại, a refused-cursor restart) counts as a new load, even when the filter equals the applied one after trimming: it drops the shown page, its cursor and any alert in the same render (the view is bound to the filters and submission count it was read for), so the list shows loading, the controls are disabled, a fresh first page is requested and no old cursor is ever sent.
    6. *No module memory.* The screen is keyed on the stored session token; another sign-in remounts it empty. Nothing is kept across tokens or merchants. The stored-token helpers and the business-time formatter are reused from `features/branch-activity`.
+11. **D11 — Slice A3 operator access (2026-12-04, Claude).** Recorded under the Operator's standing authorization; closes D1's deferral of the time-bound operator row and D7's "reading is not audited" for operators.
+   1. *Route.* `GET /api/v1/admin/shops/{merchant_id}/audit-logs` (`listSupportAuditLogs`) takes the same `limit`, `cursor`, `entity_type`, `action`, `from` and `to` as `listAuditLogs` and answers the same `AuditLogListResponse` with the same closed projection, masked changes, keyset cursor (bound to the path shop) and envelope filter. A shop user's `GET /audit-logs` is unchanged and still refuses `PLATFORM_ADMIN` (D1).
+   2. *Reader.* Only an active `PLATFORM_ADMIN` user without a shop, on a live session: FEAT-ADM-02's `authorizePlatformAdmin` (ordinary reads of the session and user) runs inside the transaction. Any shop user, the owner included, is 403 `FORBIDDEN` on this route; a lapsed session is 401 `SESSION_INVALID` with `LOGIN`. No new permission or role.
+   3. *Consent.* The shop must hold a FEAT-SEC-02 grant that is not withdrawn and whose `expires_at` is after the server's clock; any of the four closed purposes allows reading the log, because each starts by diagnosing what happened in the shop. No grant, an expired or withdrawn grant, an unknown shop and a path ID that is not a UUID all get the same 403 `SUPPORT_ACCESS_REQUIRED`, so the answer does not reveal whether a shop exists. Query parameters are validated only after the operator and consent checks.
+   4. *Withdrawal wins.* One READ COMMITTED transaction reads the active grant `FOR SHARE` before the page. A withdrawal (an UPDATE of that row) waits for a read in progress; a read that waited for a withdrawal re-checks `revoked_at IS NULL` on the committed row and is refused. So no page is served after the owner's withdrawal commits. The merchant row is not locked; the audit insert's foreign key takes only KEY SHARE, which does not conflict with FEAT-SEC-02's `FOR NO KEY UPDATE`, so the two cannot deadlock. The page itself is one statement (A1's `readPage`).
+   5. *Every read is audited.* Each served page writes one row into the shop's own log in the same transaction, after the page is read so the page never lists its own access: action `support_access.audit_log_read`, entity `support_access_grant` with the grant ID, the operator as `user_id`, and `new_value` holding only the grant's purpose and expiry, the number of items served and the request correlation ID when it is a UUID (FEAT-SEC-02 D6's rule). Refused or invalid requests write nothing. The shop's own list shows these rows; their recorded values stay withheld (`protected_changes`) until `support_access_grant` joins the D8 allowlist.
+   6. *Body.* The A1 GET-body drain also matches the operator path, so no new reader is registered.
 
 ## Author boundary and scope
 
@@ -66,6 +73,8 @@ Recorded by the writer (Claude) on 2026-12-02 under the Operator's standing auth
 A2 stays in `apps/api/src/audit-log/**`, the same contracts, and its own test manifest `apps/api/test-manifest/1660-audit-log-changes.txt`.
 
 Out of scope: platform rows, operator access, exports, the screen. A1 left before/after values and date ranges out; A2 adds them.
+
+A3 (Claude authors, an independent reviewer reviews the exact head) stays in `apps/api/src/audit-log/**` (new `support-audit-log.controller.ts` and `support-audit-log.service.ts`, the module, the body drain path and a comment in `audit-log-actor.ts`), the same contracts and its own test manifest `apps/api/test-manifest/1665-support-audit-log.txt`. No migration, no web change. Out of A3: platform rows (null merchant), an operator screen, notifying the shop of a read, and the D8 allowlist entry for `support_access_grant`.
 
 Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/app/admin/audit/page.tsx`, `apps/web/src/features/audit-log/**`, the menu entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/audit-log.test.ts` with its `apps/web/package.json` test entry, `apps/web/e2e/audit-log*.ts` with the `apps/web/playwright.interactions.config.ts` match, and the docs above. No API, contract or schema change; before/after display of A2 answers (D10.2), no date filter UI.
 
@@ -80,6 +89,8 @@ Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/app/admin/
 
 `GET /api/v1/audit-logs?limit&cursor&entity_type&action&from&to` → `{ success, data: { items, next_cursor }, meta: { correlation_id } }`. A2 adds `before`, `after` (`AuditChangeSnapshot` or null) and `protected_changes` to each item. Statuses 200, 400, 401, 403, 500, 503. No event, no migration, no write.
 
+A3 adds `GET /api/v1/admin/shops/{merchant_id}/audit-logs` (`listSupportAuditLogs`) with the same parameters and response, plus 403 `SUPPORT_ACCESS_REQUIRED`. It writes one `audit_logs` row per served page (D11.5). No event, no migration, no new schema.
+
 ## WHERE (key files)
 
 - `apps/api/src/audit-log/audit-log.controller.ts:21` — guarded route, `res.end` response.
@@ -90,6 +101,8 @@ Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/app/admin/
 - `apps/api/src/audit-log/audit-log-body.ts:13` — GET body drained before the global parser.
 - `apps/api/src/audit-log/audit-log-changes.ts` — A2 per-type allowlist and masked before/after (D8).
 - `apps/api/src/audit-log/audit-log-query.ts` `instantMicros` — A2 RFC 3339 bounds and range check (D9).
+- `apps/api/src/audit-log/support-audit-log.service.ts` — A3 operator check, consent row `FOR SHARE`, page and audit row (D11).
+- `apps/api/src/audit-log/support-audit-log.controller.ts` — A3 operator route.
 
 ## Acceptance matrix
 
@@ -110,6 +123,10 @@ Slice B (Claude authors, Codex reviews the exact head): `apps/web/src/app/admin/
 | AC-ADM-03-13 | A2. A continuation is replayed without the range, with a moved bound, an equivalent bound in another offset, or from A1. | 400 `INVALID_CURSOR`; the same range round-trips. | unit, cursor |
 | AC-ADM-03-14 | A2. Owner deactivates a branch with a phone; a stored branch row mixes a name and phone with `is_default`. | Status before/after shown, unprotected; the mixed row shows only `is_default` and is protected; no phone or name in the body. | integration, HTTP + PostgreSQL |
 | AC-ADM-03-15 | A2. Rows just outside, inside and after one +07:00 day, plus another shop's row inside it; page with limit 1; replay a cursor under a wider range; reversed and impossible bounds. | Only the shop's two inside rows, newest first, once each; 400 on the cursor, `INVALID_RANGE` and `INVALID_DATE_TIME`. | integration, HTTP + PostgreSQL |
+| AC-ADM-03-17 | A3. An operator reads a shop that holds an active grant, with a UUID and with a non-UUID correlation ID. | The shop's page through A1's read; one audit row in that shop naming the grant, purpose, expiry, operator and item count, written after the page; the correlation ID only when it is a UUID. | unit, operator read |
+| AC-ADM-03-18 | A3. No grant, a path ID that is not a UUID, a shop owner on the operator route, a lapsed operator session, and a bad query under consent. | 403 `SUPPORT_ACCESS_REQUIRED`, 403 `FORBIDDEN`, 401 `SESSION_INVALID` or 400; no page is read and nothing is written. | unit, operator read |
+| AC-ADM-03-19 | A3. The owner grants; the operator reads; a second shop without a grant; the owner withdraws; an expired grant; the shop lists its log. | 200 with only the granted shop's rows; 403 `SUPPORT_ACCESS_REQUIRED` for the other shop, after withdrawal and after expiry; the shop's log holds one `support_access.audit_log_read` row per served page. | integration, HTTP + PostgreSQL |
+| AC-ADM-03-20 | A3. A malformed JSON body is sent with the operator GET. | The body is drained unread and the route answers as without it. | unit, body drain |
 | AC-ADM-03-16 | B. A reader opens SCR-AUDIT-01, pages, filters, and meets empty, filtered-empty, failure, refused cursor or filter, 401 and 403 answers. | Rows newest first with UUID-only references; filters sent exactly on submit and bad shapes never sent; each state shown with recovery; 401/403 hide all rows at once; off-contract answers are errors. | browser interaction, stubbed transport; unit, decoder |
 
 ## UI states
@@ -122,7 +139,7 @@ Slice B (SCR-AUDIT-01): loading, empty, filtered-empty, forbidden, session lapse
 |---|---|
 | A1 — Shop audit log read | Guarded keyset list with closed projection. About 380 production lines. AC-01 through AC-09. |
 | A2 — Masked changes and date range | Per-type field allowlist for before/after (D8), `from`/`to` filters (D9). About 190 production lines. AC-10 through AC-15. |
-| A3 — Operator access | Consent-bound, time-bound platform access that is itself audited. |
+| A3 — Operator access | Consent-bound (FEAT-SEC-02), time-bound operator read of one shop's log, each served page audited in that shop (D11). About 150 production lines. AC-17 through AC-20. |
 | B — SCR-AUDIT-01 | Screen with filters and paging, Playwright interactions. AC-16 (D10). |
 
 - [x] T01 — Record D1–D7 and the acceptance matrix.
@@ -130,7 +147,7 @@ Slice B (SCR-AUDIT-01): loading, empty, filtered-empty, forbidden, session lapse
 - [x] T03 — Implement the route, projection and contract; unit rows GREEN.
 - [x] T04 — A2: D8–D9, AC-10…15, tests RED then GREEN.
 - [x] T05a — B screen (D10, AC-16) with stubbed-transport browser evidence (`apps/web/e2e/audit-log.interactions.spec.ts`) and decoder unit tests.
-- [ ] T05 — A3.
+- [ ] T05 — A3: D11, AC-17…20, tests RED then GREEN.
 
 ## Constitution check
 
