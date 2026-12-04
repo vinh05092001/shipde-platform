@@ -54,7 +54,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 10. **D10 — Aging.** `as_of` is the database clock. `submitted_at` is the FEAT-CLM-03 submission time (null when the claim reached `SUBMITTED` another way); `last_response_at` is the latest `CARRIER_RESPONSE` step; `days_since_*` are whole elapsed 24-hour days (`floor`), null when the time is null. Whole elapsed days need no time zone, so none is applied.
 11. **D11 — Accepted but unpaid.** A claim is accepted-but-unpaid while it is `ACCEPTED` and its received amount is below the carrier-accepted total (`recovered_amount` is written only when money arrives, so no bank receipt covers the total). `accepted_at` is the latest `CARRIER_RESPONSE` step that moved it to `ACCEPTED`; the read returns `accepted_unpaid { accepted_at, days, aging_tier }` or null. `aging_tier` comes from the FEAT-COM-09 governed age-escalation configuration (`NOTIFICATION_ESCALATION_HOURS`, default 4, 12 and 24 hours) through the shared `evaluateRecipientSchedule`; it is null before the first tier. No new constant.
 12. **D12 — EVT-COM-09-14 producer.** FEAT-COM-09 makes this Work Item the producer that decides when to emit. A maintenance timer in the API process (every 5 minutes, unref'd, a pass still running skips the next tick, like FEAT-CAR-07) emits, for each accepted-but-unpaid claim whose current tier has no alert yet, one `claim_unpaid_alerts` row and one `NOTIFICATION_EVENT` outbox row in the same transaction: payload `claim_id`, `carrier_account_id` (the shipment's), `accepted_amount_vnd` (the carrier-accepted total, never netted against money received) and `aging_tier`; source `claim` with null branch and warehouse (the event is scoped by carrier account). `UNIQUE(claim_id, aging_tier)` and the outbox key make it at-most-once per claim and tier; tiers skipped while the timer was down are not back-filled. When a claim with open alerts is no longer accepted-but-unpaid (a supplement, money received, or closed), the timer marks each open alert resolved and emits its resolution (`target_group_key` `claim_id:aging_tier`, `resolution_id` the alert id). A pass handles at most 200 claims and 200 alerts, in tenant order, and logs only error classes. A claim accepted again after a resolution does not alert the same tier again (the D6 fingerprint is `claim_id:aging_tier`).
-13. **D13 — Money on output.** All amounts leave through D6's fail-closed `vndOut`; the timer skips (and logs once) a claim whose accepted total is outside the safe range instead of emitting it.
+13. **D13 — Money on output.** All amounts leave through D6's fail-closed `vndOut`; the timer does not emit a claim whose accepted total is outside the safe range: that claim fails its own transaction, is counted in the pass's skipped-claims log line and is retried on the next tick.
 
 ## Author boundary and scope
 
@@ -117,7 +117,8 @@ No UI in A1. Slice B adds the tracking section of SCR-CASE-01 (reference, respon
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D9–D13 and the A2 matrix (AC-08…12).
-- [ ] T06 — A2 read, aging and producer with unit rows GREEN; HTTP + PostgreSQL spec for the gate.
+- [x] T06 — A2 read, aging and producer with unit rows GREEN; HTTP + PostgreSQL spec written for the gate.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -137,6 +138,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-04-01 | `apps/api/src/claim-tracking/claim-tracking-rules.unit.spec.ts` | Round 2 fix. RED with the status check before the ticket check: a reference on an `IN_REVIEW` claim with a ticket gave 409 `INVALID_STATE_TRANSITION`. GREEN: 409 `CLAIM_REFERENCE_ALREADY_SET` (also for `ACCEPTED`); the supertest now sends a second, different reference after `IN_REVIEW`. |
 | D2 / migration CHECK | migration SQL applied to an in-memory PGlite (author scratch check, not a repo test) | Round 2 fix. RED on the round-2 migration: a `CARRIER_RESPONSE` row with `outcome` NULL was accepted (`NULL IN (...)` is unknown). GREEN: rejected; valid reference, response and supplement rows still accepted; a NULL reference or response amount still rejected. |
 | AC-CLM-04-01…07 | both unit files | GREEN: 7 of 7 pass. |
+| AC-CLM-04-11 | `apps/api/src/claim-tracking/claim-tracking-read.unit.spec.ts` | A2. RED with the read's scope check removed: an HN-01 user read an HCM-01 claim. GREEN: 404. |
+| AC-CLM-04-08…12 | `claim-tracking-aging.unit.spec.ts`, `claim-tracking-read.unit.spec.ts`, `claim-unpaid-alerts.unit.spec.ts` | A2. GREEN: 11 of 11 pass with `bun test` from `apps/api`; the A1 unit rows still pass (7 of 7). |
+| AC-CLM-04-08, 10, 11, 12 | `apps/api/src/claim-tracking/claim-tracking-timeline.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1311-claim-tracking-timeline.txt` for the isolated gate. |
 | AC-CLM-04-01…07 | `apps/api/src/claim-tracking/claim-tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1310-claim-tracking.txt` for the isolated gate. |
 
 ## Verification commands

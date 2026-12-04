@@ -173,6 +173,7 @@ model Merchant {
   claim_submissions ClaimSubmission[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
+  claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -1790,6 +1791,7 @@ model Claim {
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
   submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
+  unpaid_alerts        ClaimUnpaidAlert[]
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
@@ -1837,6 +1839,24 @@ model ClaimTrackingEvent {
   @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, claim_id, recorded_at])
   @@map("claim_tracking_events")
+}
+
+// FEAT-CLM-04 A2 (D12): one EVT-COM-09-14 alert per claim and aging tier, emitted with its outbox
+// row; resolved_at is set when the claim stops being accepted-but-unpaid.
+model ClaimUnpaidAlert {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  claim_id    String    @db.Uuid
+  aging_tier  Int
+  emitted_at  DateTime  @db.Timestamptz
+  resolved_at DateTime? @db.Timestamptz
+
+  merchant    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim       Claim     @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([claim_id, aging_tier])
+  @@index([merchant_id, resolved_at])
+  @@map("claim_unpaid_alerts")
 }
 
 // FEAT-BAT-01: a shop's settlement period per carrier account, the scope batches and audit runs
