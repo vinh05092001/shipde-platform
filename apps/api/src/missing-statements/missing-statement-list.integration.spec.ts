@@ -27,8 +27,12 @@ before(() => {
 });
 after(async () => {
   try {
-    // Cascades to this run's accounts, orders, shipments, statements and matches only.
-    if (db && shops.length) await db.merchant.deleteMany({ where: { id: { in: shops } } });
+    if (db && shops.length) {
+      // Line matches reference shipments with ON DELETE NO ACTION: remove them before the merchant.
+      await db.carrierStatementLineMatch.deleteMany({ where: { merchant_id: { in: shops } } });
+      // Cascades to this run's accounts, orders, shipments, statements and matches only.
+      await db.merchant.deleteMany({ where: { id: { in: shops } } });
+    }
   } finally {
     await db?.$disconnect();
   }
