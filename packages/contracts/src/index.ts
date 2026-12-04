@@ -398,6 +398,9 @@ export const SessionStatus = {
 
 export type SessionStatus = components['schemas']['SessionInfo']['status'];
 export type SessionInfo = components['schemas']['SessionInfo'];
+// FEAT-SUP-01 A3: a shop reopens a resolved support request.
+export type SupportStatusChange = components['schemas']['SupportStatusChange'];
+export type SupportStatusChanged = components['schemas']['SupportStatusChanged'];
 export type SessionListResponse = components['schemas']['ListSessionsResponse'];
 export type SessionRevokeResponse = components['schemas']['RevokeSessionResponse'];
 export type SessionRevokeAllResponse = components['schemas']['RevokeAllSessionsResponse'];
@@ -988,6 +991,9 @@ export interface CreateExportJobResponse {
 }
 
 export type ExportJobResponse = CreateExportJobResponse;
+/** GET /exports history item and page (FEAT-COM-05 A4a), generated from OpenAPI. */
+export type ExportJobSummary = components['schemas']['ExportJobSummary'];
+export type ExportJobListResponse = components['schemas']['ExportJobListResponse'];
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
@@ -1173,6 +1179,9 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
+export type SourceOrderUpdateInput = components['schemas']['SourceOrderUpdateInput'];
+export type SourceOrderVersionConflictError =
+  components['schemas']['SourceOrderVersionConflictError'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
@@ -1210,15 +1219,26 @@ export type ShipmentBulkCreateEnvelope = components['schemas']['ShipmentBulkCrea
 export type ShipmentBulkCreateRow = components['schemas']['ShipmentBulkCreateRow'];
 export type ShipmentBulkCreateRowError = components['schemas']['ShipmentBulkCreateRowError'];
 export type ShipmentBulkCreateSummary = components['schemas']['ShipmentBulkCreateSummary'];
+export type ShipmentBulkCreateJob = components['schemas']['ShipmentBulkCreateJob'];
+export type ShipmentBulkCreateJobEnvelope = components['schemas']['ShipmentBulkCreateJobEnvelope'];
 export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
 export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
 export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
 export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
+export type ShipmentCarrierSwitchEnvelope = components['schemas']['ShipmentCarrierSwitchEnvelope'];
+export type ShipmentCarrierSwitchPlan = components['schemas']['ShipmentCarrierSwitchPlan'];
+export type ShipmentCarrierSwitchAccount = components['schemas']['ShipmentCarrierSwitchAccount'];
 // FEAT-RET-02: return scan receipt.
 export type ReturnScanInput = components['schemas']['ReturnScanInput'];
 export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];
 export type ReturnScanReceiptEnvelope = components['schemas']['ReturnScanReceiptEnvelope'];
 export type ReturnScanConflictError = components['schemas']['ReturnScanConflictError'];
+// FEAT-RET-03: return condition checklist.
+export type ReturnConditionInput = components['schemas']['ReturnConditionInput'];
+export type ReturnConditionChecklist = components['schemas']['ReturnConditionChecklist'];
+export type ReturnConditionChecklistEnvelope =
+  components['schemas']['ReturnConditionChecklistEnvelope'];
+export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1241,6 +1261,8 @@ export type CarrierFallbackResponse = components['schemas']['CarrierFallbackResp
 export type DeleteBranchResponse = components['schemas']['DeleteBranchResponse'];
 export type RawSourceType = components['schemas']['RawSourceType'];
 export type RawImport = components['schemas']['RawImport'];
+export type RawImportLineageView = components['schemas']['RawImportLineageView'];
+export type RawImportRevision = components['schemas']['RawImportRevision'];
 export type AddressNormalizeInput = components['schemas']['AddressNormalizeInput'];
 export type AddressNormalizeResult = components['schemas']['AddressNormalizeResult'];
 export type AddressNormalizeResponse = components['schemas']['AddressNormalizeResponse'];
@@ -1352,6 +1374,12 @@ export type BankStatementImportInput = components['schemas']['BankStatementImpor
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
+export type BankStatementImportSummary = components['schemas']['BankStatementImportSummary'];
+export type BankStatementImportListResponse =
+  components['schemas']['BankStatementImportListResponse'];
+export type BankStatementLine = components['schemas']['BankStatementLine'];
+export type BankStatementLineIssue = components['schemas']['BankStatementLineIssue'];
+export type BankStatementLineListResponse = components['schemas']['BankStatementLineListResponse'];
 export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
@@ -1377,6 +1405,8 @@ export type SettlementPolicyListResponse = components['schemas']['SettlementPoli
 export type SettlementPolicyEmptyActionInput =
   components['schemas']['SettlementPolicyEmptyActionInput'];
 export type SettlementPolicyRejectInput = components['schemas']['SettlementPolicyRejectInput'];
+export type MissingStatementItem = components['schemas']['MissingStatementItem'];
+export type MissingStatementListResponse = components['schemas']['MissingStatementListResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
@@ -1397,12 +1427,23 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ClaimPolicyEffectiveResponse = components['schemas']['ClaimPolicyEffectiveResponse'];
 export type ClaimDeadline = components['schemas']['ClaimDeadline'];
 export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
+export type ClaimSubmission = components['schemas']['ClaimSubmission'];
+export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
+export type ClaimTracking = components['schemas']['ClaimTracking'];
+export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
+export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
 export type RateVersionInput = components['schemas']['RateVersionInput'];
 export type RateVersionResponse = components['schemas']['RateVersionResponse'];
 export type RateSimulationInput = components['schemas']['RateSimulationInput'];
 export type RateCalculation = components['schemas']['RateCalculation'];
 export type RateSimulationResponse = components['schemas']['RateSimulationResponse'];
+export type RateTestExampleInput = components['schemas']['RateTestExampleInput'];
+export type RateTestExample = components['schemas']['RateTestExample'];
+export type RateTestExampleResult = components['schemas']['RateTestExampleResult'];
+export type RateTestExampleResponse = components['schemas']['RateTestExampleResponse'];
+export type RateTestExampleList = components['schemas']['RateTestExampleList'];
+export type RateTestExampleListResponse = components['schemas']['RateTestExampleListResponse'];
 export type RateVersionEmptyActionInput = components['schemas']['RateVersionEmptyActionInput'];
 export type RateVersionRejectInput = components['schemas']['RateVersionRejectInput'];
 export type SettlementThreshold = components['schemas']['SettlementThreshold'];
@@ -1424,6 +1465,12 @@ export type CarrierStatementLine = components['schemas']['CarrierStatementLine']
 export type CarrierStatementLineListResponse =
   components['schemas']['CarrierStatementLineListResponse'];
 export type WeightFinding = components['schemas']['WeightFinding'];
+export type CarrierStatementPromotionRequest =
+  components['schemas']['CarrierStatementPromotionRequest'];
+export type CarrierStatementPromotedBatch = components['schemas']['CarrierStatementPromotedBatch'];
+export type CarrierStatementPromotion = components['schemas']['CarrierStatementPromotion'];
+export type CarrierStatementPromotionResponse =
+  components['schemas']['CarrierStatementPromotionResponse'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
@@ -1450,6 +1497,11 @@ export type SettlementBatch = components['schemas']['SettlementBatch'];
 export type SettlementBatchInput = components['schemas']['SettlementBatchInput'];
 export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
 export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
+export type SettlementBatchPeriodTotals = components['schemas']['SettlementBatchPeriodTotals'];
+export type SettlementBatchWaybill = components['schemas']['SettlementBatchWaybill'];
+export type SettlementBatchWaybillTotals = components['schemas']['SettlementBatchWaybillTotals'];
+export type SettlementBatchWaybillListResponse =
+  components['schemas']['SettlementBatchWaybillListResponse'];
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
@@ -1464,6 +1516,9 @@ export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
 export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyResponse'];
+// FEAT-AUD-08: immutable audit runs.
+export type AuditRun = components['schemas']['AuditRun'];
+export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
@@ -1490,6 +1545,12 @@ export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintIt
 export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+/**
+ * FEAT-SHP-06 A2 (D16): outbox event type of a shipping status synced back to the source order.
+ * Payload: schema_version 1, merchant_id, order_id, source_system, shipment_id, cancel_request_id,
+ * shipping_status, occurred_at (ids only).
+ */
+export const SOURCE_ORDER_SYNC_EVENT = 'SOURCE_ORDER_SHIPPING_STATUS' as const;
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
 export type BillableEventsRecordResponse = components['schemas']['BillableEventsRecordResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];
@@ -1506,6 +1567,9 @@ export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
+export type FindingCase = components['schemas']['FindingCase'];
+export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
+export type FindingCaseMoneyUpdate = components['schemas']['FindingCaseMoneyUpdate'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
@@ -1517,6 +1581,10 @@ export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
@@ -2369,6 +2437,10 @@ export function evaluateRecipientSchedule(params: {
 
   return { localDate, localHour, digestDue, escalationTier, claimReminderTier };
 }
+
+// FEAT-CAS-04: finding case carry-forward periods.
+export type FindingCasePeriods = components['schemas']['FindingCasePeriods'];
+export type FindingCasePeriodsResponse = components['schemas']['FindingCasePeriodsResponse'];
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';

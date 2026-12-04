@@ -14,6 +14,7 @@ import {
 import { type Request, type Response } from 'express';
 import { ExportsService } from './exports.service';
 import { validateCreateExportJobDto } from './exports.dto';
+import { parseExportHistoryQuery } from './export-history.query';
 import { SessionGuard } from '../session/session.guard';
 import { RbacSeedGuard } from '../rbac/rbac.guard';
 import { ExportsExceptionFilter } from './exports-exception.filter';
@@ -86,6 +87,21 @@ export class ExportsController {
     );
 
     return res.status(HttpStatus.CREATED).json(result);
+  }
+
+  @Get()
+  async listExports(@Req() req: Request, @Res() res: Response): Promise<Response> {
+    const correlationId = (req as any).correlationId || normalizeCorrelationId();
+    const actor = await this.resolveActor(req);
+    this.assertTenantMembership(actor);
+    const query = parseExportHistoryQuery(req.query, actor.merchantId);
+    const result = await this.exportsService.listExportJobs(
+      actor.merchantId,
+      actor,
+      query,
+      correlationId
+    );
+    return res.status(HttpStatus.OK).json(result);
   }
 
   @Get(':id')

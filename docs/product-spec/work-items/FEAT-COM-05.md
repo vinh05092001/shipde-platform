@@ -7,17 +7,17 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CLAUDE` (A2). A1 was authored by Codex and repaired by Claude. |
-| Reviewer | Codex, independent exact-head review of A2. L4 requires human sign-off. |
+| Assigned author | `CLAUDE` (A2, A4a). A1 was authored by Codex and repaired by Claude. |
+| Reviewer | Independent exact-head review of A4a by a separate Claude reviewer; no Codex review. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com-05-a2` |
-| Checkout | `.worktrees/com05b`, starting head and `origin/main` `80c3feec5d29d7a5ee3c6b49d0ffd29adbbff7ae` |
+| Branch | `feat/feat-com-05-a4` |
+| Checkout | `.worktrees/com05next`, starting head and `origin/main` `bc0f6b2b2` |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. No schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 is pending. Web UI work is tracked separately in #470. |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. No schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a is pending. The warehouse export dialog is B1 (#771, open). |
 
 ## Slice A (API)
 
@@ -33,7 +33,7 @@ Users with `iam:manage_users` can create an export with `POST /api/v1/exports`, 
 
 A1 validates role names against the user role enum before reserving a job or writing its audit.
 
-### A2 — scoped warehouse CSV exports (`IN_PROGRESS`)
+### A2 — scoped warehouse CSV exports (`MERGED`, #732)
 
 Users with `iam:shop_config` can create, inspect and download `{ "resource": "warehouses", "format": "csv" }` through the A1 routes, job, keyed replay, audit and download machinery. The request accepts `status` and `clamp` filters. This slice covers **AC-COM-05-05** for CSV and the shared AC-COM-05-01, 06, 07, 10 and 12 for the warehouse resource.
 
@@ -58,14 +58,32 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - **The public request type is the generated one (second review fix).** `CreateExportJobRequest` in `@shipde/contracts` is the generated POST body, so it rejects a warehouse `role` filter like the API does. The API keeps its own normalized `CreateExportJobDto`. The DTO rejects unknown top-level fields with `UNSUPPORTED_FIELD`, because a misplaced `status` would otherwise broaden the export. The filter passes a payload through only when `code`, `message` and `retryable` have the canonical types. All three operations declare 503. The row-limit check runs right after the tenant count, inside the snapshot, before any warehouse row is loaded.
 - **Third review fix: failures keep their declared status.** A non-HTTP failure during generation, such as a database read, is rethrown after the job is marked failed, so the filter answers 503 `SERVICE_UNAVAILABLE` with `retryable: true` instead of an undeclared 500. A lost lease answers the now-declared 408 `PROCESSING_TIMEOUT`, and a completed job with no stored file answers 410 `EXPORT_EXPIRED`. Explicit `filters: null` and `sync: null` return 400 `INVALID_TYPE`, because the request schema declares neither as nullable. `applyBodyParsers` registers the import-upload, draft and address readers before global JSON, so HTTP specs that use the helper get the production order.
 
+### A4a — export history (`IN_PROGRESS`)
+
+`GET /api/v1/exports` (also `/exports`) lists the session merchant's retained export jobs, newest first, so a user can find and reopen an earlier export. It accepts optional `resource`, `status`, `limit` and `cursor` query parameters and returns `{ data: { items, next_cursor }, meta }`. This slice covers **AC-COM-05-18** and **AC-COM-05-19**, and the shared AC-COM-05-06, 07, 10 and 11 for the list. The history page that consumes it stays in B2.
+
+#### A4a decisions (Claude, 2026-12-04)
+
+- **D-A4-1 History follows the live export permission.** The list contains only jobs whose resource the viewer can export now: `users` with `iam:manage_users`, `warehouses` with `iam:shop_config`. A viewer with neither gets 403 `FORBIDDEN`. A `resource` filter for a resource the viewer may not export also gets 403 `FORBIDDEN`. Rationale: `GET /exports/{id}` already lets any member with the resource permission inspect a tenant job, so the list reveals nothing that the detail route would refuse.
+- **D-A4-2 Items are summaries.** An item carries the job id, requester id, resource, format, status, filters, row counts, file name, size and checksum, error code, `created_at`, `completed_at`, `expires_at` and `download_url`. It never carries `row_results`, generation metadata, `error_message` or file bytes. Rationale: warehouse row results hold warehouse ids that A2 redacts by live scope; a summary has none to redact, and the detail route stays the one place that applies the scope check.
+- **D-A4-3 Filters are masked like the detail route.** Without `pii:unmask` the stored filters pass through `sanitizeMetadataFilters`, the same function `formatExportJobItem` uses.
+- **D-A4-4 Only retained jobs are listed, with a truthful download link.** A job whose `expires_at` has passed is omitted, whether or not TTL cleanup has deleted it yet. `download_url` is present only for a completed job, and omitted when the file holds unmasked PII and the viewer lacks `pii:unmask`, because download would refuse it. A warehouse file can still answer 403 `SCOPE_FORBIDDEN` on download when the viewer's live scopes no longer cover it; the list does not load row results to predict that.
+- **D-A4-5 Keyset paging on the microsecond timestamp.** Items are ordered by `created_at DESC, id DESC`. `limit` is 1 to 100, default 25. `next_cursor` encodes the merchant, the `resource` and `status` filters, the `created_at` text with microseconds and the id, as the branch activity feed does. A cursor from another merchant, other filters or a malformed value returns 400 `VALIDATION_ERROR`. The existing `(merchant_id, created_at)` index serves the query, so no migration is needed.
+- **D-A4-6 The query string is validated strictly.** An unknown parameter returns 400 `VALIDATION_ERROR` with `UNSUPPORTED_FIELD`. A repeated or non-string parameter returns `INVALID_TYPE`. An unknown `status` returns `INVALID_VALUE`. An unknown `resource` returns 400 `UNSUPPORTED_RESOURCE`, like `POST /exports`.
+- **D-A4-7 Reading the history writes no audit**, like `GET /exports/{id}`. `EXPORT_REQUESTED` and `EXPORT_DOWNLOADED` stay the audited events.
+
+A4a defers audit-log exports, the other resource and format combinations and queued generation under ADR-004 to A4b and A4c.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
 | --- | --- | --- |
-| A2 (`IN_PROGRESS`) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
+| A2 (`MERGED`, #732) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
 | X1 (blocked on dependency approval) | XLSX for users and warehouses with Data and Metadata sheets | AC-COM-05-03 and shared 01, 08, 13 |
 | A3 | Ledger PDF with financial scopes and reconciliation data | AC-COM-05-04 and shared 01, 06–12 |
-| A4 | Audit-log exports, remaining resource/format combinations, collection history and queued generation under ADR-004 | Shared AC-COM-05-01, 06–12 |
+| A4a (`IN_PROGRESS`) | Export history list with permission-filtered summaries and keyset paging | AC-COM-05-18, 19 and shared 06, 07, 10, 11 |
+| A4b | Audit-log exports and the remaining resource/format combinations | Shared AC-COM-05-01, 06–12 |
+| A4c | Queued generation under ADR-004 | Shared AC-COM-05-01, 08, 09 |
 | B | Export modal and export history page | AC-COM-05-14, 15 |
 
 ## WHERE (key files)
@@ -76,6 +94,7 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - `apps/api/src/exports/export-job.executor.ts:20` claims a job and publishes bytes only while its worker holds the lease.
 - `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows on one snapshot, `:167` redacts inspection and `:188` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
 - `apps/api/src/exports/export-audit.ts:7` builds the two tenant audit records.
+- `apps/api/src/exports/export-history.query.ts` validates the history query and binds the cursor (D-A4-5, D-A4-6). `apps/api/src/exports/export-history.ts` reads one page and projects summaries (D-A4-2 to D-A4-4). `ExportsService.listExportJobs` applies D-A4-1.
 - `prisma/migrations/20261201010000_feat_com_05_user_exports/migration.sql:3` creates the export table. `docs/product-spec/contracts/openapi.yaml:26` defines the public contract.
 
 ## Verify & RED
@@ -108,6 +127,16 @@ pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.unit.
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.supertest.spec.ts
 ```
 
+### A4a RED and GREEN
+
+From `apps/api`, the two new unit specs pass 7 of 7 and the six export unit specs pass 25 of 25. Two causal REDs were each reverted. Listing every resource regardless of permission failed the AC-COM-05-18 resource test and the AC-COM-05-06 refusal test. Always emitting `download_url` for a completed job failed the summary test. `export-history.supertest.spec.ts` covers PostgreSQL paging, expired-job omission, tenant isolation, the 403 and a foreign cursor; it runs in the isolated DB gate and was not run locally.
+
+```sh
+bun test ./src/exports/export-history-query.unit.spec.ts
+bun test ./src/exports/export-history.unit.spec.ts
+bun test ./src/exports/export-history.supertest.spec.ts
+```
+
 ## Verification commands
 
 From the repository root, run the contract generator before the drift check.
@@ -122,7 +151,7 @@ git diff --check
 
 ## Business outcome
 
-Authorized operators can download a file of their tenant's users, or of the warehouses in their scope, with generation metadata, truthful row results and role-based masking.
+Authorized operators can download a file of their tenant's users, or of the warehouses in their scope, with generation metadata, truthful row results and role-based masking, and can find their tenant's earlier exports in a history list.
 
 ## Source references
 
@@ -170,3 +199,5 @@ Authorized operators can download a file of their tenant's users, or of the ware
 | `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | `exports-page-states.test.ts` (Slice B — PR #470) |
 | `AC-COM-05-16` | Repeat the validated request with the same merchant and key | Return the stored job with no additional job, file or audit. Another merchant can use the same key independently. | Keyed replay unit test (A1) |
 | `AC-COM-05-17` | Reuse a merchant's key for a different validated request | 409 `IDEMPOTENCY_CONFLICT`; stored job, file and audit are untouched | Key conflict unit test (A1) |
+| `AC-COM-05-18` | List export history | 200 with the merchant's retained jobs, newest first, only for resources the viewer can export; summaries with masked filters and no row results; 403 `FORBIDDEN` with no export permission; another tenant's jobs never appear | `export-history.unit.spec.ts` and `export-history.supertest.spec.ts` (A4a) |
+| `AC-COM-05-19` | Page and validate the history query | `next_cursor` continues without gaps or repeats; a cursor bound to another merchant or filter, a bad `limit`, an unknown parameter or status returns 400 `VALIDATION_ERROR` | `export-history-query.unit.spec.ts` (A4a) |

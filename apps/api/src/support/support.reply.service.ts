@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService, isDeadlockOrSerializationError } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { supportNotFound } from './support-not-found';
 import { assertLiveSession, readShopActor, replyForbidden } from './support-live-actor';
 import { replyInput, replyKey, replyPage } from './support.reply.dto';
 import { isUuid } from './support.query';
@@ -34,7 +35,7 @@ export class SupportReplyService {
           { isolationLevel: 'RepeatableRead' }
         );
         return out === MISSING
-          ? this.notFound(actor, id, correlationId, 'SUPPORT_REPLY_DENIED')
+          ? supportNotFound(this.db, actor, id, correlationId, 'SUPPORT_REPLY_DENIED')
           : out;
       } catch (err) {
         if (err instanceof CanonicalApiException || !retryable(err)) throw err;
@@ -149,27 +150,8 @@ export class SupportReplyService {
       },
       { isolationLevel: 'RepeatableRead' }
     );
-    return out === MISSING ? this.notFound(actor, id, cid, 'SUPPORT_REQUEST_READ_DENIED') : out;
-  }
-
-  /** Missing and foreign tickets look alike; the denial is audited after the rollback. */
-  private async notFound(
-    actor: ActorContext,
-    id: string,
-    correlationId: string,
-    action: string
-  ): Promise<never> {
-    await this.db.auditLog.create({
-      data: {
-        merchant_id: actor.merchantId,
-        user_id: actor.userId,
-        actor: actor.userId,
-        action,
-        entity_type: 'SupportRequest',
-        entity_id: isUuid(id) ? id : 'invalid-id',
-        new_value: { correlation_id: correlationId },
-      },
-    });
-    throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy yêu cầu hỗ trợ');
+    return out === MISSING
+      ? supportNotFound(this.db, actor, id, cid, 'SUPPORT_REQUEST_READ_DENIED')
+      : out;
   }
 }

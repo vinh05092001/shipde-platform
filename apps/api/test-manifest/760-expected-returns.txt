@@ -1,2 +1,3 @@
 # Expected returns queue (FEAT-RET-01)
-bun test ./src/returns/returns.unit.spec.ts && bun test ./src/returns/returns.supertest.spec.ts
+bun test ./src/returns/returns.unit.spec.ts
+bun test ./src/returns/returns.supertest.spec.ts

@@ -14,7 +14,8 @@ function forbidden(message: string): never {
 
 /**
  * Every SessionGuard rule (ACTIVE, not revoked, absolute expiry and the inactivity limit), re-read
- * inside the caller's snapshot: the session can end between the guard and the transaction.
+ * inside the caller's snapshot: the session can end between the guard and the transaction. FEAT-AUD-08
+ * adds it after `lockAndAuthorizeActor`, which does not check revocation or the inactivity limit.
  */
 export async function assertLiveSession(tx: Prisma.TransactionClient, actor: ActorContext) {
   const now = new Date();

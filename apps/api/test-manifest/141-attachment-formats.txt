@@ -1,0 +1,2 @@
+# FEAT-COM-06 Slice A2a: JPEG and WebP return evidence
+bun test ./src/attachments/evidence-formats.unit.spec.ts

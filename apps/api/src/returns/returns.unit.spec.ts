@@ -275,7 +275,7 @@ test('AC-RET-01-05 a GET body is refused; a zero length in any decimal spelling 
   // Path-scoped readers (`use(path, fn)`) never see this route; every app-wide middleware runs.
   const chain: Middleware[] = [];
   const use = (...args: unknown[]) => void (args.length === 1 && chain.push(args[0] as Middleware));
-  applyBodyParsers({ use, useBodyParser: () => undefined } as never, 1024);
+  applyBodyParsers({ use, set: () => undefined, useBodyParser: () => undefined } as never, 1024);
   const passes = (headers: Record<string, string>, path = '/api/v1/Returns/expected/') => {
     let passed = 0;
     let status = 0;
