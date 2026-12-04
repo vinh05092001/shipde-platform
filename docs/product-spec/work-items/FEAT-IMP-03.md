@@ -15,9 +15,9 @@
 | Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing; A2 stores the file, every row and an audit row per shop. |
 | Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206150000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-03-a2` (A1 merged as #864 from `feat/feat-imp-03-a1`) |
+| Branch | `feat/feat-imp-03-a2` |
 | Implementation checkout | `.worktrees/imp03a2` from main `489e49c0` |
-| Pull Request | A1 #864 merged; A2 pending, proposed title `[FEAT-IMP-03] Slice A2: stage a source-order file as a revision with every row and its lineage` |
+| Pull Request | A1 #864 merged from `feat/feat-imp-03-a1`; A2 pending, proposed title `[FEAT-IMP-03] Slice A2: stage a source-order file as a revision with every row and its lineage` |
 
 ## Business outcome
 
@@ -161,6 +161,11 @@ git diff --check
 - `apps/api/src/source-order-imports/source-order-body-reader.ts:56` — route-scoped CSV reader that records body problems for the route and hands over only a fully read request.
 - `apps/api/src/imports/imports.parser.ts:10` — opt-in `strictQuotes`, `populatedOverflowOnly` and `countBlankRecords`, used only by the profile.
 - `docs/product-spec/contracts/openapi.yaml` — `profileSourceOrderImport` and `SourceOrderImport*` schemas.
+- A2: `apps/api/src/source-order-imports/source-order-imports.controller.ts:66` — staging route, same access order as the profile, then `file_name`.
+- A2: `apps/api/src/source-order-imports/source-order-staging.service.ts:36` — shop lock, re-authorization, same-bytes replay, storage, revision, rows in chunks, audit (D12–D14).
+- A2: `apps/api/src/source-order-imports/source-order-staging.ts:53` — stored row lineage (D10); `source-order-profile.ts:105` exposes the analysed rows.
+- A2: `apps/api/src/source-order-imports/source-order-body-reader.ts:6` — the reader on the exact staging path.
+- A2: `prisma/migrations/20261206150000_feat_imp_03_source_order_imports/migration.sql` — tables, tenant-composite foreign key, CHECK constraints.
 
 ## Verify & RED
 
@@ -182,6 +187,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-IMP-03-02 (round 3) | same, "only populated cells past the field limit are EXTRA_CELLS" | RED on `6b06a3e3` (same harness): `A,1` + 9 999 commas was `blocked: true`. GREEN: unblocked, COD 1; a populated cell past the limit still gives `EXTRA_CELLS`. |
 | AC-IMP-03-03 (round 4) | `source-order-imports.unit.spec.ts`, "a file that is not template v1…" (header + 50 001 blank records + `A,1`) | RED on `328787f8` (same bun:test harness): ACCEPTED, unblocked. GREEN: `INVALID_CSV`; 50 000 records in all are still read, and the shared parser's default still counts only populated records. |
 | AC-IMP-03-03 (round 5) | same (header, `A,1`, 49 998 blank records and a final `""` at end of input: 50 001 records) | RED on `4b86e029` (same bun:test harness): ACCEPTED. GREEN: `INVALID_CSV`; `,` alone and `""` followed by blank lines were already counted; the parser's default (option off) is unchanged. |
+| AC-IMP-03-05 (A2) | `apps/api/src/source-order-imports/source-order-staging.unit.spec.ts` (7 rows: row lineage and statuses, file name and U+0000, new revision with chunks and masked audit, replay without writes, storage failure, 403 before body and file name, exact staging path) | RED with the exact-path check removed: a POST to a later sub-route was read as a CSV. GREEN: 7 pass. |
+| AC-IMP-03-05 (A2) | `apps/api/src/source-order-imports/source-order-staging.supertest.spec.ts` (201 then 200 replay, rows and audit stored, another shop's own revision 1, refused files and access store nothing, warehouse 201) | Written and type-checked (`tsconfig.spec.json`); not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 | AC-IMP-03-01…04 | `apps/api/src/source-order-imports/source-order-imports.supertest.spec.ts` (round 2 adds anonymous malformed JSON → 401 and owner malformed JSON → 415) | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
