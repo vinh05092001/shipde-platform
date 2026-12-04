@@ -1391,6 +1391,8 @@ model ShipmentCreateCommand {
   manual_reconciliation Boolean   @default(false)
   waybill_code          String?   @db.VarChar(64)
   failure_code          String?   @db.VarChar(32)
+  /// FEAT-SHP-02 A2 D11: the shipments row materialised when the command became CREATED.
+  shipment_id           String?   @db.Uuid
   created_by            String    @db.Uuid
   created_at            DateTime  @default(now()) @db.Timestamptz
   updated_at            DateTime  @default(now()) @db.Timestamptz
@@ -1398,9 +1400,11 @@ model ShipmentCreateCommand {
   merchant Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   draft    ShipmentDraft  @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   account  CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  shipment Shipment?      @relation(fields: [merchant_id, shipment_id], references: [merchant_id, id], onDelete: NoAction)
 
   @@unique([merchant_id, idempotency_key])
   @@unique([draft_id, merchant_id])
+  @@unique([merchant_id, shipment_id])
   @@index([merchant_id, carrier_account_id])
   @@map("shipment_create_commands")
 }
@@ -1536,6 +1540,7 @@ model Shipment {
   cancel_requests      ShipmentCancelRequest[]
   statement_line_matches CarrierStatementLineMatch[]
   label_prints         ShipmentLabelPrint[]
+  create_command       ShipmentCreateCommand?
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, tracking_code])
