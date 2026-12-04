@@ -2708,8 +2708,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read today's source-order counts for the caller's role dashboard
-     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Read today's order, exception and return counts for the caller's role dashboard
+     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions section is filled only when the same live permission set holds shipment:track_exceptions, and the returns section only with shipment:receive_return; otherwise it is null and not read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getRoleDashboard'];
     put?: never;
@@ -10265,6 +10265,28 @@ export interface components {
         /** @description Orders created from 00:00 six days before business_date up to meta.evaluated_at. */
         created_last_7_days: number;
       };
+      /** @description Null without shipment:track_exceptions. */
+      exceptions: components['schemas']['RoleDashboardExceptions'] | null;
+      /** @description Null without shipment:receive_return. */
+      returns: components['schemas']['RoleDashboardReturns'] | null;
+    };
+    /** @description The shop's exception cases inside the caller's scope, as the exception workbox lists them. */
+    RoleDashboardExceptions: {
+      /** @description Cases not RESCUED, RETURNED or UNRESOLVED. */
+      open: number;
+      /** @description Open cases whose deadline_at is at or before meta.evaluated_at. */
+      overdue: number;
+      /** @description Open cases due after meta.evaluated_at and at most 4 hours later. */
+      due_soon: number;
+      /** @description Cases of any status created from 00:00 of business_date up to meta.evaluated_at. */
+      opened_today: number;
+    };
+    /** @description Returns inside the caller's scope. */
+    RoleDashboardReturns: {
+      /** @description The expected-returns queue total (RETURNING or RETURNED, not yet received). */
+      expected: number;
+      /** @description Return records received from 00:00 of business_date up to meta.evaluated_at. */
+      received_today: number;
     };
     RoleDashboardResponse: {
       data: components['schemas']['RoleDashboard'];
