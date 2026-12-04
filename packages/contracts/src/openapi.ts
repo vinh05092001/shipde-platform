@@ -2433,7 +2433,7 @@ export interface paths {
     };
     /**
      * Explain why a shipment draft has no carrier option yet and list the recovery actions
-     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+     * @description FEAT-AVL-02 A1, read-only. Requires shipment:create_update and read scope over the source order; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. input_issues names the inputs every serviceability check needs that the draft lacks (sender warehouse, recipient province, district, ward), never their values. accounts lists the carrier accounts the user may use that are bound to no warehouse or to the sender warehouse, oldest first, at most 100: an outage is UNKNOWN_ERROR and never unsupported, an account to repair is ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then KEEP_DRAFT and MANUAL_CARRIER are always offered. A2: when the input is complete and the caller also holds shipment:quote_carrier, the first 20 CHECKABLE accounts are asked through the FEAT-AVL-01 check; an account becomes UNSUPPORTED or INPUT_REQUIRED, with the carrier's reason and EDIT_INPUT, only when every service of it says so. A timeout, carrier error or missing adapter leaves it CHECKABLE and is never reported as unsupported. Responses are Cache-Control private, no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
      */
     get: operations['getShipmentDraftRecovery'];
     put?: never;
@@ -7120,10 +7120,16 @@ export interface components {
       /** @enum {string} */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       /**
-       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+       * @description UNKNOWN_ERROR is a temporary outage and is never reported as unsupported. UNSUPPORTED and INPUT_REQUIRED (A2) are the FEAT-AVL-01 answers of every service of the account.
        * @enum {string}
        */
-      outcome: 'CHECKABLE' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED' | 'MANUAL_ONLY';
+      outcome:
+        | 'CHECKABLE'
+        | 'UNKNOWN_ERROR'
+        | 'ACCOUNT_ACTION_REQUIRED'
+        | 'MANUAL_ONLY'
+        | 'UNSUPPORTED'
+        | 'INPUT_REQUIRED';
       /** @enum {string|null} */
       reason:
         | 'TEMPORARILY_UNAVAILABLE'
@@ -7132,8 +7138,17 @@ export interface components {
         | 'PARTNER_CONFIRMATION_REQUIRED'
         | 'UNVERIFIED'
         | 'OBSERVE_ONLY'
+        | 'ADDRESS_LEVEL_REQUIRED'
+        | 'ROUTE_NOT_SERVED'
+        | 'WEIGHT_LIMIT_EXCEEDED'
+        | 'SIZE_LIMIT_EXCEEDED'
+        | 'COD_LIMIT_EXCEEDED'
+        | 'GOODS_PROHIBITED'
+        | 'GOODS_NOT_ALLOWED_FOR_SERVICE'
+        | 'CARRIER_REJECTED'
         | null;
-      actions: ('RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
+      /** @description In this fixed order, each at most once. */
+      actions: ('EDIT_INPUT' | 'RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
     };
     ShipmentCarrierSwitchEnvelope: {
       data: components['schemas']['ShipmentCarrierSwitchPlan'];
