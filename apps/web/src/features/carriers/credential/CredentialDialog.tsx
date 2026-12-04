@@ -30,7 +30,7 @@ const REVOKE_UNKNOWN =
 const ALERT =
   'p-3 border border-(--status-risk-border) bg-(--status-risk-bg) rounded-lg text-sm space-y-1';
 
-/** FEAT-CAR-05 Slice B: confirm a credential rotation or revocation for one account (D11). */
+/** FEAT-CAR-05 Slice B: confirm a credential rotation or revocation for one account (D15). */
 export function CredentialDialog(props: Props) {
   const { operation, account, token, onCommitted, onDismiss, onRejected } = props;
   const rotate = operation === 'rotate';

@@ -28,7 +28,7 @@ interface Props {
   onSettled: () => void;
 }
 
-/** FEAT-CAR-05 Slice B: "Đổi token" and "Thu hồi" for one SCR-CAR-01 account row (D11). */
+/** FEAT-CAR-05 Slice B: "Đổi token" and "Thu hồi" for one SCR-CAR-01 account row (D15). */
 export function CredentialAction(props: Props) {
   const { account, token, locked, onForbidden, onSignIn, onSettled } = props;
   const [open, setOpen] = useState<CredentialOperation | null>(null);

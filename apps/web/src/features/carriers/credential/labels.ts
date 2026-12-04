@@ -1,4 +1,4 @@
-/** FEAT-CAR-05 Slice B: pure labels and eligibility for the SCR-CAR-01 credential column (D11). */
+/** FEAT-CAR-05 Slice B: pure labels and eligibility for the SCR-CAR-01 credential column (D15). */
 
 import type { CredentialFailure, CredentialOperation, LifecycleResult } from './api';
 
@@ -39,14 +39,14 @@ const CREDENTIAL_STATE: Record<string, string> = {
   REVOKED: 'Đã thu hồi, không còn token nào được lưu',
 };
 
-/** D11: derived from the account status only; the list carries no expiry or rotation date yet. */
+/** D15: derived from the account status only; the list carries no expiry or rotation date yet. */
 export function credentialStateLabel(status: unknown) {
   return typeof status === 'string' && Object.hasOwn(CREDENTIAL_STATE, status)
     ? CREDENTIAL_STATE[status]
     : 'Chưa kết nối xong';
 }
 
-/** Until FEAT-CAR-05 A2 adds a declared expiry to the list contract, no date is shown. */
+/** Until the list contract carries the A2 declared expiry (D11), no date is shown. */
 export const EXPIRY_NOT_TRACKED = 'Hạn dùng: chưa theo dõi';
 
 export const OPERATION_LABEL: Record<CredentialOperation, string> = {

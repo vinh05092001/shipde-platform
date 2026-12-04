@@ -253,6 +253,7 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 test('AC-AUD-03-05 the fee-discrepancy GET rewrites an undecodable id and refuses a body', () => {
   const chain: unknown[][] = [];
   const app = {
+    set: () => undefined,
     use: (...args: unknown[]) => void chain.push(args),
     useBodyParser: () => undefined,
   };
