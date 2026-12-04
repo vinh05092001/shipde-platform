@@ -39,7 +39,7 @@ async function start(page: Page, profile: Server['profile'], status = 'TESTING')
     const row = {
       id: ID,
       carrier_code: 'GHN',
-      alias: 'GHN Kho A',
+      alias: 'Kho A',
       environment: 'sandbox',
       permission_profile: server.profile,
       scope: { shop_id: SHOP, warehouse_id: null },
