@@ -3317,6 +3317,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/match-suggestions/decisions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-02 A2. A person confirms one suggested carrier batch for one inbound transaction of a STAGED bank statement import, which creates a link of kind SUGGESTED, or rejects it with a reason, which hides that candidate from the suggestion read. Only a current suggestion (A1 rules, recomputed under the shop lock) can be decided; 409 SUGGESTION_NOT_AVAILABLE otherwise. The same decision again is answered 200 with replayed true and writes nothing; a line linked otherwise is 409 LINE_ALREADY_LINKED, a rejected candidate confirmed or rejected with another reason is 409 SUGGESTION_REJECTED. An account outside the caller's grants is the same 404 as an unknown one. Requires reconciliation:allocate_bank_receipt and a shop session. */
+    post: operations['decideBankMatchSuggestion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bank-statements/imports': {
     parameters: {
       query?: never;
@@ -7683,6 +7700,51 @@ export interface components {
       data: components['schemas']['BankMatchSuggestionList'];
       meta: components['schemas']['Meta'];
     };
+    /** @description reason_code is required for REJECT and must be absent for CONFIRM. */
+    BankMatchSuggestionDecisionRequest: {
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /** @enum {string} */
+      decision: 'CONFIRM' | 'REJECT';
+      /** @enum {string} */
+      reason_code?: 'WRONG_BATCH' | 'WRONG_PAYER' | 'NOT_A_SETTLEMENT' | 'OTHER';
+    };
+    BankMatchSuggestionDecision: {
+      /** @enum {string} */
+      decision: 'CONFIRM' | 'REJECT';
+      /** @description True when the same decision was already stored and nothing was written. */
+      replayed: boolean;
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The SUGGESTED link for CONFIRM, null for REJECT.
+       */
+      match_id: string | null;
+      /**
+       * Format: uuid
+       * @description The stored rejection for REJECT, null for CONFIRM.
+       */
+      rejection_id: string | null;
+      /** @enum {string|null} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_PAYER' | 'NOT_A_SETTLEMENT' | 'OTHER' | null;
+      /** Format: uuid */
+      decided_by: string;
+      /** Format: date-time */
+      decided_at: string;
+    };
+    BankMatchSuggestionDecisionResponse: {
+      data: components['schemas']['BankMatchSuggestionDecision'];
+      meta: components['schemas']['Meta'];
+    };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
       file_name: string;
@@ -8030,7 +8092,7 @@ export interface components {
       carrier_statement_import_id: string;
       batch_ref: string;
       /** @enum {string} */
-      match_kind: 'EXACT_REFERENCE';
+      match_kind: 'EXACT_REFERENCE' | 'SUGGESTED';
       /** Format: uuid */
       matched_by: string;
       /** Format: date-time */
@@ -8062,7 +8124,7 @@ export interface components {
       carrier_statement_import_id: string;
       batch_ref: string;
       /** @enum {string} */
-      match_kind: 'EXACT_REFERENCE';
+      match_kind: 'EXACT_REFERENCE' | 'SUGGESTED';
       /** Format: uuid */
       matched_by: string;
       /** Format: date-time */
@@ -18658,6 +18720,41 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  decideBankMatchSuggestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankMatchSuggestionDecisionRequest'];
+      };
+    };
+    responses: {
+      /** @description The decision recorded now, or the stored decision of the same request */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankMatchSuggestionDecisionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
