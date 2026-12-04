@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An order holds recipient PII and COD money, and is the input to every quote and shipment. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/session/session.service.ts` (D11 shared session-validity helper), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `apps/api/src/rbac/rbac.constants.ts` (D5 permission), `apps/api/src/session/session.service.ts` (D11 shared session-validity helper), `apps/api/src/cors.ts` and `apps/api/src/cors.supertest.spec.ts` (Idempotency-Key header), `apps/web/src/components/shell/navigation.ts` (D5 nav visibility), `apps/web/src/components/forms/InviteUserModal.tsx` and `apps/web/src/components/UserManagementTab.tsx` (D10 role label), `prisma/schema.prisma`, `prisma/migrations/20261202170000_feat_src_01_manual_order/**`, `prisma/migrations/20261205130000_feat_src_01_order_version/**` (A3), `apps/api/test-manifest/995-order-edit.txt` (A3), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-01-a2` |
-| Pull Request | Pending. Proposed title `[FEAT-SRC-01] Slice A2: paged, scoped order list with code, recipient and date filters`. |
+| Branch | `feat/feat-src-01-a3` |
+| Pull Request | A1 #715 and A2 #776 merged. Slice A3 pending, proposed title `[FEAT-SRC-01] Slice A3: shop users edit an order before shipment with a version check`. |
 
 ## Business outcome
 
@@ -62,9 +62,19 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 14. **D14 — Page shape.** `page` 1–100000 (default 1), `page_size` 1–200 (default 50, the shared `PageSize`). Order is `created_at` desc then `id` desc, a total order, so over an unchanged set of orders pages never repeat or skip a row. Pages are offsets (the FEAT-COM-02 D2 convention for lists; cursor paging stays with append-only streams): an order created or deleted between two requests shifts later pages, so a row can repeat or be skipped. The contract says so and promises consistent pages only while the matching set is unchanged; no filter freezes it (`created_to` still admits orders created later that day) (A2 review rounds 1–2; the guarantee was limited rather than adding cursor paging). `meta` holds `correlation_id`, `page`, `page_size` and `has_more` (one extra row is read instead of a count). Rows are `SourceOrderSummary`: no items, parcel or address line; the phone is masked without `pii:unmask` (D6). The list is sent with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 is produced.
 15. **D15 — Error filter.** `OrderErrorFilter` now writes every `/orders` error with `res.end` and `private, no-store` (no ETag), passes a payload through only when `code` and `message` are strings, `retryable` is a boolean and `next_action` is a string if present, rebuilds a passed payload from its known members only (`fields` entries keep only string `field`, `code` and `message`; other members are dropped, so submitted data cannot ride along), adds `next_action: LOGIN` to a 401 `SESSION_INVALID` that lacks it (thrown by `lockAndAuthorizeActor` on the A1 routes), maps any other HTTP error to `HTTP_ERROR` without free text while keeping its own status (A1 behaviour: a 502 stays 502, retryable for 5xx; only the Nest body text is no longer echoed), and logs unhandled failures with `console.error(formatStructuredLog(...))` naming only the error class, because production runs Nest with `logger: false`. The logged correlation id is the request's only when it is a UUID, otherwise `withheld:<fresh UUID>`, since a client-sent id may hold a phone number; the response's `meta.correlation_id` is unchanged. Non-HTTP failures stay 500 `INTERNAL_ERROR` (D8). Merged with FEAT-SRC-02 (main `e04e24cc`), which rewrote the same filter in parallel: the shared filter now follows FEAT-SRC-02 D9, so a non-canonical 5xx HTTP error becomes 503 `SERVICE_UNAVAILABLE` (declared on every `/orders` operation, `listOrders` included) instead of keeping its own status, and a malformed `fields` entry is dropped rather than voiding the payload; the other D15 rules are unchanged.
 
+### Slice A3 decisions (2026-12-04)
+
+Numbered from D24 because the in-flight Slice B branch (`feat/feat-src-01-b`) uses D16–D23.
+
+24. **D24 — Edit is a full replacement.** `PATCH /api/v1/orders/{id}` takes every `SourceOrderCreateInput` field plus `version`, parsed by the same reader as create (D7, one parcel), so every invalid field is reported in one 400 and nothing changes. The prohibited-goods acknowledgement (FEAT-SRC-03 D10) must be given again and is re-stamped with the editor and time; the address is matched again against the active reference (FEAT-ADR-01 D12). `source_order_code` may change; a code taken by another order is 409 `DUPLICATE_ORDER_CODE` (D4). The create key and hash are not touched. The body goes through the global JSON parser with the `/orders` envelope of D8, as `POST /orders` does, so no route-scoped reader is added.
+25. **D25 — Version check.** `orders.version` (integer, default 1, so existing rows start at 1) is returned on every order read. An edit claims the row with `UPDATE … WHERE id, merchant_id, version = :version`; when no row moved, the edit is 409 `VERSION_CONFLICT` with `current_version` (the version read in the same snapshot) and nothing changes. A saved edit increments the version by one and sets `updated_by` and `updated_at`. No Idempotency-Key: a retried edit that already committed gets `VERSION_CONFLICT` with the new version, and the client reloads (as FEAT-SHP-01 drafts do). `OrderErrorFilter` now passes an integer `current_version` through.
+26. **D26 — Only before shipment, only manual orders.** An order with a shipment row, or with a shipment draft that is not released (`CREATE_FAILED`, `DISCARDED`), is 409 `ORDER_NOT_EDITABLE`: the draft or shipment already holds the parcel and recipient, and the open draft is discarded first. Orders ingested from an OMS (FEAT-SRC-02) are 409 `ORDER_NOT_EDITABLE` too, since the OMS stays their source of truth. Shipment and draft creation do not lock the order row, so an edit racing the first draft of the same order can still commit (residual limit).
+27. **D27 — Edit access.** `order:view_create` at the guard and again in the locked `lockAndAuthorizeActor` snapshot. A foreign, missing, malformed or out-of-read-scope id is the same 404 as a read, with an `ORDER_EDIT_DENIED` audit row in the editor's shop. An order the editor can read but whose current origin is outside the write scope is 403 `SCOPE_FORBIDDEN`; the new warehouse and branch are checked as on create (active, same shop, in write scope).
+28. **D28 — Masked audit.** One `ORDER_UPDATE` audit row per saved edit holds `before` and `after` order facts (code, warehouse, branch, item count, weight, declared value, COD, payer, version) and `changed`, the names of every changed field. Recipient name, phone, address and note appear only by name in `changed`, never by value (D6).
+
 ## Author boundary and scope
 
-In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (A2): `GET /api/v1/orders` (paged, scoped, filtered), its contract and tests; no schema change. Out of scope: prefix or full-text search, caller-chosen sort, a total count, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
+In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. In scope (A2): `GET /api/v1/orders` (paged, scoped, filtered), its contract and tests; no schema change. In scope (A3): `PATCH /api/v1/orders/{id}` with the version check, the `version`/`updated_by`/`updated_at` columns, `version` on order reads, its contract and tests. Out of scope (A3): multi-parcel and the `parcels` table (Slice A4, AC-10). Out of scope: prefix or full-text search, caller-chosen sort, a total count, edit, cancel, multi-parcel, insurance, restricted-goods acknowledgment, canonical address, quotes, web form, import (FEAT-SRC-02).
 
 ## Business rules and edge cases
 
@@ -90,6 +100,7 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - `apps/api/src/orders/order-view.ts:13` — contract-typed projection and PII masking.
 - `prisma/schema.prisma:739` — `OrderItem`; `prisma/schema.prisma:725` — create key on `Order`.
 - `docs/product-spec/contracts/openapi.yaml:2251` — `createOrder`, `getOrder` and `SourceOrderInput`.
+- A3: `apps/api/src/orders/orders.edit.service.ts` — locked edit, scope, refusal, claim, items and audit; `order-edit-input.ts` — edit body, `editRefusal` and `VERSION_CONFLICT`; `order-edit-audit.ts` — masked before/after and changed fields; `orders.create.service.ts` `orderFields` — columns shared by create and edit; `prisma/migrations/20261205130000_feat_src_01_order_version` — `version`, `updated_by`, `updated_at`.
 
 ## Acceptance matrix
 
@@ -104,7 +115,7 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 | AC-SRC-01-07 | A1. A second order reuses a taken source_order_code under a new key. | 409 DUPLICATE_ORDER_CODE and still one order with that code. | integration, HTTP + PostgreSQL |
 | AC-SRC-01-08 | A2. A scoped user lists orders with paging and filters. | The page contains only the shop's orders inside the user's scope, newest first, with a bounded page size. | integration, HTTP + PostgreSQL |
 | AC-SRC-01-09 | A3. An order is edited with a stale version, then with the current one. | The stale edit returns 409; the current edit saves and audits a masked before/after. | integration, HTTP + PostgreSQL |
-| AC-SRC-01-10 | A3. An order is created with several parcels. | Each parcel is stored with its sequence, weight and declared value and read back in order. | integration, HTTP + PostgreSQL |
+| AC-SRC-01-10 | A4. An order is created with several parcels. | Each parcel is stored with its sequence, weight and declared value and read back in order. | integration, HTTP + PostgreSQL |
 | AC-SRC-01-11 | B. An operator fills SCR-ORD-02 and saves. | The connected form creates the order through the API and opens it, sending one key per submit. | e2e, browser + live API |
 | AC-SRC-01-12 | B. The API rejects some fields. | The form marks those fields and keeps every entered value. | integration, component |
 
@@ -113,8 +124,9 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 | Slice | Deliverable |
 |---|---|
 | A1 (#715, merged) | Create and read one manual order. AC-01 to AC-07. |
-| A2 (this branch) | Paged, scoped order list with code/recipient/date filters. AC-08. |
-| A3 | Edit before shipment with version check; `parcels` table and multi-parcel. AC-09, AC-10. |
+| A2 (#776, merged) | Paged, scoped order list with code/recipient/date filters. AC-08. |
+| A3 (this branch) | Edit before shipment with version check. AC-09. |
+| A4 | `parcels` table and multi-parcel create and read. AC-10. Split from A3 to keep each slice under the size limit. |
 | B | SCR-ORD-02 web form wired to A1–A3. AC-11, AC-12. |
 | Later | Canonical address from FEAT-ADR-01 (BR-ADR-01); restricted goods and duplicate checks with FEAT-SRC-03. |
 
@@ -124,6 +136,8 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
 - [x] T05 A2 decisions D11–D15, list endpoint, contract, unit tests with causal RED.
 - [ ] T06 A2 isolated PostgreSQL run of `orders.list.supertest.spec.ts`, cross-family review.
+- [x] T10 A3 decisions D24–D28, edit endpoint, migration, contract, unit tests.
+- [ ] T11 A3 isolated PostgreSQL run of `orders.edit.supertest.spec.ts`, cross-family review.
 
 ## Constitution check
 
@@ -148,6 +162,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-01-08 | Review fixes, throwaway checks (Claude, 2026-12-02) | Against the reviewed head and then the fix: a 31-day idle session read 200 then 401 `SESSION_INVALID` `LOGIN`; a phone filter without `pii:unmask` 200 then 403; `created_from=0099-12-01` rejected then accepted; a 35-character spaced phone accepted then rejected; an extra `value` in a `fields` entry echoed then dropped; `BadGatewayException` 503 then 502; `SESSION_INVALID` without `next_action` then with `LOGIN`; a non-UUID correlation id logged verbatim then `withheld:`. |
 | AC-SRC-01-08 | Review round 2 fixes, throwaway checks (Claude, 2026-12-02) | Session guard clock: a session expiring 50 ms into a 100 ms lookup was rejected and marked `EXPIRED` at `0e29d74c` (0 pass / 1 fail), accepted with `now` read before the lookup again (1 pass / 0 fail). Paging: the OpenAPI description, the generated contract and D14 now promise consistent pages only over an unchanged matching set; the offset implementation is unchanged. |
 
+| AC-SRC-01-09 | `apps/api/src/orders/orders.edit.unit.spec.ts` | RED (Claude, 2026-12-04): with `current_version` dropped by the filter, version 0 accepted and raw jsonb dimensions compared, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
+| AC-SRC-01-09 | `apps/api/src/orders/orders.edit.supertest.spec.ts` | Written, not run by the author (no local database by rule). Covers create at version 1, an edit at version 1 saved as version 2, the same edit again 409 `VERSION_CONFLICT` with `current_version` 2 and nothing changed, the `ORDER_UPDATE` audit with no recipient value, a cross-shop edit 404 with `ORDER_EDIT_DENIED`, a missing version 400 and an ingested order 409 `ORDER_NOT_EDITABLE`. Manifest `apps/api/test-manifest/995-order-edit.txt`. |
+
 ## Verification commands
 
 ```sh
@@ -166,4 +183,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Only one parcel per order and no edit or web form until A3 and B. The A2 list has no total count, no prefix code search and no caller-chosen sort; a name stored in another Unicode form than NFC may not match the name filter. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
+Only one parcel per order until A4; no web form until B. An edit can race the first shipment draft of the same order (D26). The A2 list has no total count, no prefix code search and no caller-chosen sort; a name stored in another Unicode form than NFC may not match the name filter. Address quality depends on what the user typed until canonical matching lands. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
