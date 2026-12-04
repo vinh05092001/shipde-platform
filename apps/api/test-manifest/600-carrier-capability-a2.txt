@@ -1,2 +1,2 @@
 # FEAT-CAR-06 A2 capability producers and command check
-tsx --tsconfig tsconfig.json --test src/carrier-capabilities/capability-a2.unit.spec.ts src/carrier-capabilities/capability-a2.supertest.spec.ts
+bun test ./src/carrier-capabilities/capability-a2.unit.spec.ts && bun test ./src/carrier-capabilities/capability-a2.supertest.spec.ts

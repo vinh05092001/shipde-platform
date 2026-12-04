@@ -173,7 +173,7 @@ const CONCRETE_PIN_PATTERN = /^(?:v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?|[0-9a-f
 const KNOWN_SPDX_EXACT_PATTERN =
   /^(?:MIT|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|ISC|MPL-2\.0|Unlicense|CC0-1\.0|0BSD|BSL-1\.0|Zlib|PSF-2\.0|Artistic-2\.0)$/;
 const COMMAND_RUNNER_PATTERN =
-  /^(?:pnpm|npm|npx|node|python|python3|pytest|pwsh|powershell|git|bash|sh|vitest|jest|playwright)\s+\S+/i;
+  /^(?:bun|bunx|pnpm|npm|npx|node|python|python3|pytest|pwsh|powershell|git|bash|sh|vitest|jest|playwright)\s+\S+/i;
 
 function validateReuseDecisionValue(raw) {
   const value = stripBackticks(raw);
@@ -531,8 +531,8 @@ function validateWorkItem({ workItemId, filePath, registerPath, strict = false }
       ),
       hasVerifyRedSection: Boolean(
         verifyRedSection.present &&
-        verifyRedSection.body &&
-        hasVerifyRedEvidence(verifyRedSection.body)
+          verifyRedSection.body &&
+          hasVerifyRedEvidence(verifyRedSection.body)
       ),
     },
     errors,

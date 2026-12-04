@@ -1,3 +1,3 @@
 # FEAT-SHP-04 Manual waybill link
-tsx --tsconfig tsconfig.json --test src/shipment-waybill-link/waybill-link.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-waybill-link/waybill-link.supertest.spec.ts
+bun test ./src/shipment-waybill-link/waybill-link.unit.spec.ts
+bun test ./src/shipment-waybill-link/waybill-link.supertest.spec.ts

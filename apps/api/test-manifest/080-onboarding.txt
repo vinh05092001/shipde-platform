@@ -1,3 +1,3 @@
 # Onboarding
-tsx --tsconfig tsconfig.json --test src/onboarding/onboarding.unit.spec.ts
-tsx --tsconfig tsconfig.json src/onboarding/onboarding.supertest.spec.ts
+bun test ./src/onboarding/onboarding.unit.spec.ts
+bun src/onboarding/onboarding.supertest.spec.ts

@@ -14,7 +14,7 @@ import {
   validateNotificationEnvelope,
 } from '@shipde/contracts';
 import {
-  AppConfig,
+  type AppConfig,
   formatStructuredLog,
   normalizeCorrelationId,
   resolveNotificationDeliveryConfig,
@@ -22,7 +22,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { APP_CONFIG } from '../config.token';
 import {
-  INotificationEmailTransport,
+  type INotificationEmailTransport,
   NOTIFICATION_EMAIL_TRANSPORT,
   NotificationEmailTransport,
 } from './notification-email.transport';
