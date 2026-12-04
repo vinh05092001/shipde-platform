@@ -55,7 +55,7 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
     a. Route `/shipment-drafts/{id}/waybill-link`, opened from the draft page (`/shipment-drafts/{id}`) by a "Liên kết vận đơn" link shown on every read of the draft; the API decides who may link.
     b. One load reads the draft (`getShipmentDraft`, FEAT-SHP-01 decoder) for its version and status and the recovery plan (`getShipmentDraftRecovery`, FEAT-AVL-02 decoder) for the account choices: its `accounts` are exactly the accounts D4 accepts (the user's grants, bound to no warehouse or the sender warehouse). A draft that is not `DRAFT` shows a read-only notice and no form. No account offered: the form is replaced by a link to carrier settings.
     c. The browser checks what the API checks before sending (waybill pattern, account chosen, source chosen) and shows every field error at once; the waybill is sent exactly as typed (the API upper-cases it). A 400 marks the fields the API names, `ACCOUNT_NOT_USABLE` on the account.
-    d. While a link is sent the inputs and the button are disabled (pending). An answer that is not a decodable 200/201 link of this draft with the sent waybill, or no answer, or a 5xx, leaves the outcome unknown: the inputs stay frozen and only "Thử lại" resends the exact same body, which the API's D9 replay answers 200 if the first one was stored.
+    d. While a link is sent the inputs and the button are disabled (pending). An answer that is not a decodable 200/201 link of this draft with the sent waybill, or no answer, or a 5xx, leaves the outcome unknown: the inputs stay frozen and only "Thử lại" resends the exact same body, which the API's D9 replay answers 200 if the first one was stored. The API checks permission, scope and the account before that replay, so a resend answered 400, 401, 403 or 404 keeps the earlier outcome unknown and says so; only a link or a 409 settles it. Nothing is kept across a page reload: the reloaded draft's status shows whether the link was stored.
     e. 201/200 show the shipment: waybill, carrier, source, version and time, with a link to its journey (`/shipments/{id}/tracking`). 409 `VERSION_CONFLICT` reloads the draft and keeps the typed values for a resend against the new version; `WAYBILL_ALREADY_LINKED` is a waybill field error; `SHIPMENT_ALREADY_LINKED` and `SHIPMENT_NOT_EDITABLE` end the form with a link back to the draft. 403 locks the form (no resend), 404 says the draft is not in scope. A 401 signs out only when it answered the stored session, then the sign-in prompt shows. Server message text is never displayed; the lookup code is.
     f. AC-06 evidence is a stubbed Playwright interaction suite (`*.interactions.spec.ts`, not run locally by rule) and bun unit tests of the request/decoder and validation; the live half is the A1 supertest.
 
@@ -79,6 +79,8 @@ New `linkShipmentWaybill`; `ShipmentDraft.status` lists the ST-SHIPMENT create s
 - `apps/api/src/shipment-waybill-link/waybill-link.service.ts:72` — one P2002 retry; `:97` snapshot; `:152` conditional claim; `:230` usable account (D4).
 - `apps/api/src/shipment-waybill-link/waybill-link-input.ts:37` — closed input (D3, D4).
 - `apps/api/src/shipment-waybill-link/waybill-link-transport.ts:27` — `%FF` path guard; `:52` strict JSON check (D7).
+- `apps/web/src/features/waybill-link/outcome.ts` — what each answer means, first send and resend (D10d, e).
+- `apps/web/src/features/waybill-link/WaybillLinkForm.tsx` — form states; `useLinkContext.ts` — draft and accounts read (D10b).
 - `prisma/migrations/20261204004000_feat_shp_04_waybill_links/migration.sql:11` — open-order index (D2); `:13` link table (D1).
 
 ## Acceptance matrix
@@ -123,6 +125,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-SHP-04-01…04 | `apps/api/src/shipment-waybill-link/waybill-link.unit.spec.ts` | RED (Claude, 2026-12-03): with the UUID-only audit correlation, the upper-casing, the duplicate-key check and the version check removed, 3 pass / 6 fail. GREEN: 9 pass / 0 fail. |
+| AC-SHP-04-06 | `apps/web/src/tests/waybill-link.test.ts` | RED (Claude, 2026-12-04): with every resend answer treated as settling and the sent-waybill check removed from the decoder, 2 pass / 3 fail. GREEN: 5 pass / 0 fail (`bun test ./src/tests/waybill-link.test.ts` in apps/web). |
+| AC-SHP-04-06 | `apps/web/e2e/waybill-link.interactions.spec.ts` | Written, type-checked and its bundle built with bun; not run locally (no Playwright by rule). CI runs it with `test:interactions`. |
 | AC-SHP-04-01…05 | `apps/api/src/shipment-waybill-link/waybill-link.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
