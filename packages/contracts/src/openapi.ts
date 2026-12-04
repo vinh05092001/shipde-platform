@@ -2098,6 +2098,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts/bulk-create-jobs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send up to 100 shipment drafts to the carrier as a background job (FEAT-SHP-03 A2)
+     * @description Requires shipment:create_update. The body and its checks are bulkCreateShipmentsFromDrafts' with up to 100 rows; a malformed row or a draft listed twice is a 400 and nothing runs. Otherwise the answer is a 202 with the job; its rows then run in the background, each as the FEAT-SHP-02 create command under its own key, and each answered row is stored with the same per-row outcome as the synchronous route. One Idempotency-Key names one job of this shop and user: repeating it with the same rows returns the job and, when the job stalled or finished with NOT_CONFIRMED rows, runs again only the rows without a confirmed answer (a replay of their commands, never a second booking). Other rows or another user are IDEMPOTENCY_CONFLICT. Responses are not cacheable.
+     */
+    post: operations['startShipmentBulkCreateJob'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipment-drafts/bulk-create-jobs/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read a bulk create job's progress and stored per-row report (FEAT-SHP-03 A2)
+     * @description Requires shipment:create_update. Only the user who started the job, in the same shop, can read it; any other id is 404. STALLED means the job has not moved for 120 seconds: repeat the start request with the same key and rows to resume it. Responses are not cacheable.
+     */
+    get: operations['getShipmentBulkCreateJob'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}': {
     parameters: {
       query?: never;
@@ -3725,7 +3765,7 @@ export interface paths {
     put?: never;
     /**
      * Upload attachment (FEAT-COM-06)
-     * @description Upload one PNG as evidence for a return in the current merchant and actor scope.
+     * @description Upload one PNG, JPEG or WebP image as evidence for a return in the current merchant and actor scope. The file name extension must match the media type and the content must pass that format's signature gate; any other media type, including PDF, is rejected with INVALID_FILE_TYPE.
      */
     post: operations['uploadAttachment'];
     delete?: never;
@@ -6156,6 +6196,40 @@ export interface components {
       }[];
       /** @description The draft's current version on VERSION_CONFLICT when it was read. */
       current_version: number | null;
+    };
+    ShipmentBulkCreateJobInput: {
+      /** @description Each draft at most once. */
+      rows: components['schemas']['ShipmentBulkCreateRowInput'][];
+    };
+    ShipmentBulkCreateJobEnvelope: {
+      data: components['schemas']['ShipmentBulkCreateJob'];
+      meta: components['schemas']['Meta'];
+    };
+    ShipmentBulkCreateJob: {
+      /** Format: uuid */
+      job_id: string;
+      /**
+       * @description STALLED is a running job with no progress for 120 seconds.
+       * @enum {string}
+       */
+      status: 'RUNNING' | 'STALLED' | 'COMPLETED';
+      /**
+       * @description POLL while running; REPEAT_BATCH when stalled or finished with NOT_CONFIRMED rows (repeat the start request with the same key and rows); null when every row is answered.
+       * @enum {string|null}
+       */
+      next_action: 'POLL' | 'REPEAT_BATCH' | null;
+      progress: {
+        processed: number;
+        total: number;
+      };
+      /** @description Counts of the rows answered so far; null before the first row is answered. */
+      summary: components['schemas']['ShipmentBulkCreateSummary'] | null;
+      /** @description The stored answer of every row answered so far, in row order. */
+      rows: components['schemas']['ShipmentBulkCreateRow'][];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      completed_at: string | null;
     };
     ShipmentCreateCommandEnvelope: {
       data: components['schemas']['ShipmentCreateCommand'];
@@ -10301,8 +10375,11 @@ export interface components {
     };
     UploadAttachmentRequest: {
       file_name: string;
-      /** @enum {string} */
-      mime_type: 'image/png';
+      /**
+       * @description Compared after trimming and lower-casing; stored in canonical form.
+       * @enum {string}
+       */
+      mime_type: 'image/png' | 'image/jpeg' | 'image/webp';
       content_base64: string;
       checksum_sha256?: string;
       /** @enum {string} */
@@ -14365,6 +14442,71 @@ export interface operations {
       };
       413: components['responses']['Error'];
       503: components['responses']['Error'];
+    };
+  };
+  startShipmentBulkCreateJob: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentBulkCreateJobInput'];
+      };
+    };
+    responses: {
+      /** @description The job, running or already finished */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentBulkCreateJobEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT for a reused key with other rows or from another user */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentBulkCreateJob: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Job progress and the rows answered so far, in row order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentBulkCreateJobEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   getShipmentDraft: {
