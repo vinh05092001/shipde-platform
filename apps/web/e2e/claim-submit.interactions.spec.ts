@@ -127,7 +127,7 @@ test('AC-CLM-03-08: cancel sends nothing; confirm needs the attestation, then on
   await dialog.getByRole('button', { name: 'Huỷ' }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click({ force: true });
   await expect(dialog.getByRole('alert')).toContainText('Hãy xác nhận');
   expect(requests).toHaveLength(0);
   await dialog.getByLabel(/Tôi đã kiểm tra bằng chứng/).check();
@@ -148,7 +148,7 @@ test('AC-CLM-03-09: pending shows a busy confirm and a second press sends nothin
   const dialog = await confirm(page);
   const busy = dialog.getByRole('button', { name: 'Đang gửi…' });
   await expect(busy).toHaveAttribute('aria-disabled', 'true');
-  await busy.click();
+  await busy.click({ force: true });
   await busy.press('Enter');
   release();
   await expect(page.getByTestId('claim-submit-submitted')).toBeVisible();
