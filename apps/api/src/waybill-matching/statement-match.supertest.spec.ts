@@ -305,5 +305,6 @@ test('AC-MAT-01-11 the normalized waybill expression index exists after migratio
     SELECT indexdef FROM pg_indexes
     WHERE tablename = 'shipments' AND indexname = 'shipments_merchant_account_normalized_waybill_idx'`;
   assert.equal(rows.length, 1);
-  assert.match(rows[0].indexdef, /upper\(btrim\(/);
+  // Postgres deparses the expression with extra parentheses: upper((btrim((tracking_code)::text, ...
+  assert.match(rows[0].indexdef, /upper\(\(?btrim\(\(?tracking_code\)?/);
 });
