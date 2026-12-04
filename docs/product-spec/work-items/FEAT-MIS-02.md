@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MIS-02` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 107, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on FEAT-MIS-01 Slice A1 (branch `feat/feat-mis-01-a1`, PASSed, not yet merged): this branch is stacked on it and merges after it. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#828, merged) builds on FEAT-MIS-01 A1 (#810, merged). A2 uses FEAT-SET-01 A3 (#899, merged: effective version resolver and loader) and the FEAT-MIS-01 A2 statement-line rule (#940, merged: D10 there). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. One new append-only table, no route. |
-| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mis-02-a1` |
-| Implementation checkout | `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5` (FEAT-MIS-01 A1 merged with main `68f2e76d`). |
-| Pull Request | Pending. Proposed title `[FEAT-MIS-02] Slice A1: re-evaluate missing-statement states on time, data and policy changes into an append-only history`. |
+| Branch | `feat/feat-mis-02-a1` (A1, merged #828); `feat/feat-mis-02-a2` (A2) |
+| Implementation checkout | A1: `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. |
+| Pull Request | A1: #828 (merged). A2: pending, proposed title `[FEAT-MIS-02] Slice A2: every delivered waybill's missing-statement history is re-evaluated on a schedule as time, statement lines and policies change`. |
 
 ## Business outcome
 
@@ -50,11 +50,18 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 7. **D7 — Append-only storage.** `missing_statement_evaluations` has one row per entry with a unique `(merchant_id, shipment_id, sequence)`, a composite foreign key to `shipments(merchant_id, id)` (new unique index on that pair) so a row cannot point at another shop's shipment, CHECKs for the closed outcome, reason and cause lists and the shape of each outcome, and a trigger that rejects every UPDATE. Delete is left to the shipment and merchant cascade.
 8. **D8 — Concurrency and tenancy.** `reevaluateMissingStatement` runs in READ COMMITTED: it locks the shipment row of that merchant (`FOR NO KEY UPDATE`, scoped by `merchant_id` and `id`), then reads the latest entry, so it sees what a concurrent run committed while it waited; the unique sequence is the backstop. A shipment of another merchant is `NOT_FOUND` and nothing is written. The delivery time is read from the locked shipment, never from the caller.
 
+9. **D9 — A2 is a scheduled sweep in the API process.** `MissingStatementSweepMaintenance` runs a pass every 5 minutes (timer `unref`, a pass still running skips the next tick, as FEAT-CLM-04 D12 and FEAT-CAR-07 do). Because the sweep recomputes every candidate from stored facts, a statement line that matching recorded, a newly approved policy version or a passed milestone reaches the history within one interval without a per-event hook; the import and approval triggers that only shorten that delay move to A3.
+10. **D10 — Candidates.** A waybill is a candidate when its shipment is `DELIVERED` and either it has no statement line (FEAT-MIS-01 D10: no `MATCHED` waybill match result and no `LINKED` manual link in the same shop), or its latest history entry is a missing state (not `STATEMENT_RECEIVED`), so the line's arrival is recorded once and a received waybill is not re-read on every pass. Candidates are read in `(merchant_id, shipment_id)` order with a keyset cursor, at most 200 per batch and 10 batches per pass; the cursor wraps to the start when a batch comes back short, so every candidate is visited in turn however many shops exist.
+11. **D11 — Facts per candidate.** The clock is read once per pass, before any fact. The approved settlement policy versions are loaded per shop for the batch's carrier accounts (FEAT-SET-01 A3 loader, inside that shop only) and the version in force on the Asia/Ho_Chi_Minh delivery date is resolved per waybill (FEAT-SET-01 D13). No version gives `NO_SETTLEMENT_POLICY`; two versions in force give `DATA_INCOMPLETE` `INVALID_SETTLEMENT_POLICY` with no version id, as the FEAT-MIS-01 list shows it. `valid_exclusion` is false until FEAT-SET-02 records an account-level verdict (FEAT-MIS-01 D12). The delivery time is read under the row lock by the A1 store (D8).
+12. **D12 — One waybill never blocks the others.** Each candidate is re-evaluated in its own A1 transaction; a failure is counted and the pass continues. The pass logs counts and, on failure, only the error class (driver messages can echo arguments). A sweep can be narrowed to one shop and optionally one carrier account (`scope`), which the PostgreSQL spec uses and the A3 triggers will use.
+
 ## Author boundary and scope
 
 In scope: re-evaluation decision, the history table and migration, the store functions, unit and PostgreSQL tests, the test manifest entry.
 
-Out of scope: the scheduler and import/approval triggers (A2), list and history routes with OpenAPI (FEAT-MIS-01 A2 and this feature's A2), effective policy resolution (FEAT-SET-01), exclusion verdicts (FEAT-SET-02), retention, the SCR-AUD-01 timeline (Slice B).
+A2 in scope: the candidate query, the sweep pass with per-shop policy resolution, the maintenance timer and its module, unit and PostgreSQL tests, test manifest 1421.
+
+Out of scope: import and approval triggers and the tenant-scoped history route with OpenAPI (A3), exclusion verdicts (FEAT-SET-02), a waybill that leaves `DELIVERED` after it was tracked (it keeps its last entry; A3), retention, the SCR-AUD-01 timeline (Slice B).
 
 ## Business rules and edge cases
 
@@ -66,13 +73,15 @@ Out of scope: the scheduler and import/approval triggers (A2), list and history 
 
 ## API, event and data impact
 
-No route, contract, event or job in A1. New table `missing_statement_evaluations` and unique index `shipments_merchant_id_id_key` (migration `20261205080000_feat_mis_02_missing_statement_evaluations`, additive). Exports `decideReevaluation`, `EVALUATION_OUTCOMES`, `REEVALUATION_CAUSES` and `EvaluationEntry` from `missing-statement-reevaluation.ts`; `reevaluateMissingStatement(db, request)` and `missingStatementHistory(db, merchantId, shipmentId)` from `missing-statement-history.ts`.
+No route, contract, event or job in A1. A2 adds an in-process maintenance timer (no route, contract or event); exports `readSweepCandidates`, `sweepMissingStatements` and `SWEEP_BATCH_LIMIT` from `missing-statement-sweep.ts` and `MissingStatementSweepMaintenance` from `missing-statement-sweep.maintenance.ts`. New table `missing_statement_evaluations` and unique index `shipments_merchant_id_id_key` (migration `20261205080000_feat_mis_02_missing_statement_evaluations`, additive). Exports `decideReevaluation`, `EVALUATION_OUTCOMES`, `REEVALUATION_CAUSES` and `EvaluationEntry` from `missing-statement-reevaluation.ts`; `reevaluateMissingStatement(db, request)` and `missingStatementHistory(db, merchantId, shipmentId)` from `missing-statement-history.ts`.
 
 ## WHERE (key files)
 
 - `apps/api/src/missing-statements/missing-statement-reevaluation.ts:94` — append, stale and cause rules (D2–D5).
 - `apps/api/src/missing-statements/missing-statement-history.ts:71` — lock, read latest, append (D8).
 - `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/migration.sql` — constraints and append-only trigger (D7).
+- `apps/api/src/missing-statements/missing-statement-sweep.ts` — candidates, policy resolution and the pass (D10–D12).
+- `apps/api/src/missing-statements/missing-statement-sweep.maintenance.ts` — the 5-minute timer and cursor (D9).
 
 ## Acceptance matrix
 
@@ -84,6 +93,10 @@ No route, contract, event or job in A1. New table `missing_statement_evaluations
 | AC-MIS-02-04 | A1. Untracked waybill with a line; older clock; same clock; invalid clock or previous entry. | UNCHANGED, STALE, UNCHANGED; TypeError. | unit |
 | AC-MIS-02-05 | A1. PostgreSQL: data, time and policy changes on one shipment; UPDATE attempt; invalid outcome insert. | Four rows in order with causes; delivery time read from the shipment; UPDATE and invalid insert rejected; earlier rows unchanged. | integration |
 | AC-MIS-02-06 | A1. PostgreSQL: another shop's merchant id; a cross-shop row insert; a bad id; four concurrent runs. | NOT_FOUND and no row; empty history; FK rejects; TypeError; exactly one APPENDED, one row. | integration |
+| AC-MIS-02-07 | A2. A pass over candidates with a version in force, none, two in force; the same pass repeated; a later pass after milestone A. | INITIAL entries with the version, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY without version; the repeat appends nothing; the later pass appends TIME. Policies are loaded per shop for that shop's accounts only. | unit |
+| AC-MIS-02-08 | A2. Candidate query and statement line. | Only DELIVERED waybills; no MATCHED result and no LINKED link, or a latest entry that is still a missing state; keyset after the cursor; shop and account scope bind. A tracked waybill whose line arrived gets STATEMENT_RECEIVED once. | unit |
+| AC-MIS-02-09 | A2. One candidate fails; batches and the cursor; overlapping ticks. | The failure is counted and the others are appended; a full batch moves the cursor, a short one wraps it; a tick while a pass runs does nothing; a failed pass logs the error class only. | unit |
+| AC-MIS-02-10 | A2. PostgreSQL: one shop with an unmatched, a matched and a tracked-then-matched waybill, another shop untouched. | Entries for the unmatched one, STATEMENT_RECEIVED for the tracked one, none for the matched one and none in the other shop; a second pass appends nothing. | integration |
 
 ## UI states
 
@@ -94,17 +107,21 @@ No UI in A1. SCR-AUD-01 (Slice B) shows the state timeline of a waybill.
 | Slice | Deliverable |
 |---|---|
 | A1 — Re-evaluation engine and history (this branch) | AC-01…06. About 370 production lines. |
-| A2 — Triggers and routes | After FEAT-SET-01 A3 and FEAT-MIS-01 A2: scheduled sweep, re-evaluation on statement import and policy approval, tenant-scoped history route with OpenAPI and HTTP + PostgreSQL tests. |
+| A2 — Scheduled sweep (branch `feat/feat-mis-02-a2`) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 230 production lines. |
+| A3 — Triggers and route | Re-evaluate a shop's account right after statement promotion and policy approval (sweep `scope`), a waybill leaving DELIVERED, and the tenant-scoped history route with OpenAPI and HTTP + PostgreSQL tests. |
 | B — Timeline | SCR-AUD-01 state history of one waybill. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the unit and PostgreSQL tests and observe RED.
 - [x] T03 — Implement the decision, store and migration; reach GREEN.
+- [x] T04 — Record D9–D12 and the A2 matrix.
+- [x] T05 — Implement the A2 sweep and maintenance with unit tests; unit rows GREEN.
+- [ ] T06 — Run the A2 PostgreSQL spec in CI.
 
 ## Constitution check
 
 - [x] Tenant scope: every read and write is keyed by merchant_id and shipment id; the composite foreign key makes a cross-shop row impossible.
-- [x] RBAC: no route in A1; A2 adds session, permission and carrier-account grant checks.
+- [x] RBAC: no route in A1 or A2 (the A2 sweep is a system job acting per shop); A3 adds session, permission and carrier-account grant checks with the route.
 - [x] No PII, money amount or free text stored.
 - [x] Append-only history enforced by the database, not only by code.
 - [x] RED observed before GREEN.
@@ -148,4 +165,4 @@ Review rounds:
 
 ## Residual limitations
 
-Nothing calls the store in production until A2 adds the sweep and triggers. The PostgreSQL spec was not run on this host. History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. This branch must merge after FEAT-MIS-01 A1.
+A2 records changes within one 5-minute interval, not at the moment of import or approval (A3 triggers). A waybill that leaves `DELIVERED` keeps its last entry until A3. The PostgreSQL spec was not run on this host. History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. This branch must merge after FEAT-MIS-01 A1.
