@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-BAT-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 110, S09, Settlement, bank, cases and claims |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-BAT-01` Slice A1 (`feat/feat-bat-01-a1`, settlement periods, PASSed and not yet merged); merges after it. Uses merged sessions and RBAC (`FEAT-RBAC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-04, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Built on `FEAT-BAT-01` Slice A1 (#792, merged). Slice A2 guards the merged writers of `FEAT-BAT-02`, `FEAT-IMP-04` A3 and `FEAT-BNK-03`. Uses merged sessions and RBAC (`FEAT-RBAC-01`). |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A closed period is the frozen scope of a settlement; a close that can be undone without approval, or a reopen that leaks across shops, would let settled money be re-counted. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-periods/closed-period-guard*.ts`, the guard call and its unit fakes in `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.service.ts` and `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.unit.spec.ts`, `apps/api/src/settlement-batches/settlement-batches.closed.unit.spec.ts`, `apps/api/test-manifest/1175-settlement-period-guard.txt`, the two allocation 409 descriptions in `docs/product-spec/contracts/openapi.yaml` and their generated text in `packages/contracts/src/openapi.ts`; no migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bat-03-a1` |
-| Implementation checkout | `.worktrees/bat03`, stacked on `feat/feat-bat-01-a1` `9709fb95` |
-| Pull Request | pending, proposed title `[FEAT-BAT-03] Slice A1: close a settlement period and reopen it with a finance approver's reason` |
+| Branch | `feat/feat-bat-03-a2` |
+| Implementation checkout | `.worktrees/bat03a2`, from `origin/main` `489e49c0` |
+| Pull Request | A1 #885 (merged). A2 pending, proposed title `[FEAT-BAT-03] Slice A2: a closed settlement period also freezes the bank allocations of its batches` |
 
 ## Business outcome
 
@@ -52,6 +52,13 @@ All decisions were taken by the author (Claude) on 2026-12-04 under the Operator
 7. **D7 — Transport.** Errors use the FEAT-BAT-01 filter (canonical envelope, `private, no-store`, no ETag). The FEAT-BAT-01 body reader also covers the command bodies (duplicate keys, bad UTF-8, oversized). A path guard registered with it turns an undecodable id (`%FF`) into a fixed non-UUID, so the request passes the session guards and gets the canonical 404, like a foreign or unknown id.
 8. **D8 — Immutability boundary.** In A1 a closed period has no other write path: nothing attaches to periods yet. Later writers (FEAT-BAT-01 A2 batches, audit runs) must lock the period row `FOR SHARE` and refuse with 409 `PERIOD_CLOSED` when it is CLOSED; that row lock serializes them against close.
 
+Slice A2 decisions (Claude, 2026-12-04, same authorization):
+
+9. **D9 — Writers already guarded.** An audit of the writers on main: settlement batch register, carrier transfer report and bank match (FEAT-BAT-02) and statement promotion (FEAT-IMP-04 A3, the writer of batch membership lines) already lock the period row `FOR SHARE` and answer 409 `PERIOD_CLOSED` for a CLOSED period, as D8 asked. Audit runs (FEAT-AUD-08) carry no period, so there is nothing to guard yet; when they gain one they must call the A2 guard. A2 pins the batch writers' 409 with a unit test (the promotion already has one).
+10. **D10 — Bank allocations freeze with the period.** A bank allocation (FEAT-BNK-03 A1) and its reversal (FEAT-BNK-03 A2) change the bank money of a carrier batch, which is the settled scope a close freezes; `BANK_CORRECTION` is a reopen reason for exactly this. When the batch (carrier account + batch reference) has been promoted into a settlement batch whose period is CLOSED, both answer 409 `PERIOD_CLOSED` and write nothing. A batch reference not yet promoted belongs to no period and is not guarded.
+11. **D11 — One guard, locked last.** `closed-period-guard.ts` reads the period of the settlement batch with that account and reference in one statement that locks the period row `FOR SHARE OF` it (shop-scoped). In READ COMMITTED a statement that waited for a close re-reads the locked row, so it sees the CLOSED status committed meanwhile; a close waits for the allocation's commit. The guard runs after the writer's own locks (bank line and batch advisory lock, or the link row); close takes no lock after the period row, so no lock cycle forms.
+12. **D12 — Order of answers.** Session, permission and account-scope 404 come first, unchanged. A replay writes nothing, so it still answers from the stored row: the same link with the same amount (200) and a completed reversal with the same reason (200) are answered before the guard; every new write passes the guard before the amount rules.
+
 ## Author boundary and scope
 
 In scope: close and reopen endpoints, the `audit_period_transitions` table, `closed_at`/`closed_by` columns and CHECK constraints, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
@@ -84,6 +91,9 @@ Out of scope: a two-person (maker-checker) reopen request/approve flow, adjustme
 | AC-BAT-03-02 | A1. An accountant tries to reopen; an owner reopens with a reason; the key is reused with another reason; an OPEN period is reopened. | 403; 200 OPEN with closed fields null, the note only in the transition row; 409 IDEMPOTENCY_CONFLICT; 409 PERIOD_NOT_CLOSED. | unit + integration |
 | AC-BAT-03-03 | A1. No session, a role without the grant, another shop's owner, an unknown id or `%FF`. | 401/403 canonical errors; foreign, unknown and malformed ids are the same 404; nothing changes. | unit + integration |
 | AC-BAT-03-04 | A1. Missing or short key, an unknown body key, a bad reason code, a blank, control-character or over-500-code-point note, a duplicate JSON key. | 400 VALIDATION_ERROR naming the field without echoing values; nothing changes. | unit table + integration |
+| AC-BAT-03-05 | A2. Finance allocates a bank line to a batch promoted into a CLOSED period; to a batch in an OPEN period; to a batch reference never promoted; replays an existing link while the period is CLOSED. | 409 PERIOD_CLOSED with no allocation or audit row; 201; 201; 200 with the stored link. The period lock is taken after the line and batch locks. | unit |
+| AC-BAT-03-06 | A2. A Finance approver reverses a link whose batch is in a CLOSED period; in an OPEN period; repeats a completed reversal while CLOSED. | 409 PERIOD_CLOSED with the link kept and no reversal or audit row; 200 reversed; 200 stored reversal. | unit |
+| AC-BAT-03-07 | A2. Register a batch, report its carrier transfer or record its bank match in a CLOSED period. | 409 PERIOD_CLOSED, nothing written (promotion: FEAT-IMP-04 unit test). | unit |
 
 ## UI states
 
@@ -94,7 +104,7 @@ No UI in A1. The close and reopen actions belong on SCR-BATCH-01 (FEAT-BAT-01 Sl
 | Slice | Deliverable |
 |---|---|
 | A1 — Close and reopen (this branch) | Endpoints, transition history, contract, AC-01…04. |
-| A2 — Closed-period guard | Batch, membership and audit-run writers refuse a CLOSED period under the period row lock (with FEAT-BAT-01 A2). |
+| A2 — Closed-period guard (`feat/feat-bat-03-a2`) | D9–D12, AC-05…07: bank allocation and reversal refuse a batch of a CLOSED period under the period row lock; the batch writers' existing guard pinned by a test. Deferred: bank reference match records (FEAT-BNK-02) and audit runs, which carry no period yet. |
 | B — Screen | Close and reopen actions with the reason dialog on SCR-BATCH-01. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
@@ -150,4 +160,5 @@ Review rounds:
 
 ## Residual limitations
 
+A2: bank reference match records (FEAT-BNK-02) are suggestions, not money, and are not guarded. Audit runs carry no period. The A2 guard is proven by unit tests with a fake transaction; the lock behaviour under concurrency is argued (D11), not exercised against PostgreSQL. 
 A reopen is a single finance approver's action, not a two-person request and approval (D3). Nothing attaches to periods yet, so the closed-period guard for batches and audit runs comes with them (D8). Transition rows are append-only by code, not by a database trigger. The HTTP + PostgreSQL suite was not executed locally; the migration runs in PGlite in the testkit migration test. The branch is stacked on FEAT-BAT-01 A1 and merges after it.
