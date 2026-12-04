@@ -102,10 +102,18 @@ function createMockPrismaService() {
   };
 
   const mockTx = {
-    $queryRaw: async () => [],
+    // FEAT-ADR-01 A2: a warehouse update locks its row and reads the pickup text (lockPickup).
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join('?').includes('FROM warehouses')
+        ? warehouses
+            .filter((w) => w.id === values[0] && w.merchant_id === values[1])
+            .map(({ city, district, ward }) => ({ city, district, ward }))
+        : [],
     merchant,
     warehouse,
     user: { findFirst: async () => ({ warehouse_scopes: warehouseScopes }) },
+    // FEAT-ADR-01 A2: no imported reference version, so the address matcher uses the A1 seed.
+    addressReferenceVersion: { findFirst: async () => null },
     onboardingState: {
       findUnique: async ({ where }: any) => {
         return (
