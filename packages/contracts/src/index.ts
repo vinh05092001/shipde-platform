@@ -1515,6 +1515,8 @@ export type SettlementBatchWaybillListResponse =
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ExpectedReturn = components['schemas']['ExpectedReturn'];
+export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnListResponse'];
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
 export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];

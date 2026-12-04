@@ -2922,6 +2922,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/expected': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the shop's parcels on their way back that the warehouse has not received yet
+     * @description FEAT-RET-01 A1, read-only. Requires shipment:receive_return; the session, permission and branch/warehouse grants are re-read in one snapshot before the query is validated. A shipment is expected back when its canonical status is RETURNING or RETURNED and the shop has no return record with received_at for it. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Order is oldest shipment first, then id. returning_since is the occurred_at of the earliest RETURNING event, or null. Raw payloads, recipient data and money are never returned. Unknown, repeated or malformed query keys return 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['listExpectedReturns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/adjustments': {
     parameters: {
       query?: never;
@@ -9900,6 +9920,43 @@ export interface components {
         total: number;
       };
     };
+    ExpectedReturn: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      order_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      tracking_code: string;
+      /** @enum {string} */
+      current_status: 'RETURNING' | 'RETURNED';
+      /** @description The warehouse reference stored on the shipment (row id or code). */
+      warehouse_id: string | null;
+      /** @description The branch reference stored on the shipment (row id or code). */
+      branch_id: string | null;
+      /**
+       * Format: date-time
+       * @description occurred_at of the earliest RETURNING event; null without one.
+       */
+      returning_since: string | null;
+      /**
+       * Format: uuid
+       * @description The shop's not-yet-received return record, if one exists.
+       */
+      return_record_id: string | null;
+      /** Format: date-time */
+      expected_return_at: string | null;
+    };
+    ExpectedReturnListResponse: {
+      data: components['schemas']['ExpectedReturn'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        total: number;
+      };
+    };
     BillingAdjustmentRequest: {
       /** Format: uuid */
       billable_event_id: string;
@@ -16782,6 +16839,35 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['UsageStatementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExpectedReturns: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the expected-returns queue in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpectedReturnListResponse'];
         };
       };
       400: components['responses']['Error'];

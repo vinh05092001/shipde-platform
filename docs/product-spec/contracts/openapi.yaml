@@ -6268,6 +6268,49 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/expected:
+    get:
+      tags: [Tracking]
+      operationId: listExpectedReturns
+      summary: List the shop's parcels on their way back that the warehouse has not received yet
+      description: >-
+        FEAT-RET-01 A1, read-only. Requires shipment:receive_return; the session, permission and
+        branch/warehouse grants are re-read in one snapshot before the query is validated. A
+        shipment is expected back when its canonical status is RETURNING or RETURNED and the shop
+        has no return record with received_at for it. A shipment is visible tenant-wide (Owner or
+        search:tenant_wide) or when every branch or warehouse it names is granted; one naming
+        neither is visible tenant-wide only. Order is oldest shipment first, then id.
+        returning_since is the occurred_at of the earliest RETURNING event, or null. Raw payloads,
+        recipient data and money are never returned. Unknown, repeated or malformed query keys
+        return 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no
+        ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the expected-returns queue in the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpectedReturnListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /billing/adjustments:
     post:
       tags: [Billing]
@@ -20548,6 +20591,72 @@ components:
               type: integer
               minimum: 0
               description: Ledger lines in the period across all pages
+    ExpectedReturn:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          order_id,
+          order_code,
+          carrier_code,
+          tracking_code,
+          current_status,
+          warehouse_id,
+          branch_id,
+          returning_since,
+          return_record_id,
+          expected_return_at,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        tracking_code: { type: string }
+        current_status: { type: string, enum: [RETURNING, RETURNED] }
+        warehouse_id:
+          type: [string, 'null']
+          description: The warehouse reference stored on the shipment (row id or code).
+        branch_id:
+          type: [string, 'null']
+          description: The branch reference stored on the shipment (row id or code).
+        returning_since:
+          type: [string, 'null']
+          format: date-time
+          description: occurred_at of the earliest RETURNING event; null without one.
+        return_record_id:
+          type: [string, 'null']
+          format: uuid
+          description: The shop's not-yet-received return record, if one exists.
+        expected_return_at:
+          type: [string, 'null']
+          format: date-time
+    ExpectedReturnListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpectedReturn'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
     BillingAdjustmentRequest:
       type: object
       additionalProperties: false

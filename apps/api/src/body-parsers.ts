@@ -57,6 +57,7 @@ import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
+import { registerReturnsBodyGuard } from './returns/returns-body-guard';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
@@ -109,6 +110,8 @@ import {
  * late-delivery check (FEAT-AUD-06 D10, which also rewrites an undecodable import id), then the
  * global JSON parser.
  * FEAT-AUD-02 adds its own route-scoped reader or guard in the same position.
+ * The expected-returns queue (FEAT-RET-01) adds its own route-scoped reader or guard in the same
+ * position.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
@@ -214,6 +217,7 @@ export function applyBodyParsers(
   registerCodCheckGuard(app);
   registerFindingCaseGuard(app);
   registerSourceOrderProfileReader(app, importFileBytes);
+  registerReturnsBodyGuard(app);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
