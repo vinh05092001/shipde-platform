@@ -8,7 +8,8 @@
     "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
     "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
     "lint": "oxlint",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsgo --noEmit && bun run typecheck:spec",
+    "typecheck:spec": "tsgo -p tsconfig.spec.json",
     "address-reference": "bun --env-file=../../.env --env-file=.env src/addresses/reference-cli.ts",
     "test": "bun scripts/run-test-manifest.mjs"
   },

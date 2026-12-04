@@ -1,0 +1,4 @@
+# FEAT-RET-02 Return scan receipt
+bun test ./src/return-scans/return-scans.unit.spec.ts
+bun test ./src/return-scans/return-scan-http.unit.spec.ts
+bun test ./src/return-scans/return-scans.supertest.spec.ts
