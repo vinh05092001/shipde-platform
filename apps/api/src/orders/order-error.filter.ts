@@ -51,6 +51,8 @@ function canonicalError(payload: unknown): ErrorBody | null {
     ...(e.next_action !== undefined && { next_action: e.next_action }),
     ...(fields && { fields }),
     ...(typeof e.cooldown_seconds === 'number' && { cooldown_seconds: e.cooldown_seconds }),
+    // FEAT-SRC-01 D25: the version a stale edit lost to, so the client can reload it.
+    ...(Number.isSafeInteger(e.current_version) && { current_version: e.current_version }),
   };
 }
 

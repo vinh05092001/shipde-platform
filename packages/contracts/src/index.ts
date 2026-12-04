@@ -1167,6 +1167,9 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
+export type SourceOrderUpdateInput = components['schemas']['SourceOrderUpdateInput'];
+export type SourceOrderVersionConflictError =
+  components['schemas']['SourceOrderVersionConflictError'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];

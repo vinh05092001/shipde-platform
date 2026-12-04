@@ -54,8 +54,9 @@ const BRANCH_GONE = 'Chi nhánh không tồn tại hoặc đã ngừng hoạt đ
  * Sender warehouse and optional branch must be active rows of this shop and inside the actor's write
  * scope. Both missing rows are reported together with a missing acknowledgement (FEAT-SRC-03 D10), as
  * validate reports them; a resolved origin outside the write scope is 403 before anything else.
+ * Order edit (FEAT-SRC-01 A3) checks the new origin the same way.
  */
-async function checkOrigin(
+export async function checkOrigin(
   tx: Prisma.TransactionClient,
   merchant_id: string,
   input: ManualOrderInput,
@@ -88,26 +89,14 @@ async function checkOrigin(
   if (fields.length) throw orderFieldErrors(fields);
 }
 
-/**
- * The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase and
- * stores no canonical codes (FEAT-ADR-01 D12.5).
- */
-export function orderData(
-  input: ManualOrderInput,
-  merchant_id: string,
-  actor: ActorContext,
-  source_type = 'manual',
-  codes: CanonicalCodes = NO_CODES
-) {
+/** The order columns an input sets, shared by create and edit (FEAT-SRC-01 A3 D24). */
+export function orderFields(input: ManualOrderInput, codes: CanonicalCodes = NO_CODES) {
   const { parcel, address, recipient } = input;
   const hasDims = parcel.length_cm !== null;
   return {
-    merchant_id,
     branch_id: input.branch_id,
     warehouse_id: input.warehouse_id,
-    source_type,
     order_code: input.source_order_code,
-    created_at: new Date(),
     cod_amount: BigInt(input.expected_cod_vnd),
     declared_weight_g: parcel.weight_gram,
     dimensions: hasDims
@@ -126,6 +115,25 @@ export function orderData(
     recipient_ward_code: codes.ward_code,
     fee_payer: input.fee_payer,
     note: input.note,
+  };
+}
+
+/**
+ * The order row for a parsed input. FEAT-SRC-02 ingestion passes its OMS source in lowercase and
+ * stores no canonical codes (FEAT-ADR-01 D12.5).
+ */
+export function orderData(
+  input: ManualOrderInput,
+  merchant_id: string,
+  actor: ActorContext,
+  source_type = 'manual',
+  codes: CanonicalCodes = NO_CODES
+) {
+  return {
+    merchant_id,
+    source_type,
+    created_at: new Date(),
+    ...orderFields(input, codes),
     created_by: actor.userId,
     items: { create: input.items },
   };

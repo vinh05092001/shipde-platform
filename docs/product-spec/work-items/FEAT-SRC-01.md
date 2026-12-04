@@ -100,6 +100,7 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - `apps/api/src/orders/order-view.ts:13` — contract-typed projection and PII masking.
 - `prisma/schema.prisma:739` — `OrderItem`; `prisma/schema.prisma:725` — create key on `Order`.
 - `docs/product-spec/contracts/openapi.yaml:2251` — `createOrder`, `getOrder` and `SourceOrderInput`.
+- A3: `apps/api/src/orders/orders.edit.service.ts` — locked edit, scope, refusal, claim, items and audit; `order-edit-input.ts` — edit body, `editRefusal` and `VERSION_CONFLICT`; `order-edit-audit.ts` — masked before/after and changed fields; `orders.create.service.ts` `orderFields` — columns shared by create and edit; `prisma/migrations/20261205130000_feat_src_01_order_version` — `version`, `updated_by`, `updated_at`.
 
 ## Acceptance matrix
 
@@ -135,7 +136,7 @@ In scope (A1): `POST /api/v1/orders` and `GET /api/v1/orders/{id}`, the migratio
 - [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
 - [x] T05 A2 decisions D11–D15, list endpoint, contract, unit tests with causal RED.
 - [ ] T06 A2 isolated PostgreSQL run of `orders.list.supertest.spec.ts`, cross-family review.
-- [ ] T10 A3 decisions D24–D28, edit endpoint, migration, contract, unit tests.
+- [x] T10 A3 decisions D24–D28, edit endpoint, migration, contract, unit tests.
 - [ ] T11 A3 isolated PostgreSQL run of `orders.edit.supertest.spec.ts`, cross-family review.
 
 ## Constitution check
@@ -160,6 +161,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-01-08 | `apps/api/src/orders/orders.list.supertest.spec.ts` | Written, not run by the author (no local database by rule). Covers a W1 scope granted by code over id- and code-stored orders, newest-first paging with `has_more`, each filter, the phone filter refused (403) without `pii:unmask`, masking, owner and cross-shop reads, empty scope, 400 and 401 envelopes, no-store and no ETag. Fails closed before setup without an injected PostgreSQL URL (checked locally with `GITHUB_ACTIONS=true` and no `DATABASE_URL`, a `mysql:` URL and a URL without a database). |
 | AC-SRC-01-08 | Review fixes, throwaway checks (Claude, 2026-12-02) | Against the reviewed head and then the fix: a 31-day idle session read 200 then 401 `SESSION_INVALID` `LOGIN`; a phone filter without `pii:unmask` 200 then 403; `created_from=0099-12-01` rejected then accepted; a 35-character spaced phone accepted then rejected; an extra `value` in a `fields` entry echoed then dropped; `BadGatewayException` 503 then 502; `SESSION_INVALID` without `next_action` then with `LOGIN`; a non-UUID correlation id logged verbatim then `withheld:`. |
 | AC-SRC-01-08 | Review round 2 fixes, throwaway checks (Claude, 2026-12-02) | Session guard clock: a session expiring 50 ms into a 100 ms lookup was rejected and marked `EXPIRED` at `0e29d74c` (0 pass / 1 fail), accepted with `now` read before the lookup again (1 pass / 0 fail). Paging: the OpenAPI description, the generated contract and D14 now promise consistent pages only over an unchanged matching set; the offset implementation is unchanged. |
+
+| AC-SRC-01-09 | `apps/api/src/orders/orders.edit.unit.spec.ts` | RED (Claude, 2026-12-04): with `current_version` dropped by the filter, version 0 accepted and raw jsonb dimensions compared, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
+| AC-SRC-01-09 | `apps/api/src/orders/orders.edit.supertest.spec.ts` | Written, not run by the author (no local database by rule). Covers create at version 1, an edit at version 1 saved as version 2, the same edit again 409 `VERSION_CONFLICT` with `current_version` 2 and nothing changed, the `ORDER_UPDATE` audit with no recipient value, a cross-shop edit 404 with `ORDER_EDIT_DENIED`, a missing version 400 and an ingested order 409 `ORDER_NOT_EDITABLE`. Manifest `apps/api/test-manifest/995-order-edit.txt`. |
 
 ## Verification commands
 
