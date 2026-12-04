@@ -2626,8 +2626,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Calculate one shipment's expected base freight from the shop's rate card
-     * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). authoritative is always false: rate card approval is not recorded yet, so the result cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Calculate one shipment's expected freight from its approved rate version or rate card
+     * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). A foundation rate card result is never authoritative (BR-RATE-01). Slice A2: when the caller's carrier account grant covers the shipment's account, the service is the one service code of the order's quote snapshots for that account, and an APPROVED rate version of that account and service covers the Vietnam date, the result is computed from that version alone (FEAT-RATE-05 calculation; zone INTRA_PROVINCE for a same-province route, else ZONE_UNRESOLVED) with BASE_FREIGHT and VAT components, rate_card null and authoritative true when CALCULATED. Otherwise the rate card result is returned and rate_version_status says why no approved version applied. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentExpectedFee'];
     put?: never;
@@ -9568,9 +9568,13 @@ export interface components {
         | 'TIER_OVERLAP'
         | 'TIER_INVALID'
         | 'TOO_MANY_TIERS'
+        | 'ZONE_UNRESOLVED'
+        | 'ZONE_NOT_PRICED'
+        | 'ABOVE_LAST_BRACKET'
+        | 'AMOUNT_OUT_OF_RANGE'
       )[];
-      /** @constant */
-      authoritative: false;
+      /** @description True only for a CALCULATED result from an approved effective rate version (FEAT-AUD-01 A2); a foundation rate card result is never authoritative. */
+      authoritative: boolean;
       rate_card: null | {
         /** Format: uuid */
         id: string;
@@ -9591,21 +9595,67 @@ export interface components {
         declared_g: number | null;
         volumetric_g: number | null;
       };
-      components: {
-        /** @enum {string} */
-        code: 'BASE_FREIGHT';
-        amount: number;
-        tier: {
-          weight_from_g: number;
-          weight_to_g: number;
-          base_fee: number;
-          step_fee: number;
-          step_weight_g: number;
-          steps: number;
-        };
-      }[];
+      components: (
+        | {
+            /** @enum {string} */
+            code: 'BASE_FREIGHT';
+            amount: number;
+            tier: {
+              weight_from_g: number;
+              weight_to_g: number;
+              base_fee: number;
+              step_fee: number;
+              step_weight_g: number;
+              steps: number;
+            };
+          }
+        | {
+            /** @enum {string} */
+            code: 'BASE_FREIGHT';
+            amount: number;
+            price_vnd: number;
+            rounded_g: number;
+            bracket: components['schemas']['RateBracket'];
+            extra_steps: {
+              step_g: number;
+              fee_vnd: number;
+              count: number;
+            } | null;
+          }
+        | {
+            /** @enum {string} */
+            code: 'VAT';
+            amount: number;
+            vat_rate_bps: number;
+            prices_include_vat: boolean;
+            /** @enum {string} */
+            vat_rounding: 'HALF_UP' | 'UP' | 'DOWN';
+          }
+      )[];
       uncovered_components: string[];
       expected_total: number | null;
+      /**
+       * @description Slice A2: APPLIED when an approved version priced the shipment; otherwise why the foundation rate card result is shown. Absent in FEAT-AUD-03 and FEAT-AUD-08 results.
+       * @enum {string}
+       */
+      rate_version_status?:
+        | 'APPLIED'
+        | 'NOT_GRANTED'
+        | 'SERVICE_UNRESOLVED'
+        | 'SERVICE_AMBIGUOUS'
+        | 'UNCOVERED';
+      /** @description The approved rate version used (Slice A2); null when none was applied. */
+      rate_version?: null | {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        service_code: string;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+        zone: components['schemas']['RateZone'] | null;
+      };
     };
     ShipmentExpectedFeeResponse: {
       data: components['schemas']['ShipmentExpectedFee'];

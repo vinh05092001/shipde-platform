@@ -84,6 +84,9 @@ New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `S
 - `apps/api/src/expected-fees/expected-fee.service.ts:80` — permissions, scope, route, card and tiers.
 - `apps/api/src/expected-fees/expected-fee-calc.ts` — weight, route, tier and money rules.
 - `apps/api/src/expected-fees/expected-fee-view.ts` — status, reasons and the response.
+- `apps/api/src/expected-fees/expected-fee-approved.ts` — A2 grant, quoted service and approved version reads (D10, D11).
+- `apps/api/src/expected-fees/expected-fee-approved-view.ts` — A2 zone, weight, calculation, components and authority (D12–D14).
+- `apps/api/src/rate-versions/rate-effective.service.ts` — `approvedOn`, the FEAT-RATE-04 coverage filter shared with A2.
 
 ## Acceptance matrix
 
@@ -118,7 +121,7 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 - [x] T03 — Implement the module and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D10–D14 and the A2 matrix (AC-07…10).
-- [ ] T06 — A2 tests and implementation; unit rows GREEN.
+- [x] T06 — A2 tests and implementation; unit rows GREEN.
 - [ ] T07 — A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -146,6 +149,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-01-04 | `apps/api/src/expected-fees/expected-fee-edge.unit.spec.ts` | Review round 2: RED at `b58133d3`: one card, known route, no weight and an empty band `[500, 500]` gave `DATA_INCOMPLETE` with only `WEIGHT_MISSING`. GREEN: `DATA_INCOMPLETE` with `WEIGHT_MISSING` and `TIER_INVALID`, no amount; also `TOO_MANY_TIERS` without a weight and `TIER_INVALID` after `RATE_CARD_INVALID`. |
 | AC-AUD-01-01…06 | both unit specs, plus `src/tracking/tracking.unit.spec.ts` (guards shared) | GREEN: 15 of 15 and 12 of 12 pass. |
 | AC-AUD-01-01…06 | `apps/api/src/expected-fees/expected-fee.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/940-expected-fee.txt` for the isolated gate. |
+| AC-AUD-01-07…10 | `apps/api/src/expected-fees/expected-fee-approved.unit.spec.ts` | GREEN: 4 of 4 pass; with the A1 specs, `fee-discrepancy`, `audit-runs`, `rate-effective` and `rate-simulation` unit specs 46 of 46. |
+| AC-AUD-01-10 | same | RED with the carrier account grant check removed: an account outside the grant read quotes and versions (`NOT_GRANTED` expected). GREEN: pass. |
+| AC-AUD-01-09 | same | RED with an inter-province route mapped to `INTRA_PROVINCE`: a priced result instead of `ZONE_UNRESOLVED`. GREEN: pass. |
+| AC-AUD-01-07, 09, 10 | `apps/api/src/expected-fees/expected-fee-approved.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/942-expected-fee-approved.txt`. AC-08 is unit-only (pure weight and bracket rules). |
 
 ## Verification commands
 

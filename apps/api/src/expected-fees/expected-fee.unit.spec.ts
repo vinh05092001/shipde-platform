@@ -162,6 +162,8 @@ function fixture(wh: string, permissions = [AUDIT, RATES]) {
   const tierWheres: unknown[] = [];
   const userRow = { role: 'ACCOUNTANT', custom_role_id: null, merchant_id: SHOP, status: 'active' };
   Object.assign(userRow, { store_scopes: ['*'], warehouse_scopes: [WH_A] });
+  // A2: no carrier account grant, so the approved path is skipped and the card result is shown.
+  Object.assign(userRow, { carrier_account_scopes: [] });
   const userLookup = async ({ where }: { where: { merchant_id?: string } }) =>
     where.merchant_id === SHOP ? userRow : null;
   const rows = [
@@ -225,6 +227,7 @@ test('AC-AUD-01-05 a granted warehouse reads its fee; rate rows are pinned to th
   assert.equal(vietnamDate(new Date('2026-11-30T17:00:00Z')), '2026-12-01');
   assert.equal(view.route_type, 'INTER_PROVINCE');
   assert.equal(view.expected_total, 22_000);
+  assert.equal(view.rate_version_status, 'NOT_GRANTED');
   const cardArgs = f.cardWheres[0] as { where: Record<string, unknown> };
   assert.equal(cardArgs.where.merchant_id, SHOP);
   assert.equal(cardArgs.where.carrier_account_id, CARD);

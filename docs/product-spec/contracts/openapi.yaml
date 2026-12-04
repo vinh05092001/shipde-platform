@@ -5506,7 +5506,7 @@ paths:
     get:
       tags: [Reconciliation]
       operationId: getShipmentExpectedFee
-      summary: Calculate one shipment's expected base freight from the shop's rate card
+      summary: Calculate one shipment's expected freight from its approved rate version or rate card
       description: >-
         FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and
         reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in
@@ -5519,8 +5519,14 @@ paths:
         volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above
         weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started
         step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND).
-        authoritative is always false: rate card approval is not recorded yet, so the result
-        cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private,
+        A foundation rate card result is never authoritative (BR-RATE-01). Slice A2: when the
+        caller's carrier account grant covers the shipment's account, the service is the one
+        service code of the order's quote snapshots for that account, and an APPROVED rate version
+        of that account and service covers the Vietnam date, the result is computed from that
+        version alone (FEAT-RATE-05 calculation; zone INTRA_PROVINCE for a same-province route,
+        else ZONE_UNRESOLVED) with BASE_FREIGHT and VAT components, rate_card null and
+        authoritative true when CALCULATED. Otherwise the rate card result is returned and
+        rate_version_status says why no approved version applied. Responses are Cache-Control private,
         no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -20081,10 +20087,16 @@ components:
                 TIER_OVERLAP,
                 TIER_INVALID,
                 TOO_MANY_TIERS,
+                ZONE_UNRESOLVED,
+                ZONE_NOT_PRICED,
+                ABOVE_LAST_BRACKET,
+                AMOUNT_OUT_OF_RANGE,
               ]
         authoritative:
           type: boolean
-          const: false
+          description: >-
+            True only for a CALCULATED result from an approved effective rate version (FEAT-AUD-01
+            A2); a foundation rate card result is never authoritative.
         rate_card:
           oneOf:
             - type: 'null'
@@ -20116,29 +20128,89 @@ components:
             volumetric_g: { type: [integer, 'null'], minimum: 1 }
         components:
           type: array
-          maxItems: 1
+          maxItems: 2
           items:
-            type: object
-            additionalProperties: false
-            required: [code, amount, tier]
-            properties:
-              code: { type: string, enum: [BASE_FREIGHT] }
-              amount: { type: integer, minimum: 0 }
-              tier:
-                type: object
+            oneOf:
+              - type: object
+                description: Base freight from a foundation rate card tier (Slice A1).
                 additionalProperties: false
-                required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                required: [code, amount, tier]
                 properties:
-                  weight_from_g: { type: integer, minimum: 0 }
-                  weight_to_g: { type: integer, minimum: 1 }
-                  base_fee: { type: integer, minimum: 0 }
-                  step_fee: { type: integer, minimum: 0 }
-                  step_weight_g: { type: integer, minimum: 0 }
-                  steps: { type: integer, minimum: 0 }
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  tier:
+                    type: object
+                    additionalProperties: false
+                    required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                    properties:
+                      weight_from_g: { type: integer, minimum: 0 }
+                      weight_to_g: { type: integer, minimum: 1 }
+                      base_fee: { type: integer, minimum: 0 }
+                      step_fee: { type: integer, minimum: 0 }
+                      step_weight_g: { type: integer, minimum: 0 }
+                      steps: { type: integer, minimum: 0 }
+              - type: object
+                description: >-
+                  Pre-tax base freight from an approved rate version (Slice A2). price_vnd is the
+                  contract price (bracket plus extra steps); amount excludes VAT.
+                additionalProperties: false
+                required: [code, amount, price_vnd, rounded_g, bracket, extra_steps]
+                properties:
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  price_vnd: { type: integer, minimum: 0 }
+                  rounded_g: { type: integer, minimum: 1 }
+                  bracket:
+                    $ref: '#/components/schemas/RateBracket'
+                  extra_steps:
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [step_g, fee_vnd, count]
+                        properties:
+                          step_g: { type: integer, minimum: 1 }
+                          fee_vnd: { type: integer, minimum: 0 }
+                          count: { type: integer, minimum: 1 }
+                      - type: 'null'
+              - type: object
+                description: VAT on the base freight from an approved rate version (Slice A2).
+                additionalProperties: false
+                required: [code, amount, vat_rate_bps, prices_include_vat, vat_rounding]
+                properties:
+                  code: { type: string, enum: [VAT] }
+                  amount: { type: integer, minimum: 0 }
+                  vat_rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+                  prices_include_vat: { type: boolean }
+                  vat_rounding: { type: string, enum: [HALF_UP, UP, DOWN] }
         uncovered_components:
           type: array
           items: { type: string }
         expected_total: { type: [integer, 'null'], minimum: 0 }
+        rate_version_status:
+          type: string
+          description: >-
+            Slice A2: APPLIED when an approved version priced the shipment; otherwise why the
+            foundation rate card result is shown. Absent in FEAT-AUD-03 and FEAT-AUD-08 results.
+          enum: [APPLIED, NOT_GRANTED, SERVICE_UNRESOLVED, SERVICE_AMBIGUOUS, UNCOVERED]
+        rate_version:
+          description: The approved rate version used (Slice A2); null when none was applied.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, service_code, effective_from, effective_to, zone]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                service_code: { type: string }
+                effective_from: { type: string, format: date }
+                effective_to:
+                  type: [string, 'null']
+                  format: date
+                zone:
+                  oneOf:
+                    - $ref: '#/components/schemas/RateZone'
+                    - type: 'null'
     ShipmentExpectedFeeResponse:
       type: object
       required: [data, meta]
