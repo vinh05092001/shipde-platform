@@ -342,6 +342,7 @@ test('D6 the guard is registered before the global JSON parser and drains a GET 
   const app = {
     use: (fn: { name?: string }) => void order.push(fn.name ?? ''),
     useBodyParser: () => void order.push('json'),
+    set: () => undefined,
   };
   applyBodyParsers(app as never, 1024);
   assert.ok(order.indexOf('findingsPathGuard') > 0);
