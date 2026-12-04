@@ -95,23 +95,36 @@ export function registerBankStatementBodyParser(
   app.use(function bankStatementJsonParser(req: BodyRequest, _res: unknown, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     if (req.method !== 'POST' || !UPLOAD_PATH.test(pathname)) return next();
-    req.bankStatementBody = {
-      contentType: req.headers['content-type'],
-      declaredLength: req.headers['content-length'],
-      limit,
-    };
-    req.body = undefined;
-    delete req.headers['content-length'];
-    delete req.headers['transfer-encoding'];
+    setBankBodyAside(req, limit);
     next();
   });
 }
 
 /**
- * Reads the body set aside by the route reader, after authorization: at most the limit, strict
- * JSON (`parseBankStatementBody`). Rejects with `BankBodyError`; a too large body is drained unread.
+ * Sets a request's body aside, unread, for `readBankStatementBody` after authorization (also used
+ * by FEAT-BNK-03's allocation route): records the content type, declared length and limit and
+ * removes the length headers so the global JSON parser skips the request.
  */
-export function readBankStatementBody(req: BodyRequest): Promise<unknown> {
+export function setBankBodyAside(req: BodyRequest, limit: number): void {
+  req.bankStatementBody = {
+    contentType: req.headers['content-type'],
+    declaredLength: req.headers['content-length'],
+    limit,
+  };
+  req.body = undefined;
+  delete req.headers['content-length'];
+  delete req.headers['transfer-encoding'];
+}
+
+/**
+ * Reads the body set aside by the route reader, after authorization: at most the limit, strict
+ * JSON (`parseBankStatementBody` unless the route passes its own strict `parse`). Rejects with
+ * `BankBodyError`; a too large body is drained unread.
+ */
+export function readBankStatementBody(
+  req: BodyRequest,
+  parse: (contentType: string | undefined, raw: Buffer) => unknown = parseBankStatementBody
+): Promise<unknown> {
   const pending = req.bankStatementBody;
   req.bankStatementBody = undefined;
   if (!pending) return Promise.reject(new BankBodyError('INVALID_JSON'));
@@ -140,7 +153,7 @@ export function readBankStatementBody(req: BodyRequest): Promise<unknown> {
     req.on('end', () => {
       if (done) return;
       try {
-        const body = parseBankStatementBody(pending.contentType, Buffer.concat(chunks));
+        const body = parse(pending.contentType, Buffer.concat(chunks));
         done = true;
         resolve(body);
       } catch {
