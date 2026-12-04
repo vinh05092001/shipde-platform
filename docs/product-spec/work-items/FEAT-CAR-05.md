@@ -15,8 +15,8 @@
 | Risk | `HIGH` — a carrier credential is replaced or destroyed; a wrong outcome leaves a leaked token usable or locks the shop out of its carrier |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (34) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
-| Branch | `feat/feat-car-05-a2` (A1 merged as #863 from `feat/feat-car-05-a1-r2`) |
-| Pull Request | A1 #863 (merged). A2 pending, proposed title `[FEAT-CAR-05] Slice A2: a declared credential expiry marks the account EXPIRED and notifies the owner until the token is replaced and tested`. |
+| Branch | `feat/feat-car-05-a2` |
+| Pull Request | A1 #863 (merged from `feat/feat-car-05-a1-r2`). A2 pending, proposed title `[FEAT-CAR-05] Slice A2: a declared credential expiry marks the account EXPIRED and notifies the owner until the token is replaced and tested`. |
 
 A1 authored in `.worktrees/car05-a1` on base `123bd691`. A2 authored in `.worktrees/car05a2` on base `0577cae1` (`origin/main`).
 
