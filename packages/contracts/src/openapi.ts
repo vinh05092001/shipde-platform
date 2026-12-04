@@ -3825,6 +3825,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{import_id}/waybill-processing-statuses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MAT-04 A2. One processing status per distinct normalized waybill of one carrier statement import, in the order of each waybill's first row, derived only from the statement's stored snapshot: its waybill match results and its active manual links. On a STAGED import a line's shipment is its active manual link, else its MATCHED automatic result; a line still AMBIGUOUS without a link, or lines naming two or more shipments, make the waybill AMBIGUOUS; exactly one shipment is MATCHED; none is CARRIER_ONLY. Every waybill of a BLOCKED import is DATA_INCOMPLETE (lines without a waybill are not listed). SOURCE_ONLY never appears here. A STAGED import whose lines were never matched is 409 WAYBILL_MATCH_NOT_RUN. A MATCHED item names its shipment only when the shipment is inside the caller's order read scope. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope. The request takes no body (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listStatementWaybillProcessingStatuses'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports/{id}/validation': {
     parameters: {
       query?: never;
@@ -10508,6 +10525,35 @@ export interface components {
       meta: {
         correlation_id: string;
       };
+    };
+    StatementWaybillProcessingStatus: {
+      normalized_waybill: string;
+      /** @enum {string} */
+      status: 'MATCHED' | 'CARRIER_ONLY' | 'AMBIGUOUS' | 'DATA_INCOMPLETE';
+      first_row_number: number;
+      line_count: number;
+      /** @description Set only when status is MATCHED. id is null when the shipment is outside the caller's order read scope. */
+      matched_shipment: null | {
+        /** Format: uuid */
+        id: string | null;
+        in_scope: boolean;
+      };
+    };
+    StatementWaybillProcessingStatusPage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      import_status: 'STAGED' | 'BLOCKED';
+      /** @enum {integer} */
+      normalization_version: 1;
+      items: components['schemas']['StatementWaybillProcessingStatus'][];
+      next_cursor: string | null;
+    };
+    StatementWaybillProcessingStatusResponse: {
+      data: components['schemas']['StatementWaybillProcessingStatusPage'];
+      meta: components['schemas']['Meta'];
     };
     ClaimEvidenceSource: {
       /** @enum {string} */
@@ -20060,6 +20106,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ManualMatchQueueResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listStatementWaybillProcessingStatuses: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of waybill processing statuses */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatementWaybillProcessingStatusResponse'];
         };
       };
       400: components['responses']['Error'];
