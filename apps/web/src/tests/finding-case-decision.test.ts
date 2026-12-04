@@ -7,6 +7,7 @@ import {
   noDecisionReason,
   requestDecision,
 } from '@/features/finding-cases/case-decisions';
+import { publishCaseOutcome, subscribeCaseOutcome } from '@/features/finding-cases/case-updates';
 import { CASE_STATES } from '@/features/finding-cases/finding-case-api';
 import { FINDING, OWNER, caseBody, errorBody } from './finding-case-fixtures';
 
@@ -132,4 +133,14 @@ test('AC-CAS-03-12: 5xx, network failure and off-contract answers are unknown', 
   assert.equal(outcome.kind, 'unknown');
   assert.match(outcome.correlationId, /^[0-9a-f-]{36}$/);
   assert.match(decisionNotice(outcome, ACCEPT.to)?.[2] ?? '', /an toàn/);
+});
+
+test('AC-CAS-03-09: a decision outcome reaches the mounted panel of its finding only', () => {
+  const seen: string[] = [];
+  const stop = subscribeCaseOutcome(FINDING.toUpperCase(), (o) => seen.push(o.correlationId));
+  publishCaseOutcome(FINDING, { kind: 'case', correlationId: 'mine' });
+  publishCaseOutcome('99999999-9999-4999-8999-999999999999', { kind: 'case', correlationId: 'x' });
+  stop();
+  publishCaseOutcome(FINDING, { kind: 'case', correlationId: 'after-unmount' });
+  assert.deepEqual(seen, ['mine']);
 });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { screenOwner } from '../claim-policies/session-request';
+import { subscribeCaseOutcome } from './case-updates';
 import { LOADING, afterOpen, afterRead, type PanelState } from './case-panel-state';
 import { requestCase, type CaseOutcome } from './finding-case-api';
 
@@ -32,6 +33,12 @@ export function useFindingCase(
     if (outcome.kind === 'session') ended.current(outcome.correlationId);
     if (mounted.current) setState(next);
   }, []);
+
+  // A section's own request (FEAT-CAS-03 D11) settles the panel like a read.
+  useEffect(
+    () => subscribeCaseOutcome(findingId, (o) => settle(o, () => afterRead(o))),
+    [findingId, settle]
+  );
 
   /** Starts a read; the previous one is aborted. The state is already LOADING or set by `read`. */
   const start = useCallback(() => {
@@ -72,11 +79,5 @@ export function useFindingCase(
       .finally(() => opening.delete(findingId));
   }, [token, findingId, settle]);
 
-  /** A case outcome of a section's own request (FEAT-CAS-03 D11), applied like a read. */
-  const apply = useCallback(
-    (outcome: CaseOutcome) => settle(outcome, () => afterRead(outcome)),
-    [settle]
-  );
-
-  return { state, read, open, apply };
+  return { state, read, open };
 }

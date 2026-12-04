@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import type { FindingCase } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { useAuth } from '@/context/AuthContext';
 import { screenOwner } from '../claim-policies/session-request';
 import { CASE_STATE_LABEL } from './case-labels';
 import {
@@ -13,7 +15,7 @@ import {
   type DecisionOutcome,
   type Tone,
 } from './case-decisions';
-import type { CaseSectionProps } from './case-sections';
+import { publishCaseOutcome } from './case-updates';
 import { requestCase, type CaseOutcome } from './finding-case-api';
 
 const TONE: Record<Tone, string> = {
@@ -60,7 +62,8 @@ function DecisionNotice({ last, onRetry }: { last: Last; onRetry: () => void }) 
  * The "Quyết định" section of the case panel (FEAT-CAS-03 Slice B, D9–D13): the decided edges
  * leaving the current state, a confirm step, and one transition per confirmed decision.
  */
-export function CaseDecisionSection({ findingCase, token, onOutcome }: CaseSectionProps) {
+export function CaseDecisionSection({ findingCase }: { findingCase: FindingCase }) {
+  const { token } = useAuth();
   const [choice, setChoice] = useState<Decision | null>(null);
   const [sending, setSending] = useState(false);
   const [last, setLast] = useState<Last | null>(null);
@@ -74,7 +77,8 @@ export function CaseDecisionSection({ findingCase, token, onOutcome }: CaseSecti
       setChoice(null);
       setLast(null);
       setSending(true);
-      const owner = screenOwner(token);
+      const owner = screenOwner(token ?? '');
+      const onOutcome = (outcome: CaseOutcome) => publishCaseOutcome(findingId, outcome);
       // Never aborted: an answer that arrives after the section left is simply not shown.
       requestDecision(owner, findingId, decision, never())
         .then((outcome) => {
@@ -91,7 +95,7 @@ export function CaseDecisionSection({ findingCase, token, onOutcome }: CaseSecti
           setSending(false);
         });
     },
-    [findingId, token, onOutcome]
+    [findingId, token]
   );
 
   const actions = decisionsFrom(status);
