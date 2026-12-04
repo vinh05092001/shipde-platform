@@ -1,0 +1,129 @@
+'use client';
+
+import type { SettlementPeriod } from '@shipde/contracts';
+import React, { useEffect, useRef, useState } from 'react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { formatDate, STATUS_LABEL } from './labels';
+import { ListFailure, PeriodTable } from './PeriodTable';
+import { listPeriods, PAGE_SIZE, PeriodError } from './period-api';
+import { TransitionDialog } from './TransitionDialog';
+
+type Query = { page: number };
+type Result = { query: Query; periods: SettlementPeriod[] | null; failure: PeriodError | null };
+
+/**
+ * D13: the settlement periods of the shop with the close and reopen dialog. Every query (page,
+ * retry, re-read after a stale answer) is a new object; only its own answer renders.
+ */
+export function SettlementPeriodsScreen({
+  token,
+  onSession,
+}: {
+  token: string;
+  onSession: () => void;
+}) {
+  const [query, setQuery] = useState<Query>({ page: 1 });
+  const [result, setResult] = useState<Result | null>(null);
+  const [active, setActive] = useState<SettlementPeriod | null>(null);
+  const [notice, setNotice] = useState<{ text: string; correlationId: string | null } | null>(null);
+  const session = useRef(onSession);
+  useEffect(() => {
+    session.current = onSession;
+  }, [onSession]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    listPeriods(token, query.page, abort.signal).then(
+      (periods) => setResult({ query, periods, failure: null }),
+      (caught: unknown) => {
+        if (abort.signal.aborted) return;
+        const failure =
+          caught instanceof PeriodError ? caught : new PeriodError('unavailable', null);
+        if (failure.kind === 'session') session.current();
+        setResult({ query, periods: null, failure });
+      }
+    );
+    return () => abort.abort();
+  }, [token, query]);
+
+  const current = result?.query === query ? result : null;
+  const reload = (page = query.page) => setQuery({ page });
+
+  const done = ({
+    period,
+    correlationId,
+  }: {
+    period: SettlementPeriod;
+    correlationId: string | null;
+  }) => {
+    // D15: the row changes only from the decoded answer for this period.
+    setResult((r) =>
+      r?.periods ? { ...r, periods: r.periods.map((p) => (p.id === period.id ? period : p)) } : r
+    );
+    setActive(null);
+    const range = `${formatDate(period.period_start)} – ${formatDate(period.period_end)}`;
+    setNotice({ text: `Kỳ ${range}: ${STATUS_LABEL[period.status]}.`, correlationId });
+  };
+
+  return (
+    <div className="space-y-4">
+      {notice && (
+        <div
+          role="status"
+          data-testid="period-notice"
+          className="modern-card space-y-1 p-4 text-sm"
+        >
+          <p>{notice.text}</p>
+          <CorrelationId value={notice.correlationId} />
+        </div>
+      )}
+      {!current ? (
+        <LoadingPanel label="Đang tải kỳ đối soát" />
+      ) : current.failure ? (
+        <ListFailure failure={current.failure} onRetry={() => reload()} />
+      ) : (
+        <>
+          <PeriodTable
+            periods={current.periods ?? []}
+            onAction={(period) => {
+              setNotice(null);
+              setActive(period);
+            }}
+          />
+          {(query.page > 1 || (current.periods?.length ?? 0) === PAGE_SIZE) && (
+            <nav aria-label="Trang kỳ đối soát" className="flex justify-end gap-2 text-sm">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={query.page === 1}
+                onClick={() => reload(query.page - 1)}
+              >
+                Trang trước
+              </button>
+              <span aria-current="page">Trang {query.page}</span>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={(current.periods?.length ?? 0) < PAGE_SIZE}
+                onClick={() => reload(query.page + 1)}
+              >
+                Trang sau
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+      {active && (
+        <TransitionDialog
+          key={active.id}
+          token={token}
+          period={active}
+          onDone={done}
+          onStale={() => reload()}
+          onSession={onSession}
+          onClose={() => setActive(null)}
+        />
+      )}
+    </div>
+  );
+}
