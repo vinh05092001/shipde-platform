@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { contractErrors } from './openapi-response';
 import { ACCOUNT, accounts, command } from './shipment-create-fixtures';
-import { ID, ORIGIN, draft, versions, type Stub } from './shipment-draft-fixtures';
+import { ID, ORIGIN, draft, failure, versions, type Stub } from './shipment-draft-fixtures';
 
 // FEAT-SHP-02 Slice B (AC-SHP-02-10): the real DraftSection with the CreateSection action against
 // stubbed draft, account and create answers, each checked against its OpenAPI response schema
@@ -13,6 +13,8 @@ type Queued = Stub | 'timeout';
 let script = '';
 let gets: Stub[] = [];
 let creates: Queued[] = [];
+let settles: Queued[] = [];
+const settled = new WeakMap<Page, unknown[]>();
 const sent = new WeakMap<Page, { key: string; body: unknown }[]>();
 const problems = new WeakMap<Page, string[]>();
 
@@ -48,6 +50,7 @@ test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
   problems.set(page, seen);
   sent.set(page, []);
+  settled.set(page, []);
   page.on('pageerror', (e) => seen.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
@@ -69,6 +72,14 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith('/versions')) return serve(route, 'listShipmentDraftVersions', versions(3));
     if (request.method() === 'GET')
       return serve(route, 'getShipmentDraft', gets.shift() ?? draft(3));
+    if (path.endsWith('/create/reconcile')) {
+      // Slice C (D21): the settle body, sent without an Idempotency-Key.
+      expect(request.headers()['idempotency-key']).toBeUndefined();
+      settled.get(page)?.push(request.postDataJSON());
+      const next = settles.shift();
+      if (!next || next === 'timeout') return route.abort('timedout');
+      return serve(route, 'settleShipmentCreate', next);
+    }
     expect(path).toBe(`/api/v1/shipment-drafts/${ID}/create`);
     const key = request.headers()['idempotency-key'];
     sent.get(page)?.push({ key, body: request.postDataJSON() });
@@ -82,9 +93,10 @@ test.afterEach(async ({ page }) => {
   expect(problems.get(page)).toEqual([]);
 });
 
-async function open(page: Page, queues: { get?: Stub[]; create?: Queued[] }) {
+async function open(page: Page, queues: { get?: Stub[]; create?: Queued[]; settle?: Queued[] }) {
   gets = queues.get ?? [];
   creates = queues.create ?? [];
+  settles = queues.settle ?? [];
   await page.goto(`${ORIGIN}/`);
   await page.addScriptTag({ content: script });
   await expect(page.getByTestId('draft-version')).toHaveText(/Phiên bản \d/);
@@ -181,4 +193,85 @@ test('an unsaved edit keeps the create disabled until it is saved', async ({ pag
   await page.getByLabel('Tiền thu hộ COD (VND)').fill('1');
   await expect(sendButton(page)).toBeDisabled();
   expect(sent.get(page)).toEqual([]);
+});
+
+// Slice C (AC-SHP-02-11): the command this tab sent waits for a person.
+const manual = () => command('CREATE_OUTCOME_UNKNOWN', 3, { next_action: 'MANUAL_RECONCILIATION' });
+async function sendToManual(page: Page) {
+  await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await sendButton(page).click();
+  await expect(page.getByTestId('settle-form')).toBeVisible();
+}
+
+test('a person records the waybill only after confirming with the carrier', async ({ page }) => {
+  await open(page, {
+    get: [
+      draft(3),
+      draft(3, { status: 'CREATE_OUTCOME_UNKNOWN' }),
+      draft(3, { status: 'CREATED' }),
+    ],
+    create: [manual()],
+    settle: [command('CREATED', 3)],
+  });
+  await sendToManual(page);
+  const settle = page.getByTestId('settle-send');
+  await page.getByLabel('Hãng đã tạo vận đơn').check();
+  await page.getByLabel('Mã vận đơn hãng đã cấp').fill('GHN 123');
+  await expect(settle).toBeDisabled();
+  await page.getByTestId('settle-confirm').check();
+  await settle.click();
+  // An invalid waybill is refused on screen; nothing is sent.
+  await expect(page.getByLabel('Mã vận đơn hãng đã cấp')).toHaveAttribute('aria-invalid', 'true');
+  expect(settled.get(page)).toEqual([]);
+  await page.getByLabel('Mã vận đơn hãng đã cấp').fill(' GHN123ABC ');
+  await settle.click();
+  await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
+  expect(settled.get(page)).toEqual([
+    { attempt: 1, outcome: 'CREATED', waybill_code: 'GHN123ABC' },
+  ]);
+  expect(sent.get(page)).toHaveLength(1);
+});
+
+test('an unanswered settle locks the chosen outcome and resends exactly it', async ({ page }) => {
+  await open(page, {
+    get: [
+      draft(3),
+      draft(3, { status: 'CREATE_OUTCOME_UNKNOWN' }),
+      draft(3, { status: 'CREATE_FAILED' }),
+    ],
+    create: [manual()],
+    settle: ['timeout', command('CREATE_FAILED', 3, { failure_code: 'CONFIRMED_NOT_CREATED' })],
+  });
+  await sendToManual(page);
+  await page.getByLabel('Hãng xác nhận chưa tạo vận đơn').check();
+  await page.getByTestId('settle-confirm').check();
+  await page.getByTestId('settle-send').click();
+  await expect(page.getByTestId('settle-error')).toContainText('có thể đã được ghi');
+  await expect(page.getByLabel('Hãng đã tạo vận đơn')).toBeDisabled();
+  await page.getByTestId('settle-send').click();
+  await expect(page.getByTestId('create-failed')).toContainText('tạo bản nháp mới');
+  const body = { attempt: 1, outcome: 'NOT_CREATED', waybill_code: null };
+  expect(settled.get(page)).toEqual([body, body]);
+});
+
+test('a settle someone else made first re-reads the command with the frozen key', async ({
+  page,
+}) => {
+  await open(page, {
+    get: [
+      draft(3),
+      draft(3, { status: 'CREATE_OUTCOME_UNKNOWN' }),
+      draft(3, { status: 'CREATED' }),
+    ],
+    create: [manual(), command('CREATED', 3)],
+    settle: [failure(409, 'RECONCILIATION_NOT_REQUIRED')],
+  });
+  await sendToManual(page);
+  await page.getByLabel('Hãng xác nhận chưa tạo vận đơn').check();
+  await page.getByTestId('settle-confirm').check();
+  await page.getByTestId('settle-send').click();
+  await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
+  const calls = sent.get(page) ?? [];
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual(calls[0]);
 });
