@@ -103,6 +103,7 @@ test('one press books the version on screen with an ACTION account and shows the
   await expect(select.locator('option')).toHaveCount(2);
   await expect(sendButton(page)).toBeDisabled();
   await select.selectOption(ACCOUNT);
+  await expect(sendButton(page)).toBeEnabled();
   await sendButton(page).click();
   await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
   await expect(sendButton(page)).toHaveCount(0);
@@ -117,18 +118,30 @@ test('an unknown outcome survives a reload and is only ever resent with the same
   page,
 }) => {
   await open(page, {
+    // The first read, the read after the reload (the claim moved the draft), the read after the
+    // unknown answer and the read after the created answer.
+    get: [
+      draft(3),
+      draft(3, { status: 'CREATING' }),
+      draft(3, { status: 'CREATE_OUTCOME_UNKNOWN' }),
+      draft(3, { status: 'CREATED' }),
+    ],
     create: ['timeout', command('CREATE_OUTCOME_UNKNOWN', 3), command('CREATED', 3)],
   });
   await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
   await sendButton(page).click();
+  // The lost answer: the key stays and only a check is offered.
+  await expect(page.getByTestId('create-error')).toContainText('Chưa rõ vận đơn');
   await expect(page.getByTestId('create-check')).toBeVisible();
   await expect(sendButton(page)).toHaveCount(0);
+  expect(sent.get(page)).toHaveLength(1);
   await page.reload();
   await page.addScriptTag({ content: script });
-  await expect(page.getByTestId('create-check')).toBeVisible();
-  await expect(sendButton(page)).toHaveCount(0);
-  await page.getByTestId('create-check-again').click();
+  // The reopened tab asks once with the frozen key; wait for that recorded answer.
   await expect(page.getByTestId('create-check')).toContainText('Mã tham chiếu');
+  await expect(page.getByTestId('create-check-again')).toBeEnabled();
+  await expect(sendButton(page)).toHaveCount(0);
+  expect(sent.get(page)).toHaveLength(2);
   await page.getByTestId('create-check-again').click();
   await expect(page.getByTestId('create-created')).toContainText('GHN123ABC');
   const calls = sent.get(page) ?? [];
@@ -139,12 +152,17 @@ test('an unknown outcome survives a reload and is only ever resent with the same
 test('a rejected create shows the failure and the next action, with no resend', async ({
   page,
 }) => {
-  await open(page, { create: [command('CREATE_FAILED', 3)] });
+  await open(page, {
+    get: [draft(3), draft(3, { status: 'CREATE_FAILED' })],
+    create: [command('CREATE_FAILED', 3)],
+  });
   await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await expect(sendButton(page)).toBeEnabled();
   await sendButton(page).click();
   await expect(page.getByTestId('create-failed')).toContainText('tạo bản nháp mới');
   await expect(page.getByTestId('create-check')).toHaveCount(0);
   await expect(sendButton(page)).toHaveCount(0);
+  expect(sent.get(page)).toHaveLength(1);
 });
 
 test('a draft sent elsewhere with an unknown outcome is blocked, never offered a create', async ({
@@ -159,6 +177,8 @@ test('a draft sent elsewhere with an unknown outcome is blocked, never offered a
 test('an unsaved edit keeps the create disabled until it is saved', async ({ page }) => {
   await open(page, {});
   await page.getByLabel('Tài khoản hãng vận chuyển').selectOption(ACCOUNT);
+  await expect(sendButton(page)).toBeEnabled();
   await page.getByLabel('Tiền thu hộ COD (VND)').fill('1');
   await expect(sendButton(page)).toBeDisabled();
+  expect(sent.get(page)).toEqual([]);
 });

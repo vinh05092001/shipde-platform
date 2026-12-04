@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { ACCOUNT, command } from '../../e2e/shipment-create-fixtures';
 import { ID } from '../../e2e/shipment-draft-fixtures';
 import { decodeCommand, type CreateFailure } from '@/features/shipment-create/create-api';
-import { keepsKey, panelOf } from '@/features/shipment-create/create-outcome';
+import { keepsKey, panelOf, resumesOnOpen } from '@/features/shipment-create/create-outcome';
 import {
   dropOtherCommandSessions,
   readCommand,
@@ -79,6 +79,15 @@ test('a new key is offered only for a DRAFT this tab holds no command for', () =
   assert.equal(panelOf('CREATE_OUTCOME_UNKNOWN', manual, frozen), 'manual');
   // Even a DRAFT read never offers a new key while a command answer is on screen.
   assert.notEqual(panelOf('DRAFT', decoded('CREATE_OUTCOME_UNKNOWN'), frozen), 'send');
+});
+
+test('a reopened tab asks again unpressed only for a claimed draft it holds the key of', () => {
+  for (const s of ['CREATING', 'CREATE_OUTCOME_UNKNOWN', 'CREATED', 'CREATE_FAILED'] as const)
+    assert.equal(resumesOnOpen(s, null, frozen), true, s);
+  // A DRAFT could still be booked by this key: the resend waits for a press.
+  assert.equal(resumesOnOpen('DRAFT', null, frozen), false);
+  assert.equal(resumesOnOpen('CREATING', null, null), false);
+  assert.equal(resumesOnOpen('CREATING', decoded('CREATING'), frozen), false);
 });
 
 test('the sent key survives a reload in the same session only, and a refused write is reported', () => {

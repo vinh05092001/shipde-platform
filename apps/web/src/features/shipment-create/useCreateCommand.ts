@@ -60,7 +60,10 @@ export function useCreateCommand(
         setState((s) => ({ ...s, command, sending: false }));
         callbacks.current.onRecorded();
       } catch (caught) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          if (busy.current === controller) setState((s) => ({ ...s, sending: false }));
+          return;
+        }
         const error = caught instanceof CreateError ? caught : new CreateError('unknown', null);
         // A key is let go only when the answer proves nothing was recorded and storage agrees.
         const kept = keepsKey(error.kind, resent) || !writeCommand(token, draftId, null);
@@ -73,9 +76,11 @@ export function useCreateCommand(
     [token, draftId]
   );
 
+  const inFlight = () => busy.current !== null && !busy.current.signal.aborted;
+
   /** A first send: a new key, written before the request leaves. The ref rejects a double press. */
   const send = (version: number, carrierAccountId: string) => {
-    if (busy.current || state.frozen || state.command) return;
+    if (inFlight() || state.frozen || state.command) return;
     const frozen = { key: newCreateKey(), body: { version, carrier_account_id: carrierAccountId } };
     if (!writeCommand(token, draftId, frozen)) {
       setState((s) => ({ ...s, unprepared: true }));
@@ -86,7 +91,7 @@ export function useCreateCommand(
 
   /** Resends the frozen key and body unchanged; the API returns the state or reconciles first. */
   const check = () => {
-    if (busy.current || !state.frozen) return;
+    if (inFlight() || !state.frozen) return;
     void dispatch(state.frozen, true);
   };
 

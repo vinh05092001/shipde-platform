@@ -45,6 +45,18 @@ export function panelOf(
   return status === 'CREATING' || status === 'CREATE_OUTCOME_UNKNOWN' ? 'blocked' : 'none';
 }
 
+/**
+ * D17: a tab reopened while it holds a sent command asks once with that key and body, but only for
+ * a draft that is no longer DRAFT (the command was claimed); on a DRAFT the resend waits for a press.
+ */
+export function resumesOnOpen(
+  status: ShipmentDraft['status'],
+  command: CreateCommand | null,
+  frozen: FrozenCommand | null
+): boolean {
+  return frozen !== null && command === null && status !== 'DRAFT';
+}
+
 /** Failure codes in words; the code itself is never shown as server text. */
 export const FAILURE_TEXT: Record<NonNullable<CreateCommand['failure_code']>, string> = {
   CARRIER_REJECTED: 'Hãng vận chuyển từ chối đơn này.',

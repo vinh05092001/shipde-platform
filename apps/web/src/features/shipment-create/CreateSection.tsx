@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { listAccounts, type CarrierAccountSummary } from '../carriers/accounts/api';
 import type { ShipmentDraft } from '../shipment-drafts/draft-api';
 import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
-import { FAILURE_TEXT, failureText, panelOf } from './create-outcome';
+import { FAILURE_TEXT, failureText, panelOf, resumesOnOpen } from './create-outcome';
 import { useCreateCommand } from './useCreateCommand';
 
 export interface CreateSectionProps {
@@ -54,6 +54,15 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
       live = false;
     };
   }, [token, wantAccounts, onExpired]);
+
+  // D17: a reopened tab shows the recorded state of its command rather than an unknown one.
+  const resumable = resumesOnOpen(draft.status, command, frozen);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!resumable || resumed.current) return;
+    resumed.current = true;
+    check();
+  }, [resumable, check]);
 
   const errorBox = error && (
     <div role="alert" className={RISK} data-testid="create-error">
