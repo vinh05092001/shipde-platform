@@ -8674,6 +8674,68 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/cod-findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementCodFindings
+      description: >-
+        FEAT-AUD-02 A2. Every stored COD result of one checked STAGED statement import, in row
+        order, one per line: MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT or UNVERIFIABLE. outcome
+        filters on one of them. The expected COD, difference and suspected amount are present only
+        on a compared outcome (MATCHED, COD_SHORT, COD_OVER) and null otherwise; a stored compared
+        result whose status or arithmetic does not hold is listed as UNVERIFIABLE without amounts
+        and never under a COD filter, so a filtered page can hold fewer items than limit. Requires
+        reconciliation:run_review_audit, the carrier account scope and the order read scope over
+        every stored shipment of the import (403 otherwise, as on the check's replay). Foreign,
+        missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import
+        returns 409 IMPORT_NOT_STAGED and an import never checked 409 COD_CHECK_NOT_RUN. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. The request
+        takes no body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import and outcome filter; any other value
+            is 400 INVALID_CURSOR.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of the stored COD results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodResultPageResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: checkCarrierStatementCod
@@ -18520,6 +18582,72 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CodCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CodResultItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null for NO_SHIPMENT.
+        shipment_status:
+          type: [string, 'null']
+          description: The shipment status when the check ran; null for NO_SHIPMENT.
+        outcome:
+          type: string
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: Null unless the outcome is MATCHED, COD_SHORT or COD_OVER.
+        difference_vnd:
+          type: [integer, 'null']
+          description: Carrier COD minus expected COD, integer VND; null when not compared.
+        suspected_amount_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: The absolute difference, a suspected amount only; null when not compared.
+    CodResultPage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, outcome, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        outcome:
+          type: [string, 'null']
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE, null]
+          description: The outcome filter of this listing; null when unfiltered.
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CodResultItem'
+        next_cursor:
+          type: [string, 'null']
+    CodResultPageResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodResultPage'
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
