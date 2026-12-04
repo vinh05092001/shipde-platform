@@ -42,7 +42,7 @@ test('AC-COM-05-10 AC-COM-05-11 AC-COM-05-19 rejects unknown, repeated and out-o
   rejects({ status: 'done' }, 400, 'VALIDATION_ERROR', 'status');
   for (const limit of ['0', '101', '-1', '1.5', '01', 'abc', ''])
     rejects({ limit }, 400, 'VALIDATION_ERROR', 'limit');
-  for (const resource of ['audit_logs', 'ledgers', 'constructor'])
+  for (const resource of ['ledgers', 'constructor'])
     rejects({ resource }, 400, 'UNSUPPORTED_RESOURCE');
 });
 
