@@ -6453,6 +6453,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /rates/versions/{id}/simulation:
+    get:
+      tags: [Rates]
+      operationId: simulateRateVersion
+      description: >-
+        FEAT-RATE-05 A1. Prices one worked example (zone, actual weight, optional box size) on one
+        rate version of the session shop inside the caller's carrier account grants and returns
+        every intermediate step together with the full version used, so the answer can be
+        recomputed by hand. Exact integer arithmetic; nothing is written. A simulation never
+        decides that a carrier charge is wrong (BR-RATE-01). Requires
+        reconciliation:view_contract_rates. A foreign, out-of-grant, unknown or malformed id is the
+        same 404 and is checked before the query; an unknown, repeated or non-decimal query value
+        is 400. A body sent with the read is drained, never parsed.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: zone
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/RateZone'
+        - name: actual_weight_g
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
+        - name: length_cm
+          in: query
+          description: With width_cm and height_cm, all three or none.
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: width_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: height_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        '200':
+          description: Worked example
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateSimulationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement-thresholds:
     get:
       tags: [Reconciliation]
@@ -13108,6 +13165,82 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RateSimulationInput:
+      type: object
+      additionalProperties: false
+      required: [zone, actual_weight_g, dimensions_cm]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        actual_weight_g: { type: integer, minimum: 0, maximum: 1000000 }
+        dimensions_cm:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [length, width, height]
+              properties:
+                length: { type: integer, minimum: 1, maximum: 1000 }
+                width: { type: integer, minimum: 1, maximum: 1000 }
+                height: { type: integer, minimum: 1, maximum: 1000 }
+            - type: 'null'
+    RateCalculation:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [outcome, incomplete_reason, volumetric_g, chargeable_g, rounded_g, bracket, extra_steps, fee_vnd, pre_tax_vnd, vat_vnd, total_vnd]
+      description: >-
+        volumetric_g = ceil(L x W x H x 1000 / divisor) (null without a divisor or box size);
+        chargeable_g = max(actual, volumetric); rounded_g = max(step, ceil(chargeable / step) x
+        step); fee = the bracket holding rounded_g, else the last bracket plus count started extra
+        steps. VAT on top: vat = round(fee x bps / 10000); VAT included: pre_tax = round(fee x
+        10000 / (10000 + bps)), vat = fee - pre_tax. DATA_INCOMPLETE carries no amount.
+      properties:
+        outcome:
+          type: string
+          enum: [CALCULATED, DATA_INCOMPLETE]
+        incomplete_reason:
+          type: [string, 'null']
+          enum: [ZONE_NOT_PRICED, ABOVE_LAST_BRACKET, AMOUNT_OUT_OF_RANGE, null]
+        volumetric_g: { type: [integer, 'null'], minimum: 0 }
+        chargeable_g: { type: integer, minimum: 0 }
+        rounded_g: { type: integer, minimum: 1 }
+        bracket:
+          oneOf:
+            - $ref: '#/components/schemas/RateBracket'
+            - type: 'null'
+        extra_steps:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [step_g, fee_vnd, count]
+              properties:
+                step_g: { type: integer, minimum: 1, maximum: 1000000 }
+                fee_vnd: { type: integer, minimum: 0, maximum: 1000000000 }
+                count: { type: integer, minimum: 1 }
+            - type: 'null'
+        fee_vnd: { type: [integer, 'null'], minimum: 0 }
+        pre_tax_vnd: { type: [integer, 'null'], minimum: 0 }
+        vat_vnd: { type: [integer, 'null'], minimum: 0 }
+        total_vnd: { type: [integer, 'null'], minimum: 0 }
+    RateSimulation:
+      type: object
+      additionalProperties: false
+      required: [rate_version, input, calculation]
+      properties:
+        rate_version:
+          $ref: '#/components/schemas/RateVersion'
+        input:
+          $ref: '#/components/schemas/RateSimulationInput'
+        calculation:
+          $ref: '#/components/schemas/RateCalculation'
+    RateSimulationResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateSimulation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
