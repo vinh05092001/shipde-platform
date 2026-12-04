@@ -2249,6 +2249,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/fee-discrepancies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare each fee component a carrier statement charged for one shipment with the expected fee
+     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getShipmentFeeDiscrepancies'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/waybill-matches': {
     parameters: {
       query?: never;
@@ -7007,6 +7027,73 @@ export interface components {
     };
     ShipmentExpectedFeeResponse: {
       data: components['schemas']['ShipmentExpectedFee'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    FeeDiscrepancyReport: {
+      /** Format: uuid */
+      shipment_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      shipment_status: components['schemas']['ShipmentStatus'];
+      /** @constant */
+      authoritative: false;
+      lines: components['schemas']['FeeDiscrepancyLine'][];
+      lines_truncated: boolean;
+      counts: {
+        MATCHED: number;
+        OVERCHARGED: number;
+        UNDERCHARGED: number;
+        UNVERIFIABLE: number;
+      };
+      suspected_overcharge_vnd: number;
+      suspected_undercharge_vnd: number;
+    };
+    FeeDiscrepancyLine: {
+      /** Format: uuid */
+      import_id: string;
+      import_revision: number;
+      row_number: number;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      charged_weight_g: number | null;
+      expected_fee: {
+        /** @enum {string} */
+        status: 'CALCULATED' | 'DATA_INCOMPLETE' | 'NO_RATE' | 'RATE_AMBIGUOUS';
+        reasons: (
+          | 'WEIGHT_MISSING'
+          | 'DIMENSIONS_INVALID'
+          | 'ROUTE_UNRESOLVED'
+          | 'NO_RATE_CARD'
+          | 'RATE_CARD_OVERLAP'
+          | 'RATE_CARD_INVALID'
+          | 'NO_TIER'
+          | 'TIER_OVERLAP'
+          | 'TIER_INVALID'
+          | 'TOO_MANY_TIERS'
+        )[];
+        /** @enum {string|null} */
+        weight_basis: 'CARRIER_CHARGED' | 'SHOP_DECLARED' | 'VOLUMETRIC' | null;
+        chargeable_g: number | null;
+      };
+      components: {
+        /** @enum {string} */
+        component: 'FREIGHT' | 'SURCHARGE' | 'COD_FEE' | 'INSURANCE' | 'RETURN' | 'VAT';
+        charged_vnd: number | null;
+        expected_vnd: number | null;
+        difference_vnd: number | null;
+        /** @enum {string} */
+        outcome: 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
+        /** @enum {string|null} */
+        reason: 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | null;
+      }[];
+    };
+    FeeDiscrepancyResponse: {
+      data: components['schemas']['FeeDiscrepancyReport'];
       meta: {
         correlation_id: string;
         /** Format: date-time */
@@ -12487,6 +12574,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentExpectedFeeResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentFeeDiscrepancies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Per-line, per-component fee comparison */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeeDiscrepancyResponse'];
         };
       };
       400: components['responses']['Error'];
