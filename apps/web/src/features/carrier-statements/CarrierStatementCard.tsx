@@ -9,6 +9,7 @@ import { StatementResult } from './StatementResult';
 import { isAccountId, readStatementFile, type ReadFile } from './statement-file';
 import type { StatementUploadBody, UploadFailure, UploadResult } from './statement-upload-api';
 import { createUploadSession } from './upload-session';
+import { StatementValidationPanel } from './ValidationPanel';
 
 /** The failure panel (D33): fixed text per kind, the correlation id, and the one safe action. */
 export function UploadFailurePanel({
@@ -162,6 +163,15 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
           data={result.data}
           duplicate={result.duplicate}
           correlationId={result.correlationId}
+        />
+      )}
+      {result?.ok === true && (
+        // FEAT-IMP-02 B1 (D13): the A1 report of the import just shown; a new answer remounts it.
+        <StatementValidationPanel
+          key={result.data.id}
+          token={token}
+          importId={result.data.id}
+          onSignIn={onSignIn}
         />
       )}
       {result?.ok === false && (
