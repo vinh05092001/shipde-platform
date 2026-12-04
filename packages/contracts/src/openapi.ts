@@ -2326,6 +2326,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/{id}/redelivery': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a confirmed redelivery of a delivery exception, or open its manual checklist
+     * @description FEAT-EXC-04 A1. Requires shipment:cancel_redeliver; the actor row, session and permissions are locked and re-read in one repeatable-read snapshot. A case the caller cannot read (Owner, search:tenant_wide, or every branch or warehouse it names granted) is 404, like foreign, missing and malformed ids; changing it needs branch and warehouse grants (a case naming no place needs every branch and warehouse) or it is 403 SCOPE_FORBIDDEN. The body confirms the command (`confirmed: true`) for the case `version` the caller saw. Idempotency-Key is scoped to the case: the same key and body replay the stored request with 200 and `replayed: true`; the same key with another body is 409 IDEMPOTENCY_CONFLICT. Only a DELIVERY_FAIL case whose shipment is IN_TRANSIT or OUT_FOR_DELIVERY qualifies (else 409 REDELIVERY_NOT_APPLICABLE); RESCUED, RETURNING, RETURNED and UNRESOLVED cases are 409 CASE_CLOSED; an open request or a case already in REATTEMPT_REQUESTED or WAITING_REATTEMPT is 409 REDELIVERY_ALREADY_OPEN (with request_id when a request is open); a different version is 409 VERSION_CONFLICT with current_version. When the shipment's carrier account has the REDELIVERY capability verified, the request is a CARRIER_COMMAND recorded as PENDING_DISPATCH and the case becomes REATTEMPT_REQUESTED (version + 1); a case already at version 2147483647 cannot take that increment and is 409 CASE_VERSION_EXHAUSTED (not retryable, nothing written); this slice sends nothing to the carrier. Otherwise it is a MANUAL_CHECKLIST (CHECKLIST_OPEN) naming the capability refusal, the case is unchanged and the checklist steps are returned. Each new request writes one audit row. The body must be JSON without repeated keys and with integer numbers only. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['requestExceptionRedelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking': {
     parameters: {
       query?: never;
@@ -3278,7 +3298,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. */
+    /** @description FEAT-RATE-03 A1. Approves a PENDING_REVIEW rate version (PENDING_REVIEW -> APPROVED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. Accepts no body or {}. Effective-range coverage is checked by effective selection (FEAT-RATE-04), not here. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. FEAT-RATE-03 A2 (D9): the service_code must be an active service of the carrier account's carrier in the live carrier service catalog revision (exact code), else 409 SERVICE_NOT_IN_CATALOG and the version stays PENDING_REVIEW. */
     post: operations['approveRateVersion'];
     delete?: never;
     options?: never;
@@ -9031,6 +9051,64 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    ExceptionRedeliveryInput: {
+      version: number;
+      /** @constant */
+      confirmed: true;
+    };
+    ExceptionRedelivery: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      case_id: string;
+      /** @enum {string} */
+      path: 'CARRIER_COMMAND' | 'MANUAL_CHECKLIST';
+      /** @enum {string} */
+      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN';
+      /** @enum {string|null} */
+      capability_outcome:
+        | 'UNSUPPORTED'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'TEMPORARILY_UNAVAILABLE'
+        | null;
+      checklist: {
+        /** @enum {string} */
+        code:
+          | 'CONTACT_CARRIER'
+          | 'CONFIRM_RECIPIENT'
+          | 'RECORD_CARRIER_REFERENCE'
+          | 'MONITOR_NEXT_ATTEMPT';
+        label: string;
+      }[];
+      /** @enum {string} */
+      case_status:
+        | 'OPEN'
+        | 'ASSIGNED'
+        | 'CONTACTING'
+        | 'WAITING_CUSTOMER'
+        | 'REATTEMPT_REQUESTED'
+        | 'WAITING_REATTEMPT'
+        | 'RESCUED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'UNRESOLVED';
+      case_version: number;
+      /** Format: date-time */
+      created_at: string;
+      replayed: boolean;
+    };
+    ExceptionRedeliveryResponse: {
+      data: components['schemas']['ExceptionRedelivery'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 with the case version or the open request id when the code carries them. */
+    ExceptionRedeliveryConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+        /** Format: uuid */
+        request_id?: string;
+      };
+    };
     RedeliverNotificationDeliveryInput: {
       expected_attempt: number;
       expected_provider_submission_id: string;
@@ -13643,6 +13721,58 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  requestExceptionRedelivery: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryInput'];
+      };
+    };
+    responses: {
+      /** @description Replay of the request this Idempotency-Key already recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      /** @description The new redelivery request */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IDEMPOTENCY_CONFLICT, REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN (with request_id when a request is open), VERSION_CONFLICT (with current_version) or CASE_VERSION_EXHAUSTED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getTracking: {

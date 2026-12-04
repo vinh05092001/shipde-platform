@@ -1770,6 +1770,7 @@ model ExceptionCase {
   shipment             Shipment                @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   assignee             User?                   @relation("CaseAssignee", fields: [assigned_to], references: [id])
   contact_logs         ExceptionContactLog[]
+  redelivery_requests  ExceptionRedeliveryRequest[]
 
   @@unique([shipment_id, exception_type]) // Ràng buộc duy nhất 1 hồ sơ mở cho mỗi cặp (BR-31)
   @@index([merchant_id, status, deadline_at])
@@ -1790,6 +1791,30 @@ model ExceptionContactLog {
 
   @@index([case_id, created_at])
   @@map("exception_contact_logs")
+}
+
+// FEAT-EXC-04 A1: one confirmed redelivery request of a delivery exception case. The path is the
+// carrier command (recorded, dispatched by a later slice) or the manual checklist. At most one open
+// request per case (partial unique index in the migration). The idempotency key is stored hashed.
+model ExceptionRedeliveryRequest {
+  id                   String        @id @default(uuid()) @db.Uuid
+  merchant_id          String        @db.Uuid
+  case_id              String        @db.Uuid
+  shipment_id          String        @db.Uuid
+  carrier_account_id   String        @db.Uuid
+  idempotency_key_hash String        @db.Char(64)
+  request_hash         String        @db.Char(64)
+  path                 String        @db.VarChar(24)
+  status               String        @db.VarChar(24)
+  capability_outcome   String?       @db.VarChar(40)
+  requested_by         String        @db.Uuid
+  created_at           DateTime      @default(now()) @db.Timestamptz
+
+  exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, case_id, idempotency_key_hash], map: "exception_redelivery_requests_key_hash_key")
+  @@index([merchant_id, created_at])
+  @@map("exception_redelivery_requests")
 }
 
 // ----------------------------------------------------------------------------
