@@ -5,6 +5,7 @@ import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-bod
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
+import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
@@ -75,6 +76,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * The bank statement reads (FEAT-IMP-05 A2 D17) rewrite an undecodable import id and refuse a body.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -100,6 +102,7 @@ export function applyBodyParsers(
   registerRawImportPathGuard(app);
   registerStatementReadGuard(app);
   registerStatementReadsGuard(app);
+  registerBankStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);

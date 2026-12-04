@@ -138,7 +138,8 @@ A2: new read operations `listBankStatementImports`, `getBankStatementImport` and
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D13–D17 and the A2 matrix (AC-07…12).
-- [ ] T06 — A2 unit tests, reads module and contract; HTTP + PostgreSQL spec run in CI.
+- [x] T06 — A2 unit tests, reads module and contract; unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL spec in CI.
 
 ## Author checklist
 
@@ -170,6 +171,10 @@ git diff --check
 - `apps/api/src/imports/imports.parser.ts:11` — opt-in `ParseCsvOptions` (D12).
 - `apps/api/src/bank-statements/bank-statements.filter.ts:53` — catch-all canonical error envelope.
 - `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
+- `apps/api/src/bank-statements/bank-statement-reads.controller.ts` — A2 routes and the shop-session check (D13).
+- `apps/api/src/bank-statements/bank-statement-reads.service.ts` — REPEATABLE READ snapshot, grant re-read, tenant-bound queries, filters and cursors (D13–D15, D17).
+- `apps/api/src/bank-statements/bank-statement-read-views.ts` — masked line and import views, fail-closed invariants (D16).
+- `apps/api/src/bank-statements/bank-statement-read-query.ts` and `bank-statement-reads-guard.ts` — query rules (D14) and the path/body guard (D17).
 
 ## Verify & RED
 
@@ -185,6 +190,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-IMP-05-02, 03 (review round 1) | same | RED at `c3bf0d04`: `+14:30` read as an instant; `.csv` accepted as a file name (OpenAPI `minLength: 5`). Each fix reverted alone makes the row fail. GREEN: pass. |
 | AC-IMP-05-02, 04 (review round 3) | `apps/api/src/bank-statements/bank-statements.unit.spec.ts` | Run under Bun (no local Node) through a temporary `bun:test` harness outside the repo that stubs the Nest guards, service and `@shipde/config`: `bun test <harness>` 10/10 pass. RED at `97b3d6fa`: `" GHN-BATCH-7"` read as `GHN-BATCH-7` and the copy was a duplicate warning; `TX1,…,CREDIT,` under four headers staged; `.123456Z` was INVALID_DATE. Each fix reverted alone (reader options off, reference read trimmed, fraction capped at 3 digits or cut to milliseconds) makes its row fail. GREEN: pass. The FEAT-COM-04 `import-rows` (4/4) and carrier statement (6/6) unit specs pass unchanged. |
 | AC-IMP-05-05 (review round 3) | same | RED at `97b3d6fa`: the route reader answered `{not json` with 400 before the guards and consumed the stream. GREEN: the reader calls `next` with the stream unread and the length headers removed; a shopless actor gets 403 with the stream still unread; with a shop, malformed JSON is 400 and an oversized body 413. The supertest adds 401/403/400 for a malformed body without session, without grant and with a shop (CI). |
+| AC-IMP-05-07…12 (A2) | `apps/api/src/bank-statements/bank-statement-reads.unit.spec.ts`, `bank-statement-read-rules.unit.spec.ts` | `bun test` from `apps/api`: 7/7 pass; the A1 unit spec and the FEAT-IMP-04 A2 reads spec (shared splitter, `paging` now exported) still pass (27/27 together). RED: dropping the direction filter fails AC-09; dropping the "masked name only on CREDIT" check fails AC-12. Type-checked with `tsgo` including the specs. |
+| AC-IMP-05-07…11 (A2) | `apps/api/src/bank-statements/bank-statement-reads.supertest.spec.ts` | Written and type-checked; not run locally (no database by rule); CI runs it through `apps/api/test-manifest/805-bank-statement-reads.txt`. |
 | AC-IMP-05-01…06 | `apps/api/src/bank-statements/bank-statements.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record
