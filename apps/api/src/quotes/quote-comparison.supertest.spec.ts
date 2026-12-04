@@ -1,0 +1,217 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import type { RoleEnum } from '@prisma/client';
+import request from 'supertest';
+import type { PrismaService } from '../prisma/prisma.service';
+import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
+
+const tenants: string[] = [];
+const route = '/api/v1/shipping-options/comparison';
+/** Accounts the stub was asked about, and how each answers; unknown accounts never settle. */
+const asked: string[] = [];
+const answers = new Map<string, CarrierQuoteOutcome>();
+const stub: CarrierQuoteClient = {
+  quote: (account) => {
+    asked.push(account.id);
+    const answer = answers.get(account.id);
+    return answer ? Promise.resolve(answer) : new Promise(() => undefined);
+  },
+};
+const previousUrl = process.env.DATABASE_URL;
+let app: INestApplication;
+let db: PrismaService;
+
+before(async () => {
+  // DATABASE_URL first; the CI runner's own database only when GITHUB_ACTIONS is 'true'
+  // (CI copies .env.example and does not export DATABASE_URL). Never on CI=1 alone; else fail fast.
+  const url =
+    process.env.DATABASE_URL?.trim() ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  const parsed = url && URL.canParse(url) ? new URL(url) : null;
+  if (
+    !parsed ||
+    !/^postgres(ql)?:$/.test(parsed.protocol) ||
+    !parsed.hostname ||
+    parsed.pathname.length < 2
+  )
+    throw new Error('[FAIL_CLOSED] Comparison Supertests require a PostgreSQL DATABASE_URL.');
+  process.env.DATABASE_URL = url;
+  const { AppModule } = await import('../app.module.js');
+  const { PrismaService } = await import('../prisma/prisma.service.js');
+  const { RbacService } = await import('../rbac/rbac.service.js');
+  const { CARRIER_QUOTE_CLIENT } = await import('./carrier-quote-client.js');
+  const { FANOUT_LIMITS } = await import('./live-quotes.service.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(CARRIER_QUOTE_CLIENT)
+    .useValue(stub)
+    .overrideProvider(FANOUT_LIMITS)
+    .useValue({ accountTimeoutMs: 300, budgetMs: 1000 })
+    .compile();
+  const express = module.createNestApplication<NestExpressApplication>();
+  // Production order (main.ts): route-scoped readers, then the global JSON parser.
+  applyBodyParsers(express, 5 * 1024 * 1024);
+  app = express;
+  app.useLogger(false);
+  await app.init();
+  await app.get(RbacService).ensurePlatformSeed();
+  db = app.get(PrismaService);
+});
+after(async () => {
+  try {
+    if (db) await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+  } finally {
+    await app?.close();
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+  }
+});
+
+async function login(merchant_id: string, role: RoleEnum = 'OWNER') {
+  const user = await db.user.create({
+    data: {
+      merchant_id,
+      role,
+      status: 'active',
+      full_name: 'Comparison test',
+      email: randomUUID() + '@example.invalid',
+      password_hash: 'unused',
+      store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: [],
+    },
+  });
+  const sid = randomUUID();
+  const { token } = signAccessToken(
+    { sub: user.id, sid, mid: merchant_id, role, st: 'ACTIVE' },
+    resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+    3600
+  );
+  await db.deviceSession.create({
+    data: {
+      id: sid,
+      merchant_id,
+      user_id: user.id,
+      device_id: sid,
+      status: 'ACTIVE',
+      expires_at: new Date(Date.now() + 3600000),
+      session_token_hash: createHash('sha256').update(token).digest('hex'),
+    },
+  });
+  return token;
+}
+async function shop() {
+  const id = randomUUID();
+  tenants.push(id);
+  await db.merchant.create({ data: { id, name: 'Comparison test', code: id } });
+  return { id, owner: await login(id) };
+}
+async function account(merchant_id: string) {
+  const row = await db.carrierAccount.create({
+    data: {
+      merchant_id,
+      carrier_code: 'GHN',
+      label: randomUUID(),
+      encrypted_credentials: randomUUID(),
+      tier: 'L0_OBSERVE',
+      status: 'ACTIVE',
+      environment: 'sandbox',
+      external_account_ref: '12345',
+      permission_profile: 'OBSERVE',
+    },
+  });
+  return row.id;
+}
+const body = {
+  origin: { province_code: '79', district_code: '760', ward_code: '26734' },
+  destination: { province_code: '01', district_code: '001', ward_code: '00001' },
+  parcel: { weight_gram: 500, declared_value_vnd: 200000 },
+  cod_amount_vnd: 150000,
+};
+function post(token: string | null, payload: unknown = body) {
+  const req = request(app.getHttpServer()).post(route);
+  if (token) req.set('Authorization', 'Bearer ' + token);
+  return req.send(payload as object);
+}
+const sla = (min_days: number, max_days: number) => ({ min_days, max_days });
+
+test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the live answers', async () => {
+  const s = await shop();
+  const [cheap, fast, hung] = [await account(s.id), await account(s.id), await account(s.id)];
+  answers.set(cheap, {
+    kind: 'QUOTED',
+    options: [{ service_code: 'ECO', total_fee_vnd: 20000, expires_at: null, sla_days: sla(4, 6) }],
+  });
+  answers.set(fast, {
+    kind: 'QUOTED',
+    options: [
+      { service_code: 'EXP', total_fee_vnd: 50000, expires_at: null, sla_days: sla(1, 1) },
+      { service_code: 'STD', total_fee_vnd: 30000, expires_at: null, sla_days: sla(2, 3) },
+    ],
+  });
+  const res = await post(s.owner).expect(200);
+  assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
+  assert.equal(res.body.data.results.length, 3);
+  const timedOut = res.body.data.results.find(
+    (r: { carrier_account_id: string }) => r.carrier_account_id === hung
+  );
+  assert.deepEqual([timedOut.availability, timedOut.reason_code], ['UNKNOWN_ERROR', 'TIMEOUT']);
+  const badges = Object.fromEntries(
+    res.body.data.options.map((o: { service_code: string; badges: string[] }) => [
+      o.service_code,
+      o.badges,
+    ])
+  );
+  assert.deepEqual(badges, { ECO: ['CHEAPEST'], EXP: ['FASTEST'], STD: ['BALANCED'] });
+  assert.ok(!Number.isNaN(Date.parse(res.body.data.compared_at)));
+  assert.deepEqual(res.body.data.history, {
+    available: false,
+    reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
+  });
+});
+
+test('AC-SEL-01-06 tenant B cannot compare through tenant A accounts, even by naming them', async () => {
+  const a = await shop(),
+    b = await shop();
+  const foreign = await account(a.id);
+  answers.set(foreign, {
+    kind: 'QUOTED',
+    options: [{ service_code: 'STD', total_fee_vnd: 1000, expires_at: null }],
+  });
+  asked.length = 0;
+  const res = await post(b.owner, { ...body, account_ids: [foreign] }).expect(200);
+  assert.deepEqual([res.body.data.results, res.body.data.options], [[], []]);
+  assert.ok(!asked.includes(foreign), 'no carrier is asked for a foreign account');
+});
+
+test('AC-SEL-01-07 session, permission and input gate the comparison before any carrier', async () => {
+  const s = await shop();
+  await account(s.id);
+  asked.length = 0;
+  const anonymous = await post(null).expect(401);
+  assert.equal(anonymous.body.meta.correlation_id, anonymous.headers['x-correlation-id']);
+  assert.equal(anonymous.body.data, undefined);
+  const denied = await post(await login(s.id, 'WAREHOUSE')).expect(403);
+  assert.equal(denied.body.error.code, 'FORBIDDEN');
+  const invalid = await post(s.owner, { ...body, cod_amount_vnd: -1 }).expect(400);
+  assert.deepEqual(
+    invalid.body.error.fields.map((f: { field: string }) => f.field),
+    ['cod_amount_vnd']
+  );
+  const malformed = await request(app.getHttpServer())
+    .post(route)
+    .set('Authorization', 'Bearer ' + s.owner)
+    .set('Content-Type', 'application/json')
+    .send('{"origin":')
+    .expect(400);
+  assert.equal(malformed.body.error.code, 'VALIDATION_ERROR');
+  assert.deepEqual(asked, []);
+});

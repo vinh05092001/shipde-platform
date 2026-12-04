@@ -14,12 +14,17 @@ type Payload = {
   fields?: FieldError[];
   draft_id?: string;
   current_version?: number;
+  price_affecting_fields?: string[];
 };
 
 const str = (value: unknown): value is string => typeof value === 'string';
 /** The published conflict schemas: current_version is an integer 1..2^31-1, draft_id a UUID. */
 const isVersion = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 2_147_483_647;
+/** FEAT-SHP-05 REQUOTE_REQUIRED: field names only (no values), from the draft content fields. */
+const FIELD_NAME = /^[a-z_]{1,32}$/;
+const isFieldList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((name) => str(name) && FIELD_NAME.test(name));
 
 function fieldErrors(value: unknown): FieldError[] | null {
   if (!Array.isArray(value)) return null;
@@ -49,6 +54,8 @@ function canonical(value: unknown): Payload | null {
   if (fields === null) return null;
   if (e.draft_id !== undefined && !isUuid(e.draft_id)) return null;
   if (e.current_version !== undefined && !isVersion(e.current_version)) return null;
+  const priced = e.price_affecting_fields;
+  if (priced !== undefined && !isFieldList(priced)) return null;
   return {
     code: e.code,
     message: e.message,
@@ -57,6 +64,7 @@ function canonical(value: unknown): Payload | null {
     ...(fields && { fields }),
     ...(isUuid(e.draft_id) && { draft_id: e.draft_id }),
     ...(isVersion(e.current_version) && { current_version: e.current_version }),
+    ...(isFieldList(priced) && { price_affecting_fields: [...priced] }),
   };
 }
 
