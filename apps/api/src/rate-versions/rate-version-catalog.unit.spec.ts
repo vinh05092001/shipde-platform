@@ -93,7 +93,9 @@ function harness(serviceCode: string) {
         updates.push(data);
         return Promise.resolve({ count: 1 });
       },
-      findFirstOrThrow: () => Promise.resolve({ ...row, ...(updates.at(-1) as object), rules: [] }),
+      // FEAT-RATE-05 D12: approval also re-reads the stored test examples; none here.
+      findFirstOrThrow: () =>
+        Promise.resolve({ ...row, ...(updates.at(-1) as object), rules: [], test_examples: [] }),
     },
     auditLog: {
       create: ({ data }: { data: unknown }) => {

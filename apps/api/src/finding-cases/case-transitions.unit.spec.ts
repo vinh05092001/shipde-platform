@@ -71,6 +71,10 @@ function fixture(o: Options = {}) {
           discrepancy_id: FINDING,
           status,
           suspected_vnd: 125000n,
+          // FEAT-CAS-02 columns as Prisma returns them before any level is recorded.
+          verified_vnd: null,
+          accepted_vnd: null,
+          received_vnd: null,
           opened_by: USER,
           opened_at: new Date(0),
         },
