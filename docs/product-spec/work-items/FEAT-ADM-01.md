@@ -163,6 +163,10 @@ git diff --check
 - `apps/api/src/session/session.service.ts:21` — shared inactivity threshold.
 - `docs/product-spec/contracts/openapi.yaml:2573` — listAdminCarrierCatalogRevisions; schemas at `:5298`.
 - `prisma/schema.prisma:1449` — existing catalog models.
+- B `apps/web/src/features/admin-catalog/catalog-api.ts:73` — D14 strict decode; D13 status-line 401/403 at `:122`.
+- B `apps/web/src/features/admin-catalog/useCatalogRevisions.ts:43` — D13 denial lock and epoch; recheck at `:59`.
+- B `apps/web/src/features/admin-catalog/CatalogRevisions.tsx:95` — D15 states; live summary at `:51`, truncated notice at `:66`.
+- B `apps/web/src/app/admin/catalog/page.tsx:19` — D13/D16 page; only the session that got the 401 is dropped.
 
 ## Verify & RED
 
@@ -172,6 +176,8 @@ Unit: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/ad
 - GREEN: pass 4, fail 0, skipped 0.
 
 Supertest: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/admin-catalog/admin-catalog.supertest.spec.ts` with an injected PostgreSQL `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every request. The spec type-checks under a temporary tsconfig that includes it.
+
+B web unit (2026-12-04, `bun src/tests/admin-catalog-revisions-decode.test.ts` from `apps/web`): all assertions pass. RED: with the live-flag rule removed from the decoder the test fails at `live flag on another revision`. The B interaction specs `apps/web/e2e/admin-catalog.interactions.spec.ts` (AC-09) and `apps/web/e2e/admin-catalog-access.interactions.spec.ts` (AC-10) type-check under the web tsconfig but run only in CI (no Playwright locally); expected RED on the base: the page module does not exist, so the bundle fails.
 
 ## Codex review record
 
