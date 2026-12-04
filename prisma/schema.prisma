@@ -176,6 +176,7 @@ model Merchant {
   claim_submissions ClaimSubmission[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
+  claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
@@ -763,8 +764,10 @@ model RawSourceFile {
   created_at          DateTime @default(now()) @db.Timestamptz
 
   merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  statement_promotions CarrierStatementPromotion[]
 
   @@unique([merchant_id, source_type, sha256])
+  @@unique([merchant_id, id])
   @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
   @@map("raw_source_files")
 }
@@ -833,6 +836,8 @@ model CarrierStatementImport {
   weight_findings       WeightFinding[]
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
+  settlement_batches    SettlementBatch[]
+  promotions            CarrierStatementPromotion[]
   waybill_match_results WaybillMatchResult[]
 
   @@unique([id, merchant_id])
@@ -869,10 +874,12 @@ model CarrierStatementImportLine {
   manual_matches    CarrierStatementLineMatch[]
   cod_finding       CodFinding?
   late_delivery_findings LateDeliveryFinding[]
+  settlement_lines  SettlementLine[]
   waybill_match_result WaybillMatchResult?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
+  @@unique([import_id, row_number, merchant_id])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
 }
@@ -1294,6 +1301,10 @@ model Order {
   // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
   prohibited_goods_ack_by String?     @db.Uuid
   prohibited_goods_ack_at DateTime?   @db.Timestamptz
+  // FEAT-SRC-01 A3: optimistic version of an edit before shipment (D25); 1 until the first edit.
+  version              Int            @default(1)
+  updated_by           String?        @db.Uuid
+  updated_at           DateTime?      @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
@@ -2066,6 +2077,7 @@ model Claim {
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
   submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
+  unpaid_alerts        ClaimUnpaidAlert[]
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
@@ -2115,6 +2127,24 @@ model ClaimTrackingEvent {
   @@map("claim_tracking_events")
 }
 
+// FEAT-CLM-04 A2 (D12): one EVT-COM-09-14 alert per claim and aging tier, emitted with its outbox
+// row; resolved_at is set when the claim stops being accepted-but-unpaid.
+model ClaimUnpaidAlert {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  claim_id    String    @db.Uuid
+  aging_tier  Int
+  emitted_at  DateTime  @db.Timestamptz
+  resolved_at DateTime? @db.Timestamptz
+
+  merchant    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim       Claim     @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([claim_id, aging_tier])
+  @@index([merchant_id, resolved_at])
+  @@map("claim_unpaid_alerts")
+}
+
 // FEAT-BAT-01: a shop's settlement period per carrier account, the scope batches and audit runs
 // attach to (schema.dbml audit_periods). A1 opens periods; close/reopen is FEAT-BAT-03.
 model AuditPeriod {
@@ -2134,6 +2164,7 @@ model AuditPeriod {
   carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   settlement_batches SettlementBatch[]
   transitions        AuditPeriodTransition[]
+  statement_promotions CarrierStatementPromotion[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, id, carrier_account_id])
@@ -2158,12 +2189,58 @@ model SettlementBatch {
   created_by                  String      @db.Uuid
   created_at                  DateTime    @default(now()) @db.Timestamptz
   updated_at                  DateTime    @default(now()) @db.Timestamptz
+  // FEAT-IMP-04 A3: the staged statement import this batch was promoted from (null when registered by hand).
+  source_import_id            String?     @db.Uuid
 
   period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
+  source_import               CarrierStatementImport? @relation(fields: [source_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  lines                       SettlementLine[]
 
   @@unique([merchant_id, carrier_account_id, external_batch_ref])
+  @@unique([merchant_id, id])
   @@index([merchant_id, period_id, created_at])
   @@map("settlement_batches")
+}
+
+// FEAT-IMP-04 A3: one settlement line per promoted statement line, with lineage to the staged line
+// (import, row, shop). A newer revision replaces a batch's lines; the staged lines stay.
+model SettlementLine {
+  id                  String          @id @default(uuid()) @db.Uuid
+  merchant_id         String          @db.Uuid
+  settlement_batch_id String          @db.Uuid
+  import_id           String          @db.Uuid
+  row_number          Int
+  waybill             String          @db.VarChar(64)
+  cod_vnd             BigInt
+  fee_total_vnd       BigInt
+  created_at          DateTime        @default(now()) @db.Timestamptz
+
+  batch               SettlementBatch @relation(fields: [merchant_id, settlement_batch_id], references: [merchant_id, id], onDelete: Cascade)
+  import_line         CarrierStatementImportLine @relation(fields: [import_id, row_number, merchant_id], references: [import_id, row_number, merchant_id], onDelete: NoAction)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, settlement_batch_id])
+  @@map("settlement_lines")
+}
+
+// FEAT-IMP-04 A3: one promotion per staged import, with actor, time, period, the FEAT-IMP-01 raw
+// source file of the same checksum (when held) and the result a replay returns.
+model CarrierStatementPromotion {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  merchant_id        String                 @db.Uuid
+  import_id          String                 @unique @db.Uuid
+  period_id          String                 @db.Uuid
+  raw_source_file_id String?                @db.Uuid
+  result             Json                   @db.JsonB
+  promoted_by        String                 @db.Uuid
+  promoted_at        DateTime               @default(now()) @db.Timestamptz
+
+  import             CarrierStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  period             AuditPeriod            @relation(fields: [merchant_id, period_id], references: [merchant_id, id], onDelete: Cascade)
+  source_file        RawSourceFile?         @relation(fields: [merchant_id, raw_source_file_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@index([merchant_id, period_id])
+  @@map("carrier_statement_promotions")
 }
 
 // FEAT-BAT-03: append-only close/reopen history of a settlement period. The row is also the

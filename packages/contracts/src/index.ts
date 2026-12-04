@@ -1173,6 +1173,9 @@ export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorC
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
 export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
+export type SourceOrderUpdateInput = components['schemas']['SourceOrderUpdateInput'];
+export type SourceOrderVersionConflictError =
+  components['schemas']['SourceOrderVersionConflictError'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
@@ -1397,6 +1400,9 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ClaimPolicyEffectiveResponse = components['schemas']['ClaimPolicyEffectiveResponse'];
 export type ClaimDeadline = components['schemas']['ClaimDeadline'];
 export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
+export type ClaimTracking = components['schemas']['ClaimTracking'];
+export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
+export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
 export type RateVersionInput = components['schemas']['RateVersionInput'];
 export type RateVersionResponse = components['schemas']['RateVersionResponse'];
@@ -1430,6 +1436,12 @@ export type CarrierStatementLine = components['schemas']['CarrierStatementLine']
 export type CarrierStatementLineListResponse =
   components['schemas']['CarrierStatementLineListResponse'];
 export type WeightFinding = components['schemas']['WeightFinding'];
+export type CarrierStatementPromotionRequest =
+  components['schemas']['CarrierStatementPromotionRequest'];
+export type CarrierStatementPromotedBatch = components['schemas']['CarrierStatementPromotedBatch'];
+export type CarrierStatementPromotion = components['schemas']['CarrierStatementPromotion'];
+export type CarrierStatementPromotionResponse =
+  components['schemas']['CarrierStatementPromotionResponse'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
