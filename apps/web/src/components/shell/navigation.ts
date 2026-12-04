@@ -17,6 +17,7 @@ import {
   User,
   Shield,
   LifeBuoy,
+  Banknote,
   ScrollText,
 } from 'lucide-react';
 
@@ -64,6 +65,14 @@ const targets: NavTarget[] = [
     permissions: ['shipment:track_exceptions'],
   },
   {
+    id: 'exception-workbox',
+    label: 'Ngoại lệ giao hàng',
+    href: '/exceptions',
+    group: 'Vận hành giao hàng',
+    icon: AlertTriangle,
+    permissions: ['shipment:track_exceptions'],
+  },
+  {
     id: 'returns',
     label: 'Quản Lý Nhập Hoàn',
     href: '/?view=returns',
@@ -77,6 +86,14 @@ const targets: NavTarget[] = [
     href: '/?view=reconciliation',
     group: 'Đối soát',
     icon: DollarSign,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
+    id: 'cod-ledger',
+    label: 'Sổ COD theo vận đơn',
+    href: '/reconciliation/cod-ledger',
+    group: 'Đối soát',
+    icon: Banknote,
     permissions: ['reconciliation:run_review_audit'],
   },
   {
