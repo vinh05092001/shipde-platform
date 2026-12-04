@@ -4426,7 +4426,10 @@ paths:
         warehouse (tenant-wide search never grants it); a shipment the caller may read but not write
         is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404.
         Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409
-        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
+        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The shipment's
+        carrier account must hold permission profile ACTION (FEAT-CAR-03); an OBSERVE, legacy or
+        missing account is 409 CARRIER_ACTION_NOT_PERMITTED (next_action GRANT_CARRIER_ACTION) with nothing
+        recorded under the key, nothing sent and one CARRIER_ACTION_DENIED audit row. The carrier CANCEL
         capability decides before any call; when it is not confirmed for the account, or no carrier
         adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
         Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
@@ -4606,6 +4609,38 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getRoleDashboard
+      summary: Read today's source-order counts for the caller's role dashboard
+      description: >-
+        FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
+        grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
+        lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six
+        days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later
+        than meta.evaluated_at is never counted. Only orders the caller may read
+        are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
+        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      responses:
+        '200':
+          description: Today's counts inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDashboardResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -6317,6 +6352,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/cod-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementCod
+      description: >-
+        FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement
+        import with the expected source COD of the shipment matched on the import's carrier account
+        and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise
+        UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check
+        (201) and later requests return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The check had already run; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -13412,6 +13494,98 @@ components:
               description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
+    CodFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        shipment_status:
+          type: string
+          enum: [DELIVERED, RETURNED, CANCELLED]
+        outcome:
+          type: string
+          enum: [COD_SHORT, COD_OVER]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        difference_vnd:
+          type: integer
+          description: Carrier COD minus expected COD, integer VND; negative when short.
+        suspected_amount_vnd:
+          type: integer
+          minimum: 1
+          description: The absolute difference, a suspected amount only (not verified or accepted).
+    CodCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        MATCHED:
+          type: integer
+          minimum: 0
+        COD_SHORT:
+          type: integer
+          minimum: 0
+        COD_OVER:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    CodCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/CodCheckCounts'
+        findings:
+          type: array
+          description: The first 100 COD_SHORT and COD_OVER results, in row order.
+          items:
+            $ref: '#/components/schemas/CodFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    CodCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
       type: object
       additionalProperties: false
@@ -15260,6 +15434,44 @@ components:
             $ref: '#/components/schemas/ShipmentTrackingEvent'
         events_total: { type: integer, minimum: 0 }
         events_truncated: { type: boolean }
+    RoleDashboard:
+      type: object
+      additionalProperties: false
+      required: [business_date, time_zone, scope, orders]
+      properties:
+        business_date:
+          type: string
+          format: date
+          description: The calendar day in time_zone that contains meta.evaluated_at.
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope:
+          type: string
+          enum: [SHOP, GRANTED]
+          description: SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+        orders:
+          type: object
+          additionalProperties: false
+          required: [created_today, created_last_7_days]
+          properties:
+            created_today: { type: integer, minimum: 0 }
+            created_last_7_days:
+              type: integer
+              minimum: 0
+              description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+    RoleDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RoleDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     ShipmentTrackingResponse:
       type: object
       required: [data, meta]

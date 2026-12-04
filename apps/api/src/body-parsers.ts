@@ -12,6 +12,7 @@ import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
+import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerStatementReadGuard } from './carrier-statements/statement-read-guard';
@@ -30,6 +31,7 @@ import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
@@ -76,13 +78,15 @@ import {
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
- * path guard and reader FEAT-CLM-04 D7 and claim deadline read FEAT-CLM-01), each answering malformed or oversized JSON with its
+ * path guard and reader FEAT-CLM-04 D7, claim deadline read FEAT-CLM-01 and the role dashboard read
+ * FEAT-DASH-01), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
  * undecodable import id), manual statement line link/unlink FEAT-MAT-03 with its path id rewrite,
  * which records a body refusal for its controller to answer after the guards, the return issue
  * case open (FEAT-RET-06), the body-free usage statement read (FEAT-BIL-02) and the body-free
  * late-delivery check (FEAT-AUD-06 D10, which also rewrites an undecodable import id), then the
  * global JSON parser.
+ * FEAT-AUD-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
@@ -146,6 +150,8 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  registerDashboardBodyGuard(app);
+  registerCodCheckGuard(app);
   registerSourceOrderProfileReader(app, importFileBytes);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);

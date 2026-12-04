@@ -37,7 +37,7 @@ function answers(extra: Answers): Answers {
     'user.findFirst': () => ({ store_scopes: ['*'], warehouse_scopes: ['*'] }),
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
     'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W1' }),
-    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
+    'carrierAccount.findFirst': () => ({ environment: 'sandbox', permission_profile: 'ACTION' }),
     'shipmentCancelRequest.create': ((args: { data: object }) => ({
       ...request,
       ...args.data,
