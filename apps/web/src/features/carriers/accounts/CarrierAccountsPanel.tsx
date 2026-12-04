@@ -3,6 +3,11 @@
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
+import {
+  CredentialAction,
+  EXPIRY_NOT_TRACKED,
+  credentialStateLabel,
+} from '@/features/carriers/credential';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { listAccounts, type Failure } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
@@ -33,6 +38,8 @@ export function CarrierAccountsPanel(props: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const request = useRef(0);
+  // FEAT-CAR-05 B: the token whose rotate or revoke got 403 FORBIDDEN; every row stays locked.
+  const [credentialLockedFor, setCredentialLockedFor] = useState<string | null>();
 
   const read = useCallback(
     async (silent: boolean) => {
@@ -135,7 +142,7 @@ export function CarrierAccountsPanel(props: Props) {
               <p className="text-sm font-semibold text-(--text-primary) break-words">
                 {acc.carrier_code} · {acc.alias}
               </p>
-              <dl className="mt-1 grid grid-cols-1 sm:grid-cols-5 gap-x-4 gap-y-1 text-sm text-(--text-secondary)">
+              <dl className="mt-1 grid grid-cols-1 sm:grid-cols-6 gap-x-4 gap-y-1 text-sm text-(--text-secondary)">
                 <Item label="Phạm vi">
                   {acc.scope?.warehouse_id ? `Kho ${acc.scope.warehouse_id}` : 'Toàn cửa hàng'}
                 </Item>
@@ -148,6 +155,10 @@ export function CarrierAccountsPanel(props: Props) {
                     : 'Không xác định'}
                 </Item>
                 <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
+                <Item label="Thông tin xác thực">
+                  {credentialStateLabel(acc.status)}
+                  <span className="block text-(--text-muted)">{EXPIRY_NOT_TRACKED}</span>
+                </Item>
                 <Item label="Bằng chứng">Chưa xác minh</Item>
               </dl>
               <ConnectionTestAction
@@ -155,6 +166,14 @@ export function CarrierAccountsPanel(props: Props) {
                 token={token}
                 locked={props.testLocked}
                 onForbidden={props.onTestForbidden}
+                onSignIn={onSignIn}
+                onSettled={refreshSilently}
+              />
+              <CredentialAction
+                account={acc}
+                token={token}
+                locked={credentialLockedFor === token}
+                onForbidden={setCredentialLockedFor}
                 onSignIn={onSignIn}
                 onSettled={refreshSilently}
               />
