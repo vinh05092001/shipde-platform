@@ -10,7 +10,7 @@ import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isMfaAssuranceFresh, RbacService } from '../rbac/rbac.service';
-import { accountId, rotateInput } from './credential-input';
+import { accountId, assertFutureExpiry, rotateInput } from './credential-input';
 
 type Result = components['schemas']['CarrierCredentialLifecycleResult'];
 type Tx = Prisma.TransactionClient;
@@ -49,11 +49,13 @@ export class CredentialLifecycleService {
     return this.run(actor, input.account, correlation, async (tx, caller, account) => {
       const key_hash = keyHash(input.key);
       // HMAC under the vault key: the receipt binds the token without retaining it (D5).
-      // Computed only when needed, so a state conflict never depends on the vault (D1).
+      // Computed only when needed, so a state conflict never depends on the vault (D1). A declared
+      // expiry is bound too (D11); without one the A1 receipt shape is unchanged.
+      const expires = input.expires_at?.toISOString();
       const fingerprint = () =>
         this.vault.fingerprint(
           caller.merchant_id,
-          JSON.stringify(['rotate', account.id, input.token])
+          JSON.stringify(['rotate', account.id, input.token, ...(expires ? [expires] : [])])
         );
       const prior = await tx.carrierCredentialVersion.findUnique({
         where: { merchant_id_key_hash: { merchant_id: caller.merchant_id, key_hash } },
@@ -69,6 +71,8 @@ export class CredentialLifecycleService {
           );
         return { id: prior.account_id, status: 'TESTING', credential_version: prior.version };
       }
+      // After the replay lookup, so replaying an accepted rotation after its date still replays.
+      assertFutureExpiry(input.expires_at, new Date());
       if (account.status === 'REVOKED') {
         conflict(
           'CARRIER_ACCOUNT_STATE_CONFLICT',
@@ -98,6 +102,7 @@ export class CredentialLifecycleService {
           ciphertext,
           key_hash,
           fingerprint: fingerprint(),
+          expires_at: input.expires_at,
         },
         select: { id: true },
       });
@@ -108,7 +113,12 @@ export class CredentialLifecycleService {
       // `version`, not `credential_version`: the audit redactor masks keys containing "credential".
       await this.audit(tx, caller, account.id, 'carrier.credential.rotated', {
         old_value: { status: account.status, version: account.version },
-        new_value: { status: 'TESTING', version, superseded_versions: retired },
+        new_value: {
+          status: 'TESTING',
+          version,
+          superseded_versions: retired,
+          expires_at: expires ?? null,
+        },
       });
       return { id: account.id, status: 'TESTING', credential_version: version };
     });
