@@ -94,7 +94,8 @@ export async function processExportJob(
     const dataPayload = JSON.stringify(exportedRows);
     const dataChecksumSha256 = createHash('sha256').update(dataPayload).digest('hex');
 
-    const cleanFilters = sanitizeMetadataFilters(dto.filters, hasPiiUnmask);
+    // Any audit reader may download an audit file (D-A4b-4), so its filters are always masked.
+    const cleanFilters = sanitizeMetadataFilters(dto.filters, hasPiiUnmask && !isAudit);
 
     const generatedAt = new Date().toISOString();
     const metadata: ExportGenerationMetadata = {

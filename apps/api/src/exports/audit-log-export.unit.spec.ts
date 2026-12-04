@@ -52,12 +52,19 @@ test('AC-COM-05-06 only a reader under the audit rule may create or list audit e
 test('AC-COM-05-08 AC-COM-05-12 a reader without pii:unmask downloads the file and both events are audited', async () => {
   const grants = ['audit:view', 'pii:unmask'];
   const f = auditFixture(grants);
-  const { data } = await f.create();
+  // The creator holds pii:unmask, yet a phone typed into a filter must not reach the file.
+  const { data } = await f.create({ action: 'Gọi 0987654321' });
   assert.ok(data.download_url);
   // The file holds no PII (D-A4b-4): a reader who lost pii:unmask may still download it.
   grants.pop();
   const file = await f.download(data.id);
   assert.equal(file.checksum.length, 64);
+  const filtersLine = file.fileBuffer
+    .toString('utf8')
+    .split('\n')
+    .find((line) => line.includes('# Filters:'));
+  assert.ok(filtersLine?.includes('Gọi'), 'the filter metadata line is present');
+  assert.ok(!filtersLine?.includes('0987654321'), 'the filter metadata is masked for every reader');
   assert.deepEqual(
     f.audits.map((a) => a.action),
     ['EXPORT_REQUESTED', 'EXPORT_DOWNLOADED']
