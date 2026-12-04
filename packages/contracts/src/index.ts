@@ -1391,6 +1391,12 @@ export type CarrierStatementLineListResponse =
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
+export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
+export type CarrierStatementLineUnlinkInput =
+  components['schemas']['CarrierStatementLineUnlinkInput'];
+export type CarrierStatementLineMatch = components['schemas']['CarrierStatementLineMatch'];
+export type CarrierStatementLineMatchResponse =
+  components['schemas']['CarrierStatementLineMatchResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
 export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
