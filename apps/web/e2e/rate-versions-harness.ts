@@ -80,8 +80,8 @@ export function allow(page: Page, ...statuses: number[]) {
   problems.get(page)!.allowed.push(...statuses);
 }
 
-/** Registers the bundle, runtime guard and session for the calling spec file. */
-export function registerRateVersionHarness() {
+/** Registers the bundle of one rates tab page (default: versions), runtime guard and session. */
+export function registerRateVersionHarness(tab: 'versions' | 'simulator' = 'versions') {
   test.beforeAll(async () => {
     const require = createRequire(resolve('package.json'));
     const { build } = require('esbuild');
@@ -89,7 +89,7 @@ export function registerRateVersionHarness() {
       stdin: {
         contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
-        import Page from './src/app/reconciliation/rates/versions/page';
+        import Page from './src/app/reconciliation/rates/${tab}/page';
         import { AuthProvider } from './src/context/AuthContext';
         window.mountRateVersions = () => createRoot(document.getElementById('root')).render(
           <AuthProvider><Page /></AuthProvider>);`,

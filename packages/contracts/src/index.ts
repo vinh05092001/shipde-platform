@@ -1562,6 +1562,12 @@ export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse']
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
 export type WaybillProcessingStatusResponse =
   components['schemas']['WaybillProcessingStatusResponse'];
+export type StatementWaybillProcessingStatus =
+  components['schemas']['StatementWaybillProcessingStatus'];
+export type StatementWaybillProcessingStatusPage =
+  components['schemas']['StatementWaybillProcessingStatusPage'];
+export type StatementWaybillProcessingStatusResponse =
+  components['schemas']['StatementWaybillProcessingStatusResponse'];
 export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
 export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
 export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];
