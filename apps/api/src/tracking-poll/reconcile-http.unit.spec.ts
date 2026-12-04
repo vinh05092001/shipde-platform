@@ -41,7 +41,7 @@ test('AC-TRK-02-12 a body sent to the route is drained unread before routing', a
     resumed: false,
     resume() {
       this.resumed = true;
-      queueMicrotask(() => this.emit('end'));
+      queueMicrotask(() => req.emit('end'));
     },
     destroy() {},
   });
