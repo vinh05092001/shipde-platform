@@ -90,6 +90,8 @@ A2 adds nullable `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at` an
 - `apps/api/src/settlement-policies/settlement-policy-review-input.ts` — closed review bodies, reject reason rules, UUID-only audit correlation.
 - `apps/api/src/settlement-policies/settlement-policy-path-guard.ts` — undecodable policy id rewritten in the pathname Express routes on (parseurl semantics), rest of path and query kept (D6).
 - `prisma/migrations/20261204201500_feat_set_01_settlement_policy_review/migration.sql:1` — review columns, widened status CHECK, per-status review CHECK.
+- `apps/api/src/settlement-policies/effective-settlement-policy.ts` — A3: version in force on the local delivery date, mapping to FEAT-MIS-01 terms, `predictEffectiveMilestones` (D13).
+- `apps/api/src/settlement-policies/effective-settlement-policy.repository.ts` — A3: one tenant-bound, bounded query for APPROVED versions without free text (D14).
 
 ## Acceptance matrix
 
@@ -133,7 +135,8 @@ No UI in A1. The SCR-RATE-01 settlement policy tab (list per account, create dra
 - [x] T07 — Implement the A2 transitions, migration and contract; unit rows GREEN.
 - [ ] T08 — Run the A2 HTTP + PostgreSQL suite in CI.
 - [x] T09 — Record D13–D14 and the A3 matrix.
-- [ ] T10 — Implement the A3 resolver and loader; unit rows GREEN; PostgreSQL loader spec runs in CI.
+- [x] T10 — Implement the A3 resolver and loader; unit rows GREEN.
+- [ ] T11 — Run the A3 PostgreSQL loader spec in CI.
 
 ## Constitution check
 
@@ -160,6 +163,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | D12 | `apps/api/src/settlement-policies/settlement-policies.unit.spec.ts:103` | Round A2-2. RED with the exact repro, a canonical `503 SERVICE_UNAVAILABLE` (deadlock retries exhausted): order `['send']`, expected `['log', 'send']`. GREEN: every 5xx (canonical 503/500, plain `HttpException` 502, non-HTTP error) logs one structured line before the response; 4xx logs nothing. |
 | AC-SET-01-08 | `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts:201` | RED with the key echoed: `actual: 'status', expected: 'body'` (also `customer@example.com`). GREEN: pass. Same for the A1 create row in `settlement-policies.unit.spec.ts:33` (`actual: 'merchant_id'`). |
 | AC-SET-01-08 | `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts:251` | RED on the migration as committed: the REJECTED branch has no `"review_note" IS NOT NULL`. GREEN: pass. The database repro (raw UPDATE to REJECTED with a NULL or blank note is refused with 23514, a real note passes) is in `settlement-policies.supertest.spec.ts` and runs in CI. |
+| AC-SET-01-13 | `apps/api/src/settlement-policies/effective-settlement-policy.unit.spec.ts` | RED with the Asia/Ho_Chi_Minh offset removed: `actual: '2026-11-30', expected: '2026-12-01'` for a 00:30 local delivery. GREEN: pass. |
+| AC-SET-01-14 | `apps/api/src/settlement-policies/effective-settlement-policy.unit.spec.ts` | RED with the APPROVED status filter removed: a DRAFT/PENDING_REVIEW/REJECTED version was selected instead of `NO_SETTLEMENT_POLICY`. GREEN: pass. |
+| AC-SET-01-15 | `apps/api/src/settlement-policies/effective-settlement-policy.unit.spec.ts`, `effective-settlement-policy.integration.spec.ts` | Unit query shape GREEN; the PostgreSQL spec is written and type-checked, not run locally (no database by rule); runs in CI from `apps/api/test-manifest/1645-effective-settlement-policy.txt`. |
 | AC-SET-01-07…12 | `apps/api/src/settlement-policies/settlement-policy-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in CI from `apps/api/test-manifest/1640-settlement-policy-review.txt`. |
 | AC-SET-01-01…05 | `apps/api/src/settlement-policies/settlement-policies.supertest.spec.ts` | Written, not run locally (no database by rule). Run: `pnpm exec tsx --tsconfig tsconfig.json --test src/settlement-policies/settlement-policies.supertest.spec.ts` with an injected DATABASE_URL in the isolated gate. |
 
