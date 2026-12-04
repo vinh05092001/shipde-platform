@@ -86,6 +86,17 @@ function decodeText(file: Buffer): string {
   return text;
 }
 
+/** The import as the upload answers it; FEAT-IMP-05 A2 answers one import the same way. */
+export async function importView(tx: Tx, row: ImportRow): Promise<BankStatementImport> {
+  const issueLines = await tx.bankStatementImportLine.findMany({
+    where: { import_id: row.id, merchant_id: row.merchant_id, status: { not: 'VALID' } },
+    orderBy: { row_number: 'asc' },
+    take: ISSUE_LINES,
+    select: { row_number: true, issues: true },
+  });
+  return toImport(row, issueLines);
+}
+
 /** FEAT-IMP-05 A1: validate a bank statement file and stage its transactions with lineage. */
 @Injectable()
 export class BankStatementsService {
@@ -120,7 +131,7 @@ export class BankStatementsService {
           const same = await tx.bankStatementImport.findFirst({
             where: { ...where, file_sha256: hash },
           });
-          if (same) return { created: false, data: await this.view(tx, same) };
+          if (same) return { created: false, data: await importView(tx, same) };
           const last = await tx.bankStatementImport.findFirst({
             where,
             orderBy: { revision: 'desc' },
@@ -169,7 +180,7 @@ export class BankStatementsService {
               reason: UUID.test(correlationId) ? `correlation_id:${correlationId}` : null,
             },
           });
-          return { created: true, data: await this.view(tx, row) };
+          return { created: true, data: await importView(tx, row) };
         },
         // D9: READ COMMITTED explicitly, so a second upload waiting on the shop lock sees the first one.
         { isolationLevel: 'ReadCommitted', maxWait: 10_000, timeout: 120_000 }
@@ -204,16 +215,6 @@ export class BankStatementsService {
       }
     }
     return known;
-  }
-
-  private async view(tx: Tx, row: ImportRow) {
-    const issueLines = await tx.bankStatementImportLine.findMany({
-      where: { import_id: row.id, merchant_id: row.merchant_id, status: { not: 'VALID' } },
-      orderBy: { row_number: 'asc' },
-      take: ISSUE_LINES,
-      select: { row_number: true, issues: true },
-    });
-    return toImport(row, issueLines);
   }
 
   /** The commit outcome can be uncertain: delete only an object no committed import references. */

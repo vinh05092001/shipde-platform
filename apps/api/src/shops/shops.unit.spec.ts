@@ -378,7 +378,7 @@ describe('FEAT-ORG-01: Shop Profile Unit Test Suite', () => {
         (err: any) => {
           assert.ok(err instanceof CanonicalApiException);
           assert.strictEqual(err.code, 'VALIDATION_ERROR');
-          assert.ok(err.fields.some((f: any) => f.field === 'tax_code'));
+          assert.ok(err.fields?.some((f: any) => f.field === 'tax_code'));
           return true;
         }
       );

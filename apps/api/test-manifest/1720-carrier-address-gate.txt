@@ -1,0 +1,5 @@
+# FEAT-ADR-02 Slice A3: quotes and shipment create resolve the carrier address first
+bun test ./src/carrier-address-mapping/carrier-address-gate.unit.spec.ts
+bun test ./src/quotes/quote-address.unit.spec.ts
+bun test ./src/shipment-create/shipment-create-address.unit.spec.ts
+bun test ./src/shipment-create/shipment-create-address.supertest.spec.ts

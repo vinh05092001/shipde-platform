@@ -261,7 +261,7 @@ describe('Single-writer claim guard', () => {
       assert.equal(status.installed, false);
       assert.equal(status.hooksPath, null);
       assert.equal(status.hookManager, null);
-      assert.deepEqual(status.remediation, ['pnpm lefthook install']);
+      assert.deepEqual(status.remediation, ['bun run lefthook install']);
     });
 
     test('a legacy .githooks override is detected but flagged for retirement', () => {

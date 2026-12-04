@@ -63,7 +63,7 @@ async function main() {
   const app = moduleFixture.createNestApplication();
   await app.init();
   const server = app.getHttpServer();
-  const prisma = (app.get(RbacService) as any).prisma || app.get(PrismaService);
+  const prisma: PrismaService = (app.get(RbacService) as any).prisma || app.get(PrismaService);
 
   if ((await prisma.checkReadiness()) !== 'up') {
     await app.close();
@@ -78,7 +78,7 @@ async function main() {
   // Deploy real migrations against the test database (Finding 3 / Round 12)
   // The local helper has already applied these exact migrations in-process.
   if (!isLocalTestDb()) {
-    execSync('npx prisma migrate deploy', {
+    execSync('bunx prisma migrate deploy', {
       env: { ...process.env, DATABASE_URL: databaseUrl },
       cwd: path.resolve(__dirname, '../../../../'),
       stdio: 'pipe',
@@ -871,7 +871,7 @@ async function main() {
     assert.ok(!auditStr.includes('secret_ciphertext'));
   }
 
-  // Wire pnpm security:secrets scan verification (AC-RBAC-01-16 / Finding 3)
+  // Wire bun run security:secrets scan verification (AC-RBAC-01-16 / Finding 3)
   if (
     !skipLocalDbTest(
       'rbac security secrets git scan',
@@ -879,7 +879,6 @@ async function main() {
     ) &&
     !skipSecretsScanWhenGitleaksMissing('rbac security secrets git scan')
   ) {
-    const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
     try {
       const scanOptions = {
         cwd: path.resolve(__dirname, '../../../..'),
@@ -888,13 +887,9 @@ async function main() {
       };
       if (isLocalTestDb()) {
         // Run the same scanner without a package-manager install or registry lookup.
-        execFileSync(
-          process.execPath,
-          ['--import', 'tsx', 'scripts/verify-secrets.ts'],
-          scanOptions
-        );
+        execFileSync(process.execPath, ['scripts/verify-secrets.ts'], scanOptions);
       } else {
-        execSync(`${pnpmCmd} security:secrets`, scanOptions);
+        execSync('bun run security:secrets', scanOptions);
       }
     } catch (err: any) {
       const out = (err.stdout?.toString() || '') + (err.stderr?.toString() || '');

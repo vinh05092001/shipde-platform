@@ -1,0 +1,2 @@
+# TASK-AI-274 Query strings are parsed without the 1000-key cap
+tsx --tsconfig tsconfig.json --test src/query-parser.unit.spec.ts

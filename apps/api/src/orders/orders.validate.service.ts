@@ -1,12 +1,33 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { OrderValidation } from '@shipde/contracts';
+import {
+  activeReference,
+  referenceUnavailable,
+  resolveCanonical,
+} from '../addresses/canonical-address';
+import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { ORDER_CREATE, inScopeSnapshot, orderScopes, orderWritable } from './order-scope';
-import { issue, localChecks, validationResult, type LocalChecks } from './order-validation';
+import {
+  ORDER_CREATE,
+  ORDER_VIEW,
+  inScopeSnapshot,
+  orderScopes,
+  orderWritable,
+} from './order-scope';
+import { similarOrderExists } from './order-similar';
+import {
+  ISSUE_MESSAGES,
+  issue,
+  localChecks,
+  validationResult,
+  type IssueCode,
+  type LocalChecks,
+} from './order-validation';
+import { PII_UNMASK } from './order-view';
 
 function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
@@ -21,7 +42,8 @@ function forbidden(code: string, message: string): never {
 export class OrdersValidateService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(AddressReferenceStore) private readonly reference: AddressReferenceStore
   ) {}
 
   async validate(actor: ActorContext, body: unknown, correlationId: string) {
@@ -35,8 +57,10 @@ export class OrdersValidateService {
         if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
           forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
         const blocking = [...local.blocking];
+        const warnings = [...local.warnings];
+        const scopes = await orderScopes(tx, actorSnapshot, permSet);
         const writable = await this.origin(tx, merchant_id, local, blocking, async (origin) =>
-          orderWritable(await orderScopes(tx, actorSnapshot, permSet), origin)
+          orderWritable(scopes, origin)
         );
         if (writable && !local.failed.has('source_order_code')) {
           const taken = await tx.order.findFirst({
@@ -45,10 +69,42 @@ export class OrdersValidateService {
           });
           if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
         }
-        return validationResult(blocking, local.warnings);
-      }
+        // D11: a similar recent order warns only an actor who may read orders and see recipient
+        // phones unmasked (pii:unmask), since a match confirms a stored phone; only orders inside the
+        // read scope count, and like the code lookup it needs an origin the actor may write to.
+        const { failed, input } = local;
+        const comparable = !failed.has('recipient.phone') && !failed.has('expected_cod_vnd');
+        if (writable && comparable && permSet.has(ORDER_VIEW) && permSet.has(PII_UNMASK)) {
+          const match = { phone: input.recipient.phone, cod_vnd: input.expected_cod_vnd };
+          if (await similarOrderExists(tx, merchant_id, match, scopes))
+            warnings.push(issue('recipient.phone', 'POSSIBLE_DUPLICATE'));
+        }
+        await this.address(tx, local, blocking);
+        return validationResult(blocking, warnings);
+      },
+      // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
+      referenceUnavailable
     );
     return { data, meta: { correlation_id: correlationId } };
+  }
+
+  /** The address check create runs (FEAT-ADR-01 D12.6), reported as a blocking issue. */
+  private async address(
+    tx: Prisma.TransactionClient,
+    { input, failed }: LocalChecks,
+    blocking: LocalChecks['blocking']
+  ) {
+    if ([...failed].some((field) => field === 'address' || field.startsWith('address.'))) return;
+    const { address } = input;
+    // Read on the snapshot's own connection after its other locks, as create does (D12.2).
+    const set = await activeReference(this.reference, tx, 'snapshot');
+    try {
+      resolveCanonical(address, address.canonical ?? null, set, 'address.canonical');
+    } catch (error) {
+      if (!(error instanceof CanonicalApiException)) throw error;
+      for (const { field, code } of error.fields ?? [])
+        if (Object.hasOwn(ISSUE_MESSAGES, code)) blocking.push(issue(field, code as IssueCode));
+    }
   }
 
   /**

@@ -1,6 +1,6 @@
 import { Injectable, Inject, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
-import { AppConfig } from '@shipde/config';
+import { type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
 @Injectable()

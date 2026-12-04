@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 111, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `2196ca50`, bank statement lines) merged with main `539302b1`, which carries the merged `FEAT-IMP-04` A1 carrier statement batches (#783). Does not use the unmerged `FEAT-BAT-01` settlement periods (no batch entity there). Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Plan + Slice A2, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A bank receipt linked to the wrong batch would later prove that a carrier paid money it did not pay (BR-BNK-04), and a link to another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-matches/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1060-bank-exact-match.txt`, `prisma/schema.prisma` (one model, relation lines on Merchant, CarrierAccount, CarrierStatementImport and BankStatementImportLine, and a `(id, merchant_id)` unique on BankStatementImportLine), `prisma/migrations/20261203201000_feat_bnk_01_bank_reference_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-matches/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1060-bank-exact-match.txt`, A2: `apps/api/test-manifest/1062-bank-reference-unlink.txt`, `prisma/schema.prisma` (one model, relation lines on Merchant, CarrierAccount, CarrierStatementImport and BankStatementImportLine, and a `(id, merchant_id)` unique on BankStatementImportLine; A2: the `BankReferenceUnlink` model and its relation lines), `prisma/migrations/20261203201000_feat_bnk_01_bank_reference_matches/`, A2: `prisma/migrations/20261206150000_feat_bnk_01_bank_reference_unlinks/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-01-a1` |
-| Implementation checkout | `.worktrees/bnk01` from `feat/feat-imp-05-a1` `2196ca50` merged with main `539302b1` |
-| Pull Request | pending, proposed title `[FEAT-BNK-01] Slice A1: link a bank receipt to the one carrier batch its reference names exactly` |
+| Branch | `feat/feat-bnk-01-a2` |
+| Implementation checkout | A1: `.worktrees/bnk01` from `feat/feat-imp-05-a1` `2196ca50` merged with main `539302b1`. A2: `.worktrees/bnk01a2` from origin/main `6ae4dc24` |
+| Pull Request | A1: #796 (merged). A2: pending, proposed title `[FEAT-BNK-01] Slice A2: see a bank import's or a batch's exact-reference links and let a Finance approver unlink a wrong one` |
 
 ## Business outcome
 
@@ -55,16 +55,22 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 10. **D10 — Transport.** The command takes no body: a route guard registered before every reader answers any body with the canonical 400 `NOT_ALLOWED` without reading it, and rewrites an undecodable import id (`%FF`) to a fixed unknown value so the guards answer 401/403 first and the service the canonical 404. Errors reuse FEAT-IMP-05's catch-all filter. Every response is written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304).
 11. **D11 — Response.** Counts for every eligible line plus the outcome of the first 100 eligible lines in row order (`outcomes_truncated`). Only `MATCHED` outcomes show their batch; an `ALREADY_MATCHED` link may point to an account outside the current caller's scope, so it is not shown.
 
+12. **D12 — Listing.** `GET /api/v1/bank-reference-matches` takes exactly one selector: `import_id` (a bank statement import of the session shop, any status), or `carrier_account_id` together with `batch_ref` (exact, 1–64 characters). No other query key and no repeated key; otherwise 400 `VALIDATION_ERROR` naming the field. Grant `reconciliation:allocate_bank_receipt`; a session without its own shop gets 403 before the query is read. An unknown, malformed or foreign import is one identical 404 (field `import_id`); an unknown, foreign or out-of-scope account is one identical 404 (field `carrier_account_id`). Items show only links whose carrier account lies inside the caller's grants (D6): import side in bank row order, batch side oldest first, at most 200 with `has_more`. No amount. One REPEATABLE READ snapshot for the import or account check and the list (as the FEAT-BNK-03 allocation list), no lock; `Cache-Control: private, no-store`.
+13. **D13 — Unlink grant.** `POST /api/v1/bank-reference-matches/{id}/unlink` needs both `reconciliation:allocate_bank_receipt` and the Finance approver grant `reconciliation:approve_rate_policy` (as FEAT-BNK-03 D12): Owner and Finance may unlink, Accountant may not. The approver may be the person who ran the match.
+14. **D14 — Unlink record.** One READ COMMITTED transaction takes the shop lock first (the run's lock, so unlinks and runs of one shop are serialized), re-reads the grants and the session, then copies the link, every field kept, to a new `bank_reference_unlinks` row keyed by the link id (with the unlinker, a listed `reason_code` and a required `note`) and deletes it from `bank_reference_matches`. Unlinking an already unlinked id with the same reason code and note returns the stored unlink with 200 and writes nothing; anything else is 409 `MATCH_UNLINKED`. A foreign, unknown, malformed or out-of-scope link is one identical 404 (field `match_id`). A lost race on the key (P2002) is 409 `CONFLICT`, retryable.
+15. **D15 — The run respects an unlink.** A person's unlink is final for the automatic match: a transaction with an unlink record gets the new outcome `UNLINKED` (counted in `unlinked_count`) and is never linked again by the run. Precedence: ALREADY_MATCHED, then UNLINKED, then D3–D6. Linking it again by hand is allocation (FEAT-BNK-03) or a later slice.
+16. **D16 — Unlink body and audit.** Closed keys `reason_code` (`WRONG_BATCH`, `WRONG_REFERENCE`, `DUPLICATE`, `OTHER`) and `note` (NFC, 1–500 code points, not blank, no control characters). The route reader sets the body aside unread (4 KB) and rewrites an undecodable id (`%FF`) to a fixed unknown value; after the guards and the shop check the controller reads it (canonical 400 / 413, no value echoed). One audit row `bank_reference_match.unlinked` with ids and the reason code only; no transaction id, reference, batch reference or note (D9).
+
 ## Author boundary
 
-Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-IMP-04 or FEAT-IMP-05 modules, `.github/`, gate configs or the lockfile.
+Claude authors the plan and Slices A1 and A2. Codex reviews independently. No change to the FEAT-IMP-04 or FEAT-IMP-05 modules, `.github/`, gate configs or the lockfile.
 
 ## Slice sizing rule
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Exact-reference link (this branch) | Table, command, contract, AC-BNK-01-01…06. Module about 416 production lines (service 211, route guard 80, pure decision 71, controller 41, module 13), migration 50, OpenAPI about 135. |
-| A2 — Read links | List links per bank import and per batch; unlink by a finance approver with audit. |
+| A1 — Exact-reference link (merged #796) | Table, command, contract, AC-BNK-01-01…06. Module about 416 production lines (service 211, route guard 80, pure decision 71, controller 41, module 13), migration 50, OpenAPI about 135. |
+| A2 — Read links and unlink (this branch) | List a bank import's or a batch's links (D12); a Finance approver unlinks with reason and audit, and the run never relinks it (D13–D16); AC-BNK-01-07…11. |
 | A3 — Promoted sources | Move links to promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; emit `EVT-COM-09-10` for unmatched receipts. |
 | B — SCR-BATCH-01 | Run the match and show linked, ambiguous and unmatched receipts. |
 
@@ -74,7 +80,7 @@ The table and migration, `POST /api/v1/bank-statements/imports/{import_id}/exact
 
 ## Out of scope
 
-Suggestions (FEAT-BNK-02), allocation amounts and confirmation (FEAT-BNK-03), short/over detection, reading or removing links, promotion, notifications and any screen.
+Suggestions (FEAT-BNK-02), allocation amounts and confirmation (FEAT-BNK-03), short/over detection, promotion, notifications and any screen. A2 adds reading and removing links; linking an unlinked transaction again by hand stays out (D15).
 
 ## Business rules and edge cases
 
@@ -97,7 +103,7 @@ No UI in A1. Slice B (SCR-BATCH-01) covers run, linked, ambiguous, unmatched, bl
 
 ## API, event and data impact
 
-New table `bank_reference_matches` and a unique `(id, merchant_id)` index on `bank_statement_import_lines` (additive migration). New operation `runBankExactMatch` and schemas `BankExactMatchBatch`, `BankExactMatchOutcome`, `BankExactMatchRun`, `BankExactMatchRunResponse`, exported from `@shipde/contracts`. No outbox event or job.
+New table `bank_reference_matches` and a unique `(id, merchant_id)` index on `bank_statement_import_lines` (additive migration). New operation `runBankExactMatch` and schemas `BankExactMatchBatch`, `BankExactMatchOutcome`, `BankExactMatchRun`, `BankExactMatchRunResponse`, exported from `@shipde/contracts`. No outbox event or job. A2: new table `bank_reference_unlinks` (additive), operations `listBankReferenceMatches` and `unlinkBankReferenceMatch`, schemas `BankReferenceMatchLink`, `BankReferenceMatchList`, `BankReferenceMatchListResponse`, `BankReferenceUnlinkRequest`, `BankReferenceUnlink`, `BankReferenceUnlinkResponse`; `BankExactMatchOutcome` gains `UNLINKED` and `BankExactMatchRun` the required `unlinked_count`.
 
 ## Acceptance matrix
 
@@ -109,6 +115,11 @@ New table `bank_reference_matches` and a unique `(id, merchant_id)` index on `ba
 | AC-BNK-01-04 | A1. The only batch is outside the caller's account scope. | NO_MATCH without its account or reference; no link. | unit + integration |
 | AC-BNK-01-05 | A1. No session, a role without the grant, another shop's import, a malformed or unknown id, a BLOCKED import. | 401, 403, 404, 404, 404, 409 IMPORT_NOT_STAGED; canonical envelope; nothing written. | unit + integration |
 | AC-BNK-01-06 | A1. A request body, `Content-Length: 00`, an undecodable id. | Body is 400 NOT_ALLOWED unread; `00` is no body; `%FF` reaches the canonical 404. | unit + integration |
+| AC-BNK-01-07 | A2. List by import. | In-scope links in bank row order with `has_more`; a foreign, unknown or malformed import is one identical 404; a missing, mixed, repeated or unknown selector is 400 naming the field. | unit |
+| AC-BNK-01-08 | A2. List by batch. | Links of exactly that account and reference, oldest first; an unknown, foreign or out-of-scope account is one identical 404. | unit |
+| AC-BNK-01-09 | A2. A Finance approver unlinks with a reason. | 200; the link is copied to `bank_reference_unlinks` and deleted; one masked audit row (ids and reason code, no note, transaction id or reference); the same replay is 200 with no write, a different one 409 `MATCH_UNLINKED`. | unit |
+| AC-BNK-01-10 | A2. The match is run again after an unlink. | The transaction is `UNLINKED`, counted in `unlinked_count`; no new link. | unit |
+| AC-BNK-01-11 | A2. Unlink by an Accountant, a shopless session; a foreign, unknown or out-of-scope link; a bad reason code, a blank note, an unknown key, an oversized body, an undecodable id. | 403, 403 before the body is read; identical 404; 400 `VALIDATION_ERROR` naming the field, 413; `%FF` reaches the canonical 404; no value echoed. | unit |
 
 ## Task breakdown
 
@@ -116,6 +127,8 @@ New table `bank_reference_matches` and a unique `(id, merchant_id)` index on `ba
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D12–D16 and AC-BNK-01-07…11.
+- [x] T06 — A2: implement listing, unlink and the UNLINKED outcome; unit rows GREEN.
 
 ## Author checklist
 
@@ -168,4 +181,8 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Links point at staged lines until both promotions exist (A3). Links cannot be read or removed yet (A2). The link has no amount, so a receipt that differs from the batch's net transfer is not flagged until FEAT-BNK-03. A reference typed with extra text by the payer never auto-links; it waits for suggestions (FEAT-BNK-02). The run holds the shop lock while it reads at most one import's lines. The HTTP + PostgreSQL suite and the migration were not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+Links point at staged lines until both promotions exist (A3). A2 lists links (at most 200 per call, no cursor) and unlinks them; the unlink history is kept in its table and the audit log but not listed, and an unlinked transaction is never linked again by the run (D15). The link has no amount, so a receipt that differs from the batch's net transfer is not flagged until FEAT-BNK-03. A reference typed with extra text by the payer never auto-links; it waits for suggestions (FEAT-BNK-02). The run holds the shop lock while it reads at most one import's lines. The HTTP + PostgreSQL suite and the migration were not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+
+## Shared Prisma client (2026-12-04)
+
+`BankMatchesModule` imports the shared `PrismaModule` (FEAT-COM-07 CI note) instead of providing its own `PrismaService`, so the app keeps one Prisma client and connection pool. No behaviour change.

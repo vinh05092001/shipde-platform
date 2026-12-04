@@ -8,7 +8,7 @@ import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import { OUTCOME_PERMISSION } from './exception-outcomes.service';
 
 const MIGRATION =
-  '../../../../prisma/migrations/20261203130000_feat_exc_05_finance_exception_view/migration.sql';
+  '../../../../prisma/migrations/20261206460000_feat_exc_05_finance_exception_view/migration.sql';
 const migration = readFileSync(join(__dirname, MIGRATION), 'utf8')
   .split(/;\s*$/m)
   .map((statement) => statement.replace(/^\s*--.*$/gm, '').trim())

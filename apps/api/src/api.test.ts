@@ -380,7 +380,7 @@ async function runApiTests() {
         throw new Error('Database must be reachable in CI environment');
       }
       console.warn(
-        `⚠️ PostgreSQL is not reachable at ${describeDatabaseTarget(config.DATABASE_URL)}. Skipping live DB tests (run 'pnpm infra:up' to enable).`
+        `⚠️ PostgreSQL is not reachable at ${describeDatabaseTarget(config.DATABASE_URL)}. Skipping live DB tests (run 'bun run infra:up' to enable).`
       );
       await prismaService.onModuleDestroy();
       console.log('🎉 All @shipde/api offline tests passed successfully!');
@@ -539,11 +539,11 @@ async function runApiTests() {
         tempEnv,
         'PORT=3099\nDATABASE_URL=postgresql://postgres:test@localhost:5433/shipde_dev\nREDIS_HOST=localhost\nREDIS_PORT=6379\nS3_ACCESS_KEY=minioadmin\nS3_SECRET_KEY=minioadmin\n'
       );
-      // Execute node to verify process.loadEnvFile loads the variables
+      // Start the runtime the way `start` does (TASK-AI-270: Bun, --env-file) and read the variable back.
       const cleanEnv = { ...process.env };
       delete cleanEnv.PORT;
       const out = execSync(
-        `node --env-file-if-exists="${tempEnv}" -e "console.log(process.env.PORT)"`,
+        `"${process.execPath}" --env-file="${tempEnv}" -e "console.log(process.env.PORT)"`,
         { cwd: tempDir, encoding: 'utf-8', env: cleanEnv }
       );
       if (out.trim() !== '3099') {
@@ -634,8 +634,9 @@ async function runApiTests() {
   // 8. OpenTelemetry Distributed Tracing Foundation Tests (Finding 10)
   console.log('Testing OpenTelemetry distributed tracing foundation...');
   {
-    const { initTelemetry, withSpan, extractTraceContext, injectTraceContext } =
-      await import('@shipde/config');
+    const { initTelemetry, withSpan, extractTraceContext, injectTraceContext } = await import(
+      '@shipde/config'
+    );
 
     // Test production telemetry does not retain spans indefinitely (Finding 4)
     const prodTelemetry = initTelemetry('test-prod-api');
@@ -742,7 +743,7 @@ async function runApiTests() {
     'Testing OutboxService lifecycle helper atomic invariants and regression prevention...'
   );
   {
-    let statusState: OutboxStatusEnum = OutboxStatusEnum.PENDING;
+    let statusState = OutboxStatusEnum.PENDING as OutboxStatusEnum;
     const mockPrismaLifecycle: any = {
       outboxEvent: {
         findUnique: async () => ({ id: 'evt-1', status: statusState, attempts: 0 }),

@@ -1,0 +1,3 @@
+# FEAT-RET-03 Slice A2 read and correct a return condition checklist
+bun test ./src/return-scans/return-condition-corrections.unit.spec.ts
+bun test ./src/return-scans/return-condition-corrections.supertest.spec.ts

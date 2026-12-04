@@ -1,0 +1,86 @@
+'use client';
+
+import Link from 'next/link';
+import React, { useCallback, useEffect } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { dropOtherBulkSessions } from '../shipment-bulk-create/bulk-store';
+import { SelectForBulk } from '../shipment-bulk-create/SelectForBulk';
+import { CreateSection } from '../shipment-create/CreateSection';
+import { dropOtherCommandSessions } from '../shipment-create/create-store';
+import { DraftSection } from './DraftSection';
+import { dropOtherSessions } from './frozen-store';
+
+/** The session the next request in this tab would carry; logout() removes it before re-render. */
+function liveToken(): string | null {
+  try {
+    return localStorage.getItem('shipde_token');
+  } catch {
+    return null;
+  }
+}
+
+/** `/shipment-drafts/{id}` (SCR-SHIP-01 draft section and create action). */
+export function ShipmentDraftPage({ id }: { id: string }) {
+  const { token, isHydrating, logout } = useAuth();
+  // A 401 signs out only if it answered the session still stored; a stale tab's 401 must not
+  // end a newer sign-in.
+  const onExpired = useCallback(() => {
+    if (token && liveToken() === token) logout();
+  }, [token, logout]);
+  // Signed out: no frozen save of the ended session is kept for a later sign-in (D13e, f).
+  useEffect(() => {
+    if (isHydrating || token) return;
+    dropOtherSessions(null);
+    dropOtherCommandSessions(null);
+    dropOtherBulkSessions(null);
+  }, [isHydrating, token]);
+  if (isHydrating) return null;
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="text-lg font-semibold text-[var(--text-primary)]">Chi tiết vận đơn</h1>
+      {token ? (
+        // Remounted per session, so nothing typed or locked in one session reaches another.
+        <>
+          <DraftSection
+            key={token}
+            id={id}
+            token={token}
+            onExpired={onExpired}
+            action={(context) => (
+              <>
+                <CreateSection
+                  key={context.draft.id}
+                  token={token}
+                  onExpired={onExpired}
+                  {...context}
+                />
+                {/* FEAT-SHP-03 Slice B (D15): add this draft to the bulk send selection. */}
+                <SelectForBulk
+                  key={`bulk-${context.draft.id}`}
+                  token={token}
+                  draft={context.draft}
+                  ready={context.ready}
+                />
+              </>
+            )}
+          />
+          {/* FEAT-SHP-04 Slice B (D10a): a waybill booked in the carrier portal or by hand. */}
+          <Link
+            className="btn-secondary self-start"
+            href={`/shipment-drafts/${encodeURIComponent(id)}/waybill-link`}
+            data-testid="draft-waybill-link"
+          >
+            Liên kết vận đơn đã tạo trên cổng hãng
+          </Link>
+        </>
+      ) : (
+        <div role="alert" data-testid="draft-signed-out" className="max-w-3xl space-y-2 text-sm">
+          <p>Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Đăng nhập lại để sửa bản nháp.</p>
+          <Link className="btn-secondary" href="/" onClick={logout}>
+            Đăng nhập
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
