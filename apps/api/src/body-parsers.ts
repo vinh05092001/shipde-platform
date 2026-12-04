@@ -20,6 +20,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
@@ -52,7 +53,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the exception redelivery path guard and
  * strict body reader (FEAT-EXC-04 D8) and the settlement policy id guard
- * (FEAT-SET-01, an undecodable policy id gets the canonical 404), then every route-scoped reader
+ * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
+ * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -83,6 +85,7 @@ export function applyBodyParsers(
   registerRecoveryPathGuard(app);
   registerRedeliveryParsers(app);
   registerExactMatchRouteGuard(app);
+  registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
