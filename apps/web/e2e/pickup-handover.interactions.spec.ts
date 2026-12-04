@@ -27,6 +27,8 @@ const pickup = {
   shipment_ids: [S1, S2],
   created_by: USER,
   created_at: '2026-12-03T10:00:00.000Z',
+  cancelled_at: null,
+  cancelled_by: null,
 };
 const partial = {
   id: '00000000-0000-4000-8000-0000000000b1',

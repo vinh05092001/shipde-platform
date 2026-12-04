@@ -27,6 +27,7 @@ type StoredRequest = {
   warehouse_id: string;
   carrier_account_id: string;
   pickup_date: Date;
+  status: string;
 };
 
 function notFound(): never {
@@ -45,7 +46,13 @@ async function readableRequest(tx: Tx, merchant_id: string, id: string, scopes: 
   const request: StoredRequest | null = isUuid(id)
     ? await tx.pickupRequest.findFirst({
         where: { id: id.toLowerCase(), merchant_id },
-        select: { id: true, warehouse_id: true, carrier_account_id: true, pickup_date: true },
+        select: {
+          id: true,
+          warehouse_id: true,
+          carrier_account_id: true,
+          pickup_date: true,
+          status: true,
+        },
       })
     : null;
   const origin = { branch_id: null, warehouse_id: request?.warehouse_id ?? null };
@@ -151,6 +158,9 @@ export class PickupHandoverService {
       select: { id: true },
     });
     if (recorded) throw conflict('HANDOVER_ALREADY_RECORDED', 'Đã ghi nhận bàn giao', 'RELOAD');
+    // FEAT-PUP-01 D9: a cancelled request takes no handover.
+    if (request.status !== 'REQUESTED')
+      throw conflict('PICKUP_NOT_OPEN', 'Yêu cầu lấy hàng đã bị hủy', 'RELOAD');
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
     if (!handoverDue(request.pickup_date, now))
       throw conflict('PICKUP_NOT_DUE', 'Chưa đến ngày lấy hàng', 'WAIT');
@@ -197,6 +207,13 @@ export class PickupHandoverService {
     const { merchant_id } = keyed;
     const missing = expected.filter((shipment) => !handed.has(shipment));
     const counts = { expected_count: expected.length, handed_over_count: handed.size };
+    // FEAT-PUP-01 D9: the request is handed over. Updating its row makes a concurrent cancel of it
+    // fail serialization, so the two never both commit.
+    const moved = await tx.pickupRequest.updateMany({
+      where: { id: pickup_request_id, merchant_id, status: 'REQUESTED' },
+      data: { status: 'HANDED_OVER' },
+    });
+    if (moved.count !== 1) throw new Error('pickup request changed during handover');
     const created = await tx.pickupHandover.create({
       data: {
         ...keyed,

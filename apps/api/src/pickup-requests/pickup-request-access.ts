@@ -59,6 +59,19 @@ export function pickupReadable(scopes: PickupScopes, origin: OrderOrigin, accoun
   return orderInScope(scopes, origin) && (scopes.tenantWide || accountAllowed(scopes, account));
 }
 
+/**
+ * The read rule as a query filter over stored requests (D11): tenant-wide search reads every request;
+ * otherwise the pickup warehouse and carrier account must both be granted. Empty grants match nothing.
+ */
+export function pickupReadableWhere(scopes: PickupScopes): Prisma.PickupRequestWhereInput {
+  if (scopes.tenantWide) return {};
+  const { warehouses, accounts } = scopes;
+  return {
+    ...(!warehouses.all && { warehouse_id: { in: warehouses.ids } }),
+    ...(!accounts.all && { carrier_account_id: { in: accounts.ids } }),
+  };
+}
+
 /** Write rule: a resolved warehouse inside warehouse/branch grants and a granted carrier account. */
 export function pickupWritable(scopes: PickupScopes, origin: OrderOrigin, account: string) {
   const own = { ...scopes, tenantWide: false };
@@ -94,22 +107,20 @@ export async function resolveOrigins(tx: Tx, merchant_id: string, rows: Shipment
   return out;
 }
 
-/** The stored request with its shipments, as the contract types it. */
-export async function pickupView(tx: Tx, merchant_id: string, id: string): Promise<PickupRequest> {
-  const row = await tx.pickupRequest.findFirst({
-    where: { id, merchant_id },
-    include: {
-      items: {
-        where: { merchant_id },
-        select: { shipment_id: true },
-        orderBy: { shipment_id: 'asc' },
-      },
-    },
-  });
-  if (!row) throw new Error('pickup request missing');
+/** The request's shipments in id order, read with the request (detail and list). */
+export const VIEW_INCLUDE = {
+  items: {
+    select: { shipment_id: true },
+    orderBy: { shipment_id: 'asc' },
+  },
+} satisfies Prisma.PickupRequestInclude;
+type ViewRow = Prisma.PickupRequestGetPayload<{ include: typeof VIEW_INCLUDE }>;
+
+/** A stored request read with VIEW_INCLUDE, as the contract types it. */
+export function toPickupView(row: ViewRow): PickupRequest {
   return {
     id: row.id,
-    status: 'REQUESTED',
+    status: row.status as PickupRequest['status'],
     carrier_account_id: row.carrier_account_id,
     carrier_code: row.carrier_code,
     warehouse_id: row.warehouse_id,
@@ -120,5 +131,17 @@ export async function pickupView(tx: Tx, merchant_id: string, id: string): Promi
     shipment_ids: row.items.map((item) => item.shipment_id),
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
+    cancelled_at: row.cancelled_at?.toISOString() ?? null,
+    cancelled_by: row.cancelled_by,
   };
+}
+
+/** The stored request with its shipments, as the contract types it. */
+export async function pickupView(tx: Tx, merchant_id: string, id: string): Promise<PickupRequest> {
+  const row = await tx.pickupRequest.findFirst({
+    where: { id, merchant_id },
+    include: VIEW_INCLUDE,
+  });
+  if (!row) throw new Error('pickup request missing');
+  return toPickupView(row);
 }
