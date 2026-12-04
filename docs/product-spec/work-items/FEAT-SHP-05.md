@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command changes a booked parcel (weight, COD) at the carrier; a change that moves the fee must never be shown at the old fee, and a timed-out update must not be guessed. |
-| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, A2: `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/**`, `apps/api/test-manifest/1235-shipment-update-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, A2: `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/**`, `apps/api/test-manifest/1235-shipment-update-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B: `apps/web/src/features/shipment-update/**`, `apps/web/src/features/shipment-drafts/ShipmentDraftPage.tsx`, `apps/web/src/tests/shipment-update*.test.ts`, `apps/web/e2e/shipment-update.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-05-a2` |
-| Pull Request | A1 #890 (merged). A2 pending, proposed title `[FEAT-SHP-05] Slice A2: an unknown shipment update is settled from the carrier's state in the background, and updates stop once the parcel is picked up`. |
+| Branch | `feat/feat-shp-05-b` |
+| Pull Request | A1 #890 (merged). A2 #1024 (merged). B pending, proposed title `[FEAT-SHP-05] Slice B: an operator updates a created shipment from its screen, confirms a requote and sees the carrier's outcome`. |
 
 ## Business outcome
 
@@ -94,7 +94,7 @@ New `updateCreatedShipment`; new `ShipmentUpdateInput`, `ShipmentUpdateCommand(E
 
 ## Slice A2 — reconcile unknown updates, statuses after CREATED
 
-Status: IN_PROGRESS on `feat/feat-shp-05-a2`. Covers AC-SHP-05-09. Decided by Claude under the Operator's standing authorization; the Operator may override.
+Status: MERGED (#1024). Covers AC-SHP-05-09. Decided by Claude under the Operator's standing authorization; the Operator may override.
 
 - **D9 — Statuses after CREATED.** Once FEAT-SHP-02 A2 materialised the `shipments` row (`create_command.shipment_id`), an update also needs the parcel to be before pickup, read exactly as the FEAT-SHP-07 switch reads it (`switchStage`): the stored `current_status`, the status the latest tracking event reports (`currentState`, `EVENT_ORDER`) and a FEAT-PUP-02 `HANDED_OVER` item. ST-SHIPMENT `READY_TO_PICK` (stored `DRAFT` or `PICKING`) is allowed; any later or final status, or a handover, is 409 `SHIPMENT_NOT_UPDATABLE` with `CONTACT_CARRIER`, checked in the claim snapshot before anything is written. A created command without a shipment row keeps the A1 rule.
 - **D10 — Carrier lookup port.** `CarrierUpdateGateway` gains `supportsLookup(carrier_code)` and `lookup(request)`: account, environment, waybill and client reference in, the carrier's current parcel content (any of the eight draft fields, plus an optional recomputed fee) out. The answer is normalised once: `FOUND` keeps only well-typed fields (safe non-negative integers, a dimension may be null, a known fee payer, a note string or null), and anything else is `UNKNOWN`. The production binding supports no lookup, so every unknown update waits for a person until an adapter with evidence lands.
@@ -103,13 +103,23 @@ Status: IN_PROGRESS on `feat/feat-shp-05-a2`. Covers AC-SHP-05-09. Decided by Cl
 - **Migration** `20261206270000_feat_shp_05_a2_update_reconcile`: `manual_reconciliation BOOLEAN NOT NULL DEFAULT false` (only on an unknown command), `UPDATE_NOT_APPLIED` added to the failure-code CHECK, partial index for the sweep.
 - **Deferred from A2:** a person settling an update that waits for manual reconciliation (route and screen, with Slice B); carrier update and lookup adapters (still none wired, D6); RLS on `shipment_update_commands`.
 
+## Slice B — the update action on SCR-SHIP-01
+
+Status: IN_PROGRESS on `feat/feat-shp-05-b`. Covers AC-SHP-05-10. Decided by Claude under the Operator's standing authorization; the Operator may override.
+
+- **D13 — Where and what.** A created shipment (draft status `CREATED`) shows an update section under the read-only draft on `/shipment-drafts/{id}`. It edits the eight content fields with the FEAT-SHP-01 form rules (`parseValues`, `buildPatch`), so only the fields that differ from the current version are sent with that `version`. Nothing is offered for any other status; the API still decides (D4, D9).
+- **D14 — Requote confirmation.** When a changed field is price-affecting (the D3 list), the send button stays disabled until the operator ticks a confirmation naming the changed fields, and only then is `confirm_requote: true` sent. A 409 `REQUOTE_REQUIRED` (nothing written) shows the fields the API named and asks for the same confirmation.
+- **D15 — Key and freeze.** One press makes one `Idempotency-Key`; the key and exact body are frozen in the section the moment the request leaves. An answer that proves nothing was recorded (400, 409 `VERSION_CONFLICT`/`REQUOTE_REQUIRED`/`SHIPMENT_NOT_UPDATABLE`/`SHIPMENT_UPDATE_IN_PROGRESS`/`IDEMPOTENCY_CONFLICT`, 422) releases the key on a first send; any other answer (no answer, 5xx, an unreadable 200) and every answer to a resend keeps it, and the only action is resending exactly that key and body, which returns the stored command (D8). A settled command (UPDATED or UPDATE_FAILED) releases the key and re-reads the draft; the next change is a new command. The key lives in the mounted section only (not across a reload): the API's background reconciler settles an unknown update and a second update meanwhile is 409 `SHIPMENT_UPDATE_IN_PROGRESS`.
+- **D16 — Outcomes in fixed words.** Every answer is shown from its status, codes and numbers only, never server text: applied (with the carrier's new fee when `REQUOTED`, or "requote needed" when `REQUOTE_REQUIRED`), failed by failure code (including A2 `UPDATE_NOT_APPLIED`), running, `REMOTE_RECONCILIATION`, `MANUAL_RECONCILIATION`, and 409 `SHIPMENT_NOT_UPDATABLE` with `CONTACT_CARRIER` (the parcel is past pickup) apart from its other next actions. A 200 that is not a well-formed command of this draft and body (closed keys, base version, changed fields inside the sent fields, consistent requote, fee, failure and next action) is treated as no answer. A 401 ends the session through the page's existing sign-out (no frozen update survives it).
+- **Deferred from B:** a person settling an update that waits for manual reconciliation (no settle route yet); keeping the key across a page reload; storing a quote record (FEAT-QTE-01).
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 (#890, merged) | Update command, requote rule, capability, status and account gates. AC-01 to AC-08. |
-| A2 (this branch) | Reconcile unknown updates in the background; statuses after CREATED. AC-09. |
-| B | SCR-SHIP-01 update action. AC-10. |
+| A2 (#1024, merged) | Reconcile unknown updates in the background; statuses after CREATED. AC-09. |
+| B (this branch) | SCR-SHIP-01 update action. AC-10. |
 
 - [x] T01 Plan, decisions D1–D8, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
@@ -117,6 +127,8 @@ Status: IN_PROGRESS on `feat/feat-shp-05-a2`. Covers AC-SHP-05-09. Decided by Cl
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2 plan, decisions D9–D12.
 - [x] T06 A2 unit tests, reconciler, status gate, migration and contracts.
+- [ ] T07 B plan, decisions D13–D16.
+- [ ] T08 B update section, unit tests and the browser interaction spec.
 
 ## Constitution check
 
