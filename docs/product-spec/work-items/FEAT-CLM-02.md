@@ -114,7 +114,7 @@ No UI in A1. Slice B adds the checklist panel to SCR-CASE-01 (loading, all-missi
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D8–D10 and the A2 matrix (AC-07…09).
-- [ ] T06 — Implement the A2 overlay and contract; unit rows GREEN.
+- [x] T06 — Implement the A2 overlay and contract; unit rows GREEN.
 
 ## Constitution check
 
@@ -139,7 +139,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-02-04 (round 1, P1 5) | same file, "every tenant read is pinned…" | RED at `0332d847`: the session lookup carried no `merchant_id`. GREEN: session, user, custom role, claim + shipment relation, return, scope rows and statements all carry the shop. |
 | AC-CLM-02-01…06 | both unit spec files | GREEN (round 1): 11 of 11 pass. |
 | AC-CLM-02-01 (round 3, P1) | `claim-evidence-scope.unit.spec.ts` "an upload whose reference is ambiguous between a code and an id…" | RED at `16c3bf97` (Bun harness, no local Node): return A's tracking code is `upper(B.id)` and an upload stored under it counted as B's `RETURN_RECEIPT_PHOTO` (case-insensitive id match). With the id match made exact only, the second case stayed RED: A's code equal to `B.id` still gave B the upload. GREEN after the fix: neither counted; the exact unambiguous id still matches. Both unit spec files 12 of 12. |
-| AC-CLM-02-01, 02, 04…06 | `apps/api/src/claim-evidence/claim-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/920-claim-evidence.txt` for the isolated gate. |
+| AC-CLM-02-08, 09 (A2) | `apps/api/src/claim-evidence/claim-evidence-policy.unit.spec.ts` | RED (Bun harness) with the policy day taken as the UTC day and the unreadable-code check removed: a claim created at 17:30 UTC picked the version for the previous day, and a policy listing an unknown code gave a verdict instead of UNKNOWN (3 of 5 pass). GREEN: 5 of 5. |
+| AC-CLM-02-07…09 (A2) | `claim-evidence-policy.unit.spec.ts`, plus A1 `claim-evidence.unit.spec.ts` and `claim-evidence-scope.unit.spec.ts` | GREEN: 5 + 4 + 8 pass (`bun test`, from `apps/api`). |
+| AC-CLM-02-01, 02, 04…06 | `apps/api/src/claim-evidence/claim-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/920-claim-evidence.txt` for the isolated gate. A2 adds one case for AC-CLM-02-07…09 (no policy, another shop's and a draft, an approved version, a conflict), also not run locally. |
 
 ## Verification commands
 

@@ -319,3 +319,55 @@ test('AC-CLM-02-06 an undecodable id is the canonical 404 and a body is a canoni
   denied(withBody, 400, 'VALIDATION_ERROR');
   assert.equal(withBody.body.error.fields[0].code, 'NOT_ALLOWED');
 });
+
+/** A GHN DAMAGED claim policy version of `merchant`, open-ended from 2020-01-01. */
+async function policy(merchant: string, version: number, evidence: string[], status = 'APPROVED') {
+  const row = await db.claimPolicyVersion.create({
+    data: {
+      merchant_id: merchant,
+      carrier_code: 'GHN',
+      claim_category: 'DAMAGED',
+      version,
+      status,
+      trigger_event: 'DELIVERED',
+      deadline_days: 30,
+      evidence_requirements: evidence,
+      source_reference: 'Fixture policy',
+      effective_from: new Date('2020-01-01T00:00:00Z'),
+      created_by: randomUUID(),
+    },
+  });
+  return row.id;
+}
+
+test('AC-CLM-02-07…09 the approved policy in force marks required codes and gives the verdict', async () => {
+  const completeness = async (id: string) =>
+    ((await read(owner, id)).body as ClaimEvidenceChecklistResponse).data.completeness;
+  // AC-08: no approved policy of this shop yet; another shop's and a draft never apply (AC-09).
+  await policy(other, 1, ['DELIVERY_PROOF']);
+  await policy(shop, 1, ['INVOICE'], 'DRAFT');
+  const none = await completeness(ids.full);
+  assert.equal(none.verdict, 'UNKNOWN');
+  assert.equal(none.reason, 'NO_APPROVED_POLICY');
+  assert.equal(none.policy, null);
+  // AC-07: an approved version requiring two codes the full claim holds.
+  const approved = await policy(shop, 2, ['CARRIER_STATEMENT', 'DELIVERY_PROOF']);
+  const res = await read(owner, ids.full);
+  const body = res.body as ClaimEvidenceChecklistResponse;
+  assert.equal(body.data.completeness.verdict, 'COMPLETE');
+  assert.equal(body.data.completeness.policy?.id, approved);
+  assert.equal(body.data.completeness.policy?.version, 2);
+  assert.doesNotMatch(res.text, /Fixture policy/);
+  assert.deepEqual(
+    body.data.items.filter((i) => i.required).map((i) => i.code),
+    ['DELIVERY_PROOF', 'CARRIER_STATEMENT']
+  );
+  const empty = await completeness(ids.empty);
+  assert.equal(empty.verdict, 'INCOMPLETE');
+  assert.deepEqual(empty.missing, ['DELIVERY_PROOF', 'CARRIER_STATEMENT']);
+  // AC-08: a second approved version over the same day is a conflict, never a guess.
+  await policy(shop, 3, ['INVOICE']);
+  const conflict = await completeness(ids.full);
+  assert.equal(conflict.verdict, 'UNKNOWN');
+  assert.equal(conflict.reason, 'POLICY_CONFLICT');
+});
