@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The handover is the shop's evidence of what the carrier received; a wrong or duplicated record shifts liability for lost parcels and leaves untaken parcels stuck in a closed pickup. |
-| Allowed paths | `apps/api/src/pickup-requests/pickup-handover*`, `apps/api/src/pickup-requests/pickup-request-http.ts`, `apps/api/src/pickup-requests/pickup-requests.controller.ts`, `apps/api/src/pickup-requests/pickup-requests.module.ts`, `apps/api/test-manifest/1080-pickup-handover.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203220000_feat_pup_02_pickup_handovers/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/pickup-requests/pickup-handover*`, `apps/api/src/pickup-requests/pickup-request-http.ts`, `apps/api/src/pickup-requests/pickup-requests.controller.ts`, `apps/api/src/pickup-requests/pickup-requests.module.ts`, `apps/api/test-manifest/1080-pickup-handover.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203220000_feat_pup_02_pickup_handovers/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. Slice B adds `apps/web/src/features/pickup-handover/**`, `apps/web/src/app/pickups/[id]/handover/page.tsx`, `apps/web/src/tests/pickup-handover*.test.ts` and `apps/web/e2e/pickup-handover*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-pup-02-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-PUP-02] Slice A1: record the parcels handed to the courier against a pickup request`. |
+| Branch | `feat/feat-pup-02-b` (Slice B); A1 merged from `feat/feat-pup-02-a1` |
+| Pull Request | A1 #924 (merged). Slice B pending, proposed title `[FEAT-PUP-02] Slice B: a warehouse keeper ticks the parcels the courier took and sees expected against handed over`. |
 
 ## Business outcome
 
@@ -47,6 +47,10 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 5. **D5 — Once, idempotent.** One handover per request (unique `pickup_request_id`). The key (16–128 characters) is unique per shop with no expiry; the hash covers the request id and the sorted lower-cased ids. The key is looked up after permission and scope, so a replay is authorised like a first record and returns the stored handover; another body is `IDEMPOTENCY_CONFLICT`; another key on a recorded request is `HANDOVER_ALREADY_RECORDED`. A concurrent record surfaces as a unique violation and is retried once in a new snapshot (replay or 409), then 409 `HANDOVER_ALREADY_RECORDED`. Isolation is RepeatableRead (`inScopeSnapshot`).
 6. **D6 — Missing parcels.** Each missing shipment's request item gets `released_at` (database time), so it leaves the open-shipment index and can join another pickup request; handed-over shipments stay held. The audit row (`PICKUP_HANDOVER_RECORD`) holds the request id and counts only, and the correlation id only in UUID form.
 7. **D7 — Transport.** The FEAT-PUP-01 route-scoped reader now also reads `POST /{id}/handover` with the same strict JSON, 16 KiB and Content-Length rules; a body on the handover read is refused with 400. The `%FF` rewrite covers the `/handover` suffix, so an undecodable id gets the canonical 404. Responses are `Cache-Control: private, no-store` without ETag, errors in the `/orders` canonical envelope.
+8. **D8 — Slice B mount.** No SCR-PICK-01 pickup screen (`/pickups`) exists on main yet; FEAT-PUP-01 Slice B builds it. The handover is a standalone `PickupHandoverPanel` on its own route `/pickups/{id}/handover`, so the pickup screen links to it once it exists. Slice B depends only on the merged A1 contracts of FEAT-PUP-01 (`getPickupRequest`) and FEAT-PUP-02 (`recordPickupHandover`, `getPickupHandover`).
+9. **D9 — Reads and states.** The screen reads `getPickupRequest` first: 401 is the signed-out state, 403 the dedicated forbidden state, 404 not found, anything else or an off-contract answer the error state with retry. It then reads `getPickupHandover`: 200 shows the recorded handover; 404 on a readable request means none is recorded yet, so the checklist of the request's shipments is shown. Both answers are decoded strictly (closed objects, the asked-for request id, counts that add up); server error text is never shown, only a fixed message and the correlation id. Parcels are listed by shipment id, because neither read carries waybill codes; codes on the list wait for the FEAT-PUP-01 Slice B pickup screen.
+10. **D10 — Record once.** Nothing is ticked at first; "Chọn tất cả" and "Bỏ chọn" help. Recording opens a confirmation sheet naming the handed-over and missing counts and saying that missing parcels leave the request. The send uses an Idempotency-Key `web-handover-<32 hex>` held per request in sessionStorage with the ticked ids, so a reload or "Kiểm tra lại" after an unknown outcome repeats the same key and body and never records a second handover. A 201 or any answer that records nothing frees the key; a network failure or 5xx keeps it. 409 `HANDOVER_ALREADY_RECORDED` reloads and shows the stored handover; `PICKUP_NOT_DUE` says the handover opens on the pickup date; `HANDOVER_NOT_ALLOWED` asks for a reload; `IDEMPOTENCY_CONFLICT` frees the key and asks to confirm again.
+11. **D11 — Result.** The recorded view shows COMPLETE or PARTIAL, expected, handed-over and missing counts, each shipment's outcome, the recording time in Vietnam time and the correlation id, all from the API answer; no success is shown without a 201 or 200.
 
 ## Author boundary and scope
 
@@ -70,6 +74,7 @@ New `recordPickupHandover` and `getPickupHandover`. Migration `20261203220000_fe
 - `apps/api/src/pickup-requests/pickup-request-http.ts:9` — handover body route; `:14` `%FF` rewrite.
 - `prisma/migrations/20261203220000_feat_pup_02_pickup_handovers/migration.sql` — tables, CHECKs, keys.
 - `docs/product-spec/contracts/openapi.yaml:3483` — `/pickup-requests/{id}/handover`; `:7102` `PickupHandover*` schemas.
+- `apps/web/src/features/pickup-handover/` — Slice B: `handover-api.ts` strict decode and failure mapping, `handover-key.ts` the held key, `usePickupHandover.ts` the reads, `PickupHandoverPanel.tsx` checklist and send, `HandoverResult.tsx` the recorded view.
 
 ## Acceptance matrix
 
@@ -89,12 +94,13 @@ New `recordPickupHandover` and `getPickupHandover`. Migration `20261203220000_fe
 | Slice | Deliverable |
 |---|---|
 | A1 (this branch) | Record and read the handover. AC-01 to AC-07. |
-| B | Handover screen. AC-08. |
+| B (`feat/feat-pup-02-b`) | Handover screen `/pickups/{id}/handover`, D8–D11. AC-08. Deferred: waybill codes on the list (FEAT-PUP-01 B), photo/signature evidence, corrections. |
 
 - [x] T01 Plan, decisions D1–D7, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
+- [ ] T05 Slice B: handover route, panel, strict decode, held key, unit test and interaction suite (AC-08); independent review.
 
 ## Constitution check
 
@@ -112,6 +118,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-PUP-02-01…04, 06, 07 | `apps/api/src/pickup-requests/pickup-handover.unit.spec.ts` | RED (Claude, 2026-12-03), one mutation at a time: missing-shipment release removed → 5 pass / 1 fail (AC-01); NOT_IN_REQUEST check removed → 5 / 1 (AC-03); one-handover check removed → 5 / 1 (AC-02); write-scope check removed → 5 / 1 (AC-06); due check removed → 5 / 1 (AC-03). GREEN: 6 pass / 0 fail. The FEAT-PUP-01 unit spec stays 10 / 0. |
+| AC-PUP-02-08 | `apps/web/src/tests/pickup-handover.test.ts`, `apps/web/e2e/pickup-handover.interactions.spec.ts` | Slice B: pending implementation. |
 | AC-PUP-02-01…03, 05…07 | `apps/api/src/pickup-requests/pickup-handover.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Review log
