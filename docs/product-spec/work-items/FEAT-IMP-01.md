@@ -143,7 +143,7 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
 - [x] `T04` Update OpenAPI, regenerate contracts, run verification.
 - [x] `T05` Slice A2: download with re-hash (D11 to D13, AC-09..12).
-- [ ] `T06` Slice A3 revisions/supersede and lineage (D14 to D18, AC-13..17).
+- [x] `T06` Slice A3 revisions/supersede and lineage (D14 to D18, AC-13..17).
 - [ ] `T07` Slice B UI (successor).
 
 ## Author checklist
@@ -195,6 +195,15 @@ A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
 | AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.unit.spec.ts` | RED: `Cannot find module './raw-import-download.service'`. GREEN: 4 passed, 0 failed (with the A1 unit spec, 5 passed). |
 | AC-IMP-01-09/10 (A2 review round 1) | `apps/api/src/raw-imports/raw-import-download.unit.spec.ts` | RED at `bead8d98`: 4 failed — `NoSuchBucket`/404 gave 500 (expected 503), failed integrity audit gave 500 (expected 503), failed download audit threw the raw Prisma error (filter: 500 `INTERNAL_ERROR`; expected 503 `SERVICE_UNAVAILABLE`), `isMissingObject({$metadata:{httpStatusCode:404}})` true. GREEN: 7 passed, 0 failed. |
 | AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in the isolated gate). Registered in `apps/api/test-manifest/1690-raw-import-download.txt`. |
+
+A3 writer receipt, 2026-12-04 (Claude), from `apps/api`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-13..16 | `apps/api/src/raw-imports/raw-import-lineage.unit.spec.ts`, `raw-import-lineage-service.unit.spec.ts` | GREEN: 8 passed, 0 failed (with the A1 and A2 unit specs, 16 passed). Causal RED: removing the replay rule in `decideSupersede` fails AC-13 and AC-14 (2 failed). |
+| AC-IMP-01-13..17 | `apps/api/src/raw-imports/raw-import-lineage.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in CI). Registered in `apps/api/test-manifest/1695-raw-import-revisions.txt`. |
+
+The A3 migration SQL came from `prisma migrate diff` between the base and the new schema plus the hand-written CHECKs and trigger; it has not been applied to a database by the writer.
 
 ## Codex review record
 

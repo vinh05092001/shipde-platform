@@ -19,6 +19,7 @@ import { registerStatementReadsGuard } from './carrier-statements/statement-read
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
+import { registerRawImportSupersedeReader } from './raw-imports/raw-import-supersede-body';
 import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
@@ -89,6 +90,7 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The raw import supersede reader (FEAT-IMP-01 D15) sets its JSON body aside until 401/403 passed.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -130,6 +132,7 @@ export function applyBodyParsers(
   registerExceptionsBodyGuard(app);
   registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
+  registerRawImportSupersedeReader(app);
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
   registerExpectedFeeBodyGuard(app);
