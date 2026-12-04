@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-SEL-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 51, S03, Orders, addresses and quotes |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-SEL-01` A1 (`feat/feat-sel-01-a1` `018c9327`, PASSed, not yet merged), which itself carries `FEAT-QTE-01` A1: reuses its comparison (eligibility, badges, tie-breaks), route guards, body reader, fan-out and error filter. Needs nothing from `FEAT-SEL-02`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#893, merged) carries `FEAT-QTE-01` A1 and `FEAT-SEL-01` A1: reuses their comparison (eligibility, badges, tie-breaks), route guards, body reader, fan-out and error filter. Slice A2 uses `FEAT-SEL-02` A1 (#767, merged): its weight versions, default profile, access rechecks, canonical filter and route-scoped body reader. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong pick routes a parcel to a dearer, slower or unbookable carrier; a silently ignored override would make the operator believe their choice stands. |
-| Allowed paths | `apps/api/src/quotes/routing-*.ts`, the `CODE` and `invalid` exports in `apps/api/src/quotes/quote-input.ts`, the route in `apps/api/src/quotes/quote-body-parser.ts` and `quotes.module.ts`, `apps/api/test-manifest/1450-routing-decision.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | A2: `apps/api/src/quotes/routing-*.ts`, the `snapshot` hook in `apps/api/src/quotes/live-quotes.service.ts`, the weights argument of `compareQuotes` in `apps/api/src/quotes/quote-comparison.ts`, the controller line in `quotes.module.ts`, the path of `apps/api/src/recommendation-weights/weights-body-parser.ts` and one doc-comment sentence in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1451-routing-policy.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206142000_feat_sel_03_routing_policy/`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/quotes/routing-*.ts`, the `CODE` and `invalid` exports in `apps/api/src/quotes/quote-input.ts`, the route in `apps/api/src/quotes/quote-body-parser.ts` and `quotes.module.ts`, `apps/api/test-manifest/1450-routing-decision.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-sel-03-a1` |
-| Implementation checkout | `.worktrees/sel03` from `feat/feat-sel-01-a1` `018c9327`. |
-| Pull Request | Pending. Proposed title `[FEAT-SEL-03] Plan + Slice A1: route to one bookable quote by policy, with fallback and override`. |
+| Branch | `feat/feat-sel-03-a2` |
+| Implementation checkout | A2: `.worktrees/sel03a2` from `origin/main` `4784e59e`. |
+| Pull Request | A1: #893 (merged). A2: pending, proposed title `[FEAT-SEL-03] Slice A2: shops enable a versioned auto-routing policy that ranks BALANCED with their weights`. |
 
 ## Business outcome
 
@@ -32,6 +32,7 @@ For one parcel and route, Ship Dễ picks the carrier option a shop's routing po
 | [BR-AVL-03, BR-SEL-01, BR-QTE-03](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md) | Automatic routing selects only AVAILABLE, unexpired options; cheapest is total payable cost; an expired quote must be refreshed. |
 | [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Quote/select carrier: Owner, ops, order operator. Enable auto-routing: Owner/ops manager (Slice A2). |
 | [FEAT-SEL-01](FEAT-SEL-01.md) | Comparable options (D2), badges and tie-breaks (D3), score (D4). |
+| [FEAT-SEL-02](FEAT-SEL-02.md) | Weight versions and the default profile (D2, D3), access rechecks (D5, D6), filter and body reader (D7), masked audit (D8). |
 
 ## Preconditions and dependencies
 
@@ -48,11 +49,19 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions u
 5. **D5 — A read.** Nothing is booked, stored or audited. Recording the chosen option and a manual override belongs with the selection snapshot (FEAT-QTE-03) and shipment create.
 6. **D6 — Input.** `strategy` is required and must be one of the three strings; `override` is absent, null or exactly the two keys with a UUID and a `^[A-Za-z0-9_-]{1,32}$` code. Every other key goes through the unchanged `liveQuoteInput`, so unknown keys (including `merchant_id` and `__proto__`) are still 400 and errors name fields without echoing values.
 
+7. **D7 — Stored policy (A2).** A shop's auto-routing policy is a numbered version (1, 2, …) of `{ enabled, strategy }` in `routing_policy_versions`, one row per save, unique `(merchant_id, version)`, with a CHECK on the strategy and `version >= 1`. Until a shop saves one it has the default, served as version 0 with `source: DEFAULT`, `enabled: false` and `strategy: BALANCED`; the default is code, not a row. A save carries `expected_version` (0 for the default) and runs under a lock on the shop row exactly as FEAT-SEL-02 D4: a stale version is 409 CONFLICT and writes nothing; a residual unique collision is a retryable 409. Each save writes a masked `routing_policy.version_saved` AuditLog row in the same transaction with the previous and new version, `enabled`, `strategy` and the correlation id only when it is a UUID (SEL-02 D8).
+8. **D8 — Policy routes and permission (A2).** `GET /api/v1/shipping-options/routing-policy` (`getRoutingPolicy`, 200) needs `shipment:quote_carrier`, so whoever routes can see the policy; `POST` (`saveRoutingPolicy`, 201) needs `iam:shop_config`, the permission of the RBAC matrix's "Shop configuration" row (Owner A, ops manager S), which is also who may "Enable auto-routing". No new permission or role change. The read and the save reuse SEL-02's session, user and permission rechecks (D6 there: RepeatableRead plain reads; shop lock then `lockAndAuthorizeActor`), its canonical no-store filter and its route-scoped body reader, whose path now also covers this route (4 KB, integer literals only, any body on the read is 400). The save body is exactly `expected_version` (integer), `enabled` (boolean) and `strategy` (one of the three); unknown keys, `merchant_id` included, are 400 naming the field without echoing values.
+9. **D9 — Routing with the stored policy (A2).** `strategy` in the routing-decision body becomes optional. When given, it decides as in A1 and `decision.policy` is `{ source: REQUEST, version: null }`: an operator can always choose explicitly (DEC-006). When absent, the shop's current policy is read in the same RepeatableRead snapshot as the account eligibility, before any carrier is asked. If it is enabled its strategy decides and `decision.policy` is `{ source: SHOP, version }`; if it is not (default or a saved disabled version) the answer is 409 `AUTO_ROUTING_DISABLED`, naming `strategy`, and no carrier is asked.
+10. **D10 — BALANCED with SEL-02 weights (A2).** The routing response scores the BALANCED badge with the shop's effective FEAT-SEL-02 weights (its latest version, or the default 50/30/20 as version 0), read in the same snapshot: `round((cost × price_scale + speed × speed_scale) × 100 / (cost + speed))` over SEL-01's linear scales. No carrier performance source exists (FEAT-DASH-02 not on main), so under BR-SEL-03 the reliability weight is not applied and cost and speed are renormalised; if both are 0 SEL-01's 50/50 applies. `decision.weights` echoes `{ id, version, source, cost_weight, speed_weight, reliability_weight, reliability_applied: false }`, so the score is explainable (BR-SEL-02). With 50/50 the score is exactly SEL-01's. For a shop that never saved weights, BALANCED routing therefore moves from A1's 50/50 to the SEL-02 default (62.5/37.5 after renormalising). The comparison route keeps SEL-01's fixed 50/50; scoring it with shop weights is FEAT-SEL-02 Slice A2.
+11. **D11 — Still a read (A2).** The decision, the policy version and the weight version it used are returned, not stored; recording them with the selection belongs to FEAT-QTE-03.
+
 ## Author boundary and scope
 
 In scope: the pure decision, the route, its input, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: stored or enabled shop policies and their permission (A2), SEL-02 weights, booking or selection records, override audit (QTE-03), carrier performance, the SCR-QUOTE-01 screen (Slice B).
+A2 in scope: the policy table and migration, `getRoutingPolicy` and `saveRoutingPolicy`, the optional `strategy` with the stored policy, BALANCED with SEL-02 weights, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
+
+Out of scope: booking or selection records, override audit (QTE-03), carrier performance, the SCR-QUOTE-01 screen (Slice B).
 
 ## Business rules and edge cases
 
@@ -62,7 +71,7 @@ Out of scope: stored or enabled shop policies and their permission (A2), SEL-02 
 
 ## API, event and data impact
 
-`POST /api/v1/shipping-options/routing-decision` takes `RoutingDecisionRequest` and returns `RoutingDecisionResponse` `{ data: { results[], truncated, compared_at, decision }, meta }` where `decision` is `{ strategy, source, selected, fallback[], override, reason_code }`. Errors as `compareQuotes`. No migration, event, job or persisted row.
+`POST /api/v1/shipping-options/routing-decision` takes `RoutingDecisionRequest` and returns `RoutingDecisionResponse` `{ data: { results[], truncated, compared_at, decision }, meta }` where `decision` is `{ strategy, source, selected, fallback[], override, reason_code, policy, weights }` (`policy` and `weights` from A2). Errors as `compareQuotes`, plus 409 `AUTO_ROUTING_DISABLED` (A2). A2 adds `GET`/`POST /api/v1/shipping-options/routing-policy` (`RoutingPolicy`, `RoutingPolicySaveRequest`, `RoutingPolicyResponse`), the additive `routing_policy_versions` table (migration `20261206142000_feat_sel_03_routing_policy`) and the `routing_policy.version_saved` audit action. No event or job.
 
 ## WHERE (key files)
 
@@ -87,6 +96,11 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-03-08 | A1. Tenant B names tenant A's account in `account_ids` and `override`. | 200 with no results, `NONE`, override REJECTED; foreign account never asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-09 | A1. No session, WAREHOUSE role, unknown strategy, malformed JSON. | 401, 403, 400 naming `strategy`, 400 canonical; no carrier asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-10 | A1. Only untimed options under FASTEST and BALANCED, without, with a rejected and with an applied override; the same under CHEAPEST. | `FALLBACK` / `NO_BADGE_HOLDER` with the fee order, never `POLICY`; a rejected override keeps `FALLBACK`; an applied one is `OVERRIDE` with null reason; CHEAPEST stays `POLICY`. | unit |
+| AC-SEL-03-11 | A2. Policy save bodies: unknown key, `merchant_id`, `__proto__`, non-boolean `enabled`, unknown strategy, negative or fractional `expected_version`, array; a valid body. | 400 VALIDATION_ERROR naming the field, no value echoed; the valid body is accepted unchanged. | unit |
+| AC-SEL-03-12 | A2. No saved policy; a saved version; a save with a current and a stale `expected_version`, a phone-number and a UUID correlation id. | Default version 0 disabled BALANCED; the stored row mapped with `source: SHOP`; save writes version n+1 and one masked audit row (UUID kept, phone number dropped); stale is 409 CONFLICT with nothing written. | unit |
+| AC-SEL-03-13 | A2. Routing body without `strategy`, with the shop policy enabled, disabled and default; with `strategy` given. | Absent uses the enabled policy (`SHOP`, its version); disabled or default is 409 `AUTO_ROUTING_DISABLED` naming `strategy`; given uses it (`REQUEST`, null version). | unit |
+| AC-SEL-03-14 | A2. Two timed options, one cheap and slow, one dear and fast, scored with cost-heavy, speed-heavy, 50/50 and reliability-only weights. | BALANCED moves with the weights; 50/50 equals SEL-01's score; reliability-only falls back to 50/50; `decision.weights` echoes the version with `reliability_applied: false`. | unit |
+| AC-SEL-03-15 | A2. Owner saves an enabled FASTEST policy; a stale save; an order operator saves; routing without `strategy`; the policy disabled; tenant B reads. | 201 v1 with an audit row; 409; 403; 200 `SHOP` v1 FASTEST; 409 `AUTO_ROUTING_DISABLED` with no carrier asked; tenant B sees the default. | integration, HTTP + PostgreSQL |
 
 ## UI states
 
@@ -96,14 +110,17 @@ Slice B shows the routed option on SCR-QUOTE-01 with its policy, the fallback or
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Routing decision API (this branch) | Route, pure decision, contract. AC-01 through AC-10. |
-| A2 — Shop policy | Stored, versioned policy enabled by Owner/ops managers; BALANCED with SEL-02 weights. |
+| A1 — Routing decision API (merged, #893) | Route, pure decision, contract. AC-01 through AC-10. |
+| A2 — Shop policy (this branch) | Stored, versioned policy enabled by Owner/ops managers (D7, D8); routing without `strategy` uses it (D9); BALANCED with SEL-02 weights (D10). AC-11 through AC-15. |
 | B — SCR-QUOTE-01 | Needs its own matrix. |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED.
 - [x] T03 — Implement module and contract; reach GREEN.
 - [ ] T04 — Isolated HTTP + PostgreSQL run of `routing-decision.supertest.spec.ts` (controller gate).
+- [x] T05 — A2: record D7–D11 and AC-11…15.
+- [ ] T06 — A2: policy table, routes, stored-policy routing and weighted BALANCED with unit tests GREEN.
+- [ ] T07 — A2: isolated HTTP + PostgreSQL run of `routing-policy.supertest.spec.ts` (CI gate).
 
 ## Constitution check
 
@@ -150,4 +167,4 @@ git diff --check
 
 ## Residual limitations
 
-The policy comes from the request until A2 stores shop policies; BALANCED uses SEL-01's fixed 50/50 score. No carrier is reachable until adapters bind, so production decisions are `NONE`. The decision is advisory: booking does not yet consume it.
+A2: the reliability weight is stored but not applied until a carrier performance source exists (BR-SEL-03); the comparison route still scores BALANCED 50/50 until FEAT-SEL-02 A2; there is no UI to edit the policy (Slice B). No carrier is reachable until adapters bind, so production decisions are `NONE`. The decision is advisory: booking does not yet consume it.
