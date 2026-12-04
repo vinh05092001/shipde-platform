@@ -84,8 +84,8 @@ Out of scope: lineage through `order_ingestions.external_order_id` (an OMS id, n
 - `apps/api/src/waybill-matching/waybill-match.ts:60` — `source_order_id` query validation (D2).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:93` — secondary candidate read for one shop and account (D3).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:109` — order read scope on any matched shipment (D5).
-- `apps/api/src/waybill-matching/statement-source-order.ts` — A2: line source order id (D7), secondary decision per line with the claim conflict (D8–D10).
-- `apps/api/src/waybill-matching/statement-match.service.ts` — A2: bulk secondary read for the import account (D8), scope of every matched shipment and audit count (D10).
+- `apps/api/src/waybill-matching/statement-source-order.ts:29` — A2: line source order id (D7); `:44` ids to look up (D1, D8); `:60` per-line decision with the claim conflict (D8–D10).
+- `apps/api/src/waybill-matching/statement-match.service.ts:125` — A2: secondary rule in the statement run, scope of every matched shipment (D6, D10); `:157` audit count (D10); `:224` bulk secondary read for the import account (D8).
 
 ## Acceptance matrix
 
@@ -117,7 +117,7 @@ No UI in A1 or A2.
 - [x] T03 — Implement and regenerate the contract; unit rows GREEN.
 - [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate (A1 merged, #888).
 - [x] T05 — Record D6–D10 and the A2 matrix rows AC-06…09.
-- [ ] T06 — Implement A2 with unit rows GREEN; HTTP suite listed for CI.
+- [x] T06 — Implement A2 with unit rows GREEN; HTTP suite listed for CI.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 
 ## Constitution check
@@ -136,6 +136,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-02-02 | `apps/api/src/waybill-matching/source-order-match.unit.spec.ts` | RED with the `exact.length > 1` check removed: two shipments of one order returned NO_MATCH instead of AMBIGUOUS (2 tests fail). GREEN: pass. |
 | AC-MAT-02-03 | `apps/api/src/waybill-matching/source-order-match.unit.spec.ts` | RED with the primary AMBIGUOUS guard disabled: the order id resolved a primary AMBIGUOUS (4 tests fail). GREEN: pass. |
 | AC-MAT-02-01…05 | `apps/api/src/waybill-matching/source-order-match.unit.spec.ts` | GREEN: 8 of 8 pass; FEAT-MAT-01 unit rows 6 of 6 still pass. |
+| AC-MAT-02-06…09 (A2) | `apps/api/src/waybill-matching/statement-source-order.unit.spec.ts` | `bun test ./src/waybill-matching/statement-source-order.unit.spec.ts` from `apps/api`: GREEN 4 of 4; all waybill-matching unit files 29 of 29. |
+| AC-MAT-02-06, 07 (A2) | same file | RED with the D9 claim check disabled: line 8 stored MATCHED on the parcel line 6 already claims (2 tests fail). GREEN after restore. |
+| AC-MAT-02-08 (A2) | same file | RED with secondary candidates left out of the scope check: the out-of-grant secondary match was stored instead of 403. GREEN after restore. |
+| AC-MAT-02-06…08 (A2) | `apps/api/src/waybill-matching/statement-source-order.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1750-statement-source-order-matching.txt` for CI. The FEAT-MAT-01 A2 HTTP suite now expects `NO_SOURCE_ORDER_ID` for its lines without an id (D10). |
 | AC-MAT-02-01…05 | `apps/api/src/waybill-matching/source-order-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1220-source-order-matching.txt` for the isolated gate. |
 
 ## Verification commands
