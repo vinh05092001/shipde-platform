@@ -15,7 +15,7 @@
 | Risk | HIGH. The log spans every resource of a shop. A tenant leak, a stored phone or address in free text, or a reader without audit authority would disclose operations across the shop. |
 | Allowed paths | A1, A2 and A3 API, tests and contracts, and the Slice B web paths, all listed under Author boundary and scope; this Work Item, its delivery register row and its traceability row. |
 | Reviewer | Codex, fresh independent review of the exact implementation head |
-| Branch | `feat/feat-adm-03-a3` (A3); B was `feat/feat-adm-03-b-audit-log-screen` |
+| Branch | `feat/feat-adm-03-a3` |
 | Implementation checkout | A1 `.worktrees/adm03-a1` on main `d5d495ed`; A2 `.worktrees/adm03a2` on main `7279d0f3`; B `.worktrees/adm03b` on main `3a5a3a11`, merged with main `f368ad00` (A2); A3 `.worktrees/adm03next` on main `6b335c6e`. |
 | Pull Request | A1 #752 merged. A2 #832 merged. B #840 merged. A3 pending, proposed title `[FEAT-ADM-03] Slice A3: Ship Dễ support reads a shop's audit log only inside the shop's active consent, and every read is logged`. |
 
