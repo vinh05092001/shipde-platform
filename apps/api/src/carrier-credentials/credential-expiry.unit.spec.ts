@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { validateNotificationEnvelope } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
-import { reconcileExpiry } from './credential-expiry';
+import { Prisma } from '@prisma/client';
+import { candidates, reconcileExpiry, shouldResolve } from './credential-expiry';
 import { expiryEnvelope } from './credential-expiry-event';
 import { assertFutureExpiry, rotateInput } from './credential-input';
 
@@ -152,4 +153,19 @@ test('AC-CAR-05-06 declared expiry is parsed strictly and must lie ahead', () =>
   assertFutureExpiry(new Date('2027-01-02T00:00:00Z'), now);
   assert.throws(() => assertFutureExpiry(now, now), CanonicalApiException);
   assert.throws(() => assertFutureExpiry(new Date('2040-01-01T00:00:00Z'), now));
+});
+
+test('AC-CAR-05-06 a never-resolvable open incident is no sweep candidate', () => {
+  const open = { ...version(1, '2027-01-01T00:00:00Z'), expiry_incident_id: randomUUID() };
+  // EXPIRED and never rotated: the incident stays open and must not take a sweep slot.
+  assert.equal(shouldResolve('EXPIRED', open as never), false);
+  assert.equal(shouldResolve('TESTING', { ...open, status: 'SUPERSEDED' } as never), false);
+  const sql = candidates(Prisma.empty, 500).text.replace(/\s+/g, ' ');
+  // The open-incident branch carries the same rule as shouldResolve, and the order is random.
+  assert.ok(
+    sql.includes(
+      "v.expiry_incident_id IS NOT NULL AND v.expiry_resolved_at IS NULL AND (a.status = 'REVOKED' OR (v.status <> 'CURRENT' AND a.status IN ('ACTIVE', 'DEGRADED')))"
+    )
+  );
+  assert.ok(/ORDER BY random\(\) LIMIT \$\d+$/.test(sql.trim()));
 });

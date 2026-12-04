@@ -38,6 +38,28 @@ export function shouldResolve(account: string, v: Version) {
 }
 
 /**
+ * Accounts with work to do now: a due CURRENT version on a verified account, or an open incident
+ * that `shouldResolve` would end. An incident that cannot resolve yet (EXPIRED, never rotated) is
+ * not a candidate, and the random order keeps a backlog over the limit from starving the rest.
+ */
+export function candidates(only: Prisma.Sql, limit: number) {
+  return Prisma.sql`
+    SELECT c.merchant_id, c.account_id FROM (
+      SELECT DISTINCT a.merchant_id::text AS merchant_id, a.id::text AS account_id
+      FROM carrier_credential_versions v
+      JOIN carrier_accounts a ON a.merchant_id = v.merchant_id AND a.id = v.account_id
+      WHERE a.environment IS NOT NULL ${only} AND (
+        (v.status = 'CURRENT' AND v.expiry_incident_id IS NULL AND v.expires_at <= now()
+          AND a.status IN ('ACTIVE', 'DEGRADED'))
+        OR (v.expiry_incident_id IS NOT NULL AND v.expiry_resolved_at IS NULL
+          AND (a.status = 'REVOKED'
+            OR (v.status <> 'CURRENT' AND a.status IN ('ACTIVE', 'DEGRADED')))))
+    ) c
+    ORDER BY random()
+    LIMIT ${limit}`;
+}
+
+/**
  * Expires verified accounts past their declared credential expiry and resolves incidents whose
  * token was replaced and tested (AC-CAR-05-06). Each account is reconciled alone, so one failure
  * never holds back the others. `merchants` narrows a run to given tenants (tests).
@@ -47,15 +69,7 @@ export async function sweepCredentialExpiry(
   { limit = EXPIRY_SWEEP_LIMIT, merchants }: { limit?: number; merchants?: string[] } = {}
 ) {
   const only = merchants ? Prisma.sql`AND a.merchant_id = ANY(${merchants}::uuid[])` : Prisma.empty;
-  const pairs = await db.$queryRaw<Pair[]>`
-    SELECT DISTINCT a.merchant_id::text AS merchant_id, a.id::text AS account_id
-    FROM carrier_credential_versions v
-    JOIN carrier_accounts a ON a.merchant_id = v.merchant_id AND a.id = v.account_id
-    WHERE a.environment IS NOT NULL ${only} AND (
-      (v.status = 'CURRENT' AND v.expiry_incident_id IS NULL AND v.expires_at <= now()
-        AND a.status IN ('ACTIVE', 'DEGRADED'))
-      OR (v.expiry_incident_id IS NOT NULL AND v.expiry_resolved_at IS NULL))
-    LIMIT ${limit}`;
+  const pairs = await db.$queryRaw<Pair[]>(candidates(only, limit));
   const total = { expired: 0, resolved: 0, failed: 0 };
   for (const pair of pairs) {
     try {

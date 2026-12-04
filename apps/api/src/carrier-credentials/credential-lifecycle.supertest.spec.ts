@@ -8,6 +8,7 @@ import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { CredentialExpiryMaintenance } from './credential-expiry-maintenance';
 
 test('carrier credential lifecycle', async (t) => {
   const previous = process.env.DATABASE_URL;
@@ -37,6 +38,9 @@ test('carrier credential lifecycle', async (t) => {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CarrierVault)
     .useValue(vault)
+    // The AC-06 subtest drives the sweep itself; the background timer must not race it.
+    .overrideProvider(CredentialExpiryMaintenance)
+    .useValue({})
     .compile();
   const app = module.createNestApplication<NestExpressApplication>();
   const logs: unknown[][] = [];
@@ -321,6 +325,11 @@ test('carrier credential lifecycle', async (t) => {
         .incident_id;
       assert.ok(opening.idempotency_key.endsWith(`:notify:${id}:expiring:${incident}`));
       assert.equal((await audits(id, 'carrier.credential.expired')).length, 1);
+      // EXPIRED and never rotated: the open incident cannot resolve yet, so it is no candidate.
+      const { candidates } = await import('./credential-expiry.js');
+      const { Prisma } = await import('@prisma/client');
+      const only = Prisma.sql`AND a.merchant_id = ${shop}::uuid AND a.id = ${id}::uuid`;
+      assert.deepEqual(await db.$queryRaw(candidates(only, 10)), []);
       // The worker published the opening; rotation alone does not resolve, the passed test does.
       await db.outboxEvent.update({ where: { id: opening.id }, data: { status: 'PUBLISHED' } });
       await rotate(ahead).expect(200);
