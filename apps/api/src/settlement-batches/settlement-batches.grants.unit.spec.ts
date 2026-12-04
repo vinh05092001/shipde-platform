@@ -96,7 +96,16 @@ async function outcome(run: () => Promise<unknown>) {
 const day = new Date('2026-11-07T00:00:00Z');
 const routes = {
   create: (s: SettlementBatchesService) =>
-    s.create(actor, PERIOD, { external_batch_ref: 'GHN-2', carrier_reported_amount_vnd: 500 }, 'c'),
+    s.create(
+      actor,
+      PERIOD,
+      {
+        external_batch_ref: 'GHN-2',
+        carrier_reported_amount_vnd: 500,
+        carrier_reported_waybill_count: null,
+      },
+      'c'
+    ),
   'carrier-transfer': (s: SettlementBatchesService) =>
     s.reportTransfer(actor, PERIOD, BATCH, day, 'c'),
   'bank-match': (s: SettlementBatchesService) => s.recordBankMatch(actor, PERIOD, BATCH, 900, 'c'),
