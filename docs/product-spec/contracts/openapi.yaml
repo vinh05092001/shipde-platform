@@ -20235,7 +20235,7 @@ components:
         mime_type: { type: string }
         file_size: { type: integer, minimum: 0 }
         checksum_sha256: { type: string, description: Server SHA-256 of the stored bytes (FEAT-COM-06) }
-        status: { type: string, description: The attachment's current status (ACTIVE, ARCHIVED, DELETED) }
+        status: { type: string, description: "The attachment's current status: ACTIVE, ARCHIVED or DELETED" }
         uploaded_at: { type: string, format: date-time }
     ReturnIssueCaseDetail:
       type: object
