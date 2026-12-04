@@ -88,6 +88,9 @@ export const STATUS_LABEL: Record<string, string> = {
   TESTING: 'Đang chờ kiểm tra kết nối',
   ACTIVE: 'Đang hoạt động',
   INVALID: 'Kiểm tra thất bại',
+  DEGRADED: 'Hoạt động không ổn định',
+  EXPIRED: 'Hết hạn',
+  REVOKED: 'Đã thu hồi',
 };
 
 export function statusLabel(status: string) {

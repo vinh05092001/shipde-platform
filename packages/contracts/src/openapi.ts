@@ -150,6 +150,40 @@ export interface paths {
     patch: operations['changeSupportRequestStatus'];
     trace?: never;
   };
+  '/support/access-grants': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. Writes an audit row. Requires iam:shop_config. */
+    post: operations['grantSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/access-grants/revoke-active': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. Withdraws the shop's active support access grant now and writes an audit row; 409 when no grant is active. The request takes no body. Requires iam:shop_config. */
+    post: operations['revokeSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -3439,7 +3473,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. A2 adds the bank leg of each line from confirmed bank allocations (bank_legs), the optional delivery period (from, to) and, with a period, totals per ledger state (summary). */
     get: operations['listCodLedger'];
     put?: never;
     post?: never;
@@ -8416,6 +8450,39 @@ export interface components {
         replayed: boolean;
       };
     };
+    /** @enum {string} */
+    SupportAccessPurpose:
+      | 'SUPPORT_REQUEST'
+      | 'ONBOARDING'
+      | 'DATA_CORRECTION'
+      | 'CARRIER_CONNECTION';
+    SupportAccessGrantInput: {
+      purpose: components['schemas']['SupportAccessPurpose'];
+      duration_hours: number;
+    };
+    SupportAccessGrant: {
+      /** Format: uuid */
+      id: string;
+      purpose: components['schemas']['SupportAccessPurpose'];
+      /** @enum {string} */
+      status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+      /** Format: uuid */
+      granted_by: string;
+      /** Format: date-time */
+      granted_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: uuid */
+      revoked_by: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+    };
+    SupportAccessGrantResponse: {
+      data: components['schemas']['SupportAccessGrant'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     /**
      * @description AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment; MULTIPLE_STATEMENTS when rows come from more than one statement (needs review); otherwise the reported amount compared with the expected amount.
      * @enum {string}
@@ -8451,8 +8518,68 @@ export interface components {
       /** @description Sum of COD on this statement's exact-matched rows for the shipment, integer VND. */
       carrier_reported_cod_vnd: number;
     };
+    /**
+     * @description Bank leg of a ledger line, independent of the carrier state. NOT_IN_BATCH: no staged settlement batch names the waybill. MULTIPLE_BATCHES: more than one does (never summed). RESTRICTED: the carrier account is outside the caller's grants. For one batch, by its live confirmed allocations against its net transfer: NO_TRANSFER_DUE (net 0 or less), AWAITING_BANK (nothing allocated), PARTIALLY_RECEIVED (less than the net), RECEIVED (at least the net).
+     * @enum {string}
+     */
+    CodLedgerBankStatus:
+      | 'NOT_IN_BATCH'
+      | 'MULTIPLE_BATCHES'
+      | 'RESTRICTED'
+      | 'NO_TRANSFER_DUE'
+      | 'AWAITING_BANK'
+      | 'PARTIALLY_RECEIVED'
+      | 'RECEIVED';
+    CodLedgerBankBatch: {
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The latest STAGED carrier statement revision that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      /** @description COD minus fees of the batch's non-error lines, integer VND; may be negative. */
+      net_vnd: number;
+      /** @description Sum of the live confirmed bank allocations to the batch, integer VND. */
+      allocated_vnd: number;
+    };
+    CodLedgerBankLeg: {
+      /** Format: uuid */
+      shipment_id: string;
+      bank_status: components['schemas']['CodLedgerBankStatus'];
+      /** @description Only for RECEIVED: the COD the batch's lines report for this shipment, integer VND. A partly paid batch is never prorated, so every other status gives null. */
+      bank_received_cod_vnd: number | null;
+      /** @description The one batch; null for NOT_IN_BATCH, MULTIPLE_BATCHES and RESTRICTED. */
+      bank_batch: components['schemas']['CodLedgerBankBatch'] | null;
+    };
+    CodLedgerTotals: {
+      shipment_count: number;
+      expected_cod_vnd: number;
+      /** @description Single-statement reported COD (MATCHED, SHORT, OVER). Null for AWAITING_CARRIER_REPORT and MULTIPLE_STATEMENTS rows; the total sums MATCHED, SHORT and OVER only. */
+      carrier_reported_cod_vnd: number | null;
+      bank_received_count: number;
+      /** @description Sum of bank_received_cod_vnd of RECEIVED lines, integer VND. */
+      bank_received_cod_vnd: number;
+    };
+    CodLedgerStateTotals: {
+      state: components['schemas']['CodLedgerState'];
+      totals: components['schemas']['CodLedgerTotals'];
+    };
+    /** @description Every line of the filtered period, not only the page, in the same snapshot. */
+    CodLedgerSummary: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @description One row per ledger state, in CodLedgerState order. */
+      states: components['schemas']['CodLedgerStateTotals'][];
+      total: components['schemas']['CodLedgerTotals'];
+    };
     CodLedgerListResponse: {
       data: components['schemas']['CodLedgerEntry'][];
+      /** @description One bank leg per data item, in the same order (A2). */
+      bank_legs: components['schemas']['CodLedgerBankLeg'][];
+      /** @description Totals per ledger state; null without a period (from or to). */
+      summary: components['schemas']['CodLedgerSummary'] | null;
       meta: {
         correlation_id: string;
         page: number;
@@ -11946,6 +12073,64 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  grantSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportAccessGrantInput'];
+      };
+    };
+    responses: {
+      /** @description Grant recorded and active */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The grant, now REVOKED */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -18253,6 +18438,10 @@ export interface operations {
         /** @description Page number, 1-based. */
         page?: number;
         page_size?: components['parameters']['PageSize'];
+        /** @description First Vietnam delivery date (UTC+7) of the period, inclusive. With from or to, only lines delivered inside the period are listed and summary is returned; from defaults to the 30 days ending on to. At most 92 days; from may not be after to or in the future. */
+        from?: string;
+        /** @description Last Vietnam delivery date of the period, inclusive; defaults to today in Vietnam. */
+        to?: string;
       };
       header?: never;
       path?: never;
@@ -18270,7 +18459,7 @@ export interface operations {
           'application/json': components['schemas']['CodLedgerListResponse'];
         };
       };
-      /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, from, to, or query for an unknown parameter); submitted values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;

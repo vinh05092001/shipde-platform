@@ -75,6 +75,7 @@ import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
 import { ReturnsModule } from './returns/returns.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
+import { SupportAccessModule } from './support-access/support-access.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
 import { RecommendationWeightsModule } from './recommendation-weights/recommendation-weights.module';
@@ -155,6 +156,7 @@ import { BillingModule } from './billing/billing.module';
     AuditLogModule,
     ShipmentDraftsModule,
     PickupRequestsModule,
+    SupportAccessModule,
     SettlementPoliciesModule,
     MissingStatementListModule,
     ShipmentCancelModule,
