@@ -18,6 +18,7 @@ import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-pro
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
+import { registerPromotionBodyParser } from './carrier-statements/statement-promotion-http';
 import { registerStatementReadGuard } from './carrier-statements/statement-read-guard';
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
@@ -126,6 +127,7 @@ import {
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -203,6 +205,7 @@ export function applyBodyParsers(
   registerUsageRequestGuard(app);
   registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
+  registerPromotionBodyParser(app);
   registerStatementMatchGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

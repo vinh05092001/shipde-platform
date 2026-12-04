@@ -43,6 +43,7 @@ function command(over: Partial<ShipmentCreateCommand>): ShipmentCreateCommand {
     attempt: 1,
     claimed_at: ago(0),
     manual_reconciliation: false,
+    shipment_id: null,
     waybill_code: null,
     failure_code: null,
     created_by: ACCOUNT,
