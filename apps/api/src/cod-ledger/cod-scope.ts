@@ -71,17 +71,33 @@ async function grantedRefs(
   return [...new Set([...ids, ...rows.map((r) => r.code).filter((c) => !shadowed.has(c))])];
 }
 
-async function dimension(
+/**
+ * The resolved scope behind `shipmentScope`: tenant-wide, or per dimension the stored references
+ * granted (null when every value is granted). FEAT-MIS-01 A2 binds the same references into SQL.
+ */
+export type ShipmentScopeRefs =
+  | { tenantWide: true }
+  | { tenantWide: false; branches: string[] | null; warehouses: string[] | null };
+
+export async function shipmentScopeRefs(
   tx: Prisma.TransactionClient,
-  kind: 'branch' | 'warehouse',
-  merchant_id: string,
-  grant: ScopeGrant
-): Promise<Prisma.ShipmentWhereInput> {
-  if (grant.all) return {};
-  const refs = await grantedRefs(tx, kind, merchant_id, grant.ids);
-  const field = kind === 'branch' ? 'branch_id' : 'warehouse_id';
-  // An empty grant leaves only "dimension absent"; `in: []` matches nothing (empty scope denies).
-  return { OR: [{ [field]: null }, { [field]: { in: refs } }] };
+  actor: ActorContext,
+  permSet: Set<string>
+): Promise<ShipmentScopeRefs> {
+  const scopes = await orderScopes(tx, actor, permSet);
+  if (scopes.tenantWide) return { tenantWide: true };
+  const refs = async (kind: 'branch' | 'warehouse', grant: ScopeGrant) =>
+    grant.all ? null : grantedRefs(tx, kind, actor.merchantId, grant.ids);
+  return {
+    tenantWide: false,
+    branches: await refs('branch', scopes.branches),
+    warehouses: await refs('warehouse', scopes.warehouses),
+  };
+}
+
+/** An empty grant leaves only "dimension absent"; `in: []` matches nothing (empty scope denies). */
+function dimension(field: 'branch_id' | 'warehouse_id', refs: string[] | null) {
+  return refs === null ? {} : { OR: [{ [field]: null }, { [field]: { in: refs } }] };
 }
 
 /**
@@ -94,13 +110,13 @@ export async function shipmentScope(
   actor: ActorContext,
   permSet: Set<string>
 ): Promise<Prisma.ShipmentWhereInput> {
-  const scopes = await orderScopes(tx, actor, permSet);
-  if (scopes.tenantWide) return {};
+  const refs = await shipmentScopeRefs(tx, actor, permSet);
+  if (refs.tenantWide) return {};
   return {
     AND: [
       { NOT: { branch_id: null, warehouse_id: null } },
-      await dimension(tx, 'branch', actor.merchantId, scopes.branches),
-      await dimension(tx, 'warehouse', actor.merchantId, scopes.warehouses),
+      dimension('branch_id', refs.branches),
+      dimension('warehouse_id', refs.warehouses),
     ],
   };
 }

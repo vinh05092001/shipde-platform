@@ -1,0 +1,4 @@
+# Missing statement list (FEAT-MIS-01 Slice A2)
+bun test ./src/missing-statements/missing-statement-list.unit.spec.ts
+bun test ./src/missing-statements/missing-statement-list.service.unit.spec.ts
+bun test ./src/missing-statements/missing-statement-list.integration.spec.ts

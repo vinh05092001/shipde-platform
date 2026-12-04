@@ -38,6 +38,7 @@ import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
+import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -51,6 +52,7 @@ import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
+import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
@@ -69,14 +71,19 @@ import { SettlementThresholdsModule } from './settlement-thresholds/settlement-t
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
+import { ReturnsModule } from './returns/returns.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { RecommendationWeightsModule } from './recommendation-weights/recommendation-weights.module';
 import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
+import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
@@ -123,6 +130,7 @@ import { BillingModule } from './billing/billing.module';
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
+    FindingsModule,
     SupportModule,
     CarrierIsolationModule,
     QuotesModule,
@@ -146,15 +154,20 @@ import { BillingModule } from './billing/billing.module';
     ShipmentDraftsModule,
     PickupRequestsModule,
     SettlementPoliciesModule,
+    MissingStatementListModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShipmentUpdateModule,
     ShippingRecoveryModule,
+    CarrierSwitchModule,
+    RecommendationWeightsModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    FindingCasesModule,
     ExpectedFeeModule,
+    AuditRunsModule,
     WaybillMatchModule,
     StatementMatchModule,
     ClaimEvidenceModule,
@@ -162,6 +175,7 @@ import { BillingModule } from './billing/billing.module';
     TrackingPollModule,
     ReportsModule,
     ReturnScansModule,
+    ReturnsModule,
     ClaimSubmissionsModule,
     BillingModule,
   ],

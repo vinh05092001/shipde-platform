@@ -97,6 +97,22 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'data-sources',
+    label: 'Nguồn dữ liệu đối soát',
+    href: '/reconciliation/data-sources',
+    group: 'Đối soát',
+    icon: FileText,
+    permissions: ['reconciliation:import_settlement_bank'],
+  },
+  {
+    id: 'carrier-statements',
+    label: 'Nhập bảng kê hãng',
+    href: '/reconciliation/carrier-statements',
+    group: 'Đối soát',
+    icon: FileText,
+    permissions: ['reconciliation:import_settlement_bank'],
+  },
+  {
     id: 'three_ledgers',
     label: 'Báo Cáo Ba Sổ',
     href: '/?view=three_ledgers',
