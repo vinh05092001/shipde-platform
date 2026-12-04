@@ -6902,6 +6902,94 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case/periods:
+    get:
+      tags: [Reconciliation]
+      operationId: listFindingCasePeriods
+      summary: List the settlement periods a finding case was carried into
+      description: >-
+        FEAT-CAS-04 A1, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The
+        finding must be visible under the order read rule. Returns the case's origin period (the
+        Vietnam calendar month it was opened in) and every period it was carried into, oldest
+        first. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a
+        visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400
+        VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The case's periods
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCasePeriodsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /findings/{id}/case/periods/{period}:
+    put:
+      tags: [Reconciliation]
+      operationId: carryFindingCaseForward
+      summary: Carry a finding case forward into a settlement period
+      description: >-
+        FEAT-CAS-04 A1. Carry-forward is a case-period link, not a case state (BR-CAS-03): it is
+        allowed in every case state and never changes the case status. Requires
+        reconciliation:run_review_audit; the session, user, permission and grants are re-read in one
+        RepeatableRead snapshot after the actor rows are locked, and the finding must be in the
+        caller's branch and warehouse scope (search:tenant_wide does not widen this write). The
+        period is a YYYY-MM month after the case's origin period and no later than the month after
+        the current Vietnam month; otherwise 400 VALIDATION_ERROR with field period and code
+        INVALID_FORMAT, NOT_AFTER_ORIGIN or TOO_FAR_AHEAD. The first carry into a period returns
+        201; a repeat returns 200 and writes nothing. A concurrent carry that loses twice returns 409
+        CONFLICT (retryable). Foreign, missing, out-of-scope and malformed ids return 404
+        RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The
+        request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: period
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      responses:
+        '200':
+          description: The case was already carried into this period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCasePeriodsResponse'
+        '201':
+          description: The case was carried into this period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCasePeriodsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /bank-allocations:
     get:
       tags: [Reconciliation]
@@ -15034,6 +15122,52 @@ components:
           $ref: '#/components/schemas/BankExactMatchRun'
         meta:
           $ref: '#/components/schemas/Meta'
+    FindingCasePeriods:
+      type: object
+      additionalProperties: false
+      required: [case_id, finding_id, origin_period, periods]
+      properties:
+        case_id:
+          type: string
+          format: uuid
+        finding_id:
+          type: string
+          format: uuid
+        origin_period:
+          type: string
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+          description: The Vietnam calendar month the case was opened in.
+        periods:
+          type: array
+          description: Every period the case was carried into, oldest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [period, carried_by, carried_at]
+            properties:
+              period:
+                type: string
+                pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+              carried_by:
+                type: string
+                format: uuid
+              carried_at:
+                type: string
+                format: date-time
+    FindingCasePeriodsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCasePeriods'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     BankLineAllocationInput:
       type: object
       additionalProperties: false

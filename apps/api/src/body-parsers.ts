@@ -40,6 +40,7 @@ import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
@@ -131,6 +132,7 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The tracking status mapping publish reader (FEAT-TRK-03 A2 D10) sets its JSON text aside for the
  * service and answers an oversized body with the canonical 413.
+ * The body-free case period routes (FEAT-CAS-04) answer malformed JSON with their envelope too.
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
@@ -215,6 +217,7 @@ export function applyBodyParsers(
   // FEAT-BNK-03 bank allocation and its A2 reversal: set aside unread like FEAT-IMP-05; the
   // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
+  registerCasePeriodGuard(app);
   registerWeightCheckGuard(app);
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);

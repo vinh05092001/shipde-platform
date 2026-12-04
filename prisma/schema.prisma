@@ -2150,10 +2150,30 @@ model FindingCase {
   opened_at            DateTime    @default(now()) @db.Timestamptz
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  periods              FindingCasePeriod[]
 
   @@unique([discrepancy_id])
+  // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
+  @@unique([id, merchant_id])
   @@index([merchant_id, status])
   @@map("finding_cases")
+}
+
+// FEAT-CAS-04: carry-forward is a case-period link, not a case state (BR-CAS-03). One row per
+// period a case was carried into; the period is a `YYYY-MM` calendar month (D2).
+model FindingCasePeriod {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  case_id              String      @db.Uuid
+  period               String      @db.VarChar(7)
+  carried_by           String      @db.Uuid
+  carried_at           DateTime    @default(now()) @db.Timestamptz
+
+  finding_case         FindingCase @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([case_id, period])
+  @@index([merchant_id, period])
+  @@map("finding_case_periods")
 }
 
 // ----------------------------------------------------------------------------
