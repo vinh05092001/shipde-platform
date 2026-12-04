@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 85, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-RATE-02` A1 (branch `feat/feat-rate-02-a1`, PR #794, base `fcd1b38d5`): it reads RATE-02's `rate_contract_versions`/`rate_rules`, reuses its read service, filter and path guard, and implements its golden examples. Merge after #794. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The calculation becomes the expected-freight basis of FEAT-AUD-01: a wrong rounding, bracket or VAT step would call a correct carrier charge wrong; a leak would expose another shop's negotiated contract. |
-| Allowed paths | A1: `apps/api/src/rate-versions/rate-calculation.ts`, `rate-simulation-input.ts`, `rate-simulation.{unit,supertest}.spec.ts`, the simulation route in `rate-versions.controller.ts`, the path-guard pattern in `rate-version-body-parser.ts`, `apps/api/test-manifest/1470-rate-simulation.txt`. A2: `apps/api/src/rate-versions/rate-test-example*.ts` (input, check, service, unit and supertest specs), the example routes in `rate-versions.controller.ts`, the example target in `rate-version-body-parser.ts`, the approve gate in `rate-version-review.service.ts` (and its unit harness), `rate-versions.module.ts`, `prisma/schema.prisma`, one new migration `prisma/migrations/*_feat_rate_05_test_examples`, `apps/api/test-manifest/1475-rate-test-examples.txt`. Both: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | A1: `apps/api/src/rate-versions/rate-calculation.ts`, `rate-simulation-input.ts`, `rate-simulation.{unit,supertest}.spec.ts`, the simulation route in `rate-versions.controller.ts`, the path-guard pattern in `rate-version-body-parser.ts`, `apps/api/test-manifest/1470-rate-simulation.txt`. A2: `apps/api/src/rate-versions/rate-test-example*.ts` (input, check, service, unit and supertest specs), the example routes in `rate-versions.controller.ts`, the example target in `rate-version-body-parser.ts`, the approve gate in `rate-version-review.service.ts` (and its unit harness), `rate-versions.module.ts`, `prisma/schema.prisma`, one new migration `prisma/migrations/*_feat_rate_05_test_examples`, `apps/api/test-manifest/1475-rate-test-examples.txt`. B1: `apps/web/src/features/rate-simulation/**`, `apps/web/src/app/reconciliation/rates/simulator/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, `apps/web/src/tests/rate-simulation-*.ts`, `apps/web/e2e/rate-simulation.interactions.spec.ts` and a page-path parameter in `apps/web/e2e/rate-versions-harness.ts` (default unchanged). All: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-05-a2` (A1 merged as #862 from `feat/feat-rate-05-a1`) |
-| Pull Request | A1 #862 (merged); A2 pending, proposed title `[FEAT-RATE-05] Slice A2: save named test examples on a draft rate version and block approval while one fails` |
+| Branch | `feat/feat-rate-05-b1` |
+| Pull Request | A1 #862 and A2 #898 (merged); B1 pending, proposed title `[FEAT-RATE-05] Slice B1: price a test parcel on a rate version from the rates screen and see every calculation step` |
 
 ## Business outcome
 
@@ -59,6 +59,13 @@ Slice A2 decisions (Claude, 2026-12-04, same authorization; the reviewer may cha
 12. **D12 — The approval gate.** Inside the FEAT-RATE-03 approve transaction, after the state and maker-checker checks and before the update, every stored example is re-run on the locked version's terms. Any failure is 409 `RATE_EXAMPLES_FAILED` with one `fields` entry per failing example (`field: examples`, `code: EXPECTATION_MISMATCH`, `message`: the example id; never a name or an amount) and nothing is written; the version stays PENDING_REVIEW for the reviewer to reject. When all pass the version is APPROVED and the approval audit records `examples_checked`. A version without examples is approved as before (examples are optional in A2; making at least one mandatory would change FEAT-RATE-03 behaviour and is left to the Operator). Submit and reject are not gated.
 13. **D13 — Transport.** Both routes use the FEAT-RATE-02 filter and `res.end` with `Cache-Control: private, no-store`; the `%FF` path guard also covers `/examples`.
 
+Slice B1 decisions (Claude, 2026-12-04, same authorization; the reviewer may challenge any of them):
+
+14. **D14 — B1 simulator tab and its form.** SCR-RATE-01 gets a fourth tab, "Mô phỏng cước", at `/reconciliation/rates/simulator`, over the A1 route only. No version list exists yet (FEAT-RATE-02 A2), so the form takes a version id (the FEAT-RATE-03 B1 UUID check), a zone (a select of the five `RateZone` values with Vietnamese labels), the actual weight in grams and an optional box in centimetres. The browser repeats the D4/D5 rules before any request (surrounding spaces are trimmed, as for the id): plain decimal digits without a sign, exponent, decimal point or leading zero, weight 0–1,000,000, each side 1–1,000, all three sides or none; an invalid form names the field and sends nothing. The checked example is written to the page URL (`?id=&zone=&actual_weight_g=` and the sides), and a URL holding a valid example runs it on open, so a link is the reproducible record (D1). The request carries only the checked values.
+15. **D15 — B1 strict decode.** The 200 answer is decoded against the closed `RateSimulation` schema: `rate_version` by the FEAT-RATE-03 B1 decoder, `input` equal to the example sent (otherwise it answers another example and is not shown), `calculation` with its closed keys and the A1 consistency (`CALCULATED`: no reason and four integer amounts; `DATA_INCOMPLETE`: one of the three reasons and every amount null; `rounded_g` ≥ 1, weights non-negative safe integers, bracket and extra steps closed objects or null). Any other shape is an error, never partial data.
+16. **D16 — B1 worked example and states.** The answer shows the version used (service, version, status badge, account, divisor, rounding step, VAT rate, VAT included or on top, VAT rounding) and every step: actual, volumetric (or why it is not used: no divisor or no box), chargeable, rounded with the step, the bracket (up to, fee), the extra steps (count × step, fee), fee, pre-tax, VAT and total in VND. `DATA_INCOMPLETE` shows the weights and a fixed sentence per reason, and no amount. A fixed note says a simulation never decides that a carrier charge is wrong (BR-RATE-01), and a version that is not APPROVED is labelled as such. States: not run yet, loading, invalid example (400, fixed text), not found (404, also another shop or an out-of-grant account), forbidden (dedicated panel), error with retry, signed out after a 401, replaced session, success. Server messages are never shown; each failure kind has fixed Vietnamese text and the correlation id.
+17. **D17 — B1 one run at a time.** A new run aborts the previous request and its answer is dropped; the shown result always belongs to the example in the form's last run. The stubbed interaction spec acts again only after the previous answer has rendered (FEAT-RATE-03 D12).
+
 ## Golden examples (implemented)
 
 | ID | Input on GOLD-1 | Result | Test |
@@ -82,15 +89,15 @@ Claude authors API and contract within the allowed paths. No consequential produ
 |---|---|
 | A1 — Single worked example (merged #862) | Pure calculator, simulation route, contract, AC-01…06. |
 | A2 — Saved test examples (branch `feat/feat-rate-05-a2`) | Store named examples with expected results per version and re-run them on approval (FEAT-RATE-03 gate): D8–D13, AC-RATE-05-07…11. Deferred: editing or deleting an example, mandatory examples, carrying examples to the next version. |
-| B1 — Simulator tab | SCR-RATE-01 simulator tab over this route. |
+| B1 — Simulator tab (branch `feat/feat-rate-05-b1`) | SCR-RATE-01 simulator tab over the A1 route: D14–D17, AC-RATE-05-12…14. Web only; no API, contract or migration change. Deferred to a later slice (B2): the saved test examples on the screen (add and list over the A2 routes), choosing a version from a list (after FEAT-RATE-02 A2), carrier account names. |
 
 ## In scope
 
-A1: `GET /api/v1/rates/versions/{id}/simulation`, `calculateRate` for reuse by FEAT-AUD-01, OpenAPI and generated types, unit and HTTP + PostgreSQL tests. A2: `POST`/`GET /api/v1/rates/versions/{id}/examples`, table `rate_test_examples` and its migration, the approval gate in `approveRateVersion`, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
+A1: `GET /api/v1/rates/versions/{id}/simulation`, `calculateRate` for reuse by FEAT-AUD-01, OpenAPI and generated types, unit and HTTP + PostgreSQL tests. A2: `POST`/`GET /api/v1/rates/versions/{id}/examples`, table `rate_test_examples` and its migration, the approval gate in `approveRateVersion`, OpenAPI and generated types, unit and HTTP + PostgreSQL tests. B1: the SCR-RATE-01 simulator tab over the A1 route (D14–D17).
 
 ## Out of scope
 
-Editing, deleting or copying test examples (later slice); add-on components (COD, insurance, return, remote area: FEAT-RATE-02 A2), zone resolution from addresses, effective-version selection, findings, the simulator screen.
+Editing, deleting or copying test examples (later slice); add-on components (COD, insurance, return, remote area: FEAT-RATE-02 A2), zone resolution from addresses, effective-version selection, findings. B1 leaves out the saved test examples on the screen (Slice B2), the version list and carrier account names.
 
 ## Business rules and edge cases
 
@@ -110,7 +117,7 @@ Editing, deleting or copying test examples (later slice); add-on components (COD
 
 ## UI states
 
-No UI in A1 (SCR-RATE-01 simulator tab is Slice B1).
+No UI in A1 or A2. B1 (`/reconciliation/rates/simulator`): not run yet (form, local checks naming the field), loading, invalid example (400), not found, forbidden (dedicated panel), error with retry, signed out after a 401, replaced session, and success with the version used and every calculation step, or the data-incomplete reason with no amount (D14–D16).
 
 ## API, event and data impact
 
@@ -131,6 +138,9 @@ A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `Rat
 | AC-RATE-05-09 | A viewer lists the examples of a version with one passing and one wrong expectation. | 200 with each example, its calculation and `passed`, and `{total: 2, passed: 1, failed: 1}`; nothing written. | unit + integration |
 | AC-RATE-05-10 | A different reviewer approves a PENDING_REVIEW version whose examples all pass, and one where an example fails. | All pass: APPROVED with `examples_checked` in the audit. One fails: 409 `RATE_EXAMPLES_FAILED` naming that id only, status unchanged, no audit; reject is not gated. | unit + integration |
 | AC-RATE-05-11 | Viewer without the author grant adds an example; no view grant lists; another shop, out-of-grant, unknown, malformed and `%FF` ids on both routes. | 403, 403, then the same 404 everywhere (before the body is validated). | unit (path guard) + integration |
+| AC-RATE-05-12 | (Slice B1) A viewer fills the simulator form: a non-UUID id, a missing zone, weights `3e2`, `300.0`, `+300`, `0300`, blank, 1,000,001, a side 0 or 1,001, two of three sides; then a valid example; then opens its link. | Each invalid form names the field and sends nothing; the valid example sends one GET with only the checked values and is written to the URL; the link runs the same example on open. | unit (form check) + e2e interactions |
+| AC-RATE-05-13 | (Slice B1) GX-03 answers `CALCULATED`; GX-04 answers `DATA_INCOMPLETE`; a 200 with an extra key, another example's input, a reason on `CALCULATED` or an amount on `DATA_INCOMPLETE`. | GX-03 shows the version used, rounded 3,500 g, bracket, 3 extra steps, fee 29,500, VAT 2,360, total 31,860 VND; GX-04 shows the reason and no amount; the malformed answers are an error, never partial data. | unit (decoder, step rows) + e2e interactions |
+| AC-RATE-05-14 | (Slice B1) Answers 400, 404, 403, 401, 5xx, a network failure; another tab replaces the session; a second run while the first is in flight. | Invalid-example, not-found, forbidden, signed-out, error-with-retry and replaced states with a correlation id and no server text; the first answer is dropped and only the second shown. | unit (failure kinds) + e2e interactions |
 
 ## Task breakdown
 
@@ -142,6 +152,9 @@ A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `Rat
 - [x] `T06` A2: record D8–D13 and AC-RATE-05-07…11.
 - [x] `T07` A2: table, migration, input reader, example service, routes, approval gate, contract; unit rows GREEN.
 - [ ] `T08` A2: HTTP + PostgreSQL suite (AC-07…11) written and type-checked; run in the isolated gate.
+- [x] `T09` B1: record D14–D17 and AC-RATE-05-12…14.
+- [x] `T10` B1: implement the simulator tab; unit rows GREEN.
+- [ ] `T11` B1: run the interaction spec in CI.
 
 ## Author checklist
 
@@ -171,6 +184,10 @@ git diff --check
 - `apps/api/src/rate-versions/rate-test-examples.service.ts` — add on DRAFT under `FOR SHARE`, list in REPEATABLE READ (D9, D11).
 - `apps/api/src/rate-versions/rate-version-review.service.ts` — approve re-runs every example before the update (D12).
 - `prisma/migrations/20261205130000_feat_rate_05_test_examples/migration.sql` — table, FK, CHECKs (D8).
+- `apps/web/src/features/rate-simulation/simulation-form.ts` — B1 form check (D14), URL link and A1 query.
+- `apps/web/src/features/rate-simulation/simulation-api.ts` — B1 strict decode against the example sent (D15) and the GET with fixed failure kinds (D16).
+- `apps/web/src/features/rate-simulation/simulation-steps.ts` — B1 step rows, VAT terms and data-incomplete text (D16).
+- `apps/web/src/features/rate-simulation/useRateSimulation.ts` — B1 one run at a time (D17); `RateSimulatorTab.tsx` form, `SimulationResult.tsx` states and worked example; page `apps/web/src/app/reconciliation/rates/simulator/page.tsx`.
 
 ## Verify & RED
 
@@ -188,6 +205,10 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | AC-RATE-05-01, 02, 05, 06 | `rate-simulation.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1470-rate-simulation.txt`. |
 | AC-RATE-05-07, 08, 09, 11 | `rate-test-examples.unit.spec.ts` | `bun test ./src/rate-versions/rate-test-examples.unit.spec.ts` 5/5 GREEN. RED with the pass rule for a `null` expectation forced to true: AC-09 (priced parcel with no expected total) fails. |
 | AC-RATE-05-10 | `rate-version-review.unit.spec.ts` gate row | GREEN 8/8. RED with the approve step's `examples` flag off: the failing example no longer blocks approval. |
+| AC-RATE-05-12 (B1) | `apps/web/src/tests/rate-simulation-form.test.ts`, `rate-simulation-requests.test.ts` | `bun test` from `apps/web`: 3 of 3 and 2 of 2 GREEN. RED with the plain-integer rule loosened to any digits: `0300` was accepted for the weight. |
+| AC-RATE-05-13 (B1) | `apps/web/src/tests/rate-simulation-decode.test.ts`, `rate-simulation-steps.test.ts` | GREEN 2 of 2 and 3 of 3. RED with the input-equality check removed: an answer for another example (3,300 g) decoded. |
+| AC-RATE-05-14 (B1) | `apps/web/src/tests/rate-simulation-requests.test.ts` | GREEN: 400, 403, 404, 401, 503, a mismatched 200 and a network failure each give their fixed kind and correlation id, never the server text. |
+| AC-RATE-05-12…14 (B1) | `apps/web/e2e/rate-simulation.interactions.spec.ts` | Stubbed Chromium interaction spec with axe over the FEAT-RATE-03 B1 harness; written and type-checked, not run locally (no Playwright by rule); picked up by name in CI. |
 | AC-RATE-05-07…11 | `rate-test-examples.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1475-rate-test-examples.txt`. |
 
 ## Codex review record
@@ -207,5 +228,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Residual limitations
 
 - Add-on components are not priced until FEAT-RATE-02 A2; owner: RATE-02 A2 then this item; risk LOW because the simulator states only base freight.
+- B1 opens a version by id only (no version list until FEAT-RATE-02 A2) and shows carrier accounts by id; saved test examples are not on the screen until Slice B2. Owner: this item and FEAT-RATE-02 A2.
+- The B1 interaction spec was not executed locally (no Playwright by rule); CI runs it.
 - Test examples cannot yet be edited, deleted or copied to the next version, and are optional at approval (D12); owner: this item, a later slice.
 - The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it.
