@@ -8,6 +8,7 @@ import { registerBankStatementBodyParser } from './bank-statements/bank-statemen
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
+import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
@@ -105,6 +106,7 @@ import {
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
@@ -174,6 +176,7 @@ export function applyBodyParsers(
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
+  registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
   registerPromotionBodyParser(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
