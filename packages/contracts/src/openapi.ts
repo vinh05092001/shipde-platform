@@ -2807,6 +2807,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/deadline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLM-01. The claim deadline for a trigger event, from the session shop's APPROVED claim policy version whose inclusive effective range holds the trigger's local day. Days are Asia/Ho_Chi_Minh calendar days: the trigger day is day 0 and the claim may be filed until the end of local day deadline_days. Draft or unreviewed versions are never used (422 RULE_NOT_APPROVED); a policy counted from another event refuses the trigger (400 TRIGGER_EVENT_MISMATCH on trigger_event); two approved versions on one day are 409 CONFLICT. Unknown or repeated query keys and any request body are 400. Requires claim:verify_submit. */
+    get: operations['getClaimDeadline'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/rates/versions': {
     parameters: {
       query?: never;
@@ -2886,6 +2903,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-RATE-03 A1. Rejects a PENDING_REVIEW rate version with a reason (PENDING_REVIEW -> REJECTED). Requires reconciliation:approve_rate_policy held by a reviewer who is neither created_by nor submitted_by, else 403 SELF_REVIEW_FORBIDDEN. The reason is stored as review_note and never written to the audit log. A version outside the session shop or the caller's carrier account grants, or a malformed id, is 404; a version in another status is 409 INVALID_STATE_TRANSITION. */
     post: operations['rejectRateVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rates/versions/{id}/simulation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-05 A1. Prices one worked example (zone, actual weight, optional box size) on one rate version of the session shop inside the caller's carrier account grants and returns every intermediate step together with the full version used, so the answer can be recomputed by hand. Exact integer arithmetic; nothing is written. A simulation never decides that a carrier charge is wrong (BR-RATE-01). Requires reconciliation:view_contract_rates. A foreign, out-of-grant, unknown or malformed id is the same 404 and is checked before the query; an unknown, repeated or non-decimal query value is 400. A body sent with the read is drained, never parsed. */
+    get: operations['simulateRateVersion'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6123,6 +6157,45 @@ export interface components {
         page_size: number;
       };
     };
+    ClaimDeadline: {
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      /**
+       * Format: date-time
+       * @description The trigger instant in UTC.
+       */
+      trigger_occurred_at: string;
+      /** @constant */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /** Format: date */
+      trigger_local_date: string;
+      deadline_days: number;
+      /**
+       * Format: date
+       * @description Last local day on which the claim may be filed.
+       */
+      deadline_local_date: string;
+      /**
+       * Format: date-time
+       * @description Last instant (23:59:59.999 local) of deadline_local_date, in UTC.
+       */
+      deadline_at: string;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      policy: {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+      };
+    };
+    ClaimDeadlineResponse: {
+      data: components['schemas']['ClaimDeadline'];
+      meta: components['schemas']['Meta'];
+    };
     /** @enum {string} */
     RateZone: 'INTRA_PROVINCE' | 'INTRA_REGION' | 'ADJACENT_REGION' | 'INTER_REGION' | 'SPECIAL';
     RateBracket: {
@@ -6255,6 +6328,44 @@ export interface components {
         page: number;
         page_size: number;
       };
+    };
+    RateSimulationInput: {
+      zone: components['schemas']['RateZone'];
+      actual_weight_g: number;
+      dimensions_cm: {
+        length: number;
+        width: number;
+        height: number;
+      } | null;
+    };
+    /** @description volumetric_g = ceil(L x W x H x 1000 / divisor) (null without a divisor or box size); chargeable_g = max(actual, volumetric); rounded_g = max(step, ceil(chargeable / step) x step); fee = the bracket holding rounded_g, else the last bracket plus count started extra steps. VAT on top: vat = round(fee x bps / 10000); VAT included: pre_tax = round(fee x 10000 / (10000 + bps)), vat = fee - pre_tax. DATA_INCOMPLETE carries no amount. */
+    RateCalculation: {
+      /** @enum {string} */
+      outcome: 'CALCULATED' | 'DATA_INCOMPLETE';
+      /** @enum {string|null} */
+      incomplete_reason: 'ZONE_NOT_PRICED' | 'ABOVE_LAST_BRACKET' | 'AMOUNT_OUT_OF_RANGE' | null;
+      volumetric_g: number | null;
+      chargeable_g: number;
+      rounded_g: number;
+      bracket: components['schemas']['RateBracket'] | null;
+      extra_steps: {
+        step_g: number;
+        fee_vnd: number;
+        count: number;
+      } | null;
+      fee_vnd: number | null;
+      pre_tax_vnd: number | null;
+      vat_vnd: number | null;
+      total_vnd: number | null;
+    };
+    RateSimulation: {
+      rate_version: components['schemas']['RateVersion'];
+      input: components['schemas']['RateSimulationInput'];
+      calculation: components['schemas']['RateCalculation'];
+    };
+    RateSimulationResponse: {
+      data: components['schemas']['RateSimulation'];
+      meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
     RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
@@ -13375,6 +13486,41 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getClaimDeadline: {
+    parameters: {
+      query: {
+        /** @description Carrier code; the shared aliases (VTP, JT_EXPRESS) are accepted. */
+        carrier_code: string;
+        claim_category: components['schemas']['ClaimPolicyCategory'];
+        trigger_event: components['schemas']['ClaimPolicyTrigger'];
+        /** @description RFC 3339 date-time with an explicit offset (percent-encode a plus sign), not before 2000-01-01 local time and at most five minutes in the future. */
+        trigger_occurred_at: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deadline and the policy version it was computed from */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimDeadlineResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createRateVersion: {
     parameters: {
       query?: never;
@@ -13537,6 +13683,43 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  simulateRateVersion: {
+    parameters: {
+      query: {
+        zone: components['schemas']['RateZone'];
+        actual_weight_g: number;
+        /** @description With width_cm and height_cm, all three or none. */
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Worked example */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateSimulationResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
