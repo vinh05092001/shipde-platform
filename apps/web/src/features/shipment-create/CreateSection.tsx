@@ -73,6 +73,8 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
     </button>
   );
 
+  // A settled or discarded draft this tab did not send: the editor's status line says it all.
+  if (panel === 'none' && !error) return null;
   return (
     <section aria-labelledby="create-heading" className="space-y-3" data-testid="create-section">
       <h2 id="create-heading" className="text-lg font-semibold text-[var(--text-primary)]">
