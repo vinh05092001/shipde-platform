@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Periods scope every later batch, audit run and period close; an overlapping or foreign period would double-count or leak another shop's settlement money. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-batches/**` (count input, period totals, scoped list), `apps/api/test-manifest/1440-settlement-batch-totals.txt`, `prisma/schema.prisma` (one `SettlementBatch` column) and `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/`. Slice A3 adds: `apps/api/src/settlement-batches/batch-waybills*.ts`, one controller and one provider line in `apps/api/src/settlement-batches/settlement-batches.module.ts`, `apps/api/test-manifest/1445-settlement-batch-waybills.txt`, the OpenAPI path and schemas and their generated types; no migration. Slice B adds: `apps/web/src/app/reconciliation/settlement-batches/page.tsx`, `apps/web/src/features/settlement-batches/**`, one entry in `apps/web/src/components/shell/navigation.ts` and `apps/web/src/tests/settlement-batches-*.test.ts(x)`; no API, contract, schema or migration change. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-batches/**` (count input, period totals, scoped list), `apps/api/test-manifest/1440-settlement-batch-totals.txt`, `prisma/schema.prisma` (one `SettlementBatch` column) and `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/`. Slice A3 adds: `apps/api/src/settlement-batches/batch-waybills*.ts`, one controller and one provider line in `apps/api/src/settlement-batches/settlement-batches.module.ts`, `apps/api/test-manifest/1445-settlement-batch-waybills.txt`, the OpenAPI path and schemas and their generated types; no migration. Slice B adds: `apps/web/src/app/reconciliation/settlement-batches/page.tsx`, `apps/web/src/features/settlement-batches/**`, one entry in `apps/web/src/components/shell/navigation.ts` and `apps/web/src/tests/settlement-batches-*.ts(x)` (two test files and their shared fixtures); no API, contract, schema or migration change. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-01-b` |
 | Implementation checkout | `.worktrees/bat01` from main `5ef8dff3` (A1, branch `feat/feat-bat-01-a1`, merged #792); `.worktrees/bat01a2` from main `0577cae1` (A2, merged #912); `.worktrees/bat01b` from main `f22d0f89` (A3, merged #958); `.worktrees/bat01b` again from main `4294e57e` (Slice B, branch `feat/feat-bat-01-b`) |
@@ -162,7 +162,7 @@ No UI in A1, A2 or A3. Slice B: SCR-BATCH-01 (periods, batches with both status 
 - [x] T09 — A3: implement the waybill read; unit rows GREEN.
 - [ ] T10 — A3: HTTP + PostgreSQL suite green in CI.
 - [x] T11 — B: record D21–D25 and AC-16…19.
-- [ ] T12 — B: implement the screen; web unit rows GREEN.
+- [x] T12 — B: implement the screen; web unit rows GREEN.
 
 ## Constitution check
 
@@ -187,6 +187,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-01-10 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the `carrier_account: { is: scope }` filter removed from the period lookup: the scoped accountant got the list instead of 404. GREEN: pass. |
 | AC-BAT-01-07, 08, 10 (A2) | `apps/api/src/settlement-batches/settlement-batches-totals.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1440-settlement-batch-totals.txt`. |
 | AC-BAT-01-11…15 (A3) | `apps/api/src/settlement-batches/batch-waybills.unit.spec.ts` (`bun test`) | 5 pass. RED by mutation: the grant filter dropped from the period read fails AC-11…15; `NO_LINES` folded into `MATCHED` fails AC-12; the batch not bound to its period fails AC-11…15; a per-line net checked unsigned fails AC-11 and AC-12; a stated count always `MATCHED` fails AC-15; a missing count compared as a number fails AC-12 and AC-15. |
+| AC-BAT-01-16…18 (B) | `apps/web/src/tests/settlement-batches-api.test.ts` (`bun test`, from `apps/web`) | 4 pass. RED by mutation: the bank status no longer checked against its own columns fails AC-16; the page echo check dropped fails AC-17. |
+| AC-BAT-01-16…19 (B) | `apps/web/src/tests/settlement-batches-screen.test.tsx` (`bun test`) | 4 pass. RED by mutation: the bank badge given the carrier transfer text fails AC-16. |
 | AC-BAT-01-11…13, 15 (A3) | `apps/api/src/settlement-batches/batch-waybills.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1445-settlement-batch-waybills.txt`. |
 
 ## Verification commands
@@ -216,6 +218,8 @@ git diff --check
 | 3 | pending | pending | — |
 
 ## Residual limitations
+
+Slice B: read-only (record actions are FEAT-BAT-02 Slice B); the period picker shows the newest 200 periods and the carrier account by id prefix, not by name; the request-ordering hook (D25) has no browser interaction spec yet.
 
 A3: both control flags are derived at read time, not stored or alerted on; member lines come only from statement promotion (no manual add or remove); the A3 HTTP + PostgreSQL suite was not executed locally.
 

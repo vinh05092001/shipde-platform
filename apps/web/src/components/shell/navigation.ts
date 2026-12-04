@@ -97,6 +97,14 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'settlement-batches',
+    label: 'Lô đối soát hãng',
+    href: '/reconciliation/settlement-batches',
+    group: 'Đối soát',
+    icon: Banknote,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
     id: 'data-sources',
     label: 'Nguồn dữ liệu đối soát',
     href: '/reconciliation/data-sources',
