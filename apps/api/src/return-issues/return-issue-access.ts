@@ -6,11 +6,26 @@ import type { RbacService } from '../rbac/rbac.service';
 import { returnNotFound } from './return-issue-input';
 
 type ScopeProbe = Parameters<typeof resolveReturnScope>[2];
+export type ReturnScopes = Awaited<ReturnType<typeof returnScopes>>;
+
+/**
+ * The exact-row scope check (D5, D18): authorize only the return whose ID is `returnId`, never a
+ * return whose tracking code happens to equal it (`exactId`). Out of scope is 403 SCOPE_FORBIDDEN.
+ */
+export async function authorizeReturnRow(
+  prisma: PrismaService,
+  actor: ActorContext,
+  scopes: ReturnScopes,
+  returnId: string
+): Promise<void> {
+  const probe = { entity_id: returnId } as ScopeProbe;
+  await resolveReturnScope(prisma, actor, probe, scopes, { exactId: true });
+}
 
 /**
  * The checks every return issue case operation runs before its own work (D5, D8): permission 403,
  * a malformed, unknown or other-shop return 404, then the scope of the exact row the path names
- * (`exactId`: never a return whose tracking code happens to equal this UUID) 403.
+ * 403.
  */
 export async function authorizeReturn(
   prisma: PrismaService,
@@ -25,7 +40,6 @@ export async function authorizeReturn(
     select: { id: true },
   });
   if (!found) throw returnNotFound();
-  const probe = { entity_id: found.id } as ScopeProbe;
-  await resolveReturnScope(prisma, actor, probe, scopes, { exactId: true });
+  await authorizeReturnRow(prisma, actor, scopes, found.id);
   return { returnId: found.id, scopes };
 }

@@ -9919,6 +9919,46 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/issue-lookup:
+    get:
+      tags: [Attachments]
+      summary: Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+      description: >-
+        Read-only. Returns the session shop's return record for the shipment whose waybill is
+        exactly `waybill` (matched upper-case), so the issue step can list and open its cases.
+        Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly
+        one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or
+        malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or
+        other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND.
+        The found return must be inside the caller's warehouse or branch scope (403
+        SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+      operationId: lookupReturnForIssue
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: waybill
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$' }
+      responses:
+        '200':
+          description: The return of this waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueLookupResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /returns/{return_id}/issue-cases:
     get:
       tags: [Attachments]
@@ -23857,6 +23897,31 @@ components:
           maxItems: 3
           items:
             $ref: '#/components/schemas/ReturnIssueCaseDetail'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnIssueLookup:
+      type: object
+      additionalProperties: false
+      required: [return_id, waybill, received_at]
+      properties:
+        return_id: { type: string, format: uuid }
+        waybill: { type: string, minLength: 1, maxLength: 128 }
+        received_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the warehouse received the return; null until then (no case can open).
+    ReturnIssueLookupResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data: { $ref: '#/components/schemas/ReturnIssueLookup' }
         meta:
           type: object
           additionalProperties: false

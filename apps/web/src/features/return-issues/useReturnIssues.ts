@@ -10,6 +10,7 @@ import {
   type IssueOpened,
   type IssueType,
 } from './issue-cases-api';
+import { lookupReturn, type FoundReturn } from './return-lookup-api';
 
 export interface IssueCommand {
   returnId: string;
@@ -68,8 +69,15 @@ export function afterOpen(
   return { ...BLANK_OPEN, command: unknown ? command : null, uncertain: unknown, error };
 }
 
+/** How the return was found by waybill (B2, D20); null when its id was given directly. */
+export type LookedUp = Pick<FoundReturn, 'waybill' | 'received'>;
+
 export interface ListState {
+  /** Empty while a waybill is looked up, and when that lookup failed. */
   returnId: string;
+  /** The waybill the operator typed (B2); null when the return id was given directly. */
+  waybill: string | null;
+  found: LookedUp | null;
   loading: boolean;
   list: IssueCaseList | null;
   error: IssueError | null;
@@ -85,6 +93,7 @@ export function useReturnIssues(token: string, onSessionEnded: () => void) {
   const openNow = useRef<OpenState>(BLANK_OPEN);
   const listAbort = useRef<AbortController | null>(null);
   const openAbort = useRef<AbortController | null>(null);
+  const lastFound = useRef<{ returnId: string; found: LookedUp | null } | null>(null);
   const ended = useRef(onSessionEnded);
   useEffect(() => {
     ended.current = onSessionEnded;
@@ -103,16 +112,18 @@ export function useReturnIssues(token: string, onSessionEnded: () => void) {
   };
 
   const load = useCallback(
-    (returnId: string) => {
+    (returnId: string, found: LookedUp | null = null) => {
       listAbort.current?.abort();
       const ctl = new AbortController();
       listAbort.current = ctl;
-      setView({ returnId, loading: true, list: null, error: null });
+      const waybill = found?.waybill ?? null;
+      lastFound.current = { returnId, found };
+      setView({ returnId, waybill, found, loading: true, list: null, error: null });
       const settle = (answer: Answer<IssueCaseList>) => {
         if (ctl.signal.aborted) return;
         const { value, error } = settleAnswer(answer, token);
         if (error?.kind === 'session') ended.current();
-        setView({ returnId, loading: false, list: value, error });
+        setView({ returnId, waybill, found, loading: false, list: value, error });
       };
       fetchIssueCases(token, returnId, ctl.signal).then(
         (value) => settle({ value }),
@@ -120,6 +131,30 @@ export function useReturnIssues(token: string, onSessionEnded: () => void) {
       );
     },
     [token]
+  );
+
+  /** B2 (D20): find the return of a waybill, then load its cases as `load` does. */
+  const find = useCallback(
+    (waybill: string) => {
+      listAbort.current?.abort();
+      const ctl = new AbortController();
+      listAbort.current = ctl;
+      const base = { returnId: '', waybill, found: null, list: null };
+      setView({ ...base, loading: true, error: null });
+      const settle = (answer: Answer<FoundReturn>) => {
+        if (ctl.signal.aborted) return;
+        const { value, error } = settleAnswer(answer, token);
+        if (value)
+          return load(value.returnId, { waybill: value.waybill, received: value.received });
+        if (error?.kind === 'session') ended.current();
+        setView({ ...base, loading: false, error });
+      };
+      lookupReturn(token, waybill, ctl.signal).then(
+        (value) => settle({ value }),
+        (caught: unknown) => settle({ caught })
+      );
+    },
+    [token, load]
   );
 
   const submit = useCallback(
@@ -137,7 +172,10 @@ export function useReturnIssues(token: string, onSessionEnded: () => void) {
         const settled = settleAnswer(answer, token);
         setOpen(afterOpen(command, settled, wasUncertain));
         if (settled.error?.kind === 'session') return ended.current();
-        if (settled.value) load(command.returnId);
+        // Keep the waybill it was found by when the list reloads for the same return.
+        const kept = lastFound.current;
+        if (settled.value)
+          load(command.returnId, kept?.returnId === command.returnId ? kept.found : null);
       };
       openIssueCase(token, command.returnId, command.issueType, ctl.signal).then(
         (value) => settle({ value }),
@@ -151,6 +189,7 @@ export function useReturnIssues(token: string, onSessionEnded: () => void) {
     view,
     open,
     load,
+    find,
     submit,
     resend: () => {
       const { command, sending } = openNow.current;
