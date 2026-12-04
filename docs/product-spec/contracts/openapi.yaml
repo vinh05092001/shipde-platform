@@ -8744,6 +8744,70 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/match-queue:
+    get:
+      tags: [Reconciliation]
+      operationId: listManualMatchQueue
+      description: >-
+        FEAT-MAT-03 A2. The manual match queue of one STAGED carrier statement import, in row order.
+        Only VALID and WARNING lines are listed. state=OPEN (default) lists the lines whose automatic
+        waybill result is not MATCHED (NO_MATCH, AMBIGUOUS or not run) and that hold no active
+        manual link; state=LINKED lists the lines holding an active manual link. Each item carries
+        the automatic result and the active link; the linked shipment id is null when the shipment
+        is outside the caller's order read scope. A BLOCKED import is 409 IMPORT_NOT_STAGED.
+        Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:run_review_audit and the carrier account scope. The request takes no body
+        (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no
+        ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, LINKED]
+            default: OPEN
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import and state; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of the queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualMatchQueueResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/validation:
     get:
       tags: [Reconciliation]
@@ -17405,6 +17469,100 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementLineMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ManualMatchQueueItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [line_id, row_number, status, waybill, source_order_id, batch_ref, reported_on, auto_match, active_match]
+      properties:
+        line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING]
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        auto_match:
+          description: The stored automatic waybill result, or null when matching has not run.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [status, reason]
+              properties:
+                status:
+                  type: string
+                  enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+                reason:
+                  type: [string, 'null']
+                  enum: [NO_CANDIDATE, NO_SOURCE_ORDER_ID, AMBIGUOUS_CANDIDATES, null]
+        active_match:
+          description: The active manual link of the line, or null.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              # prettier-ignore
+              required: [id, shipment_id, shipment_in_scope, link_reason, linked_by, linked_at]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                shipment_id:
+                  type: [string, 'null']
+                  format: uuid
+                  description: Null when the shipment is outside the caller's order read scope.
+                shipment_in_scope:
+                  type: boolean
+                link_reason:
+                  type: string
+                linked_by:
+                  type: string
+                  format: uuid
+                linked_at:
+                  type: string
+                  format: date-time
+    ManualMatchQueuePage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, state, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [OPEN, LINKED]
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ManualMatchQueueItem'
+        next_cursor:
+          type: [string, 'null']
+    ManualMatchQueueResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ManualMatchQueuePage'
         meta:
           $ref: '#/components/schemas/Meta'
     LateDeliveryFinding:

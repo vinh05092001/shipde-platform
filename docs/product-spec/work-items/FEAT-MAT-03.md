@@ -15,9 +15,9 @@
 | Risk | HIGH. A wrong manual link attaches one parcel's carrier charge or COD to another; a link across shops or accounts leaks or corrupts settlement data; an unaudited change cannot be explained to the shop. |
 | Allowed paths | `apps/api/src/manual-matching/**`, one import line in `apps/api/src/app.module.ts`, the body reader and queue guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1320-manual-line-match.txt`, `apps/api/test-manifest/1321-manual-match-queue.txt` (A2), `prisma/schema.prisma` (one model, two composite unique keys and their back-relations), `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-03-a2` (A1 `feat/feat-mat-03-a1`, merged as #812) |
+| Branch | `feat/feat-mat-03-a2` |
 | Implementation checkout | `.worktrees/mat03a2` from main (A1 from `68f2e76d`) |
-| Pull Request | A1 #812 (merged). A2 pending, proposed title `[FEAT-MAT-03] Slice A2: see the statement lines that still need a manual match, and the ones already linked`. |
+| Pull Request | A1 #812 (merged from `feat/feat-mat-03-a1`). A2 pending, proposed title `[FEAT-MAT-03] Slice A2: see the statement lines that still need a manual match, and the ones already linked`. |
 
 ## Business outcome
 
@@ -87,6 +87,11 @@ New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `Carr
 - `apps/api/src/manual-matching/manual-match.service.ts:151` — line lock and account scope (D3).
 - `apps/api/src/manual-matching/manual-match-http.ts:80` — body reader, recorded refusal and path rewrite (D8).
 - `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/migration.sql:37` — one LINKED row per line (D6).
+- `apps/api/src/manual-matching/manual-queue.service.ts:31` — OPEN and LINKED predicates (D10).
+- `apps/api/src/manual-matching/manual-queue.service.ts:47` — snapshot read: actor, permission, query, import, page (D11).
+- `apps/api/src/manual-matching/manual-queue.service.ts:132` — linked shipments under the order read rule (D12).
+- `apps/api/src/manual-matching/manual-queue-view.ts:27` — closed item shape and shipment masking (D12).
+- `apps/api/src/manual-matching/manual-queue-guard.ts:68` — path rewrite and recorded body refusal (D13).
 
 ## Acceptance matrix
 
@@ -119,7 +124,7 @@ No UI in A1. Slice B adds the manual queue screen (empty, loading, linked, unlin
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D10–D13 and the A2 matrix.
-- [ ] T06 — Implement the queue read, contract and tests; unit rows GREEN.
+- [x] T06 — Implement the queue read, contract and tests; unit rows GREEN.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -131,7 +136,7 @@ No UI in A1. Slice B adds the manual queue screen (empty, loading, linked, unlin
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts src/manual-matching/manual-match-http.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/manual-matching/manual-match.unit.spec.ts src/manual-matching/manual-match-http.unit.spec.ts` (A1) and `bun test ./src/manual-matching/manual-queue.unit.spec.ts ./src/manual-matching/manual-queue-http.unit.spec.ts` (A2).
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -141,6 +146,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/m
 | AC-MAT-03-02…06 | `apps/api/src/manual-matching/manual-match.unit.spec.ts` | GREEN: 6 of 6 pass. |
 | AC-MAT-03-05 | `apps/api/src/manual-matching/manual-match-http.unit.spec.ts` | Round 2 fix (D2, D8). Real `applyBodyParsers` chain, real controller and filter, stand-in guards and service. RED on the old reader: a role without the permission, a shop-less session and no session sending `{`, a duplicate key or 20 KB got 400/413 `VALIDATION_ERROR` instead of 403/401, and `%FF` with `{` got 400 instead of 404. GREEN: 2 of 2 pass (401/403, then 404, then the canonical 400/413). |
 | AC-MAT-03-01…06 | `apps/api/src/manual-matching/manual-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1320-manual-line-match.txt` for the isolated gate. |
+| AC-MAT-03-09 | `apps/api/src/manual-matching/manual-queue.unit.spec.ts` | A2. RED with the visibility check removed from `queueItem` (`inScope = shipment_id !== null`): the LINKED page named a shipment outside the reader's warehouse scope (2 rows fail). GREEN: 7 of 7 pass. |
+| AC-MAT-03-08, -09 | `apps/api/src/manual-matching/manual-queue-http.unit.spec.ts` | A2. Real `applyBodyParsers` chain and controller, stand-in guards and service. RED with `registerManualQueueGuard` unregistered: `%FF` got Express's 400 instead of 401/403/404 and a GET body was not refused (2 of 3 fail). GREEN: 3 of 3 pass. |
+| AC-MAT-03-07…09 | `apps/api/src/manual-matching/manual-queue.supertest.spec.ts` | A2. Written and type-checked (`tsconfig.spec.json`), not run locally (no database by rule). Listed in `apps/api/test-manifest/1321-manual-match-queue.txt` for the isolated gate. |
 
 ## Verification commands
 

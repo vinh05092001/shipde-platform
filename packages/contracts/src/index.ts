@@ -1496,6 +1496,9 @@ export type CarrierStatementLineUnlinkInput =
 export type CarrierStatementLineMatch = components['schemas']['CarrierStatementLineMatch'];
 export type CarrierStatementLineMatchResponse =
   components['schemas']['CarrierStatementLineMatchResponse'];
+export type ManualMatchQueueItem = components['schemas']['ManualMatchQueueItem'];
+export type ManualMatchQueuePage = components['schemas']['ManualMatchQueuePage'];
+export type ManualMatchQueueResponse = components['schemas']['ManualMatchQueueResponse'];
 export type CodFinding = components['schemas']['CodFinding'];
 export type CodCheck = components['schemas']['CodCheck'];
 export type CodCheckResponse = components['schemas']['CodCheckResponse'];

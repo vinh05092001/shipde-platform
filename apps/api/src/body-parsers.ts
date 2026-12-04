@@ -56,6 +56,7 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
+import { registerManualQueueGuard } from './manual-matching/manual-queue-guard';
 import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
@@ -252,6 +253,9 @@ export function applyBodyParsers(
   registerWeightCheckGuard(app);
   registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
+  // FEAT-MAT-03 A2 queue read: an undecodable import id is rewritten and a body is drained
+  // unread, then answered 400 after the guards (D13).
+  registerManualQueueGuard(app);
   registerReturnIssueBodyParser(app);
   registerCaseTransitionBodyParser(app);
   registerUsageRequestGuard(app);
