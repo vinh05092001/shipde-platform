@@ -398,6 +398,9 @@ export const SessionStatus = {
 
 export type SessionStatus = components['schemas']['SessionInfo']['status'];
 export type SessionInfo = components['schemas']['SessionInfo'];
+// FEAT-SUP-01 A3: a shop reopens a resolved support request.
+export type SupportStatusChange = components['schemas']['SupportStatusChange'];
+export type SupportStatusChanged = components['schemas']['SupportStatusChanged'];
 export type SessionListResponse = components['schemas']['ListSessionsResponse'];
 export type SessionRevokeResponse = components['schemas']['RevokeSessionResponse'];
 export type SessionRevokeAllResponse = components['schemas']['RevokeAllSessionsResponse'];
@@ -1213,6 +1216,8 @@ export type ShipmentBulkCreateEnvelope = components['schemas']['ShipmentBulkCrea
 export type ShipmentBulkCreateRow = components['schemas']['ShipmentBulkCreateRow'];
 export type ShipmentBulkCreateRowError = components['schemas']['ShipmentBulkCreateRowError'];
 export type ShipmentBulkCreateSummary = components['schemas']['ShipmentBulkCreateSummary'];
+export type ShipmentBulkCreateJob = components['schemas']['ShipmentBulkCreateJob'];
+export type ShipmentBulkCreateJobEnvelope = components['schemas']['ShipmentBulkCreateJobEnvelope'];
 export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEnvelope'];
 export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
 export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
@@ -1509,6 +1514,12 @@ export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintIt
 export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+/**
+ * FEAT-SHP-06 A2 (D16): outbox event type of a shipping status synced back to the source order.
+ * Payload: schema_version 1, merchant_id, order_id, source_system, shipment_id, cancel_request_id,
+ * shipping_status, occurred_at (ids only).
+ */
+export const SOURCE_ORDER_SYNC_EVENT = 'SOURCE_ORDER_SHIPPING_STATUS' as const;
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
 export type BillableEventsRecordResponse = components['schemas']['BillableEventsRecordResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];

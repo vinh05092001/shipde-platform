@@ -16,6 +16,7 @@ const summary = {
   context_id: true,
   created_at: true,
   updated_at: true,
+  resolved_at: true,
 } as const;
 
 @Injectable()
