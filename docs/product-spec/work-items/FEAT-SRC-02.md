@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (A3) `prisma/migrations/20261205140000_feat_src_02_file_ingestion/**`, the one-entry `RAW_SOURCE_TYPES` widening in `apps/api/src/raw-imports/raw-import-input.ts` (D14), `apps/api/test-manifest/1700-order-file-ingestion.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-02-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-SRC-02] Ingest OMS orders once per external id with lineage (Slice A1)`. |
+| Branch | `feat/feat-src-02-a3` (A1 `feat/feat-src-02-a1`, merged #734) |
+| Pull Request | A1 #734 (merged). A3 pending, proposed title `[FEAT-SRC-02] Slice A3: ingest the order rows of a stored source file once per external id, with file, revision and row lineage`. |
 
 ## Business outcome
 
@@ -37,7 +37,7 @@ A shop whose orders live in an OMS or POS (Pancake first) sends them to Ship D�
 
 ## Preconditions and dependencies
 
-`orders`, `order_items`, `order:view_create`, `OrdersReadService`, `manualOrderInput`, `orderScopes`, `orderWritable`, `inScopeSnapshot` and `OrderErrorFilter` are on `main` from FEAT-SRC-01. `orders.source_type` already defaults to `pancake` and is read back upper-cased as `source_system`. FEAT-IMP-01 (raw files, revisions, staging) is not merged.
+`orders`, `order_items`, `order:view_create`, `OrdersReadService`, `manualOrderInput`, `orderScopes`, `orderWritable`, `inScopeSnapshot` and `OrderErrorFilter` are on `main` from FEAT-SRC-01. `orders.source_type` already defaults to `pancake` and is read back upper-cased as `source_system`. For A3, FEAT-IMP-01 A1/A2 (immutable `raw_source_files`, content-addressed by SHA-256) and FEAT-IMP-03 A1 (stateless source-order profile) are on `main`; FEAT-IMP-01 A3 (revision chain) and FEAT-IMP-03 A2/A3 (staging, promotion) are not, and A3 does not depend on them (D12).
 
 ## Decisions and clarification markers
 
@@ -53,10 +53,17 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 8. **D8 — Sources.** PANCAKE, HARAVAN, SAPO and KIOTVIET (explicit list in the contract and a DB CHECK). MANUAL stays on `POST /orders`. A new source is a contract and migration change.
 9. **D9 — Shared filter.** `OrderErrorFilter` (all `/orders` routes) writes every error with `res.end` and `Cache-Control: private, no-store`. It passes a canonical payload through only when code and message are strings, retryable is a boolean and next_action, when present, is a string (401 `UNAUTHENTICATED` has none), rebuilding `fields` from their string members. Other HTTP errors map by status (4xx `HTTP_ERROR`, 5xx 503 `SERVICE_UNAVAILABLE`, now declared on every `/orders` operation). A 401 `SESSION_INVALID` from the in-transaction recheck gets `next_action: LOGIN`. Unexpected errors log only `exception.constructor.name` as a structured line and return 500. The response keeps `meta.correlation_id` as the platform sets it, but the log line carries it only when it is a UUID: a client may send another id (even a recipient phone), which is withheld and replaced by a fresh server UUID, since a hash of a phone number is easy to reverse.
 10. **D10 — Shared parser hardening (FEAT-SRC-01 `manualOrderInput`).** Applied in the shared parser so `POST /orders` behaves the same: free text with NUL or a lone surrogate is a 400 `INVALID` field error, and an unknown property is reported once as `UNKNOWN_FIELD` on its containing object (`body`, `address`, `orders[i]`, `orders[i].order`), never by its name, since a misconfigured mapping can put personal data in a key.
+11. **D11 — File channel (A3).** `POST /api/v1/orders/ingestions/files` takes `{source_system, raw_import_id, orders: [{source_row, external_order_id, order}]}` with 1–100 rows: the rows a promotion step took from one stored source file. Each row goes through the A1 row parser, snapshot, decisions, retry and audit unchanged (D1–D6), with `channel` `FILE`. The server does not re-read the file in A3: no full-order file template exists yet (FEAT-IMP-03 template v1 profiles the reconciliation fields only) and promotion is FEAT-IMP-03 A3, so the caller vouches that each row came from the named record; the server proves the record exists in the shop with that checksum.
+12. **D12 — File, revision and row in lineage (A3).** `raw_import_id` must name a `SOURCE_ORDER` raw file of the session shop, read inside the batch snapshot; anything else (foreign, missing, malformed, another source type) is the whole request's 404 `RAW_IMPORT_NOT_FOUND`, and nothing is stored. Each created lineage row stores `raw_source_file_id`, `raw_source_file_sha256` and `source_row`. The checksum is the revision: raw files are immutable and content-addressed (FEAT-IMP-01 D6, D8), so it names the exact bytes; when FEAT-IMP-01 A3's revision chain lands it maps the file id to its revision number with no change here. A DB CHECK requires all three for `FILE` and none for `API`; the file reference is a foreign key with no cascade, so lineage never points at a missing file.
+13. **D13 — Same idempotency (A3).** The key stays (shop, source system, external id) whatever the channel: a file row whose id was already ingested, by API or an earlier file, replays on the same payload hash (its lineage stays the first one) and conflicts on another. One file row creates at most one order: `(raw_source_file_id, source_row)` is unique; a row number repeated in the batch is a row field error `DUPLICATE`, and a row number already linked to another external id is REJECTED `SOURCE_ROW_CONFLICT` (409). `source_row` is a data-record number after the header, 1–50 000 (FEAT-IMP-03 D5).
+14. **D14 — Raw source type `SOURCE_ORDER` (A3).** FEAT-IMP-01 D3 adds a source type when a feature needs raw retention: `SOURCE_ORDER` joins its closed list (API and DB CHECK). Uploading still needs `reconciliation:import_settlement_bank` (owner, accountant, finance), unchanged; ingesting from a stored file needs only `order:view_create` and reads the record's id, type and checksum, never its bytes or name.
+15. **D15 — Audit and response (A3).** The `ORDER_INGEST` audit row also holds `raw_source_file_id` and its checksum (no file name, which may hold personal data). The response adds `raw_import_id` and each row's `source_row` for a file batch; an API batch's response is unchanged.
 
 ## Author boundary and scope
 
 In scope (A1): `POST /api/v1/orders/ingestions`, the `order_ingestions` migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: source revision upsert, Pancake pull/webhook adapter, file upload (FEAT-IMP-01), lineage read API, web screen.
+
+In scope (A3, AC-SRC-02-07): `POST /api/v1/orders/ingestions/files` (D11–D15), the additive migration `20261205140000_feat_src_02_file_ingestion` (three nullable lineage columns, channel and consistency CHECKs, file foreign key, unique file row, `SOURCE_ORDER` in the raw file CHECK), OpenAPI and generated contracts, unit tests and an HTTP + PostgreSQL test. Deferred: server-side parsing of the stored file and promotion (FEAT-IMP-03 A2/A3), the revision number from FEAT-IMP-01 A3, A2 revision upsert, the B screen.
 
 ## Business rules and edge cases
 
@@ -88,7 +95,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 | AC-SRC-02-04 | A1. Shop B ingests with shop A's warehouse, then with shop A's external id on its own warehouse. Rows repeat an id or a code in one batch. | The foreign warehouse is a row field error. The reused id creates shop B's own order and shop B cannot read shop A's. Repeats replay or get DUPLICATE_ORDER_CODE. | unit + integration |
 | AC-SRC-02-05 | A1. No session; a view-only accountant; a warehouse user outside the row's warehouse; a user with empty scope. | 401 and 403 with correlation ID. The out-of-scope rows are REJECTED SCOPE_FORBIDDEN and no order is stored. | unit + integration |
 | AC-SRC-02-06 | A2. An external id is re-sent with a newer source revision before shipment. | The order is updated under a version check and lineage keeps both revisions. | integration, HTTP + PostgreSQL |
-| AC-SRC-02-07 | A3. A promoted FEAT-IMP-01 file is ingested. | Each row's lineage names the source file, revision and row, through the same idempotency. | integration, HTTP + PostgreSQL |
+| AC-SRC-02-07 | A3. An owner ingests rows of a stored `SOURCE_ORDER` file, sends them again, sends a row whose id was ingested by API, repeats a row number, reuses a row number under another id, and names a foreign or a statement file. | Each created row's lineage names the file, its checksum (revision) and the row, with channel FILE; the resend and the API id replay; a changed payload conflicts; the repeated row is a field error, the reused row `SOURCE_ROW_CONFLICT`; the foreign or statement file is 404 `RAW_IMPORT_NOT_FOUND` with nothing stored. | unit + integration, HTTP + PostgreSQL |
 | AC-SRC-02-08 | B. An operator reviews an ingestion result. | The screen lists each row's outcome and opens created orders. | e2e, browser + live API |
 
 ## Slice plan and task breakdown
@@ -97,7 +104,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 |---|---|
 | A1 (this branch) | API batch ingestion with per-row idempotency and lineage. AC-01 to AC-05. |
 | A2 | Source revision upsert after FEAT-SRC-01 A3 edit. AC-06. |
-| A3 | File rows from FEAT-IMP-01 through the `IngestBatch` seam. AC-07. |
+| A3 (`feat/feat-src-02-a3`) | Rows of a stored FEAT-IMP-01 file through the `IngestBatch` seam with file, checksum and row lineage (D11–D15). AC-07. |
 | B | Ingestion result screen. AC-08. |
 | Later | Pancake pull/webhook adapter after OI-003 partner confirmation. |
 
@@ -105,6 +112,8 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
+- [x] T05 A3 plan: D11–D15, AC-07 detail, register and traceability rows.
+- [ ] T06 A3 unit tests, implementation, migration and contracts; supertest in the CI gate; independent review.
 
 ## Constitution check
 
@@ -142,4 +151,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-No revision upsert: a changed upstream order is flagged, not applied, until A2. Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.
+No revision upsert: a changed upstream order is flagged, not applied, until A2. A3 trusts the caller's row numbers and contents (D11) until FEAT-IMP-03 promotion reads the file server-side; uploading a `SOURCE_ORDER` file still needs the statement-import permission (D14). Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.
