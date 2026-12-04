@@ -6,6 +6,7 @@ import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { formatDateTime } from '../shipment-drafts/date-time';
 import { MATCH_STATUSES, MatchError, runStatementMatch, type MatchOutcome } from './api';
 import { FAILURE_TEXT, RETRYABLE, STATUS_TEXT } from './labels';
+import { MatchLines } from './MatchLines';
 
 type Phase =
   | { kind: 'ready' }
@@ -108,7 +109,13 @@ export function StatementMatchPanel(props: {
     );
   }, [token, importId, onExpired]);
 
-  if (phase.kind === 'done') return <Result outcome={phase.outcome} />;
+  if (phase.kind === 'done')
+    return (
+      <div className="space-y-6">
+        <Result outcome={phase.outcome} />
+        <MatchLines importId={importId} token={token} onExpired={onExpired} />
+      </div>
+    );
   if (phase.kind === 'failed' && phase.error.kind === 'forbidden')
     return (
       <ForbiddenPanel

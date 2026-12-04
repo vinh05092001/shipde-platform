@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 90, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged carrier statement staging of `FEAT-IMP-04` A1 (tables `carrier_statement_imports` and `carrier_statement_import_lines`, its error filter and permission), sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A staged statement is the input of COD and fee audits; a line that vanished or an error shown as a warning would let a wrong statement be promoted, and another shop's import is confidential. |
-| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts` (A2: two more), the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, A2: `apps/api/src/carrier-statements/statement-validation-issues*.ts` and `apps/api/test-manifest/1155-statement-validation-issues.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-02-a1` |
-| Implementation checkout | `.worktrees/imp02` from main `7f3f7a28` |
-| Pull Request | pending, proposed title `[FEAT-IMP-02] Slice A1: read a carrier statement's validation report with blocking and non-blocking issues apart and every line accounted for` |
+| Branch | `feat/feat-imp-02-a2` |
+| Implementation checkout | A1 `.worktrees/imp02` from main `7f3f7a28`; A2 `.worktrees/imp02a2` from main `6b335c6e` |
+| Pull Request | A1 #847 (merged); A2 pending, proposed title `[FEAT-IMP-02] Slice A2: page the issue lines of a carrier statement's validation report by severity, field and code` |
 
 ## Business outcome
 
@@ -122,6 +122,18 @@ Round 8: the report also reads every other stored line column the writer derives
 
 Header vs line consistency (stored lines = `line_count`, status counts = recorded counts, batch references = batch records with equal line counts) is D3: `LINES_UNACCOUNTED`, 200, not promotable, only when lines lost from a writer output explain it (round 8); otherwise 500. A value derived inside one stored record (a line's status from its issues, a fee total from its fees, a batch result from its own totals) or from a batch's complete stored lines is D6 (500).
 
+## Slice A2 — Issue lines (2026-12-04)
+
+The A1 report lists only the first 5 rows of each issue group. A2 lets the accountant page every line that carries an issue, narrowed by severity, field and code, with its row number and the matching issues only: no stored value, no raw cell. It covers AC-IMP-02-06 to AC-IMP-02-08.
+
+1. **D8 — A2 is a paged read under the report.** `GET /api/v1/carrier-statements/imports/{id}/validation/issues` (`listCarrierStatementValidationIssues`). Query `severity` (`BLOCKING`, `WARNING`), `field` and `code` (each one the FEAT-IMP-04 writer emits, the D6 pair table), `limit` (1 to 100, default 50) and `cursor`; filters combine with AND on the same issue. The query is split by hand with the FEAT-IMP-04 A2 reader (`splitQuery`, `paging`): an unknown or repeated parameter or a value outside its set is the canonical 400. Items are the lines carrying at least one matching issue, in row order, each `{row_number, status, issues}` with only the matching issues in the stored order. No waybill, batch reference, amount or raw cell is returned (D4: issue values are never echoed). No migration.
+2. **D9 — Same access as A1, one snapshot.** `reconciliation:import_settlement_bank`; a session without its own shop is 403 before the path id is read. One REPEATABLE READ transaction re-reads session validity and the grant with the shop bound in every actor query (`readStatementActorPermissions`, FEAT-IMP-04 A2 D18), then validates the query, then reads the carrier account scope (the A1 rule, shared from the A1 service), the import and the page. Malformed, unknown, foreign and out-of-scope ids are the same 404 as A1; a platform admin sees nothing.
+3. **D10 — Paging is strict and complete.** The cursor is the FEAT-IMP-04 A2 opaque cursor (`encodeCursor`/`decodeCursor`) bound to the listing kind, the shop, the import and the three filters; its key is the last row number (exclusive). A cursor from another listing, import, shop or filter set is 400 `INVALID_CURSOR`. `next_cursor` is null on the last page; the page reads `limit + 1` lines to know it. Every line that can hold a matching issue is read: a line selected by row whose `issues` is not a JSON array (or SQL NULL on a non-VALID line) is always on the page and fails closed (D11), so a malformed line can never drop out of a filtered page.
+4. **D11 — Fail closed on what the page shows.** Each line on the page is decoded with the strict FEAT-IMP-04 reader (`issues::text`, `storedJson`, `storedIssues`: status in the writer's set, issues NULL exactly on VALID, each issue exactly `{field, code, severity}`, ERROR exactly with a blocking issue). A2 adds the writer's pair rule from D6: each (code, field) pair is one the writer emits, with the one severity of its code, and no line carries the same (field, code) twice. Anything else is 500 INTERNAL_ERROR through the FEAT-IMP-04 filter, never a partial page. A2 does not replay the whole import (D6 round 8): that is the report's job, and a page reads only its own lines.
+5. **D12 — Request shape and caching.** No body (the A1 guard covers the new path: 400 without reading it; an undecodable id is rewritten to the canonical 404). Every answer is `Cache-Control: private, no-store` written with `res.end` (no ETag, no 304).
+
+Deferred after A2: an issue count per filter (the A1 report already counts every group), source order and bank imports, and the screen (Slice B).
+
 ## Author boundary
 
 Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-IMP-04 upload, its tables, `.github/`, gate configs or the lockfile.
@@ -131,7 +143,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | Slice | Deliverable |
 |---|---|
 | A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 625 production lines (round 7: about 790, with the derivation module 137, checks 39 and the shape and sum queries; round 8: about 1 210, with the replay 280, lost lines and aggregate pins 136 and the line read; round 9: about 1 300, with the lost-row anchors 87; round 10: about 1 340, anchors 122; round 11: about 1 355, anchors 132) (report 101, stored-value checks 244, service 156, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
-| A2 — Issue lines | Page the issues of one import by severity, field and code with their row numbers (no values). |
+| A2 — Issue lines (`feat/feat-imp-02-a2`) | Page the issue lines of one import by severity, field and code with their row numbers (no values), AC-06…08: about 250 production lines plus OpenAPI. |
 | B — SCR-IMPORT-01 validation panel | Blocking and non-blocking groups, line accounting and the promotable state on the statement card. |
 
 ## In scope
@@ -173,6 +185,9 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 | AC-IMP-02-02 | A1. A BLOCKED statement has line errors and a repeated waybill, or a batch that does not add up. | Blocking and non-blocking counted apart; groups blocking first with complete counts and the first 5 rows; reasons LINE_ERRORS and BATCH_UNVERIFIABLE, or BATCH_MISMATCH; not promotable. | unit + integration |
 | AC-IMP-02-03 | A1. Stored lines are missing from a writer output (D3, round 8: lost lines only). | lines.accounted false, LINES_UNACCOUNTED, not promotable even when STAGED. | unit + integration |
 | AC-IMP-02-04 | A1. Stored data has an unknown status, control status, severity or count, or a value the writer cannot derive, e.g. an ERROR line carrying no blocking issue (D6, round 7). | Fails closed (500 INTERNAL_ERROR through the filter), never guessed. | unit |
+| AC-IMP-02-06 | A2. A BLOCKED statement with blocking and warning issues on several lines, read with and without `severity`, `field` and `code` and over two pages. | 200: lines in row order, only matching issues, no values; `next_cursor` continues exactly where the page stopped and is null at the end; a filter that matches nothing is an empty page; Cache-Control private, no-store. | unit + integration |
+| AC-IMP-02-07 | A2. Unknown, repeated or out-of-set query values; a cursor of another import, filter or shop; no session, no grant, another shop's import, a malformed id, a body. | 400 VALIDATION_ERROR naming the parameter (`INVALID_CURSOR` for the cursor); 401, 403, the same canonical 404, 400 for a body. | unit + integration |
+| AC-IMP-02-08 | A2. A line on the page has malformed issues (not an array, `[]`, an extra key, a pair the writer never emits, a repeated issue, ERROR without a blocking issue). | 500 INTERNAL_ERROR, never a partial page; a malformed line is not filtered away. | unit + integration |
 | AC-IMP-02-05 | A1. No session, a role without the grant, another shop's owner, an unknown, malformed or undecodable id, a GET with a body. | 401, 403, the same canonical 404 for foreign, unknown and malformed ids (401 first without a session), 400 for a body; a decimal-zero length is no body (unit). | unit + integration, HTTP + PostgreSQL |
 
 ## Task breakdown
@@ -181,6 +196,8 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement the report, service, route, guard and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D8–D12 and AC-IMP-02-06…08.
+- [x] T06 — A2: implement the issue-line page, contract and tests.
 
 ## Author checklist
 
@@ -252,6 +269,17 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-IMP-02-04 (round 8 supertest) | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written, type-checked with a temporary tsconfig, run in CI: the round 7 repro in the database (a blank waybill, the stored record's declared COD total set to null) → 500, and `batches: []` with a stored line now 500. The line read's SQL (`to_char`, `isfinite`, `::text`) runs only there. |
 | AC-IMP-02-01, 02, 03, 05 | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. Round 3 adds both reported cases (a line status set to `BOGUS`, header `line_count: -1`) → 500 INTERNAL_ERROR. Round 5 replaces the round 3 and 4 cases the database CHECK constraints refuse (see the round 5 supertest row). |
 
+### Slice A2 evidence
+
+Unit rows, from `apps/api`: `bun test ./src/carrier-statements/statement-validation-issues.unit.spec.ts ./src/carrier-statements/statement-validation-issues-service.unit.spec.ts` — 10 pass. The A1 rows still pass after the shared scope moved to `validationScope` (`statement-validation.unit.spec.ts` 11, `-stored` 9, `-domain` 8). Manifest `apps/api/test-manifest/1155-statement-validation-issues.txt`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-02-06 | `statement-validation-issues.unit.spec.ts`, `statement-validation-issues-service.unit.spec.ts` | GREEN: lines in row order with only the matching issues and exactly `row_number`, `status`, `issues`; a two-page walk (limit 2) reads from row 0, then after the last row shown, `limit + 1` lines each time, and ends with a null cursor; the containment pattern carries exactly the given filters (`[]` without one). |
+| AC-IMP-02-07 | same | GREEN: unknown, repeated and out-of-set parameters, limits 0 and 101, a bad encoding and a bad cursor are 400 naming the parameter; a cursor of another import, shop or filter set is 400 `INVALID_CURSOR` before any line is read; no grant is 403 before the import is read; malformed, unknown and platform-admin reads are the same 404. RED with `(?:\/issues)?` removed from the A1 guard: `%FF` on the issue lines is not rewritten and a body is not refused. |
+| AC-IMP-02-08 | `statement-validation-issues.unit.spec.ts` | GREEN: 17 malformed stored shapes (not an array, `[]`, SQL NULL on ERROR, JSONB null, an extra key, an unknown code, a pair the writer never emits, the other severity, a repeated issue, ERROR without and WARNING with a blocking issue, an unknown status, a VALID line, rows 0 and 2^31, a text row, a non-literal number) are 500, and one broken line fails the whole page. RED with the writer-pair check removed: the unknown-pair cases read. Every writer pair still reads (no false 500). |
+| AC-IMP-02-06/07/08 | `statement-validation-issues.supertest.spec.ts` | Written and type-checked (`tsconfig.spec.json`); not run locally (no database by rule). Run in CI: a real BLOCKED upload paged with and without filters over two pages, the canonical errors, and three stored-line corruptions (an extra key, a non-array line under a filter it cannot match, a wrong pair) each 500. |
+
 ## Codex review record
 
 - Round 1 (Codex, `a4fa85f0`): CHANGES_REQUIRED, four P1s, all fixed:
@@ -287,6 +315,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
   1. A batch with a missing line bypassed the stored-record shape check. A two-line MATCHED batch with its second line lost and `unexpected_count: 1` added to the batch JSON read as 200 `LINES_UNACCOUNTED`: `batchRecord` dropped the extra key, and the replay skips `sameRecord` for a batch with lost lines. Fix: `batchRecord` requires exactly the seven `BatchTotals` keys (typed against `BatchTotals`), independent of the lost-line path, else 500 (D6 round 12).
 - Round 12: CHANGES_REQUIRED (agy15 on `3323771f`). Prior finding resolved. 1 P1 (spec consistency): AC-IMP-02-03 still said an ERROR line with no blocking issue reads as `LINES_UNACCOUNTED`, while D3/D6 round 7 make it 500. Fix: AC-IMP-02-03 now covers lost lines only (D3 round 8); the underivable ERROR line moved to AC-IMP-02-04 (500). Code unchanged; the tests citing both cases are labelled AC-IMP-02-03/04.
 - Round 13: pending.
+- Slice A2: independent review pending.
 
 ## PR receipt metrics
 
@@ -294,4 +323,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Only carrier statements have a report; source order and bank imports come with their own slices. The issue groups list only the first 5 rows each; paging the issue lines is A2. The tally and grouping read every line of the import (at most 50 000) on each request; round 8 also reads every line's derived columns and re-runs the writer on them (linear in the lines, like the import itself). With lines lost, `blank_rows_skipped` cannot tell a blank record from a lost line that need not lie elsewhere. It counts every gap below the highest stored row as blank, except the lost rows proven to lie there, and `LINES_UNACCOUNTED` says that lines are lost (round 11). The HTTP + PostgreSQL suite was not executed locally.
+A2 pages the issue lines but does not re-check the whole import against the writer (D11); a page of an import whose report fails closed can still be read line by line. Only carrier statements have a report; source order and bank imports come with their own slices. The issue groups list only the first 5 rows each; A2 pages every issue line. The tally and grouping read every line of the import (at most 50 000) on each request; round 8 also reads every line's derived columns and re-runs the writer on them (linear in the lines, like the import itself). With lines lost, `blank_rows_skipped` cannot tell a blank record from a lost line that need not lie elsewhere. It counts every gap below the highest stored row as blank, except the lost rows proven to lie there, and `LINES_UNACCOUNTED` says that lines are lost (round 11). The HTTP + PostgreSQL suite was not executed locally.

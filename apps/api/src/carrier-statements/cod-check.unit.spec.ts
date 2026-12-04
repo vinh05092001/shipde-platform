@@ -214,7 +214,7 @@ test('AC-AUD-02-05 the path guard rewrites an undecodable id and refuses any bod
   assert.equal(refused.status, 400);
   assert.equal(JSON.parse(refused.body).error.fields[0].code, 'NOT_ALLOWED');
   assert.equal(call({ 'transfer-encoding': 'chunked' }).status, 400);
-  assert.equal(call({ 'content-length': '2' }, 'GET').next, true, 'other methods are untouched');
+  assert.equal(call({ 'content-length': '2' }, 'PUT').next, true, 'other methods are untouched');
 });
 
 type Fixture = {

@@ -3,9 +3,9 @@
 import React from 'react';
 import { SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
-import { SettlementBatchesScreen } from '@/features/settlement-batches/SettlementBatchesScreen';
+import { SettlementBatchesWithRecorder } from '@/features/settlement-batches/BatchRecorder';
 
-/** SCR-BATCH-01 Batch and bank (FEAT-BAT-01 Slice B, D21): periods, batches and member waybills. */
+/** SCR-BATCH-01 Batch and bank (FEAT-BAT-01 Slice B, D21; FEAT-BAT-02 Slice B record actions). */
 export default function SettlementBatchesPage() {
   const { token, isHydrating, logout } = useAuth();
   if (isHydrating) return null;
@@ -19,7 +19,7 @@ export default function SettlementBatchesPage() {
         </p>
       </div>
       {token ? (
-        <SettlementBatchesScreen key={token} token={token} onSession={logout} />
+        <SettlementBatchesWithRecorder key={token} token={token} onSession={logout} />
       ) : (
         <SignInPanel />
       )}

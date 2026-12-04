@@ -39,6 +39,7 @@ import { SourceOrderImportsModule } from './source-order-imports/source-order-im
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
+import { MissingStatementSweepModule } from './missing-statements/missing-statement-sweep.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -48,6 +49,7 @@ import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.modul
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { CodDrillDownModule } from './cod-drill-down/cod-drill-down.module';
+import { BatchDrillDownModule } from './batch-drill-down/batch-drill-down.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
@@ -129,6 +131,7 @@ import { BillingModule } from './billing/billing.module';
     NotificationsModule,
     CodLedgerModule,
     CodDrillDownModule,
+    BatchDrillDownModule,
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
@@ -159,6 +162,7 @@ import { BillingModule } from './billing/billing.module';
     SupportAccessModule,
     SettlementPoliciesModule,
     MissingStatementListModule,
+    MissingStatementSweepModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShipmentUpdateModule,

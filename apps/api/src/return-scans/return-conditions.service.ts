@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { authorize, conflict, notFound, shipmentAccess } from './return-scan-access';
+import { authorize, conflict } from './return-scan-access';
+import { CHECK_FIELDS, scannedReceipt } from './return-condition-receipt';
 import {
   canonicalReceiptId,
   checklistView,
@@ -19,20 +19,6 @@ import {
 } from './return-condition-input';
 
 type Tx = Prisma.TransactionClient;
-const CHECK_FIELDS = {
-  id: true,
-  return_record_id: true,
-  package_state: true,
-  seal_state: true,
-  item_state: true,
-  received_quantity: true,
-  expected_quantity: true,
-  damage_state: true,
-  outcome: true,
-  checked_at: true,
-  checked_by: true,
-  request_hash: true,
-} as const;
 
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -98,35 +84,13 @@ export class ReturnConditionsService {
     return inScopeSnapshot(this.db, async (tx: Tx) => {
       const scopes = await authorize(this.rbac, tx, actor);
       // D5: only a scanned receipt of the session shop can be checked; anything else is one 404.
-      const record = isUuid(receiptId)
-        ? await tx.returnRecord.findFirst({
-            where: { id: receiptId, merchant_id, received_at: { not: null } },
-            select: {
-              id: true,
-              shipment: {
-                select: {
-                  id: true,
-                  order_id: true,
-                  tracking_code: true,
-                  branch_id: true,
-                  warehouse_id: true,
-                },
-              },
-            },
-          })
-        : null;
-      const access = record
-        ? await shipmentAccess(tx, merchant_id, scopes, record.shipment)
-        : 'none';
-      if (!record || access === 'none') notFound();
-      if (access !== 'write')
-        throw new CanonicalApiException(
-          403,
-          'SCOPE_FORBIDDEN',
-          'Bạn không được kiểm tra hàng hoàn của kho hoặc chi nhánh này'
-        );
-      const shipment = record.shipment;
-      const receipt = { shipment_id: shipment.id, waybill: shipment.tracking_code };
+      const { record, shipment, receipt } = await scannedReceipt(
+        tx,
+        merchant_id,
+        scopes,
+        receiptId,
+        'write'
+      );
       const prior = await tx.returnConditionCheck.findFirst({
         where: { merchant_id, idempotency_key: keyed.idempotency_key },
         select: CHECK_FIELDS,
