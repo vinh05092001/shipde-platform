@@ -15,5 +15,7 @@ import { ServiceabilityService } from './serviceability.service';
     { provide: ELIGIBILITY_RULES, useValue: SEED_ELIGIBILITY_RULES },
     { provide: SERVICEABILITY_PROBE, useClass: UnconnectedProbe },
   ],
+  // FEAT-AVL-02 A2 (D10.2) asks the same carriers with the same rules from the recovery read.
+  exports: [ELIGIBILITY_RULES, SERVICEABILITY_PROBE],
 })
 export class ServiceabilityModule {}
