@@ -1225,6 +1225,9 @@ export type ShipmentRecoveryEnvelope = components['schemas']['ShipmentRecoveryEn
 export type ShipmentRecoveryPlan = components['schemas']['ShipmentRecoveryPlan'];
 export type ShipmentRecoveryIssue = components['schemas']['ShipmentRecoveryIssue'];
 export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAccount'];
+export type ShipmentCarrierSwitchEnvelope = components['schemas']['ShipmentCarrierSwitchEnvelope'];
+export type ShipmentCarrierSwitchPlan = components['schemas']['ShipmentCarrierSwitchPlan'];
+export type ShipmentCarrierSwitchAccount = components['schemas']['ShipmentCarrierSwitchAccount'];
 // FEAT-RET-02: return scan receipt.
 export type ReturnScanInput = components['schemas']['ReturnScanInput'];
 export type ReturnScanReceipt = components['schemas']['ReturnScanReceipt'];

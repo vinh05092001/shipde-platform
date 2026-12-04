@@ -30,6 +30,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerCarrierSwitchGuard } from './carrier-switch/carrier-switch-route-guard';
 import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboard-body-drain';
@@ -89,6 +90,7 @@ import {
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -154,6 +156,7 @@ export function applyBodyParsers(
   registerRecoveryPathGuard(app);
   registerConditionPathGuard(app);
   registerRedeliveryParsers(app);
+  registerCarrierSwitchGuard(app);
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
   registerSuggestionRouteGuard(app);

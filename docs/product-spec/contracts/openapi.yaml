@@ -5138,6 +5138,45 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /shipments/{id}/carrier-switch:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentCarrierSwitch
+      summary: Tell whether a shipment may still switch carrier and to which accounts
+      description: >-
+        FEAT-SHP-07 A1, read-only; the switch command is A2. Requires shipment:create_update and
+        read scope over the shipment's branch and warehouse; the session, permission and grants are
+        re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same
+        404. status is the canonical status /tracking reports (latest event by occurred_at, else the
+        stored status). stage is CLOSED when the stored or tracked status is DELIVERED, RETURNED,
+        CANCELLED, LOST or DAMAGED, BEFORE_PICKUP when both are DRAFT or PICKING, else AFTER_PICKUP.
+        A switch is allowed only before pickup: no approved exception flow exists, so AFTER_PICKUP
+        is never switchable. blocked_reason follows that precedence, then SCOPE_READ_ONLY without
+        write scope, then NO_USABLE_ACCOUNT. accounts is filled only before pickup with write scope:
+        the shop's other accounts bound to no warehouse or to the sender warehouse and granted to
+        the user, oldest first, at most 100, each with the create gate outcome. Responses are
+        Cache-Control private, no-store and carry no ETag. A request with a body gets 400
+        VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Carrier switch plan for the shipment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentCarrierSwitchEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /exceptions/{id}/redelivery:
     post:
       tags: [Tracking]
@@ -14480,6 +14519,50 @@ components:
           items:
             type: string
             enum: [RETRY, FIX_CONNECTION, MANUAL_CARRIER]
+    ShipmentCarrierSwitchEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/ShipmentCarrierSwitchPlan' }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ShipmentCarrierSwitchPlan:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [shipment_id, shipment_version, carrier_account_id, carrier_code, status, stage, switchable, blocked_reason, accounts]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        shipment_version: { type: integer, minimum: 1 }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        status: { $ref: '#/components/schemas/ShipmentStatus' }
+        stage:
+          type: string
+          enum: [BEFORE_PICKUP, AFTER_PICKUP, CLOSED]
+        switchable: { type: boolean }
+        blocked_reason:
+          type: [string, 'null']
+          enum: [SHIPMENT_CLOSED, AFTER_PICKUP, SCOPE_READ_ONLY, NO_USABLE_ACCOUNT, null]
+        accounts:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ShipmentCarrierSwitchAccount' }
+    ShipmentCarrierSwitchAccount:
+      type: object
+      additionalProperties: false
+      required: [account_id, carrier_code, outcome]
+      properties:
+        account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        outcome:
+          type: string
+          enum: [READY, ACCOUNT_NOT_USABLE, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE]
     OrderIngestionInput:
       type: object
       additionalProperties: false

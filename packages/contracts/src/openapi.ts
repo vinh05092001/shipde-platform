@@ -2474,6 +2474,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/carrier-switch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Tell whether a shipment may still switch carrier and to which accounts
+     * @description FEAT-SHP-07 A1, read-only; the switch command is A2. Requires shipment:create_update and read scope over the shipment's branch and warehouse; the session, permission and grants are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. status is the canonical status /tracking reports (latest event by occurred_at, else the stored status). stage is CLOSED when the stored or tracked status is DELIVERED, RETURNED, CANCELLED, LOST or DAMAGED, BEFORE_PICKUP when both are DRAFT or PICKING, else AFTER_PICKUP. A switch is allowed only before pickup: no approved exception flow exists, so AFTER_PICKUP is never switchable. blocked_reason follows that precedence, then SCOPE_READ_ONLY without write scope, then NO_USABLE_ACCOUNT. accounts is filled only before pickup with write scope: the shop's other accounts bound to no warehouse or to the sender warehouse and granted to the user, oldest first, at most 100, each with the create gate outcome. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getShipmentCarrierSwitch'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/exceptions/{id}/redelivery': {
     parameters: {
       query?: never;
@@ -6697,6 +6717,41 @@ export interface components {
         | 'OBSERVE_ONLY'
         | null;
       actions: ('RETRY' | 'FIX_CONNECTION' | 'MANUAL_CARRIER')[];
+    };
+    ShipmentCarrierSwitchEnvelope: {
+      data: components['schemas']['ShipmentCarrierSwitchPlan'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ShipmentCarrierSwitchPlan: {
+      /** Format: uuid */
+      shipment_id: string;
+      shipment_version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      status: components['schemas']['ShipmentStatus'];
+      /** @enum {string} */
+      stage: 'BEFORE_PICKUP' | 'AFTER_PICKUP' | 'CLOSED';
+      switchable: boolean;
+      /** @enum {string|null} */
+      blocked_reason:
+        | 'SHIPMENT_CLOSED'
+        | 'AFTER_PICKUP'
+        | 'SCOPE_READ_ONLY'
+        | 'NO_USABLE_ACCOUNT'
+        | null;
+      accounts: components['schemas']['ShipmentCarrierSwitchAccount'][];
+    };
+    ShipmentCarrierSwitchAccount: {
+      /** Format: uuid */
+      account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @enum {string} */
+      outcome: 'READY' | 'ACCOUNT_NOT_USABLE' | 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE';
     };
     OrderIngestionInput: {
       source_system: components['schemas']['IngestSourceSystem'];
@@ -15513,6 +15568,34 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  getShipmentCarrierSwitch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Carrier switch plan for the shipment */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCarrierSwitchEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   requestExceptionRedelivery: {
