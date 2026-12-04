@@ -104,6 +104,10 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 - `apps/api/src/waybill-matching/statement-match.controller.ts:23` — route, guards, permission, 201/200, no-store (D10, D13).
 - `apps/api/src/waybill-matching/statement-match-guard.ts:43` — POST-with-body guard and undecodable id rewrite (D13).
 - `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/migration.sql` — table, CHECKs, expression index (D9, D12).
+- `apps/web/src/app/reconciliation/imports/[id]/waybill-matches/page.tsx` — per-statement route (D14).
+- `apps/web/src/features/waybill-matching/api.ts:61` — strict decode for the sent import (D16); `:90` failure kinds (D18); `:104` body-free POST, status line before body (D15, D18).
+- `apps/web/src/features/waybill-matching/StatementMatchPanel.tsx:24` — result, stored/just-run, partial and none-matched notes (D17); `:90` one request per click, safe resend (D15); `:114` forbidden state (D18).
+- `apps/web/src/features/waybill-matching/WaybillMatchPage.tsx:14` — 401 signs out only the stored session (D18).
 
 ## Acceptance matrix
 
@@ -146,7 +150,7 @@ No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) cove
 - [x] T06 — Implement A2 (table, index, command, contract) with unit rows GREEN; HTTP suite listed for CI.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 - [x] T08 — Record D14–D18 and the Slice B rows AC-12…15.
-- [ ] T09 — Implement the Slice B screen with unit decode tests GREEN and stubbed browser tests listed for CI.
+- [x] T09 — Implement the Slice B screen with unit decode tests GREEN; stubbed browser tests run in CI (`test:interactions`).
 
 ## Constitution check
 
@@ -175,6 +179,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-10 (A2) | same file | RED with the `orderInScope` check in `assertScope` disabled: the out-of-grant match was stored instead of 403. GREEN after restore. |
 | AC-MAT-01-11 (A2) | same file | RED with one code point of `TRIM_SQL_LITERAL` changed: the migration no longer spells the query expression. GREEN after restore. |
 | AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1740-statement-waybill-matching.txt` for CI. |
+| AC-MAT-01-12…15 (B) | `apps/web/src/tests/waybill-matching-decode.test.ts` | `bun test ./src/tests/waybill-matching-decode.test.ts` from `apps/web`: GREEN 6 of 6. RED with the `sum === d.line_count` check removed: counts that do not add up decoded as success (AC-13 failed). |
+| AC-MAT-01-12…15 (B) | `apps/web/e2e/waybill-matching.interactions.spec.ts` | Stubbed Chromium journeys with every stub checked against `openapi.yaml`; each action waits for the previous answer to render. Type-checked and bundled locally; run in CI (no Playwright locally by rule). |
 
 ## Verification commands
 
@@ -202,4 +208,4 @@ git diff --check
 
 ## Residual limitations
 
-A1's single lookup binds the trim set as a parameter, so it does not use the A2 expression index; switching it to the constant literal is a follow-up outside A2 (it would touch the A1 service that FEAT-MAT-04 also edits). A2 has no per-line read; Slice B adds it with the screen. The HTTP + PostgreSQL suite was not executed locally.
+A1's single lookup binds the trim set as a parameter, so it does not use the A2 expression index; switching it to the constant literal is a follow-up outside A2 (it would touch the A1 service that FEAT-MAT-04 also edits). A2 has no per-line read; Slice B shows counts only, and the per-line table and the single-waybill lookup screen are Slice C. Slice B's browser journeys run in CI only. The HTTP + PostgreSQL suite was not executed locally.
