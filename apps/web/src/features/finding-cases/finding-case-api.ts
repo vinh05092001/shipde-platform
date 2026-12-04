@@ -70,14 +70,14 @@ export const FINDING_STATUSES = [
 ] as const;
 
 type Json = Record<string, unknown>;
-const isRecord = (v: unknown): v is Json =>
+export const isRecord = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 /** The schemas are closed (additionalProperties: false): exactly these keys. */
-const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
+export const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
   isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 /** Integer VND in 0..9007199254740991 (D5, D14). */
 const isVnd = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const isLevel = (v: unknown) => v === null || isVnd(v);
@@ -127,7 +127,7 @@ export function decodeCase(body: unknown, findingId: string): FindingCase | null
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** Body `meta.correlation_id`, else the `x-correlation-id` header, else the request's own. */
-function correlationOf(answer: SessionAnswer, fallback: string): string {
+export function correlationOf(answer: SessionAnswer, fallback: string): string {
   const meta = isRecord(answer.body) && isRecord(answer.body.meta) ? answer.body.meta : null;
   const id = meta?.correlation_id;
   if (typeof id === 'string' && SAFE_ID.test(id)) return id;

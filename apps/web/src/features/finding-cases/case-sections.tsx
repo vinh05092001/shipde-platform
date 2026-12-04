@@ -1,6 +1,7 @@
 import React from 'react';
 import type { FindingCase } from '@shipde/contracts';
 import { formatVietnamTime } from '../exceptions/timestamp';
+import { CasePeriodsSection } from './CasePeriodsSection';
 import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL, formatVnd } from './case-labels';
 
 /**
@@ -63,4 +64,5 @@ function MoneyBody({ findingCase }: { findingCase: FindingCase }) {
 export const CASE_SECTIONS: readonly CaseSection[] = [
   { id: 'finding', title: 'Phát hiện', Body: FindingBody },
   { id: 'money', title: 'Số tiền', Body: MoneyBody },
+  { id: 'periods', title: 'Kỳ đối soát', Body: CasePeriodsSection },
 ];

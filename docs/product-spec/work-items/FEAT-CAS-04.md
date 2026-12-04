@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked link exposes another shop's or another warehouse's case; a carry that moves a case back, or changes its status, misstates which period still owes money. No carrier call, no money movement. |
-| Allowed paths | Slice B: `apps/web/src/features/finding-cases/case-periods*`, `apps/web/src/features/finding-cases/CasePeriodsSection.tsx`, `apps/web/src/features/finding-cases/useCasePeriods.ts`, one entry in `apps/web/src/features/finding-cases/case-sections.tsx`, the export of `correlationOf` in `apps/web/src/features/finding-cases/finding-case-api.ts`, the `PUT` method in `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-periods*.test.ts`, `apps/web/e2e/finding-case-periods.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/features/finding-cases/case-periods*`, `apps/web/src/features/finding-cases/CasePeriodsSection.tsx`, `apps/web/src/features/finding-cases/useCasePeriods.ts`, one entry in `apps/web/src/features/finding-cases/case-sections.tsx`, the export of `correlationOf`, `isRecord`, `hasExactly` and `isUuid` in `apps/web/src/features/finding-cases/finding-case-api.ts`, the `PUT` method in `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-periods*.ts`, `apps/web/e2e/finding-case-periods.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | A1 `feat/feat-cas-04-a1` (merged #962); Slice B `feat/feat-cas-04-b` |
 | Implementation checkout | Slice B: `.worktrees/cas04b` from origin/main `757982c4` (FEAT-CAS-01 Slice B merged). A1: `.worktrees/cas04`, stacked on `feat/feat-cas-01-a1-open-read-case` at `1e803acd` (origin/main `138796bc` has no finding cases yet). |
@@ -76,6 +76,10 @@ New operations `carryFindingCaseForward` and `listFindingCasePeriods` with schem
 - `apps/api/src/finding-cases/case-periods.ts:34` — period format, the forward window and the Vietnam month.
 - `apps/api/src/finding-cases/case-period-guard.ts:69` — body refusal and undecodable-segment rewrite before routing.
 - `prisma/migrations/20261206100000_feat_cas_04_finding_case_periods/migration.sql:6` — table, unique and composite keys, CHECK.
+- Slice B: `apps/web/src/features/finding-cases/CasePeriodsSection.tsx` — the section, its states, notices and the month picker.
+- Slice B: `apps/web/src/features/finding-cases/case-periods-api.ts` — exact decoding, outcomes and the GET / PUT requests.
+- Slice B: `apps/web/src/features/finding-cases/case-periods.ts` — Vietnam month, offered months and the state after a carry.
+- Slice B: `apps/web/src/features/finding-cases/useCasePeriods.ts` — reads, in-flight guard and the 401 hand-off.
 
 ## Acceptance matrix
 
@@ -148,6 +152,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-04-05 | `apps/api/src/finding-cases/case-periods.unit.spec.ts` | RED with the carry using the read scope: a tenant-wide reader carried an out-of-scope case. GREEN: 404, nothing written. |
 | AC-CAS-04-06 | `apps/api/src/finding-cases/case-period-guard.unit.spec.ts` | RED with the period segment not rewritten: `%FF` reached Express. GREEN: rewritten to a fixed value. |
 | AC-CAS-04-01…06 | `apps/api/src/finding-cases/case-periods.unit.spec.ts`, `apps/api/src/finding-cases/case-period-guard.unit.spec.ts` | GREEN: 10 of 10 pass. |
+| AC-CAS-04-07…11 | `apps/web/src/tests/finding-case-periods-decode.test.ts` | Slice B. RED with the ascending check removed: an unordered or origin-month list decoded. GREEN: off-contract. |
+| AC-CAS-04-08 | `apps/web/src/tests/finding-case-periods-choices.test.ts` | Slice B. RED with carried months not removed from the offer. GREEN: only months not yet carried. |
+| AC-CAS-04-07…11 | `apps/web/src/tests/finding-case-periods-{decode,choices,requests}.test.ts` | Slice B GREEN: 14 of 14 pass with `bun test` from `apps/web`. |
+| AC-CAS-04-07…11 | `apps/web/e2e/finding-case-periods.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
 | AC-CAS-04-01…06 | `apps/api/src/finding-cases/case-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1440-finding-case-carry-forward.txt` for the isolated gate. |
 
 ## Verification commands
