@@ -33,7 +33,7 @@
 | FEAT-SHP     | UC-SHIP-03 | BR-IDEM-01 | SCR-SHIP-01  | API-SHIPMENT-CREATE  | ENT-SHIPMENT           | ST-SHIPMENT  | AC-SHP-01  | EPIC-SHIP   |
 | FEAT-LBL     | UC-SHIP-04 | BR-LBL-01  | SCR-LABEL-01 | API-LABEL            | ENT-LABEL              | ST-SHIPMENT  | AC-LBL-01  | EPIC-SHIP   |
 | FEAT-TRK     | UC-TRK-01  | BR-TRK-01  | SCR-TRACK-01 | JOB-TRACK, EVT-TRACK | ENT-TRACK-EVENT        | ST-SHIPMENT  | AC-TRK-01  | EPIC-TRACK  |
-| FEAT-TRK-03  | UC-TRK-01  | BR-TRK-03  | —            | GET /tracking/status-mappings/resolve | ENT-TRACK-EVENT | ST-SHIPMENT | AC-TRK-03-01…08 (Slice A1) | EPIC-TRACK |
+| FEAT-TRK-03  | UC-TRK-01  | BR-TRK-03  | —            | GET /tracking/status-mappings/resolve; POST /admin/tracking-status-mappings/versions | ENT-TRACK-EVENT | ST-SHIPMENT | AC-TRK-03-01…08 (Slice A1), AC-TRK-03-09 (Slice A2) | EPIC-TRACK |
 | FEAT-EXC     | UC-EXC-01  | BR-EXC-01  | SCR-EXC-01   | API-REDELIVER        | ENT-EXCEPTION          | ST-EXCEPTION | AC-EXC-01  | EPIC-TRACK  |
 | FEAT-RET     | UC-RET-01  | BR-RET-01  | SCR-RET-01   | API-RETURN-RECEIPT   | ENT-RETURN-RECEIPT     | ST-RETURN    | AC-RET-01  | EPIC-RETURN |
 | FEAT-RATE    | UC-RATE-01 | BR-RATE-01 | SCR-RATE-01  | API-RATE             | ENT-RATE-VERSION       | ST-APPROVAL  | AC-RATE-01 | EPIC-AUDIT  |
