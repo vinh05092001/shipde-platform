@@ -45,6 +45,7 @@ import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
+import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
@@ -109,6 +110,8 @@ import {
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-RET-03 adds the return condition path guard among the path guards and shares the FEAT-RET-02
+ * reader.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
@@ -136,6 +139,7 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerConditionPathGuard(app);
   registerRedeliveryParsers(app);
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
