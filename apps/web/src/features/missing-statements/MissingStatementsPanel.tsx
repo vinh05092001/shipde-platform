@@ -44,13 +44,11 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
   const [view, setView] = useState<View>({ kind: 'loading' });
   const alive = useRef<AbortController | null>(null);
 
-  const load = useCallback(
+  const request = useCallback(
     (page: number) => {
       alive.current?.abort();
       const controller = new AbortController();
       alive.current = controller;
-      if (page === 1) setView({ kind: 'loading' });
-      else setView((v) => (v.kind === 'loaded' ? { ...v, more: 'pending' } : v));
       const onStatus = (status: number) => status === 401 && onExpired();
       fetchMissingStatements(token, page, onStatus, controller.signal).then(
         (next: ListPage) => {
@@ -76,10 +74,20 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
     [token, onExpired]
   );
 
+  /** User-triggered reads show their pending state first; the mount read starts from 'loading'. */
+  const load = useCallback(
+    (page: number) => {
+      if (page === 1) setView({ kind: 'loading' });
+      else setView((v) => (v.kind === 'loaded' ? { ...v, more: 'pending' } : v));
+      request(page);
+    },
+    [request]
+  );
+
   useEffect(() => {
-    load(1);
+    request(1);
     return () => alive.current?.abort();
-  }, [load]);
+  }, [request]);
 
   if (view.kind === 'loading') return <LoadingPanel label="Đang tải vận đơn chưa có bảng kê…" />;
   if (view.kind === 'failed' && view.error.kind === 'forbidden')
