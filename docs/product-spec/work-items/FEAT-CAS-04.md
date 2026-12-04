@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 118, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` (finding cases, Codex PASS, not yet merged): this branch is stacked on its head `1e803acd`. Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants) and the order scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked link exposes another shop's or another warehouse's case; a carry that moves a case back, or changes its status, misstates which period still owes money. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/features/finding-cases/case-periods*`, `apps/web/src/features/finding-cases/CasePeriodsSection.tsx`, `apps/web/src/features/finding-cases/useCasePeriods.ts`, one entry in `apps/web/src/features/finding-cases/case-sections.tsx`, the export of `correlationOf` in `apps/web/src/features/finding-cases/finding-case-api.ts`, the `PUT` method in `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-periods*.test.ts`, `apps/web/e2e/finding-case-periods.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-04-a1` |
-| Implementation checkout | `.worktrees/cas04`, stacked on `feat/feat-cas-01-a1-open-read-case` at `1e803acd` (origin/main `138796bc` has no finding cases yet). |
-| Pull Request | Pending. Proposed title `[FEAT-CAS-04] Slice A1: carry a finding case forward into a later settlement period`. |
+| Branch | A1 `feat/feat-cas-04-a1` (merged #962); Slice B `feat/feat-cas-04-b` |
+| Implementation checkout | Slice B: `.worktrees/cas04b` from origin/main `757982c4` (FEAT-CAS-01 Slice B merged). A1: `.worktrees/cas04`, stacked on `feat/feat-cas-01-a1-open-read-case` at `1e803acd` (origin/main `138796bc` has no finding cases yet). |
+| Pull Request | A1 merged as #962. Slice B pending, proposed title `[FEAT-CAS-04] Slice B: finance staff carry a finding case into a later settlement period from its panel`. |
 
 ## Business outcome
 
@@ -90,7 +90,31 @@ New operations `carryFindingCaseForward` and `listFindingCasePeriods` with schem
 
 ## UI states
 
-No UI in A1. The carry-forward action and the case's period history (loading, empty, forbidden, not opened and error states) are Slice B and consume these operations.
+No UI in A1. Slice B adds the "Kỳ đối soát" section to the case panel: loading, empty (no period carried yet), success (origin period and every carried period), forbidden (403), not found (404), signed out (401), session replaced in another tab, and error (5xx, network or an answer outside the contract) with retry; the carry action with its created, already-carried, refused (400), unknown and in-flight states.
+
+## Slice B — Carry forward on the case panel
+
+Status: IN_PROGRESS on `feat/feat-cas-04-b` (author Claude, 2026-12-04). Consumes the merged `listFindingCasePeriods` and `carryFindingCaseForward` (A1) unchanged; no API, contract or migration change. Builds on the merged FEAT-CAS-01 Slice B case panel (`/reconciliation/findings/{id}`) through its section list (FEAT-CAS-01 D10); the panel itself is not changed.
+
+Scope: below the case's money the panel shows the section "Kỳ đối soát": the origin period (the Vietnam month the case was opened in), every period the case was carried into, oldest first, with who carried it and when (Vietnam time), and a month picker with "Chuyển sang kỳ này". Carrying never changes the case state shown at the top of the panel (BR-CAS-03).
+
+Decisions (author, 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any):
+
+9. **D9 — Section.** One entry `periods` appended to `CASE_SECTIONS`. The section is self-contained: it reads the session token from `AuthContext` and loads its own list when it mounts (keyed by the case id), so the panel, its states and its other sections are unchanged. FEAT-CAS-02/03 Slice B, written in parallel, add their own entries.
+10. **D10 — Month choices.** The picker offers A1's window computed in the browser (D3): every month after the origin period up to the month after the current Vietnam month, minus the months already carried, newest last; it preselects the current Vietnam month when offered, else the latest offered month. With nothing to offer it says so and shows no action. The browser clock only shapes the offer: the API decides, and its 400 answers are shown (D13).
+11. **D11 — Requests.** Both operations go through the merged owner-bound `sessionRequest` (FEAT-CAS-01 D11), which gains the `PUT` method. The carry is one `PUT /findings/{id}/case/periods/{period}` without body or `Content-Type`; ids and the period are URL-encoded. A 401 for the stored session hands its lookup code to the signed-out screen through the merged `session-handoff` and signs out, exactly like the panel.
+12. **D12 — Decoding.** Only a 200/201 whose body is exactly `FindingCasePeriodsResponse` for the shown case (same case id and finding id) counts: closed objects, `YYYY-MM` periods, UUID actors, valid timestamps, carried periods strictly ascending and each after the origin. Anything else is the error state. Only `error.code` and `error.fields[].code` are read from an error body, never a message.
+13. **D13 — Outcomes.** 201 says the case was carried into the month and the state is unchanged; 200 says it already was and nothing changed; both replace the list with the answer. 400 shows the reason for `NOT_AFTER_ORIGIN`, `TOO_FAR_AHEAD` or `INVALID_FORMAT` and that nothing was written. A press while a carry is in flight sends nothing. 409 `CONFLICT`, 5xx, a network failure or an off-contract answer leave the outcome unknown and "Thử lại" resends the same PUT, safe by D4. 403 and 404 lock the section with their notice; a replaced session shows its notice and never signs out. Server text is never shown, only the lookup code.
+
+Deferred: A2 (cases carried into a given period, for the period close screen) and its screen SCR-PERIOD-01; removing a link (not in the API).
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-04-07 | B. A finance user opens the panel of a case. | One GET of the periods with the bearer token; the origin period, every carried period oldest first with actor and Vietnam time, or "not carried yet". | web unit + e2e (stubbed HTTP) |
+| AC-CAS-04-08 | B. The user carries the case into an offered month. | Only months after the origin up to next Vietnam month and not yet carried are offered; one PUT without body; 201 and 200 notices; the list is the answer's; the case state is unchanged; a second press while pending sends nothing. | web unit + e2e |
+| AC-CAS-04-09 | B. The API refuses the month (400). | A notice per field code `NOT_AFTER_ORIGIN`, `TOO_FAR_AHEAD`, `INVALID_FORMAT`, saying nothing was written; server text never shown. | web unit |
+| AC-CAS-04-10 | B. 403, 404, a 401, and a session another tab replaced, on the list or the carry. | Forbidden or not-found notice in the section; a 401 signs out and shows sign-in with the lookup code; a replaced session's answer is not shown and does not sign out. | web unit + e2e |
+| AC-CAS-04-11 | B. 5xx, network failure or an off-contract body on the list; 409, 5xx or network failure on the carry. | List: error with "Thử lại" that reads again. Carry: unknown outcome with "Thử lại" that resends the same PUT. | web unit + e2e |
 
 ## Slice plan and task breakdown
 
@@ -98,7 +122,7 @@ No UI in A1. The carry-forward action and the case's period history (loading, em
 |---|---|
 | A1 — Carry and list (this branch) | Table, idempotent carry, list, contract, AC-01…06. About 450 production lines incl. contract. |
 | A2 — Period view | Cases carried into a given period, for the period close screen. |
-| B — Screens | Carry-forward action and period history on the case panel. |
+| B — Screens (`feat/feat-cas-04-b`) | Carry-forward action and period history on the case panel, AC-07…11. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
