@@ -78,7 +78,7 @@ let script: string | undefined;
 async function bundle(): Promise<string> {
   if (script) return script;
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const result = await build({
     stdin: {
       contents: `import React from 'react';
