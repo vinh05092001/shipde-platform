@@ -63,7 +63,7 @@ async function main() {
   const app = moduleFixture.createNestApplication();
   await app.init();
   const server = app.getHttpServer();
-  const prisma = (app.get(RbacService) as any).prisma || app.get(PrismaService);
+  const prisma: PrismaService = (app.get(RbacService) as any).prisma || app.get(PrismaService);
 
   if ((await prisma.checkReadiness()) !== 'up') {
     await app.close();

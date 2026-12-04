@@ -63,15 +63,15 @@ export function clientRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
 const isInt = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
 /** A real calendar day in `YYYY-MM-DD` form: 2026-02-30 fails the round trip (D14). */
-function isDate(v: unknown): v is string {
+export function isDate(v: unknown): v is string {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const day = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v;
@@ -83,7 +83,7 @@ function isDate(v: unknown): v is string {
 const TIMESTAMP =
   /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 /** A full RFC 3339 date-time on a real calendar day. */
-function isTimestamp(v: unknown) {
+export function isTimestamp(v: unknown) {
   const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
   return match !== null && isDate(match[1]);
 }
