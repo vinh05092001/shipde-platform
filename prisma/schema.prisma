@@ -815,6 +815,7 @@ model CarrierStatementImport {
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
   weight_findings       WeightFinding[]
+  late_delivery_findings LateDeliveryFinding[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, carrier_account_id, revision])
@@ -847,6 +848,7 @@ model CarrierStatementImportLine {
 
   import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   weight_finding    WeightFinding?
+  late_delivery_findings LateDeliveryFinding[]
 
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
@@ -876,6 +878,34 @@ model WeightFinding {
   @@unique([import_id, row_number])
   @@index([merchant_id, outcome])
   @@map("weight_findings")
+}
+
+// FEAT-AUD-06 A1: one late-delivery check result per staged statement line and reference hours.
+// Snapshot values: the shipment id and tracking milestone times are copied, never joined
+// (immutable result). A candidate only: no money and no verified evidence level (BR-AUD-05).
+model LateDeliveryFinding {
+  id                String                     @id @default(uuid()) @db.Uuid
+  merchant_id       String                     @db.Uuid
+  import_id         String                     @db.Uuid
+  reference_hours   Int
+  row_number        Int
+  waybill           String                     @db.VarChar(64)
+  shipment_id       String?                    @db.Uuid
+  outcome           String                     @db.VarChar(16)
+  picked_up_at      DateTime?                  @db.Timestamptz
+  delivered_at      DateTime?                  @db.Timestamptz
+  transit_minutes   Int?
+  over_minutes      Int?
+  delivery_attempts Int?
+  created_by        String                     @db.Uuid
+  created_at        DateTime                   @default(now()) @db.Timestamptz
+
+  import            CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line              CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, reference_hours, row_number])
+  @@index([merchant_id, outcome])
+  @@map("late_delivery_findings")
 }
 
 // ----------------------------------------------------------------------------
