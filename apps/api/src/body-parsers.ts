@@ -32,6 +32,7 @@ import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboa
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
+import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
@@ -71,7 +72,8 @@ import {
  * cancel route becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
- * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
+ * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the exception redelivery path guard and
+ * strict body reader (FEAT-EXC-04 D8) and the settlement policy id guard
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
@@ -120,6 +122,7 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerRedeliveryParsers(app);
   registerCarrierSwitchGuard(app);
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
