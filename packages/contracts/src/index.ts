@@ -1584,6 +1584,7 @@ export type CodDashboardStateCount = components['schemas']['CodDashboardStateCou
 export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
+export type FindingCaseTransitionRequest = components['schemas']['FindingCaseTransitionRequest'];
 export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
