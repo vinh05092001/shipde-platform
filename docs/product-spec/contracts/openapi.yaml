@@ -5805,7 +5805,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getRoleDashboard
-      summary: Read today's source-order counts for the caller's role dashboard
+      summary: Read today's order, exception and return counts for the caller's role dashboard
       description: >-
         FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
         grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
@@ -5814,8 +5814,12 @@ paths:
         than meta.evaluated_at is never counted. Only orders the caller may read
         are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
         otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
-        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
-        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions
+        section is filled only when the same live permission set holds shipment:track_exceptions,
+        and the returns section only with shipment:receive_return; otherwise it is null and not
+        read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch
+        and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request
+        with a body gets 400 VALIDATION_ERROR.
       responses:
         '200':
           description: Today's counts inside the caller's scope
@@ -21601,7 +21605,7 @@ components:
     RoleDashboard:
       type: object
       additionalProperties: false
-      required: [business_date, time_zone, scope, orders]
+      required: [business_date, time_zone, scope, orders, exceptions, returns]
       properties:
         business_date:
           type: string
@@ -21622,6 +21626,52 @@ components:
               type: integer
               minimum: 0
               description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+        exceptions:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardExceptions'
+            - type: 'null'
+          description: Null without shipment:track_exceptions.
+        returns:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardReturns'
+            - type: 'null'
+          description: Null without shipment:receive_return.
+    RoleDashboardExceptions:
+      type: object
+      additionalProperties: false
+      description: The shop's exception cases inside the caller's scope, as the exception workbox lists them.
+      required: [open, overdue, due_soon, opened_today]
+      properties:
+        open:
+          type: integer
+          minimum: 0
+          description: Cases not RESCUED, RETURNED or UNRESOLVED.
+        overdue:
+          type: integer
+          minimum: 0
+          description: Open cases whose deadline_at is at or before meta.evaluated_at.
+        due_soon:
+          type: integer
+          minimum: 0
+          description: Open cases due after meta.evaluated_at and at most 4 hours later.
+        opened_today:
+          type: integer
+          minimum: 0
+          description: Cases of any status created from 00:00 of business_date up to meta.evaluated_at.
+    RoleDashboardReturns:
+      type: object
+      additionalProperties: false
+      description: Returns inside the caller's scope.
+      required: [expected, received_today]
+      properties:
+        expected:
+          type: integer
+          minimum: 0
+          description: The expected-returns queue total (RETURNING or RETURNED, not yet received).
+        received_today:
+          type: integer
+          minimum: 0
+          description: Return records received from 00:00 of business_date up to meta.evaluated_at.
     RoleDashboardResponse:
       type: object
       additionalProperties: false
