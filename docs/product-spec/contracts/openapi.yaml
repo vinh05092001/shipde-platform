@@ -4346,6 +4346,12 @@ paths:
         (account and exact service code) is selected instead; any other override is REJECTED with
         OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
         reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+        Slice A2: without strategy the shop's routing policy (getRoutingPolicy) decides when it is
+        enabled, else 409 AUTO_ROUTING_DISABLED naming strategy with no carrier called; the
+        BALANCED badge is scored with the shop's recommendation weights (cost and speed,
+        renormalised; reliability is not applied without a performance source). Policy and
+        weights are read in the eligibility snapshot and echoed in decision.policy and
+        decision.weights.
       requestBody:
         required: true
         content:
@@ -4365,6 +4371,13 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            AUTO_ROUTING_DISABLED: no strategy was sent and the shop's routing policy is not
+            enabled. No carrier is called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '413':
           $ref: '#/components/responses/Error'
         '500':
@@ -9658,6 +9671,67 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipping-options/routing-policy:
+    get:
+      tags: [Shipping]
+      operationId: getRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. The session shop's current auto-routing policy, or the default (version 0,
+        source DEFAULT, disabled, BALANCED) when the shop has not saved one. Requires
+        shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private,
+        no-store and no ETag.
+      responses:
+        '200':
+          description: Current routing policy of the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Shipping]
+      operationId: saveRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. Saves the next version of the shop's auto-routing policy (enable or disable
+        it, choose its strategy). Applies only when expected_version equals the current version (0
+        before the first save); otherwise 409 CONFLICT and nothing is written. Requires
+        iam:shop_config (Owner, ops manager). Each save writes an audit row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingPolicyInput'
+      responses:
+        '201':
+          description: New routing policy version saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -13409,8 +13483,10 @@ components:
     RoutingDecisionRequest:
       type: object
       additionalProperties: false
-      description: The LiveQuoteRequest body plus the routing policy and an optional override.
-      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      description: >-
+        The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy
+        the shop's enabled routing policy decides (FEAT-SEL-03 A2).
+      required: [origin, destination, parcel, cod_amount_vnd]
       properties:
         origin: { $ref: '#/components/schemas/AdministrativeCodes' }
         destination: { $ref: '#/components/schemas/AdministrativeCodes' }
@@ -13470,9 +13546,11 @@ components:
     RoutingDecision:
       type: object
       additionalProperties: false
-      required: [strategy, source, selected, fallback, override, reason_code]
+      required: [strategy, source, selected, fallback, override, reason_code, policy, weights]
       properties:
         strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        policy: { $ref: '#/components/schemas/RoutingPolicyUsed' }
+        weights: { $ref: '#/components/schemas/RoutingWeightsUsed' }
         source:
           type: string
           enum: [POLICY, FALLBACK, OVERRIDE, NONE]
@@ -13498,6 +13576,77 @@ components:
           description: >-
             NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise
             null.
+    RoutingPolicyUsed:
+      type: object
+      additionalProperties: false
+      required: [source, version]
+      description: REQUEST when the body named the strategy; SHOP when the shop's policy decided.
+      properties:
+        source: { type: string, enum: [REQUEST, SHOP] }
+        version:
+          type: [integer, 'null']
+          minimum: 1
+          description: The routing policy version used; null for REQUEST.
+    RoutingWeightsUsed:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, version, source, cost_weight, speed_weight, reliability_weight, reliability_applied]
+      description: >-
+        The recommendation weight version the BALANCED score used. Cost and speed are renormalised
+        to 100 (50/50 when both are 0); reliability is not applied until a carrier performance
+        source exists.
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version: { type: integer, minimum: 0 }
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        cost_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        speed_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_applied: { type: boolean, enum: [false] }
+    RoutingPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version, enabled, strategy]
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The version last read; 0 when the shop still has the default policy.
+        enabled:
+          type: boolean
+          description: When true, a routing decision without strategy uses this policy.
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+    RoutingPolicy:
+      type: object
+      additionalProperties: false
+      required: [id, version, source, enabled, strategy, created_by, created_at]
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          minimum: 0
+          description: 0 for the default policy (disabled, BALANCED), which is never stored.
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        enabled: { type: boolean }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: [string, 'null']
+          format: date-time
+    RoutingPolicyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RoutingPolicy' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionResponse:
       type: object
       required: [data, meta]
