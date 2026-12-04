@@ -34,6 +34,26 @@ export function statePredicate(state: QueueState): Prisma.Sql {
     : Prisma.sql`m.id IS NOT NULL`;
 }
 
+/**
+ * D12: the shipments among `ids` the caller may read under the merged order read rule (also the
+ * FEAT-MAT-04 A2 status list, D10).
+ */
+export async function readableShipments(
+  tx: Tx,
+  reader: MatchActor,
+  permissions: Set<string>,
+  ids: string[]
+): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const shipments = await tx.shipment.findMany({
+    where: { id: { in: ids }, merchant_id: reader.merchantId },
+    select: { id: true, branch_id: true, warehouse_id: true },
+  });
+  const scopes = await orderScopes(tx, reader, permissions);
+  const origins = await orderOrigins(tx, reader.merchantId, shipments);
+  return new Set(shipments.filter((_, i) => orderInScope(scopes, origins[i])).map((s) => s.id));
+}
+
 /** FEAT-MAT-03 A2: the manual match queue of one staged carrier statement import. */
 @Injectable()
 export class ManualQueueService {
@@ -85,7 +105,7 @@ export class ManualQueueService {
         );
         const page = rows.slice(0, query.limit);
         const reader = { ...actor, role, customRoleId: custom_role_id };
-        const visible = await this.visible(tx, reader, permissions, linkedShipments(page));
+        const visible = await readableShipments(tx, reader, permissions, linkedShipments(page));
         const last = page.at(-1);
         return {
           import_id: statement.id,
@@ -126,22 +146,5 @@ export class ManualQueueService {
         AND ${statePredicate(state)}
       ORDER BY l.row_number
       LIMIT ${limit + 1}`;
-  }
-
-  /** D12: the linked shipments the caller may read under the merged order read rule. */
-  private async visible(
-    tx: Tx,
-    reader: MatchActor,
-    permissions: Set<string>,
-    ids: string[]
-  ): Promise<Set<string>> {
-    if (!ids.length) return new Set();
-    const shipments = await tx.shipment.findMany({
-      where: { id: { in: ids }, merchant_id: reader.merchantId },
-      select: { id: true, branch_id: true, warehouse_id: true },
-    });
-    const scopes = await orderScopes(tx, reader, permissions);
-    const origins = await orderOrigins(tx, reader.merchantId, shipments);
-    return new Set(shipments.filter((_, i) => orderInScope(scopes, origins[i])).map((s) => s.id));
   }
 }
