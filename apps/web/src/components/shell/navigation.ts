@@ -194,6 +194,14 @@ const targets: NavTarget[] = [
     audience: 'member',
   },
   {
+    id: 'support',
+    label: 'Yêu cầu hỗ trợ',
+    href: '/support',
+    group: 'Hỗ trợ',
+    icon: LifeBuoy,
+    permissions: ['support:request_read'],
+  },
+  {
     id: 'support-new',
     label: 'Gửi yêu cầu hỗ trợ',
     href: '/support/new',
