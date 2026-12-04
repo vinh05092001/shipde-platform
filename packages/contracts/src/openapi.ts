@@ -2895,6 +2895,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/cod-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement import with the expected source COD of the shipment matched on the import's carrier account and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementCod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/claims/{id}/tracking-events': {
     parameters: {
       query?: never;
@@ -6405,6 +6422,48 @@ export interface components {
         /** @description Null on the final or empty page. */
         next_cursor: string | null;
       };
+      meta: components['schemas']['Meta'];
+    };
+    CodFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      shipment_status: 'DELIVERED' | 'RETURNED' | 'CANCELLED';
+      /** @enum {string} */
+      outcome: 'COD_SHORT' | 'COD_OVER';
+      carrier_cod_vnd: number;
+      expected_cod_vnd: number;
+      /** @description Carrier COD minus expected COD, integer VND; negative when short. */
+      difference_vnd: number;
+      /** @description The absolute difference, a suspected amount only (not verified or accepted). */
+      suspected_amount_vnd: number;
+    };
+    CodCheckCounts: {
+      MATCHED: number;
+      COD_SHORT: number;
+      COD_OVER: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    CodCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      line_count: number;
+      counts: components['schemas']['CodCheckCounts'];
+      /** @description The first 100 COD_SHORT and COD_OVER results, in row order. */
+      findings: components['schemas']['CodFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    CodCheckResponse: {
+      data: components['schemas']['CodCheck'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -14617,6 +14676,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkCarrierStatementCod: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodCheckResponse'];
         };
       };
       400: components['responses']['Error'];
