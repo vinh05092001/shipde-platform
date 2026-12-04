@@ -995,6 +995,11 @@ export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
 export type ReturnIssueCaseReplayResponse = components['schemas']['ReturnIssueCaseReplayResponse'];
+export type ReturnIssueCaseDetail = components['schemas']['ReturnIssueCaseDetail'];
+export type ReturnIssueCaseDiscrepancy = components['schemas']['ReturnIssueCaseDiscrepancy'];
+export type ReturnIssueCaseEvidence = components['schemas']['ReturnIssueCaseEvidence'];
+export type ReturnIssueCaseListResponse = components['schemas']['ReturnIssueCaseListResponse'];
+export type ReturnIssueCaseDetailResponse = components['schemas']['ReturnIssueCaseDetailResponse'];
 
 // --- Draft recovery (FEAT-COM-08 Slice A1) ---
 export type FormDraft = components['schemas']['FormDraft'];
