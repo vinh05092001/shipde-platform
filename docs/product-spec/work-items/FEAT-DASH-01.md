@@ -112,7 +112,8 @@ No UI in A1. SCR-DASH-01 (loading, empty, forbidden, session-ended and error sta
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D7–D10 and the A2 matrix (AC-DASH-01-04…06).
-- [ ] T06 — Implement the A2 sections and contract; A2 unit rows GREEN.
+- [x] T06 — Implement the A2 sections and contract; A2 unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -123,7 +124,7 @@ No UI in A1. SCR-DASH-01 (loading, empty, forbidden, session-ended and error sta
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts`.
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts` (A2: `bun test ./src/reports/dashboard-sections.unit.spec.ts`).
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -134,6 +135,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-DASH-01-02 | `apps/api/src/reports/dashboard.unit.spec.ts` | Review round 2: RED with the round-1 controller (`PermissionsGuard` on the route, actor taken from it): the route test fails because the unpinned guard is registered and the controller has no actor without it. GREEN: the controller runs on SessionGuard's ids; every user and device session read carries the session `merchant_id`; a shopless session is 403 with no read. HTTP fixtures no longer fall into yesterday just after Ho Chi Minh midnight. |
 | AC-DASH-01-01…03 | `apps/api/src/reports/dashboard.unit.spec.ts` | GREEN: 9 of 9 pass (round 2). Round 1: 7 of 7 pass. RBAC unit suite 81 of 81. FEAT-TRK-04 and FEAT-SRC-01 unit suites still pass (14 of 14). |
 | AC-DASH-01-01…03 | `apps/api/src/reports/dashboard.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/820-role-dashboard.txt` for the isolated gate. |
+| AC-DASH-01-04, 05 | `apps/api/src/reports/dashboard-sections.unit.spec.ts` | Slice A2: RED with the case scope dropped from the exception counts (the warehouse user counted every open case) and with the shipment scope dropped from `received_today` (the Owner counted another shop's return). GREEN: 4 of 4 pass; A1 unit suite 9 of 9 (its Owner view now carries `exceptions: null, returns: null` for an order:view-only role). |
+| AC-DASH-01-06 | `apps/api/src/reports/dashboard-sections.unit.spec.ts` | GREEN: without the section permission the section is null and no `exception_cases`, `shipments` or `return_records` count runs. |
+| AC-DASH-01-04…06 | `apps/api/src/reports/dashboard-sections.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/821-role-dashboard-sections.txt`. |
 
 ## Verification commands
 
@@ -165,4 +169,4 @@ Review record:
 
 ## Residual limitations
 
-Only source orders are counted until shipment, exception and return data exist on main. A non-tenant-wide count groups the window's orders by origin in the database, so its cost grows with the number of distinct stored origins, not with orders. The HTTP + PostgreSQL suite was not executed locally.
+Shipments are not yet counted (D10). The exception and return sections cost one count per figure (four and two) plus the scope-row reads, inside the same snapshot. A non-tenant-wide count groups the window's orders by origin in the database, so its cost grows with the number of distinct stored origins, not with orders. The HTTP + PostgreSQL suite was not executed locally.
