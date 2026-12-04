@@ -1533,6 +1533,10 @@ export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];

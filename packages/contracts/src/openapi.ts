@@ -2414,6 +2414,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List every audit finding recorded for one waybill, each with its rule and evidence
+     * @description FEAT-AUD-07 A1, read-only. Requires reconciliation:run_review_audit (platform sessions are refused); the session, permission and branch/warehouse grants are re-read in one snapshot. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign, missing, out-of-scope and malformed ids return the same 404. A waybill has zero to many findings, oldest first (created_at, then id), at most 200 listed; finding_count is the total. Each finding names its rule and the evidence that explains it: the expected figure from the shipment and the observed figure from the cited carrier statement row of this shop and waybill (else the shipment record). Responses are Cache-Control private, no-store and carry no ETag. A request body is discarded unread.
+     */
+    get: operations['listShipmentFindings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/reports/dashboard': {
     parameters: {
       query?: never;
@@ -7450,6 +7470,80 @@ export interface components {
         correlation_id: string;
         page: number;
         page_size: number;
+      };
+    };
+    /** @enum {string} */
+    AuditFindingRuleCode:
+      | 'D1_WEIGHT'
+      | 'D2_FREIGHT'
+      | 'D3_SURCHARGE'
+      | 'D4_DUPLICATE'
+      | 'D5_COD_MISMATCH'
+      | 'D6_OVERDUE_COD'
+      | 'D7_MISSING';
+    /** @enum {string} */
+    AuditFindingStatus:
+      | 'OPEN'
+      | 'CONFIRMED'
+      | 'DISPUTED'
+      | 'WAIVED'
+      | 'CARRIED_FORWARD'
+      | 'RESOLVED';
+    /**
+     * @description What expected and observed measure: grams for WEIGHT_G, integer VND for FEE_VND and COD_VND; STATEMENT_ROW findings (a waybill missing from statements) carry no figures.
+     * @enum {string}
+     */
+    AuditFindingMetric: 'WEIGHT_G' | 'FEE_VND' | 'COD_VND' | 'STATEMENT_ROW';
+    AuditFindingRule: {
+      code: components['schemas']['AuditFindingRuleCode'];
+      title: string;
+      description: string;
+    };
+    AuditFindingStatementRow: {
+      /** Format: uuid */
+      statement_id: string;
+      line_number: number;
+      fee_type: string;
+    };
+    AuditFindingEvidence: {
+      metric: components['schemas']['AuditFindingMetric'];
+      /** @description The shipment's own figure (declared weight, quoted fee or COD amount); null when the rule has none (D4_DUPLICATE, D7_MISSING). */
+      expected: number | null;
+      /** @description The carrier figure from the cited statement row, else the one stored on the shipment; null when neither exists. */
+      observed: number | null;
+      /** @enum {string|null} */
+      observed_source: 'STATEMENT_ROW' | 'SHIPMENT' | null;
+      /** @description The carrier statement row the finding cites, only when it belongs to this shop and is matched to (or carries the tracking code of) this waybill; otherwise null. */
+      statement_row: components['schemas']['AuditFindingStatementRow'] | null;
+    };
+    AuditFinding: {
+      /** Format: uuid */
+      finding_id: string;
+      rule: components['schemas']['AuditFindingRule'];
+      status: components['schemas']['AuditFindingStatus'];
+      /** @description Recorded difference in integer VND (may be negative). */
+      amount_vnd: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      resolved_at: string | null;
+      evidence: components['schemas']['AuditFindingEvidence'];
+    };
+    ShipmentFindings: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      finding_count: number;
+      /** @description True when finding_count exceeds the 200 findings listed. */
+      findings_truncated: boolean;
+      findings: components['schemas']['AuditFinding'][];
+    };
+    ShipmentFindingsResponse: {
+      data: components['schemas']['ShipmentFindings'];
+      meta: {
+        correlation_id: string;
       };
     };
     /** @enum {string} */
@@ -14577,6 +14671,33 @@ export interface operations {
         };
       };
       400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listShipmentFindings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The waybill's findings (possibly none) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentFindingsResponse'];
+        };
+      };
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];

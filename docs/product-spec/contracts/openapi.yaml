@@ -5018,6 +5018,41 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listShipmentFindings
+      summary: List every audit finding recorded for one waybill, each with its rule and evidence
+      description: >-
+        FEAT-AUD-07 A1, read-only. Requires reconciliation:run_review_audit (platform sessions are
+        refused); the session, permission and branch/warehouse grants are re-read in one snapshot.
+        A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or
+        warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign,
+        missing, out-of-scope and malformed ids return the same 404. A waybill has zero to many
+        findings, oldest first (created_at, then id), at most 200 listed; finding_count is the
+        total. Each finding names its rule and the evidence that explains it: the expected figure
+        from the shipment and the observed figure from the cited carrier statement row of this shop
+        and waybill (else the shipment record). Responses are Cache-Control private, no-store and
+        carry no ETag. A request body is discarded unread.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The waybill's findings (possibly none)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentFindingsResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /reports/dashboard:
     get:
       tags: [Reports]
@@ -15852,6 +15887,130 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    AuditFindingRuleCode:
+      type: string
+      enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+    AuditFindingStatus:
+      type: string
+      enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
+    AuditFindingMetric:
+      type: string
+      enum: [WEIGHT_G, FEE_VND, COD_VND, STATEMENT_ROW]
+      description: >-
+        What expected and observed measure: grams for WEIGHT_G, integer VND for FEE_VND and
+        COD_VND; STATEMENT_ROW findings (a waybill missing from statements) carry no figures.
+    AuditFindingRule:
+      type: object
+      additionalProperties: false
+      required: [code, title, description]
+      properties:
+        code:
+          $ref: '#/components/schemas/AuditFindingRuleCode'
+        title:
+          type: string
+        description:
+          type: string
+    AuditFindingStatementRow:
+      type: object
+      additionalProperties: false
+      required: [statement_id, line_number, fee_type]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        line_number:
+          type: integer
+        fee_type:
+          type: string
+    AuditFindingEvidence:
+      type: object
+      additionalProperties: false
+      required: [metric, expected, observed, observed_source, statement_row]
+      properties:
+        metric:
+          $ref: '#/components/schemas/AuditFindingMetric'
+        expected:
+          type: [integer, 'null']
+          minimum: 0
+          description: >-
+            The shipment's own figure (declared weight, quoted fee or COD amount); null when the
+            rule has none (D4_DUPLICATE, D7_MISSING).
+        observed:
+          type: [integer, 'null']
+          minimum: 0
+          description: >-
+            The carrier figure from the cited statement row, else the one stored on the shipment;
+            null when neither exists.
+        observed_source:
+          type: [string, 'null']
+          enum: [STATEMENT_ROW, SHIPMENT, null]
+        statement_row:
+          description: >-
+            The carrier statement row the finding cites, only when it belongs to this shop and is
+            matched to (or carries the tracking code of) this waybill; otherwise null.
+          oneOf:
+            - $ref: '#/components/schemas/AuditFindingStatementRow'
+            - type: 'null'
+    AuditFinding:
+      type: object
+      additionalProperties: false
+      required: [finding_id, rule, status, amount_vnd, created_at, resolved_at, evidence]
+      properties:
+        finding_id:
+          type: string
+          format: uuid
+        rule:
+          $ref: '#/components/schemas/AuditFindingRule'
+        status:
+          $ref: '#/components/schemas/AuditFindingStatus'
+        amount_vnd:
+          type: integer
+          description: Recorded difference in integer VND (may be negative).
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: [string, 'null']
+          format: date-time
+        evidence:
+          $ref: '#/components/schemas/AuditFindingEvidence'
+    ShipmentFindings:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, tracking_code, order_code, carrier_code, finding_count, findings_truncated, findings]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        order_code:
+          type: string
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        finding_count:
+          type: integer
+          minimum: 0
+        findings_truncated:
+          type: boolean
+          description: True when finding_count exceeds the 200 findings listed.
+        findings:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AuditFinding'
+    ShipmentFindingsResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentFindings'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     AuditDiscrepancyType:
       type: string
       enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]

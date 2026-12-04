@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { registerFindingsPathGuard } from './audit-findings/findings-path-guard';
 import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
@@ -114,6 +115,7 @@ import {
  * reader.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -148,6 +150,7 @@ export function applyBodyParsers(
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
+  registerFindingsPathGuard(app);
   registerStatementReadGuard(app);
   registerStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
