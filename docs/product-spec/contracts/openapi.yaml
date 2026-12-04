@@ -2703,6 +2703,83 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/rotate:
+    post:
+      tags: [Carriers]
+      operationId: rotateCarrierCredential
+      description: >-
+        FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and
+        moves the account to TESTING until a connection test verifies it. Requires a built-in owner
+        with connect permission and fresh MFA. The same Idempotency-Key and body replay the original
+        result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING,
+        ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409
+        CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not
+        UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCredentialRotateInput'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/revoke:
+    post:
+      tags: [Carriers]
+      operationId: revokeCarrierCredential
+      description: >-
+        FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to
+        the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA.
+        Repeating the call on a revoked account changes nothing and returns the same state.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/carrier-catalog/revisions:
     get:
       tags: [Carrier Catalog]
@@ -3296,7 +3373,9 @@ paths:
         Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body
         returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the
         same envelope. One Idempotency-Key names one order of this shop; repeating it
-        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT. Since
+        FEAT-SRC-03 Slice A2 the body must carry prohibited_goods_acknowledged true; the acknowledging
+        user and time are stored on the order and in its audit entry.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -3304,7 +3383,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SourceOrderInput'
+              $ref: '#/components/schemas/SourceOrderCreateInput'
       responses:
         '201':
           description: Source order created or replayed
@@ -3338,7 +3417,9 @@ paths:
       description: >-
         Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and
         invalid values, the prohibited-goods acknowledgement and a source_order_code already used in
-        the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the
+        the shop as blocking issues, and missing parcel dimensions as a warning. A caller who also
+        holds order:view and pii:unmask is warned with POSSIBLE_DUPLICATE when an order inside their read scope with
+        the same recipient phone and COD was created in the last 24 hours. An issue names the
         field and a code, never the submitted value. Permission, scope, sender origin and the duplicate
         lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's
         write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for
@@ -9247,6 +9328,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCredentialRotateInput:
+      type: object
+      required: [credential]
+      additionalProperties: false
+      properties:
+        credential:
+          type: object
+          writeOnly: true
+          additionalProperties: false
+          required: [token]
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 4096
+              writeOnly: true
+    CarrierCredentialLifecycleResult:
+      type: object
+      additionalProperties: false
+      required: [id, status, credential_version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [TESTING, REVOKED]
+          description: Account state committed by the command.
+        credential_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: Current credential version number; null once the credential is revoked.
+    CarrierCredentialLifecycleResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCredentialLifecycleResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCatalogRevisionSummary:
       type: object
       additionalProperties: false
@@ -9618,34 +9739,9 @@ components:
           type: [string, 'null']
           format: uuid
         recipient:
-          type: object
-          additionalProperties: false
-          required: [name, phone]
-          properties:
-            name:
-              type: string
-              maxLength: 255
-            phone:
-              type: string
-              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+          $ref: '#/components/schemas/SourceOrderRecipientInput'
         address:
-          type: object
-          additionalProperties: false
-          required: [line1, province, district, ward]
-          description: Stored as entered. Canonical matching is a later slice.
-          properties:
-            line1:
-              type: string
-              maxLength: 500
-            province:
-              type: string
-              maxLength: 128
-            district:
-              type: string
-              maxLength: 128
-            ward:
-              type: string
-              maxLength: 128
+          $ref: '#/components/schemas/SourceOrderAddressInput'
         items:
           type: array
           minItems: 1
@@ -9667,6 +9763,87 @@ components:
         note:
           type: [string, 'null']
           maxLength: 500
+    SourceOrderCreateInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        FEAT-SRC-03 Slice A2. The SourceOrderInput fields plus the prohibited-goods acknowledgement,
+        which must be the JSON value true. Absent, false or any other value is a 400 VALIDATION_ERROR
+        whose fields include prohibited_goods_acknowledged with code PROHIBITED_GOODS_ACK_REQUIRED,
+        reported together with every other field error, including a missing sender warehouse or
+        branch (NOT_FOUND); nothing is stored.
+      # prettier-ignore
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, prohibited_goods_acknowledged]
+      properties:
+        source_order_code:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
+        warehouse_id:
+          type: string
+          format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          $ref: '#/components/schemas/SourceOrderRecipientInput'
+        address:
+          $ref: '#/components/schemas/SourceOrderAddressInput'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+        prohibited_goods_acknowledged:
+          type: boolean
+          const: true
+          description: The operator declares the items are not prohibited goods; stored with user and time.
+    SourceOrderRecipientInput:
+      type: object
+      additionalProperties: false
+      required: [name, phone]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        phone:
+          type: string
+          description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+    SourceOrderAddressInput:
+      type: object
+      additionalProperties: false
+      required: [line1, province, district, ward]
+      description: Stored as entered. Canonical matching is a later slice.
+      properties:
+        line1:
+          type: string
+          maxLength: 500
+        province:
+          type: string
+          maxLength: 128
+        district:
+          type: string
+          maxLength: 128
+        ward:
+          type: string
+          maxLength: 128
     FeePayer:
       type: string
       enum: [SHOP, RECIPIENT, OTHER]
@@ -9733,7 +9910,7 @@ components:
           type: string
           description: >-
             REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when
-            blocking; DIMENSIONS_MISSING as a warning.
+            blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning.
         message:
           type: string
     OrderValidation:
