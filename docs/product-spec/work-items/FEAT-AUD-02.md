@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and COD; a wrong outcome could make Finance chase a carrier for COD it paid correctly. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/cod-check*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/cod-check*.ts`, `apps/api/src/carrier-statements/cod-findings*.ts` (A2), the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-aud-02-a2` |
 | Implementation checkout | `.worktrees/aud02a2` from main `ae74d1ba` (A1 from `539302b1`). |
