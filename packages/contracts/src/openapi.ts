@@ -2136,6 +2136,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/labels/print': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Print or reprint the labels of one or many shipments
+     * @description FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session, permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct shipment ids; each label is built exactly as getShipmentLabel builds it, in request order, and the first shipment that cannot be printed decides the whole request (nothing is recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded with the next print number of its shipment (1 is the first print; reprint is true after that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested one, else the sender warehouse's printer default, else A6; dpi and printer_name come from the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['printShipmentLabels'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/redelivery': {
     parameters: {
       query?: never;
@@ -6725,6 +6745,41 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         generated_at: string;
+      };
+    };
+    ShipmentLabelPrintRequest: {
+      shipment_ids: string[];
+      /**
+       * @description Overrides the sender warehouse's printer default for every label.
+       * @enum {string}
+       */
+      paper_size?: 'A6' | 'A5' | 'A4' | 'K80';
+    };
+    ShipmentLabelPrintItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description 1 is the shipment's first print */
+      print_number: number;
+      reprint: boolean;
+      /** @enum {string} */
+      paper_size: 'A6' | 'A5' | 'A4' | 'K80';
+      /** @enum {string} */
+      paper_size_source: 'REQUEST' | 'WAREHOUSE' | 'DEFAULT';
+      /** @enum {integer} */
+      dpi: 203 | 300;
+      /** @description The sender warehouse's printer, if one is set */
+      printer_name: string | null;
+      label: components['schemas']['ShipmentLabel'];
+    };
+    ShipmentLabelPrintResponse: {
+      data: {
+        /** @description In request order */
+        items: components['schemas']['ShipmentLabelPrintItem'][];
+      };
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        printed_at: string;
       };
     };
     LivenessResponse: {
@@ -11679,6 +11734,38 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  printShipmentLabels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentLabelPrintRequest'];
+      };
+    };
+    responses: {
+      /** @description Labels recorded as printed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentLabelPrintResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
