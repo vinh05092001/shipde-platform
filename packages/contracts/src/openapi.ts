@@ -1884,7 +1884,11 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    patch?: never;
+    /**
+     * Edit a manual source order before shipment (FEAT-SRC-01 A3)
+     * @description Requires order:view_create and write scope over both the order's current and its new sender warehouse and branch. The body replaces the order: every createOrder field, read by the same rules (all field errors in one 400, nothing changed), plus `version`, the version the edit started from. When another edit was saved since, the request returns 409 VERSION_CONFLICT with current_version and nothing changes; a saved edit returns the order at the next version. prohibited_goods_acknowledged must be true again and is stored with the editor and time; the address is matched again as on create. A taken source_order_code is 409 DUPLICATE_ORDER_CODE. Orders ingested from an OMS, and orders with a shipment or a shipment draft that is not CREATE_FAILED or DISCARDED, are 409 ORDER_NOT_EDITABLE. Foreign, missing, malformed and out-of-scope ids return the same 404; an order the editor can read but not write is 403 SCOPE_FORBIDDEN. One audit entry holds the order facts before and after and the names of the changed fields, never recipient values. No Idempotency-Key: a repeated edit that was already saved returns VERSION_CONFLICT, and the client reloads the order. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the same envelope. Errors are sent with Cache-Control private, no-store.
+     */
+    patch: operations['updateOrder'];
     trace?: never;
   };
   '/orders/{id}/shipping-options': {
@@ -3155,7 +3159,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-CLM-04 A2. A claim's tracking timeline: its current status, carrier reference, the requested, carrier-accepted and received amounts (kept separate), its recorded steps oldest first (at most 200, events_truncated when more exist), whole days since the submission and since the last carrier response, and the accepted-but-unpaid state with its aging tier from the governed age-escalation configuration (null when the claim is not accepted-but-unpaid). Requires claim:verify_submit and the same scope as recordClaimTrackingEvent; malformed, unknown, foreign and out-of-scope ids return the same 404. Takes no query parameter and no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['getClaimTracking'];
     put?: never;
     /** @description FEAT-CLM-04 A1. Records one follow-up step on a submitted claim. CARRIER_REFERENCE stores the carrier's ticket on a SUBMITTED claim without one (SUBMITTED -> IN_REVIEW). CARRIER_RESPONSE records the carrier's outcome on a SUBMITTED or IN_REVIEW claim that has a ticket: ACCEPTED_FULL (accepted total = requested amount) or ACCEPTED_PARTIAL with accepted_amount, an integer VND total below the requested amount (-> ACCEPTED), or REJECTED (-> REJECTED). SUPPLEMENT re-files a REJECTED claim or one accepted below its requested amount (-> SUBMITTED). The carrier-accepted total never decreases (409 CLAIM_ACCEPTANCE_DECREASE). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names. The same Idempotency-Key with the same command on the same claim replays the recorded step (meta.replayed true); with anything else it is 409 IDEMPOTENCY_CONFLICT. Other 409 codes: INVALID_STATE_TRANSITION, CLAIM_REFERENCE_ALREADY_SET, CLAIM_REFERENCE_REQUIRED, CLAIM_INCOMPLETE and CONFLICT (retryable). Nothing is sent to a carrier. */
     post: operations['recordClaimTrackingEvent'];
@@ -3264,6 +3269,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-AUD-04 A1. Compares the weight the carrier charged on every line of a STAGED statement import with the weight the shop declared on the shipment matched on the import's carrier account and waybill. Carrier weight above the declared weight is a suspected weight finding (WEIGHT_SUSPECTED, BR-AUD-04) that carries no money: the fee check prices the line at the carrier weight on its own. A missing carrier weight or declared weight makes the line UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
     post: operations['checkCarrierStatementWeight'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{id}/promotion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-04 A3. Promotes a STAGED carrier statement import into settlement batches and lines of an OPEN audit period of the same carrier account: one batch per batch reference with the control amount COD minus fees in integer VND, and one settlement line per statement line with its import and row lineage. A batch reference already promoted from an older revision is superseded (its lines replaced, its amount updated and its bank status recomputed from the stored bank total). The raw source file (FEAT-IMP-01) with the same SHA-256 is linked when held. The first request promotes (201); the same import with the same period returns the stored result (200). Requires reconciliation:import_settlement_bank and the carrier account and warehouse grants over the import's account; foreign, missing, malformed and out-of-grant ids return the same 404, and a foreign, unknown or other-account period is 400 period_id NOT_FOUND. 409 IMPORT_NOT_STAGED, PERIOD_CLOSED, ALREADY_PROMOTED, REVISION_SUPERSEDED, BATCH_EXISTS, BATCH_IN_OTHER_PERIOD and BATCH_NET_NEGATIVE write nothing. Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['promoteCarrierStatementImport'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5249,7 +5271,7 @@ export interface components {
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       /** @enum {string} */
       availability: 'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
-      /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise. */
+      /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE or ADDRESS_MAPPING_UNAVAILABLE (no carrier address mapping version is effective) for UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED, DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason. */
       reason_code: string | null;
       latency_ms: number;
       options: components['schemas']['LiveQuoteOption'][];
@@ -5495,6 +5517,38 @@ export interface components {
        */
       prohibited_goods_acknowledged: true;
     };
+    /** @description FEAT-SRC-01 A3. The SourceOrderCreateInput fields plus `version`, the order version the edit started from. Exactly one parcel, as on create. */
+    SourceOrderUpdateInput: {
+      /** @description The version returned by the read the edit started from. */
+      version: number;
+      /** @description Unique within the shop across all sources. */
+      source_order_code: string;
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
+      warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      recipient: components['schemas']['SourceOrderRecipientInput'];
+      address: components['schemas']['SourceOrderAddressInput'];
+      items: components['schemas']['SourceOrderItemInput'][];
+      expected_cod_vnd: number;
+      fee_payer: components['schemas']['FeePayer'];
+      parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
+      /**
+       * @description Given again on every edit; stored with the editor and time.
+       * @constant
+       */
+      prohibited_goods_acknowledged: true;
+    };
+    /** @description 409 on order edit; current_version is present on VERSION_CONFLICT when it was read. */
+    SourceOrderVersionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
+    };
     SourceOrderRecipientInput: {
       name: string;
       /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
@@ -5584,6 +5638,8 @@ export interface components {
       created_by: string | null;
       /** Format: date-time */
       created_at: string;
+      /** @description Optimistic version; an edit sends it back (FEAT-SRC-01 A3). */
+      version: number;
       pii_masked: boolean;
     };
     SourceOrderListResponse: {
@@ -6749,6 +6805,39 @@ export interface components {
         replayed: boolean;
       };
     };
+    ClaimAcceptedUnpaid: {
+      /** Format: date-time */
+      accepted_at: string | null;
+      days: number | null;
+      aging_tier: number | null;
+    };
+    ClaimTracking: {
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      claim_status: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+      carrier_reference: string | null;
+      requested_amount: number;
+      accepted_amount: number;
+      recovered_amount: number;
+      /** Format: date-time */
+      as_of: string;
+      /** Format: date-time */
+      submitted_at: string | null;
+      days_since_submission: number | null;
+      /** Format: date-time */
+      last_response_at: string | null;
+      days_since_last_response: number | null;
+      accepted_unpaid: components['schemas']['ClaimAcceptedUnpaid'] | null;
+      events: components['schemas']['ClaimTrackingEvent'][];
+      events_truncated: boolean;
+    };
+    ClaimTrackingResponse: {
+      data: components['schemas']['ClaimTracking'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     /** @enum {string} */
     ClaimPolicyCarrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
     /** @enum {string} */
@@ -7142,6 +7231,39 @@ export interface components {
     };
     WeightCheckResponse: {
       data: components['schemas']['WeightCheck'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementPromotionRequest: {
+      /** Format: uuid */
+      period_id: string;
+    };
+    CarrierStatementPromotedBatch: {
+      /** Format: uuid */
+      settlement_batch_id: string;
+      external_batch_ref: string;
+      line_count: number;
+      carrier_reported_amount_vnd: number;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'SUPERSEDED';
+      /** Format: uuid */
+      superseded_import_id: string | null;
+    };
+    CarrierStatementPromotion: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      /** Format: uuid */
+      period_id: string;
+      /** Format: uuid */
+      raw_source_file_id: string | null;
+      /** Format: uuid */
+      promoted_by: string;
+      /** Format: date-time */
+      promoted_at: string;
+      batches: components['schemas']['CarrierStatementPromotedBatch'][];
+    };
+    CarrierStatementPromotionResponse: {
+      data: components['schemas']['CarrierStatementPromotion'];
       meta: components['schemas']['Meta'];
     };
     StatementWaybillMatch: {
@@ -13293,6 +13415,49 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  updateOrder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SourceOrderUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Order saved at the next version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description VERSION_CONFLICT (with current_version when it was read) for a stale version; ORDER_NOT_EDITABLE for an ingested or shipping order; DUPLICATE_ORDER_CODE for a taken source_order_code */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderVersionConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getShippingOptions: {
     parameters: {
       query?: never;
@@ -13978,7 +14143,7 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
-      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent and the draft is unchanged. */
+      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable, CARRIER_ADDRESS_NOT_MAPPED (FEAT-ADR-02 D10) when the order's confirmed recipient address has no identifier for the account's carrier: one field, recipient_address.province, .district or .ward with NOT_MAPPED, or recipient_address with NO_EFFECTIVE_VERSION or NOT_CONFIRMED (next_action CONFIRM_ADDRESS). Nothing was sent and the draft is unchanged. */
       422: {
         headers: {
           [name: string]: unknown;
@@ -16149,6 +16314,35 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getClaimTracking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The claim's tracking timeline */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   recordClaimTrackingEvent: {
     parameters: {
       query?: never;
@@ -16387,6 +16581,49 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  promoteCarrierStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierStatementPromotionRequest'];
+      };
+    };
+    responses: {
+      /** @description The import was already promoted into this period; the stored result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementPromotionResponse'];
+        };
+      };
+      /** @description The import was promoted */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementPromotionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

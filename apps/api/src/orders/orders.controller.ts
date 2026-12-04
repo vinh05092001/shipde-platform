@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -24,6 +25,7 @@ import { OrderErrorFilter } from './order-error.filter';
 import { orderListQuery } from './order-list-input';
 import { ORDER_CREATE, ORDER_VIEW } from './order-scope';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersEditService } from './orders.edit.service';
 import { OrdersListService } from './orders.list.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
@@ -48,7 +50,8 @@ export class OrdersController {
     @Inject(OrdersReadService) private readonly reads: OrdersReadService,
     @Inject(OrdersListService) private readonly lists: OrdersListService,
     @Inject(OrdersValidateService) private readonly validation: OrdersValidateService,
-    @Inject(OrdersIngestService) private readonly ingestion: OrdersIngestService
+    @Inject(OrdersIngestService) private readonly ingestion: OrdersIngestService,
+    @Inject(OrdersEditService) private readonly edits: OrdersEditService
   ) {}
 
   private async shopActor(req: ShopRequest): Promise<ActorContext> {
@@ -115,5 +118,13 @@ export class OrdersController {
   async detail(@Req() req: ShopRequest, @Param('id') id: string) {
     const actor = await this.shopActor(req);
     return this.reads.detail(actor, id, normalizeCorrelationId(req.correlationId));
+  }
+
+  /** FEAT-SRC-01 A3: replaces a manual order before shipment when `version` is still current. */
+  @Patch(':id')
+  @RequirePermissions(ORDER_CREATE)
+  async edit(@Req() req: ShopRequest, @Param('id') id: string, @Body() body: unknown) {
+    const actor = await this.shopActor(req);
+    return this.edits.edit(actor, id, body, normalizeCorrelationId(req.correlationId));
   }
 }
