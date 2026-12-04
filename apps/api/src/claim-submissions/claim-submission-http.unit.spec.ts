@@ -111,6 +111,7 @@ function productionChain() {
   const adapter = new ExpressAdapter();
   applyBodyParsers(
     {
+      set: (setting: string, value: unknown) => adapter.set(setting, value),
       use: (...args: unknown[]) => adapter.use(...args),
       useBodyParser: (type: string, options: unknown) =>
         adapter.useBodyParser(type as 'json', false, options as never),
