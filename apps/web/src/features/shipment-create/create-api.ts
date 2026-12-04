@@ -129,7 +129,8 @@ export function decodeCommand(body: unknown, draftId: string, sent: CreateBody) 
   return valid ? (c as unknown as CreateCommand) : null;
 }
 
-function correlationOf(body: unknown, res: Response): string | null {
+/** The answer's correlation id, from the envelope or the header, when it is a safe id. */
+export function correlationOf(body: unknown, res: Response): string | null {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : null;
   if (typeof meta?.correlation_id === 'string' && SAFE_ID.test(meta.correlation_id))
     return meta.correlation_id;

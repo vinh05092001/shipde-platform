@@ -5,6 +5,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseFilters,
@@ -16,6 +17,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { RateEffectiveService } from './rate-effective.service';
 import { calculateRate } from './rate-calculation';
 import { rateSimulationInput } from './rate-simulation-input';
 import { rateTestExampleInput } from './rate-test-example-input';
@@ -39,10 +41,10 @@ type RateRequest = IncomingMessage & {
 
 /**
  * FEAT-RATE-02 A1: createRateVersion and getRateVersion; FEAT-RATE-03 A1: submit, approve and
- * reject by a reviewer who is neither the author nor the submitter; FEAT-RATE-05 A1:
- * simulateRateVersion; FEAT-RATE-05 A2:
- * createRateTestExample and listRateTestExamples. Answers are written with `res.end` and `Cache-Control: private, no-store`,
- * so no ETag is produced and a 304 is unreachable (D7).
+ * reject by a reviewer who is neither the author nor the submitter; FEAT-RATE-04 A1:
+ * getEffectiveRateVersion; FEAT-RATE-05 A1: simulateRateVersion; FEAT-RATE-05 A2:
+ * createRateTestExample and listRateTestExamples. Answers are written with `res.end` and
+ * `Cache-Control: private, no-store`, so no ETag is produced and a 304 is unreachable (D7).
  */
 @Controller('api/v1/rates/versions')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
@@ -50,6 +52,7 @@ type RateRequest = IncomingMessage & {
 export class RateVersionsController {
   constructor(
     @Inject(RateVersionsService) private readonly rates: RateVersionsService,
+    @Inject(RateEffectiveService) private readonly effective: RateEffectiveService,
     @Inject(RateVersionReviewService) private readonly review: RateVersionReviewService,
     @Inject(RateTestExamplesService) private readonly examples: RateTestExamplesService
   ) {}
@@ -70,6 +73,22 @@ export class RateVersionsController {
     const correlation_id = correlationOf(req, res);
     const data = await this.rates.create(actor, rateVersionInput(body), correlation_id);
     sendJson(res, 201, { data, meta: { correlation_id } });
+  }
+
+  /**
+   * FEAT-RATE-04 A1: the approved version effective on a date. Declared before `:id`, so
+   * `/versions/effective` never reaches the id route.
+   */
+  @Get('effective')
+  @RequirePermissions(VIEW_PERMISSION)
+  async selectEffective(
+    @Req() req: RateRequest,
+    @Res() res: ServerResponse,
+    @Query() query: unknown
+  ) {
+    const actor = this.actor(req);
+    const data = await this.effective.select(actor, query);
+    sendJson(res, 200, { data, meta: { correlation_id: correlationOf(req, res) } });
   }
 
   @Get(':id')
