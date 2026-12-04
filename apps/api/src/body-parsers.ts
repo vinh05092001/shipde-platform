@@ -24,6 +24,7 @@ import { registerStatementReadsGuard } from './carrier-statements/statement-read
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
+import { registerRawImportSupersedeReader } from './raw-imports/raw-import-supersede-body';
 import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
@@ -134,6 +135,7 @@ import {
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
@@ -185,6 +187,7 @@ export function applyBodyParsers(
   registerExceptionsBodyGuard(app);
   registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
+  registerRawImportSupersedeReader(app);
   registerStatusResolveBodyGuard(app);
   registerStatusMappingPublishBodyReader(app);
   registerTrackingBodyGuard(app);
