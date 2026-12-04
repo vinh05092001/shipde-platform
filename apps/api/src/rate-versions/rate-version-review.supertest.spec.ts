@@ -238,9 +238,10 @@ test('AC-RATE-03-01 the author submits and a different reviewer approves, with m
 });
 
 test('AC-RATE-03-02 the author or submitter cannot approve or reject their own version', async () => {
-  // Its own service: AC-RATE-03-01 already approved STANDARD on accountA from 2027-01-01 with no
-  // end, and FEAT-RATE-04 D4 forbids a second overlapping APPROVED version of that service.
-  const own = await pending(ownerA, { service_code: 'SAME_DAY' });
+  // A catalog service (D9) on a bounded range that ends before 2027-01-01: AC-RATE-03-01 already
+  // approved GHN_STANDARD on accountA from 2027-01-01 with no end, AC-RATE-03-06 approves GHN_FAST
+  // there, and FEAT-RATE-04 D4 forbids two overlapping APPROVED versions of one service.
+  const own = await pending(ownerA, { effective_from: '2026-06-01', effective_to: '2026-12-31' });
   denied(await act(ownerA.token, own.id, 'approve'), 403, 'SELF_REVIEW_FORBIDDEN');
   denied(
     await act(ownerA.token, own.id, 'reject', { reason: 'Tu tu choi' }),
