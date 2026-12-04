@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-CAS-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 117, S10, Settlement, bank, cases and claims |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` A1 (the `finding_cases` table, open and read), PASSed and not yet merged: this branch is stacked on `origin/feat/feat-cas-01-a1-open-read-case` `4a683c15` and must merge after it. Uses merged sessions, RBAC and the order scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` A1 (the `finding_cases` table, open and read, merged #793) and, for Slice B, on the `FEAT-CAS-01` Slice B case panel (merged #1001). Uses merged sessions, RBAC and the order scope rule (`FEAT-SRC-01`). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or concurrent decision misstates whether a carrier owes the shop money; a leaked transition changes another shop's or warehouse's case. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
+| Allowed paths | Slice B: `apps/web/src/features/finding-cases/**` (a new decision section and its request; one entry in `case-sections.tsx`, the section props, and the panel and hook lines that pass them), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-03-a1` |
-| Implementation checkout | `.worktrees/cas03` from `origin/feat/feat-cas-01-a1-open-read-case` `4a683c15`. |
-| Pull Request | Pending. Proposed title `[FEAT-CAS-03] Slice A1: record carrier outcomes and supplements on a finding case`. |
+| Branch | `feat/feat-cas-03-b` (A1 was `feat/feat-cas-03-a1`) |
+| Implementation checkout | A1 in `.worktrees/cas03` (merged #959); Slice B in `.worktrees/cas03b` from main `757982c4`. |
+| Pull Request | A1 merged as #959. Slice B pending, proposed title `[FEAT-CAS-03] Slice B: finance staff record the carrier's decision on the case panel of a finding`. |
 
 ## Business outcome
 
@@ -87,7 +87,31 @@ New operation `transitionFindingCase` with request schema `FindingCaseTransition
 
 ## UI states
 
-No UI in A1. Slice B adds the outcome actions to the case panel (only the edges leaving the current state, pending, stale-view reload, forbidden and error states).
+No UI in A1. Slice B adds a "Quyết định" section to the case panel: the actions leaving the current state, a confirm step, pending, success (the panel shows the new state), stale view (re-read), forbidden, not found, rejected, signed out (401), session replaced and unknown outcome with retry.
+
+## Slice B — Decisions on the case panel
+
+Status: IN_PROGRESS on `feat/feat-cas-03-b` (author Claude, 2026-12-04). Consumes the merged `transitionFindingCase` (A1) and the FEAT-CAS-01 Slice B panel unchanged in behaviour; no API, contract or migration change.
+
+Scope: on `/reconciliation/findings/{id}` the case panel gets a "Quyết định" section, added as one entry of `CASE_SECTIONS` (FEAT-CAS-01 D10). It offers exactly the A1 D2 edges leaving the case's current state; a press asks for confirmation, then one `POST /findings/{id}/case/transitions` with `{ from, to }` records the decision, and the whole panel (state badge, money, every section) shows the returned case.
+
+Decisions (author, 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any):
+
+9. **D9 — Offered actions.** The section lists one action per D2 edge leaving the current state, labelled by the decided state. The list is a copy of D2 for display only; the API still decides every edge (a refused one is D12). A closed case (DISMISSED, CLOSED_UNRECOVERED, CLOSED_RECOVERED) says it is closed; ACCEPTED_UNPAID, PARTIALLY_RECOVERED and RECOVERED_FULL say the next step follows recorded recovery installments (A2), with no action.
+10. **D10 — Confirm and send.** A press shows the decision (current state to decided state) with "Xác nhận" and "Huỷ"; nothing is sent before "Xác nhận". The request goes through the owner-bound `sessionRequest` with `Content-Type: application/json` and exactly `{ from, to }`, `from` being the state shown. A press while a decision of this finding is in flight sends nothing (tab-wide guard, as the open's).
+11. **D11 — Applying the answer.** Only a 200 whose body decodes as the case of this finding (FEAT-CAS-01 D12) in the decided state counts; it replaces the panel's case, so the badge and every section show it, and the section says "Đã ghi quyết định". To do this the section receives the session token and an `onOutcome` callback that applies a case outcome like a read (the panel's hook gains `apply`); the panel's states are unchanged.
+12. **D12 — Stale view and refused edge.** 409 `CASE_STATE_CHANGED` and 409 `TRANSITION_NOT_ALLOWED` write nothing: the section says so and reads the case once (GET), so the panel shows the current state and its actions.
+13. **D13 — Other outcomes.** 403 says the account lacks the decision permission (`claim:verify_submit`) and keeps the case view; 404 and 400 say nothing was written; a 401 for the stored session signs out with its lookup code through the panel's session path (FEAT-CAS-01 D11, the AppShell remount handoff); an answer for a session another tab replaced shows the panel's replaced state. A 5xx, network failure or off-contract answer leaves the outcome unknown: "Thử lại" resends the same `{ from, to }`, which is safe because a case already in `to` answers 200 and a moved case 409 (A1 D5). Server text is never shown, only the lookup code.
+
+Deferred to Slice B2: recovery installment entry (needs the A2 operations, not on main).
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-03-08 | B. The case is in each state. | Exactly the D2 edges leaving it are offered; closed and recovery-pending states offer none and say why. | web unit + e2e |
+| AC-CAS-03-09 | B. A decision is pressed, confirmed and answered 200. | Nothing sent before confirm; one POST with JSON `{ from, to }` and the bearer token; a second press while pending sends nothing; the panel shows the new state and its actions, and "Đã ghi quyết định". | web unit + e2e |
+| AC-CAS-03-10 | B. 409 CASE_STATE_CHANGED or TRANSITION_NOT_ALLOWED. | A stale-view notice with the lookup code, one GET re-read, the panel shows the current state. | web unit + e2e |
+| AC-CAS-03-11 | B. 403, 404, 400, 401, a replaced session. | Inline forbidden, not-found and rejected notices with the case kept; 401 signs out with the lookup code; replaced shows the panel's replaced state. Server text never shown. | web unit |
+| AC-CAS-03-12 | B. 5xx, network failure, an off-contract body or a case in another state. | Unknown outcome with "Thử lại" that resends the same body. | web unit + e2e |
 
 ## Slice plan and task breakdown
 
@@ -95,7 +119,8 @@ No UI in A1. Slice B adds the outcome actions to the case panel (only the edges 
 |---|---|
 | A1 — Decided transitions (this branch) | Transition operation, body reader, contract, AC-01…07. About 300 production lines incl. contract. |
 | A2 — Recovery installments | Recovery receipts (amount, date, bank proof) on an ACCEPTED_UNPAID case, moving it to PARTIALLY_RECOVERED, RECOVERED_FULL and CLOSED_RECOVERED from the recorded totals. |
-| B — Screens | Outcome actions and installment entry on the case panel. |
+| B — Decisions on the panel (`feat/feat-cas-03-b`) | "Quyết định" section of the case panel: D9–D13, AC-08…12. |
+| B2 — Installment entry | Recovery installment entry on the case panel, after A2. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
