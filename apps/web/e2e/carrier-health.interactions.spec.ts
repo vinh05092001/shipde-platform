@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import {
   SHOP,
   err,
@@ -99,17 +99,19 @@ test('AC-CAR-07-10 loading, empty, forbidden, expired and 503 states', async ({ 
   // Loading: the column says it is loading while the read is held.
   let release = () => {};
   const held = new Promise<void>((r) => (release = r));
-  await page.route('**/api/v1/carrier-health**', async (route) => {
+  const hold = async (route: Route) => {
     await held;
     return route.fallback();
-  });
+  };
+  await page.route('**/api/v1/carrier-health**', hold);
   s.api.list.push(accounts);
   await mount(page);
   await expect(page.getByTestId('health-loading')).toContainText('Đang tải sức khỏe kết nối');
   await expect(cell(page, 0)).toContainText('Đang tải thời điểm gọi thành công');
   release();
   await expect(page.getByTestId('health-loading')).toHaveCount(0);
-  await page.unroute('**/api/v1/carrier-health**');
+  // Only the holding handler: the beforeEach stub must keep answering the later reads.
+  await page.unroute('**/api/v1/carrier-health**', hold);
 
   // 503: the list stays, the notice gives the correlation ID and a retry that recovers.
   s.health.push(err(503, 'SERVICE_UNAVAILABLE'));
