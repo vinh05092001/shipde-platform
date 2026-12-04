@@ -133,7 +133,7 @@ New operation `allocateBankLine` and schemas `BankLineAllocationInput`, `BankAll
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D11–D16 and AC-BNK-03-07…11.
-- [ ] T06 — A2: list and reverse routes, reversal table, contract, unit rows GREEN.
+- [x] T06 — A2: list and reverse routes, reversal table, contract, unit rows GREEN.
 
 ## Author checklist
 
@@ -164,6 +164,13 @@ git diff --check
 - `apps/api/src/bank-allocations/allocation-body-parser.ts:31` — exact integer literals; route reader (sets the body aside) at line 44, deferred read at line 55.
 - `apps/api/src/bank-allocations/bank-allocations.controller.ts:54` — shop check (D7), then the body is read (canonical 400/413).
 - `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/migration.sql` — table, keys and CHECK.
+- A2 `apps/api/src/bank-allocations/allocation-scope.ts` — session re-read, account grants and the identical 404s, moved out of the A1 service and shared by every route.
+- A2 `apps/api/src/bank-allocations/allocation-list.service.ts` — one REPEATABLE READ snapshot per answer; line side (totals of every link, items in scope) and batch side (D4 scope, latest revision, `over_allocated`).
+- A2 `apps/api/src/bank-allocations/allocation-list-input.ts` — exactly one selector, closed keys.
+- A2 `apps/api/src/bank-allocations/allocation-reversal.service.ts` — locked authorization with both grants, session re-read, link row lock, replay, scope, copy then delete, audit.
+- A2 `apps/api/src/bank-allocations/allocation-reversal-input.ts` — reason code list and note rules.
+- A2 `apps/api/src/bank-allocations/bank-allocations.controller.ts` — `GET` list and `POST :id/reverse`, shop check before the query or body is read.
+- A2 `prisma/migrations/20261205130000_feat_bnk_03_allocation_reversals/migration.sql` — reversal table, keys and CHECK.
 
 ## Verify & RED
 
@@ -180,6 +187,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BNK-03-05 (round 3 fix) | `apps/api/src/bank-allocations/bank-allocations.unit.spec.ts` | RED with the round-2 eager reader (from its code; not executed locally): it answers `{not json` with 400 and a 5 KB body with 413 before the controller, so the shopless case never reaches the 403 and the stream is consumed. GREEN (written; not run locally — no Node by machine rule, CI is the gate): the reader only sets the request aside (`next()` called, stream unread, length headers removed); a shopless session gets 403 for both malformed and oversized bodies with the stream still unread; with a shop, malformed is 400 `INVALID_JSON` and oversized 413 `TOO_LONG`; the deferred read keeps exact integers. The deferred reader itself was probed under bun: malformed `INVALID_JSON`, 5 KB `TOO_LONG`, duplicated key `INVALID_JSON`, `{"amount_vnd":1000}` parsed, other routes untouched. |
 | AC-BNK-03-05/06 (round 3 fix) | `apps/api/src/bank-allocations/bank-allocations.supertest.spec.ts` | Malformed and oversized bodies: no token 401, a session without the grant 403, the owner 400 `INVALID_JSON` / 413 `TOO_LONG`. Not run locally; CI runs it. |
 | AC-BNK-03-01…06 | `apps/api/src/bank-allocations/bank-allocations.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-BNK-03-07 | `apps/api/src/bank-allocations/allocation-list.unit.spec.ts` | `bun test` from `apps/api`: pass. RED with `over_allocated` forced to `false`: the lowered-net batch assertion fails (1 pass, 1 fail). |
+| AC-BNK-03-08 | same | GREEN: selector rules, tenant-bound line query, identical batch 404 without reading an out-of-scope batch, LINE_NOT_ELIGIBLE, shopless 403, route grant. |
+| AC-BNK-03-09, 10 | `apps/api/src/bank-allocations/allocation-reversal.unit.spec.ts` | GREEN: authorize, lock, copy, delete in that order; audit without note or reference; replay without write; ALLOCATION_REVERSED; P2002 to retryable CONFLICT. |
+| AC-BNK-03-11 | same | RED with the scope check removed from the live-link path: the out-of-scope link is reversed (2 pass, 1 fail). GREEN: both grants, inactive session, identical 404, strict body, 403/404 before the body is read, 400/413 after. |
+| AC-BNK-03-01…06 after A2 | `apps/api/src/bank-allocations/bank-allocations.unit.spec.ts` | Still 7 pass after the session and scope checks moved to `allocation-scope.ts`. |
 
 ## Codex review record
 

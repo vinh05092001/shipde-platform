@@ -143,8 +143,8 @@ export function applyBodyParsers(
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
-  // FEAT-BNK-03 bank allocation: set aside unread like FEAT-IMP-05; the controller reads it after
-  // the guards and the shop check (D7): canonical 400/413 and exact integer amounts (D3).
+  // FEAT-BNK-03 bank allocation and its A2 reversal: set aside unread like FEAT-IMP-05; the
+  // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
