@@ -124,6 +124,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/support/requests/{id}/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Reopen a resolved ticket belonging to the authenticated shop
+     * @description FEAT-SUP-01 A3. Requires support:request_transition. A shop may only move RESOLVED to OPEN, within 14 days of resolved_at; the reason is stored as a shop reply and never audited. version must be the ticket's current version. Resending the same version and reason after a lost answer returns the original outcome without writing. Operator transitions follow in a later slice. Responses are sent with Cache-Control private, no-store.
+     */
+    patch: operations['changeSupportRequestStatus'];
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -4202,6 +4224,31 @@ export interface components {
       created_at: string;
       /** Format: date-time */
       updated_at: string;
+      /**
+       * Format: date-time
+       * @description When the ticket was resolved; null unless RESOLVED.
+       */
+      resolved_at: string | null;
+    };
+    SupportStatusChange: {
+      status: components['schemas']['SupportStatus'];
+      /** @description The version the caller last read. */
+      version: number;
+      /** @description Unicode code points after NFC; must not be blank. Stored as a shop reply. */
+      reason: string;
+    };
+    SupportStatusChanged: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'OPEN';
+      version: number;
+      resolved_at: null;
+      /**
+       * Format: uuid
+       * @description The shop reply that holds the reason.
+       */
+      reply_id: string;
     };
     SupportReplyCreate: {
       /** @description Unicode code points after NFC; must not be blank. */
@@ -5710,6 +5757,13 @@ export interface components {
       id: string;
       /** @description MANUAL for orders created here. Imported orders keep their source. */
       source_system: string;
+      /** @description FEAT-SHP-06 D15. The canonical shipping status a Ship Dễ command last synced to this order; null when none has. A carrier-confirmed cancel of the order's last live shipment writes CANCELLED; a waybill linked to the order afterwards clears it. */
+      shipping_status: components['schemas']['ShipmentStatus'] | null;
+      /**
+       * Format: date-time
+       * @description When shipping_status was synced; null with it.
+       */
+      shipping_status_at: string | null;
       source_order_code: string;
       warehouse_id: string | null;
       branch_id: string | null;
@@ -10636,6 +10690,66 @@ export interface operations {
         };
       };
       /** @description IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  changeSupportRequestStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportStatusChange'];
+      };
+    };
+    responses: {
+      /** @description Ticket reopened, or the original reopen replayed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportStatusChanged'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      /** @description VALIDATION_ERROR for a malformed body, INVALID_STATUS_TRANSITION for any change other than RESOLVED to OPEN */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description CONCURRENT_MODIFICATION when version is not the ticket's, SUPPORT_REOPEN_WINDOW_EXPIRED 14 days after resolution, IDEMPOTENCY_CONFLICT when this version was already reopened with another reason */
       409: {
         headers: {
           [name: string]: unknown;
