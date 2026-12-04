@@ -8,6 +8,7 @@ import { registerAllocationBodyParser } from './bank-allocations/allocation-body
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
+import { registerAuditRunBodyGuard } from './audit-runs/audit-run-body-guard';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
@@ -114,6 +115,8 @@ import {
  * finding case money route (FEAT-CAS-02).
  * The finding case transition reader (FEAT-CAS-03) answers malformed or oversized JSON with its
  * canonical envelope too.
+ * FEAT-AUD-08: the tracking path guard also rewrites an undecodable shipment or run id on the audit
+ * run routes, and the body-free audit run create and read guard follows the weight check.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
@@ -225,6 +228,7 @@ export function applyBodyParsers(
   registerAllocationBodyParser(app);
   registerCasePeriodGuard(app);
   registerWeightCheckGuard(app);
+  registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
   registerCaseTransitionBodyParser(app);
