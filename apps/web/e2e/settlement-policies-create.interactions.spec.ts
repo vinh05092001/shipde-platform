@@ -34,7 +34,7 @@ const SENT = {
   effective_from: '2026-12-01',
   effective_to: null,
 };
-const created = policy(3, { batch_weekdays: [1, 5] });
+const created = policy(3, { batch_weekdays: [1, 5], source_reference: SENT.source_reference });
 
 /** Serves list reads and creates; `create` answers each POST. Returns reads and POST bodies. */
 async function serveAll(page: Page, create: () => unknown) {
