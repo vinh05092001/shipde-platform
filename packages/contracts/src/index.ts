@@ -1399,7 +1399,8 @@ export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
 export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRunResponse'];
 export type BankReferenceMatchLink = components['schemas']['BankReferenceMatchLink'];
 export type BankReferenceMatchList = components['schemas']['BankReferenceMatchList'];
-export type BankReferenceMatchListResponse = components['schemas']['BankReferenceMatchListResponse'];
+export type BankReferenceMatchListResponse =
+  components['schemas']['BankReferenceMatchListResponse'];
 export type BankReferenceUnlinkRequest = components['schemas']['BankReferenceUnlinkRequest'];
 export type BankReferenceUnlink = components['schemas']['BankReferenceUnlink'];
 export type BankReferenceUnlinkResponse = components['schemas']['BankReferenceUnlinkResponse'];
