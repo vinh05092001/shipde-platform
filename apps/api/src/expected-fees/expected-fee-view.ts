@@ -36,11 +36,14 @@ export interface FeeInputs {
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
+/** The A1 card result: its reasons stay the A1 set, which FEAT-AUD-03 copies into its own report. */
+export type CardFeeView = Omit<ShipmentExpectedFee, 'reasons'> & { reasons: FeeReason[] };
+
 /**
  * FEAT-AUD-01 A1 result. The first missing input decides the status; every reason found is listed,
  * so a shop can fix all of them at once. Only CALCULATED carries an amount (BR-AUD-02, D8).
  */
-export function expectedFeeView({ shipment, cards, route, tiers }: FeeInputs): ShipmentExpectedFee {
+export function expectedFeeView({ shipment, cards, route, tiers }: FeeInputs): CardFeeView {
   const card = cards.length === 1 ? cards[0] : null;
   const weight = chargeableWeight(shipment, card ? card.volumetric_divisor : null);
   const reasons: FeeReason[] = [];

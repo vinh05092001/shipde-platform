@@ -4346,6 +4346,12 @@ paths:
         (account and exact service code) is selected instead; any other override is REJECTED with
         OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
         reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+        Slice A2: without strategy the shop's routing policy (getRoutingPolicy) decides when it is
+        enabled, else 409 AUTO_ROUTING_DISABLED naming strategy with no carrier called; the
+        BALANCED badge is scored with the shop's recommendation weights (cost and speed,
+        renormalised; reliability is not applied without a performance source). Policy and
+        weights are read in the eligibility snapshot and echoed in decision.policy and
+        decision.weights.
       requestBody:
         required: true
         content:
@@ -4365,6 +4371,13 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            AUTO_ROUTING_DISABLED: no strategy was sent and the shop's routing policy is not
+            enabled. No carrier is called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '413':
           $ref: '#/components/responses/Error'
         '500':
@@ -5133,8 +5146,13 @@ paths:
         outage is UNKNOWN_ERROR and never unsupported, an account to repair is
         ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified
         is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then
-        KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private,
-        no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+        KEEP_DRAFT and MANUAL_CARRIER are always offered. A2: when the input is complete and the
+        caller also holds shipment:quote_carrier, the first 20 CHECKABLE accounts are asked through
+        the FEAT-AVL-01 check; an account becomes UNSUPPORTED or INPUT_REQUIRED, with the carrier's
+        reason and EDIT_INPUT, only when every service of it says so. A timeout, carrier error or
+        missing adapter leaves it CHECKABLE and is never reported as unsupported. Responses are
+        Cache-Control private, no-store and carry no ETag. A request body is drained unread; one
+        over 16 KiB is 413.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -5253,9 +5271,9 @@ paths:
     get:
       tags: [Shipping]
       operationId: getShipmentLabel
-      summary: Read one shipment's approved normalized label
+      summary: Read one shipment's label (carrier label, else the approved normalized one)
       description: >-
-        FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and
+        FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and
         branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking
         rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status
         is the getTracking current_status (the latest event's canonical status, else the stored
@@ -5268,12 +5286,18 @@ paths:
         recipient address is complete and the recipient phone is masked unless the reader holds
         pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a
         non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A
-        request with a body gets 400 VALIDATION_ERROR.
+        request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed,
+        and only when a label adapter is wired for the carrier, the shipment's carrier account has
+        an environment and its LABEL capability is allowed, the carrier is asked for its own label
+        (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of
+        the same tracking code (at most 1 MiB) is returned with source CARRIER and
+        carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer)
+        returns the normalized label unchanged. No adapter is wired yet.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Approved normalized label
+          description: The carrier label, else the approved normalized label
           content:
             application/json:
               schema:
@@ -5569,7 +5593,7 @@ paths:
     get:
       tags: [Reconciliation]
       operationId: getShipmentExpectedFee
-      summary: Calculate one shipment's expected base freight from the shop's rate card
+      summary: Calculate one shipment's expected freight from its approved rate version or rate card
       description: >-
         FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and
         reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in
@@ -5582,8 +5606,14 @@ paths:
         volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above
         weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started
         step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND).
-        authoritative is always false: rate card approval is not recorded yet, so the result
-        cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private,
+        A foundation rate card result is never authoritative (BR-RATE-01). Slice A2: when the
+        caller's carrier account grant covers the shipment's account, the service is the one
+        service code of the order's quote snapshots for that account, and an APPROVED rate version
+        of that account and service covers the Vietnam date, the result is computed from that
+        version alone (FEAT-RATE-05 calculation; zone INTRA_PROVINCE for a same-province route,
+        else ZONE_UNRESOLVED) with BASE_FREIGHT and VAT components, rate_card null and
+        authoritative true when CALCULATED. Otherwise the rate card result is returned and
+        rate_version_status says why no approved version applied. Responses are Cache-Control private,
         no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -5722,8 +5752,15 @@ paths:
         are returned (lines_truncated) and counts and suspected amounts cover the returned lines.
         Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately.
         FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line
-        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any
-        other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged
+        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment.
+        A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of
+        the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam
+        calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive
+        prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering
+        approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are
+        RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE).
+        SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are
+        UNVERIFIABLE (NO_RULE). difference_vnd is charged
         minus expected (integer VND). Overcharges and undercharges are summed separately, never
         netted. authoritative is always false (BR-RATE-01): findings are suspected only.
         Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets
@@ -8163,11 +8200,12 @@ paths:
       tags: [Reconciliation]
       operationId: getCodDashboard
       description: >-
-        FEAT-DASH-04 A1. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
+        FEAT-DASH-04 A1/A2. Batch/COD dashboard of the session shop over DELIVERED shipments carrying
         COD whose delivery falls in the window: expected COD against carrier-reported COD (FEAT-COD-01
         ledger states), per carrier and per carrier statement (batch), with the bank leg stated
-        separately. No bank evidence is stored yet, so bank status is NO_EVIDENCE and bank amounts
-        are null: a carrier report alone never counts as money received. Requires
+        separately. The bank leg comes from each shipment's FEAT-COD-01 bank leg (confirmed bank
+        allocations against its settlement batch's net, the caller's carrier account grants
+        applied): a carrier report alone never counts as money received. Requires
         reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only;
         never cached (no ETag, never 304). A request body is ignored.
       parameters:
@@ -9743,6 +9781,67 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipping-options/routing-policy:
+    get:
+      tags: [Shipping]
+      operationId: getRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. The session shop's current auto-routing policy, or the default (version 0,
+        source DEFAULT, disabled, BALANCED) when the shop has not saved one. Requires
+        shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private,
+        no-store and no ETag.
+      responses:
+        '200':
+          description: Current routing policy of the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Shipping]
+      operationId: saveRoutingPolicy
+      description: >-
+        FEAT-SEL-03 A2. Saves the next version of the shop's auto-routing policy (enable or disable
+        it, choose its strategy). Applies only when expected_version equals the current version (0
+        before the first save); otherwise 409 CONFLICT and nothing is written. Requires
+        iam:shop_config (Owner, ops manager). Each save writes an audit row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingPolicyInput'
+      responses:
+        '201':
+          description: New routing policy version saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims/{id}/submit:
     post:
       tags: [Claims]
@@ -10680,6 +10779,73 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/audit-logs:
+    get:
+      tags: [Admin]
+      operationId: listSupportAuditLogs
+      summary: Ship Dễ support reads one shop's audit log inside the shop's consent (FEAT-ADM-03 A3)
+      description: >-
+        Only an active PLATFORM_ADMIN user without a shop, on a live session, and only while the shop
+        holds a FEAT-SEC-02 support access grant that is neither withdrawn nor expired (any purpose).
+        No grant, an expired or withdrawn grant, an unknown shop and a non-UUID shop ID all answer
+        403 SUPPORT_ACCESS_REQUIRED. Query parameters, projection, masking, paging and errors are
+        those of listAuditLogs and are validated after the operator and consent checks. Each served
+        page writes one `support_access.audit_log_read` row into the shop's own audit log naming the
+        grant, its purpose and expiry, and the number of items served; refused or invalid requests
+        write nothing. A withdrawal committed before the read is always honoured. Any request body is
+        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Exclusive continuation for the same shop and filters.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - name: entity_type
+          in: query
+          description: Exact recorded resource type, as in listAuditLogs.
+          schema: { type: string, maxLength: 64, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: action
+          in: query
+          description: Exact recorded action, as in listAuditLogs.
+          schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: from
+          in: query
+          description: Inclusive lower bound on the recorded time, as in listAuditLogs.
+          schema: { type: string, format: date-time, maxLength: 32 }
+        - name: to
+          in: query
+          description: Exclusive upper bound on the recorded time, as in listAuditLogs.
+          schema: { type: string, format: date-time, maxLength: 32 }
+      responses:
+        '200':
+          description: Page of the shop's committed audit events; the read itself is recorded in the shop's log.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditLogListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: Not an active platform operator (FORBIDDEN), or the shop has no active support access grant (SUPPORT_ACCESS_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: SUPPORT_ACCESS_REQUIRED, message: Cửa hàng chưa cấp hoặc đã thu hồi quyền truy cập hỗ trợ, retryable: false }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -13494,8 +13660,10 @@ components:
     RoutingDecisionRequest:
       type: object
       additionalProperties: false
-      description: The LiveQuoteRequest body plus the routing policy and an optional override.
-      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      description: >-
+        The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy
+        the shop's enabled routing policy decides (FEAT-SEL-03 A2).
+      required: [origin, destination, parcel, cod_amount_vnd]
       properties:
         origin: { $ref: '#/components/schemas/AdministrativeCodes' }
         destination: { $ref: '#/components/schemas/AdministrativeCodes' }
@@ -13555,9 +13723,11 @@ components:
     RoutingDecision:
       type: object
       additionalProperties: false
-      required: [strategy, source, selected, fallback, override, reason_code]
+      required: [strategy, source, selected, fallback, override, reason_code, policy, weights]
       properties:
         strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        policy: { $ref: '#/components/schemas/RoutingPolicyUsed' }
+        weights: { $ref: '#/components/schemas/RoutingWeightsUsed' }
         source:
           type: string
           enum: [POLICY, FALLBACK, OVERRIDE, NONE]
@@ -13583,6 +13753,77 @@ components:
           description: >-
             NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise
             null.
+    RoutingPolicyUsed:
+      type: object
+      additionalProperties: false
+      required: [source, version]
+      description: REQUEST when the body named the strategy; SHOP when the shop's policy decided.
+      properties:
+        source: { type: string, enum: [REQUEST, SHOP] }
+        version:
+          type: [integer, 'null']
+          minimum: 1
+          description: The routing policy version used; null for REQUEST.
+    RoutingWeightsUsed:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, version, source, cost_weight, speed_weight, reliability_weight, reliability_applied]
+      description: >-
+        The recommendation weight version the BALANCED score used. Cost and speed are renormalised
+        to 100 (50/50 when both are 0); reliability is not applied until a carrier performance
+        source exists.
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version: { type: integer, minimum: 0 }
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        cost_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        speed_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_weight: { $ref: '#/components/schemas/RecommendationWeight' }
+        reliability_applied: { type: boolean, enum: [false] }
+    RoutingPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version, enabled, strategy]
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The version last read; 0 when the shop still has the default policy.
+        enabled:
+          type: boolean
+          description: When true, a routing decision without strategy uses this policy.
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+    RoutingPolicy:
+      type: object
+      additionalProperties: false
+      required: [id, version, source, enabled, strategy, created_by, created_at]
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          minimum: 0
+          description: 0 for the default policy (disabled, BALANCED), which is never stored.
+        source: { type: string, enum: [DEFAULT, SHOP] }
+        enabled: { type: boolean }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: [string, 'null']
+          format: date-time
+    RoutingPolicyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RoutingPolicy' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionResponse:
       type: object
       required: [data, meta]
@@ -15360,18 +15601,25 @@ components:
         carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
         outcome:
           type: string
-          enum: [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY]
-          description: UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+          enum:
+            [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY, UNSUPPORTED,
+             INPUT_REQUIRED]
+          description: >-
+            UNKNOWN_ERROR is a temporary outage and is never reported as unsupported. UNSUPPORTED
+            and INPUT_REQUIRED (A2) are the FEAT-AVL-01 answers of every service of the account.
         reason:
           type: [string, 'null']
           enum:
             [TEMPORARILY_UNAVAILABLE, ACCOUNT_NOT_VERIFIED, ACCOUNT_INACTIVE,
-             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, null]
+             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, ADDRESS_LEVEL_REQUIRED,
+             ROUTE_NOT_SERVED, WEIGHT_LIMIT_EXCEEDED, SIZE_LIMIT_EXCEEDED, COD_LIMIT_EXCEEDED,
+             GOODS_PROHIBITED, GOODS_NOT_ALLOWED_FOR_SERVICE, CARRIER_REJECTED, null]
         actions:
           type: array
+          description: In this fixed order, each at most once.
           items:
             type: string
-            enum: [RETRY, FIX_CONNECTION, MANUAL_CARRIER]
+            enum: [EDIT_INPUT, RETRY, FIX_CONNECTION, MANUAL_CARRIER]
     ShipmentCarrierSwitchEnvelope:
       type: object
       additionalProperties: false
@@ -18864,10 +19112,26 @@ components:
               type: string
     CodBankStatus:
       type: string
-      enum: [NO_EVIDENCE]
+      enum: [NO_EVIDENCE, PARTLY_EVIDENCED, EVIDENCED]
       description: >-
-        Bank leg status, independent of the carrier report (BR-BAT-01). NO_EVIDENCE: no bank
-        transaction is allocated, so nothing is shown as received (DEC-009, BR-BNK-04).
+        Bank evidence of a set of shipments (the window, or one batch's shipments), independent of
+        the carrier report (BR-BAT-01). NO_EVIDENCE: no shipment's bank leg is RECEIVED, so nothing
+        is shown as received (DEC-009, BR-BNK-04). PARTLY_EVIDENCED: some but not all are RECEIVED.
+        EVIDENCED: every one is RECEIVED.
+    CodDashboardBankStatusCount:
+      type: object
+      additionalProperties: false
+      required: [bank_status, shipment_count, expected_cod_vnd]
+      properties:
+        bank_status:
+          $ref: '#/components/schemas/CodLedgerBankStatus'
+        shipment_count:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of those shipments' expected COD, integer VND.
     CodDashboardAmounts:
       type: object
       additionalProperties: false
@@ -18936,7 +19200,7 @@ components:
     CodDashboardBatch:
       type: object
       additionalProperties: false
-      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_vnd]
+      required: [statement_id, carrier_code, period_start, period_end, statement_status, shipment_count, carrier_reported_cod_vnd, bank_status, bank_received_count, bank_received_vnd]
       properties:
         statement_id:
           type: string
@@ -18963,9 +19227,15 @@ components:
             which may cover shipments outside the caller's scope or window), integer VND.
         bank_status:
           $ref: '#/components/schemas/CodBankStatus'
+        bank_received_count:
+          type: integer
+          minimum: 0
+          description: Those shipments whose FEAT-COD-01 bank leg is RECEIVED.
         bank_received_vnd:
           type: [integer, 'null']
-          description: Bank-evidenced amount, integer VND; null while bank_status is NO_EVIDENCE.
+          description: >-
+            Sum of the RECEIVED shipments' bank-received COD (FEAT-COD-01 bank_received_cod_vnd),
+            integer VND; null while bank_status is NO_EVIDENCE.
     CodDashboard:
       type: object
       additionalProperties: false
@@ -18987,13 +19257,25 @@ components:
         bank:
           type: object
           additionalProperties: false
-          required: [status, received_cod_vnd]
+          required: [status, received_cod_vnd, received_count, statuses]
+          description: Every window shipment counted once, whatever its carrier ledger state.
           properties:
             status:
               $ref: '#/components/schemas/CodBankStatus'
             received_cod_vnd:
               type: [integer, 'null']
-              description: Bank-evidenced COD, integer VND; null while status is NO_EVIDENCE.
+              description: >-
+                Sum of the RECEIVED shipments' bank-received COD, integer VND; null while status is
+                NO_EVIDENCE. Never prorated from a partly paid batch.
+            received_count:
+              type: integer
+              minimum: 0
+              description: Window shipments whose FEAT-COD-01 bank leg is RECEIVED.
+            statuses:
+              type: array
+              description: One entry per CodLedgerBankStatus, in the enum's order, zero counts included.
+              items:
+                $ref: '#/components/schemas/CodDashboardBankStatusCount'
         states:
           type: array
           description: One entry per CodLedgerState, in the enum's order, zero counts included.
@@ -20457,10 +20739,16 @@ components:
                 TIER_OVERLAP,
                 TIER_INVALID,
                 TOO_MANY_TIERS,
+                ZONE_UNRESOLVED,
+                ZONE_NOT_PRICED,
+                ABOVE_LAST_BRACKET,
+                AMOUNT_OUT_OF_RANGE,
               ]
         authoritative:
           type: boolean
-          const: false
+          description: >-
+            True only for a CALCULATED result from an approved effective rate version (FEAT-AUD-01
+            A2); a foundation rate card result is never authoritative.
         rate_card:
           oneOf:
             - type: 'null'
@@ -20492,29 +20780,89 @@ components:
             volumetric_g: { type: [integer, 'null'], minimum: 1 }
         components:
           type: array
-          maxItems: 1
+          maxItems: 2
           items:
-            type: object
-            additionalProperties: false
-            required: [code, amount, tier]
-            properties:
-              code: { type: string, enum: [BASE_FREIGHT] }
-              amount: { type: integer, minimum: 0 }
-              tier:
-                type: object
+            oneOf:
+              - type: object
+                description: Base freight from a foundation rate card tier (Slice A1).
                 additionalProperties: false
-                required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                required: [code, amount, tier]
                 properties:
-                  weight_from_g: { type: integer, minimum: 0 }
-                  weight_to_g: { type: integer, minimum: 1 }
-                  base_fee: { type: integer, minimum: 0 }
-                  step_fee: { type: integer, minimum: 0 }
-                  step_weight_g: { type: integer, minimum: 0 }
-                  steps: { type: integer, minimum: 0 }
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  tier:
+                    type: object
+                    additionalProperties: false
+                    required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                    properties:
+                      weight_from_g: { type: integer, minimum: 0 }
+                      weight_to_g: { type: integer, minimum: 1 }
+                      base_fee: { type: integer, minimum: 0 }
+                      step_fee: { type: integer, minimum: 0 }
+                      step_weight_g: { type: integer, minimum: 0 }
+                      steps: { type: integer, minimum: 0 }
+              - type: object
+                description: >-
+                  Pre-tax base freight from an approved rate version (Slice A2). price_vnd is the
+                  contract price (bracket plus extra steps); amount excludes VAT.
+                additionalProperties: false
+                required: [code, amount, price_vnd, rounded_g, bracket, extra_steps]
+                properties:
+                  code: { type: string, enum: [BASE_FREIGHT] }
+                  amount: { type: integer, minimum: 0 }
+                  price_vnd: { type: integer, minimum: 0 }
+                  rounded_g: { type: integer, minimum: 1 }
+                  bracket:
+                    $ref: '#/components/schemas/RateBracket'
+                  extra_steps:
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [step_g, fee_vnd, count]
+                        properties:
+                          step_g: { type: integer, minimum: 1 }
+                          fee_vnd: { type: integer, minimum: 0 }
+                          count: { type: integer, minimum: 1 }
+                      - type: 'null'
+              - type: object
+                description: VAT on the base freight from an approved rate version (Slice A2).
+                additionalProperties: false
+                required: [code, amount, vat_rate_bps, prices_include_vat, vat_rounding]
+                properties:
+                  code: { type: string, enum: [VAT] }
+                  amount: { type: integer, minimum: 0 }
+                  vat_rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+                  prices_include_vat: { type: boolean }
+                  vat_rounding: { type: string, enum: [HALF_UP, UP, DOWN] }
         uncovered_components:
           type: array
           items: { type: string }
         expected_total: { type: [integer, 'null'], minimum: 0 }
+        rate_version_status:
+          type: string
+          description: >-
+            Slice A2: APPLIED when an approved version priced the shipment; otherwise why the
+            foundation rate card result is shown. Absent in FEAT-AUD-03 and FEAT-AUD-08 results.
+          enum: [APPLIED, NOT_GRANTED, SERVICE_UNRESOLVED, SERVICE_AMBIGUOUS, UNCOVERED]
+        rate_version:
+          description: The approved rate version used (Slice A2); null when none was applied.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, service_code, effective_from, effective_to, zone]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                service_code: { type: string }
+                effective_from: { type: string, format: date }
+                effective_to:
+                  type: [string, 'null']
+                  format: date
+                zone:
+                  oneOf:
+                    - $ref: '#/components/schemas/RateZone'
+                    - type: 'null'
     ShipmentExpectedFeeResponse:
       type: object
       required: [data, meta]
@@ -20677,6 +21025,7 @@ components:
           tracking_code,
           shipment_status,
           authoritative,
+          vat_rule,
           lines,
           lines_truncated,
           counts,
@@ -20693,6 +21042,22 @@ components:
         authoritative:
           type: boolean
           const: false
+        vat_rule:
+          type: object
+          additionalProperties: false
+          description: >-
+            FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is
+            APPLIED.
+          required: [status, vat_rate_bps, prices_include_vat, vat_rounding]
+          properties:
+            status:
+              type: string
+              enum: [APPLIED, NO_APPROVED_RATE, RATE_VERSION_AMBIGUOUS]
+            vat_rate_bps: { type: [integer, 'null'], minimum: 0, maximum: 10000 }
+            prices_include_vat: { type: [boolean, 'null'] }
+            vat_rounding:
+              type: [string, 'null']
+              enum: [HALF_UP, UP, DOWN, null]
         lines:
           type: array
           maxItems: 50
@@ -20782,7 +21147,16 @@ components:
                 enum: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
               reason:
                 type: [string, 'null']
-                enum: [NOT_REPORTED, EXPECTED_FEE_UNAVAILABLE, NO_RULE, null]
+                enum:
+                  [
+                    NOT_REPORTED,
+                    EXPECTED_FEE_UNAVAILABLE,
+                    NO_RULE,
+                    NO_APPROVED_RATE,
+                    RATE_VERSION_AMBIGUOUS,
+                    VAT_BASE_INCOMPLETE,
+                    null,
+                  ]
     FeeDiscrepancyResponse:
       type: object
       required: [data, meta]
@@ -21558,8 +21932,20 @@ components:
           description: Current status as getTracking reports it (latest event, else stored).
         source:
           type: string
-          enum: [SHIPDE_NORMALIZED]
-          description: Rendered by Ship Dễ from stored shipment, order and warehouse data.
+          enum: [SHIPDE_NORMALIZED, CARRIER]
+          description: >-
+            SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse
+            data; CARRIER adds the carrier's own document in carrier_document. The other fields
+            are the normalized data in both cases.
+        carrier_document:
+          type: object
+          additionalProperties: false
+          description: Present only when source is CARRIER.
+          required: [format, content_base64, byte_length]
+          properties:
+            format: { type: string, enum: [PDF, ZPL, PNG] }
+            content_base64: { type: string, description: Padded base64 of the document bytes }
+            byte_length: { type: integer, minimum: 1, maximum: 1048576 }
         barcode:
           type: object
           additionalProperties: false

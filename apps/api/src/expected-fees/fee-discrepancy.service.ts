@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { EFFECTIVE_STATUS } from '../rate-versions/rate-effective.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { ExpectedFeeService, type FeeSnapshot } from './expected-fee.service';
 import { feeDiscrepancyReport, MAX_LINES } from './fee-discrepancy-rules';
+import { vatRuleOf } from './fee-vat-rule';
 
 const LINE_SELECT = {
   import_id: true,
@@ -74,6 +76,33 @@ export class FeeDiscrepancyService {
       take: MAX_LINES + 1,
       select: LINE_SELECT,
     });
-    return feeDiscrepancyReport(inputs, shipment.current_status, rows);
+    const vat = vatRuleOf(await this.vatTerms(tx, merchant_id, shipment, inputs.rate_date));
+    return feeDiscrepancyReport(inputs, shipment.current_status, rows, vat);
+  }
+
+  /**
+   * D8 (A2): the distinct VAT terms of the shop's APPROVED versions on the shipment's carrier account
+   * covering its rate date (both ends inclusive, an open end covers every later date: FEAT-RATE-04).
+   * Every service counts (a shipment records none); two groups are enough to know they disagree.
+   */
+  private vatTerms(
+    tx: FeeSnapshot['tx'],
+    merchant_id: string,
+    shipment: FeeSnapshot['shipment'],
+    rateDate: string
+  ) {
+    const on = new Date(`${rateDate}T00:00:00.000Z`);
+    return tx.rateContractVersion.groupBy({
+      by: ['vat_rate_bps', 'prices_include_vat', 'vat_rounding'],
+      where: {
+        merchant_id,
+        carrier_account_id: shipment.carrier_account_id,
+        status: EFFECTIVE_STATUS,
+        effective_from: { lte: on },
+        OR: [{ effective_to: null }, { effective_to: { gte: on } }],
+      },
+      orderBy: [{ vat_rate_bps: 'asc' }, { prices_include_vat: 'asc' }, { vat_rounding: 'asc' }],
+      take: 2,
+    });
   }
 }
