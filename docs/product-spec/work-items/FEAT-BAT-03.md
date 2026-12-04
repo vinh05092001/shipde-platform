@@ -15,7 +15,7 @@
 | Risk | MEDIUM. A closed period is the frozen scope of a settlement; a close that can be undone without approval, or a reopen that leaks across shops, would let settled money be re-counted. |
 | Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bat-03-a1` |
+| Branch | `feat/feat-bat-03-b` |
 | Implementation checkout | `.worktrees/bat03`, stacked on `feat/feat-bat-01-a1` `9709fb95` |
 | Pull Request | pending, proposed title `[FEAT-BAT-03] Slice A1: close a settlement period and reopen it with a finance approver's reason` |
 
