@@ -159,6 +159,8 @@ model Merchant {
   shipment_create_commands ShipmentCreateCommand[]
   shipment_update_commands ShipmentUpdateCommand[]
   shipment_bulk_create_batches ShipmentBulkCreateBatch[]
+  shipment_bulk_create_jobs ShipmentBulkCreateJob[]
+  shipment_bulk_create_job_rows ShipmentBulkCreateJobRow[]
   shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
   shipment_cancel_requests ShipmentCancelRequest[]
@@ -1563,6 +1565,45 @@ model ShipmentBulkCreateBatch {
 
   @@unique([merchant_id, idempotency_key])
   @@map("shipment_bulk_create_batches")
+}
+
+// FEAT-SHP-03 A2: a bulk create run in the background (D9-D12). Rows are FEAT-SHP-02 commands keyed
+// from the job id; the job rows are the stored per-row report.
+model ShipmentBulkCreateJob {
+  id              String    @id @default(uuid()) @db.Uuid
+  merchant_id     String    @db.Uuid
+  idempotency_key String    @db.VarChar(128)
+  request_hash    String    @db.Char(64)
+  row_count       Int
+  status          String    @db.VarChar(16)
+  runner_id       String    @db.Uuid
+  heartbeat_at    DateTime  @db.Timestamptz
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz
+  completed_at    DateTime? @db.Timestamptz
+
+  merchant Merchant                   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows     ShipmentBulkCreateJobRow[]
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("shipment_bulk_create_jobs")
+}
+
+model ShipmentBulkCreateJobRow {
+  job_id      String   @db.Uuid
+  row_index   Int
+  merchant_id String   @db.Uuid
+  draft_id    String   @db.Uuid
+  outcome     String   @db.VarChar(16)
+  result      Json
+  updated_at  DateTime @default(now()) @db.Timestamptz
+
+  job      ShipmentBulkCreateJob @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  merchant Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@id([job_id, row_index])
+  @@index([merchant_id, job_id])
+  @@map("shipment_bulk_create_job_rows")
 }
 
 // FEAT-SHP-04: a waybill made in the carrier portal or by hand, linked to one draft (D1). The draft

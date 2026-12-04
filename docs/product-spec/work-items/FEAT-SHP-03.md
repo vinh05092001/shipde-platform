@@ -15,7 +15,7 @@
 | Risk | HIGH. One request books many real parcels with COD; a batch answer that hides which rows were booked invites a resend that books some of them twice. |
 | Allowed paths | `apps/api/src/shipment-create/shipment-bulk-create*`, `apps/api/src/shipment-create/shipment-create.controller.ts`, `apps/api/src/shipment-create/shipment-create.module.ts`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/test-manifest/1260-shipment-bulk-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204160000_feat_shp_03_bulk_create/**`, A2: `apps/api/test-manifest/1265-shipment-bulk-create-jobs.txt`, `prisma/migrations/20261205150000_feat_shp_03_a2_bulk_create_jobs/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A1 `feat/feat-shp-03-a1` (merged), A2 `feat/feat-shp-03-a2` |
+| Branch | `feat/feat-shp-03-a2` |
 | Pull Request | A1 #809 (merged). A2 pending, proposed title `[FEAT-SHP-03] Slice A2: an operator sends up to 100 drafts as a background job, follows its progress and keeps the per-row report`. |
 
 ## Business outcome
@@ -75,7 +75,7 @@ In scope (A1): the bulk route, batch idempotency record and migration, per-row o
 
 ## API, event and data impact
 
-New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration `20261204160000_feat_shp_03_bulk_create` adds `shipment_bulk_create_batches` with CHECKs on key length, hash format and row count. No outbox event.
+New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration `20261204160000_feat_shp_03_bulk_create` adds `shipment_bulk_create_batches` with CHECKs on key length, hash format and row count. No outbox event. A2: new `startShipmentBulkCreateJob` and `getShipmentBulkCreateJob`, schemas `ShipmentBulkCreateJob*`; `ShipmentBulkCreateRow` index maximum 99 and summary total maximum 100 (D14). Migration `20261205150000_feat_shp_03_a2_bulk_create_jobs` adds `shipment_bulk_create_jobs` and `shipment_bulk_create_job_rows` with CHECKs on key length, hash format, row count, status, completion and outcome.
 
 ## WHERE (key files)
 
@@ -84,6 +84,10 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 - `apps/api/src/shipment-create/shipment-bulk-create-policy.ts:26` — closed body; `:92` row key; `:104` refusal rebuild; `:154` summary.
 - `prisma/migrations/20261204160000_feat_shp_03_bulk_create/migration.sql`.
 - `docs/product-spec/contracts/openapi.yaml` — `/shipment-drafts/bulk-create`, `ShipmentBulkCreate*`.
+- A2: `apps/api/src/shipment-create/shipment-create.controller.ts:65` — job start (202) and `:79` progress read.
+- A2: `apps/api/src/shipment-create/shipment-bulk-create-job.service.ts:42` — start with one P2002 retry; `:95` claim (permission, key, creator); `:134` takeover; `:190` background run storing each row; `:225` lease beat and completion.
+- A2: `apps/api/src/shipment-create/shipment-bulk-create-job-view.ts:36` — resumable; `:45` job view.
+- A2: `prisma/migrations/20261205150000_feat_shp_03_a2_bulk_create_jobs/migration.sql`.
 
 ## Acceptance matrix
 
@@ -110,7 +114,8 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
 - [x] T05 A2 plan D9–D14, register and traceability rows.
-- [ ] T06 A2 unit tests per AC, implementation, migration and contracts; review.
+- [x] T06 A2 unit tests per AC, implementation, migration and contracts.
+- [ ] T07 A2 isolated PostgreSQL run of the job supertest, independent review.
 
 ## Constitution check
 
@@ -123,6 +128,8 @@ New `bulkCreateShipmentsFromDrafts` and schemas `ShipmentBulkCreate*`. Migration
 ## Verify & RED
 
 ```sh
+# A2 (bun, from apps/api)
+bun test ./src/shipment-create/shipment-bulk-create-job.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/shipment-create/shipment-bulk-create.unit.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-create/shipment-bulk-create.supertest.spec.ts
 ```
@@ -131,6 +138,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 |---|---|---|
 | AC-SHP-03-01, 02, 03 | `apps/api/src/shipment-create/shipment-bulk-create.unit.spec.ts` | RED (Claude, 2026-12-03): with a random suffix on the row key, the repeated-draft check disabled and every failed row reported REJECTED, 0 pass / 3 fail. GREEN: 3 pass / 0 fail. |
 | AC-SHP-03-02 (review round 1) | `shipment-bulk-create.unit.spec.ts` › a refusal on a replay of a row that already has a command is never REJECTED | RED (Claude, 2026-12-03, at `e2565383`): replayed row whose command exists under its key, then `ACCOUNT_NOT_USABLE`, came back `REJECTED` and counted in `summary.rejected`; 3 pass / 1 fail. GREEN after the key lookup in the row's catch: 4 pass / 0 fail. |
+| AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.unit.spec.ts` | RED (Claude, 2026-12-04): with answered rows run again and the creator check removed, 3 pass / 3 fail (both resume tests and the conflict test). GREEN: 6 pass / 0 fail. |
+| AC-SHP-03-05, 07 | `apps/api/src/shipment-create/shipment-bulk-create-job.supertest.spec.ts` | Written, not run by the author (no local database by rule). |
 | AC-SHP-03-01 to 04 | `apps/api/src/shipment-create/shipment-bulk-create.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
