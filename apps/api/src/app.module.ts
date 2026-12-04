@@ -77,6 +77,7 @@ import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 
@@ -150,6 +151,7 @@ import { BillingModule } from './billing/billing.module';
     ClaimEvidenceModule,
     LabelsModule,
     TrackingPollModule,
+    ReportsModule,
     ClaimSubmissionsModule,
     BillingModule,
   ],
