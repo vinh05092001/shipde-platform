@@ -43,6 +43,7 @@ import { registerReturnIssueBodyParser } from './return-issues/return-issue-body
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
+import { registerStatusMappingPublishBodyReader } from './tracking-status-mapping/publish-body';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerSupportReplyBodyParser } from './support/support-body-parser';
@@ -79,6 +80,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * rewrites an undecodable event id. The carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an
  * undecodable import id and refuse a body.
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
+ * The tracking status mapping publish reader (FEAT-TRK-03 A2 D10) sets its JSON text aside for the
+ * service and answers an oversized body with the canonical 413.
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  */
@@ -121,6 +124,7 @@ export function applyBodyParsers(
   registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
+  registerStatusMappingPublishBodyReader(app);
   registerTrackingBodyGuard(app);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);

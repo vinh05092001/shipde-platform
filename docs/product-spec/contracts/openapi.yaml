@@ -4642,6 +4642,62 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/tracking-status-mappings/versions:
+    post:
+      tags: [Admin]
+      operationId: publishTrackingStatusMappingVersion
+      summary: Publish a carrier's tracking status mapping version (FEAT-TRK-03 A2)
+      description: >-
+        Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the write
+        transaction and the body is validated only after authorization. Stores one immutable version with
+        its exact raw-to-canonical entries, source and evidence, and one platform audit row, all or nothing.
+        effective_from defaults to the request time; a given start may not be in the past, and every start
+        must be later than the carrier's latest version, so a publication never changes how a past instant
+        reads. A repeated start or version label, or a start not after the latest, is 409
+        MAPPING_VERSION_CONFLICT and nothing is stored. The body is read before the global JSON parser: at
+        most 1 MiB (413 PAYLOAD_TOO_LARGE), UTF-8 application/json only. Responses are Cache-Control
+        private, no-store and carry no ETag.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublishRequest' }
+      responses:
+        '201':
+          description: The stored version and its entries
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublishResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR; fields name a path (entries[3].canonical_status) and a code such as REQUIRED,
+            INVALID_TYPE, INVALID_FORMAT, INVALID_LENGTH, UNKNOWN_FIELD, DUPLICATE, NOT_IN_TAXONOMY or IN_PAST.
+            Submitted values are never echoed and nothing is stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: MAPPING_VERSION_CONFLICT; nothing is stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /billing/usage-statement:
     get:
       tags: [Billing]
@@ -9288,6 +9344,60 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/TrackingStatusResolution' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    TrackingStatusMappingEntry:
+      type: object
+      additionalProperties: false
+      required: [raw_status, canonical_status]
+      properties:
+        raw_status:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Raw carrier status exactly as the carrier sends it; not blank, no control characters, unique within the version.
+        canonical_status: { $ref: '#/components/schemas/TrackingCanonicalStatus' }
+    TrackingStatusMappingVersionPublishRequest:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, version, source, evidence_ref, entries]
+      properties:
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+          description: Canonical carrier code; the read-side aliases are not accepted on a write.
+        version: { type: string, minLength: 1, maxLength: 40, description: Label unique per carrier; not blank. }
+        effective_from:
+          type: string
+          format: date-time
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+          description: Start of the version; not in the past and later than the carrier's latest start. Defaults to the request time.
+        source: { type: string, minLength: 1, maxLength: 200, description: Where the mapping comes from; not blank. }
+        evidence_ref: { type: string, minLength: 1, maxLength: 200, description: Evidence reference (document, decision); not blank. }
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: '#/components/schemas/TrackingStatusMappingEntry' }
+    TrackingStatusMappingVersionPublished:
+      type: object
+      additionalProperties: false
+      required: [id, carrier_code, version, effective_from, source, evidence_ref, entries, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        carrier_code: { $ref: '#/components/schemas/CarrierCode' }
+        version: { type: string }
+        effective_from: { type: string, format: date-time }
+        source: { type: string }
+        evidence_ref: { type: string }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/TrackingStatusMappingEntry' }
+        created_at: { type: string, format: date-time }
+    TrackingStatusMappingVersionPublishResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublished' }
         meta: { $ref: '#/components/schemas/Meta' }
     CarrierAddressLevelMapping:
       type: object

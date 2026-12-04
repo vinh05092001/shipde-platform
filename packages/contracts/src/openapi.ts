@@ -2312,6 +2312,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/tracking-status-mappings/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Publish a carrier's tracking status mapping version (FEAT-TRK-03 A2)
+     * @description Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the write transaction and the body is validated only after authorization. Stores one immutable version with its exact raw-to-canonical entries, source and evidence, and one platform audit row, all or nothing. effective_from defaults to the request time; a given start may not be in the past, and every start must be later than the carrier's latest version, so a publication never changes how a past instant reads. A repeated start or version label, or a start not after the latest, is 409 MAPPING_VERSION_CONFLICT and nothing is stored. The body is read before the global JSON parser: at most 1 MiB (413 PAYLOAD_TOO_LARGE), UTF-8 application/json only. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['publishTrackingStatusMappingVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -4312,6 +4332,47 @@ export interface components {
     };
     TrackingStatusResolutionResponse: {
       data: components['schemas']['TrackingStatusResolution'];
+      meta: components['schemas']['Meta'];
+    };
+    TrackingStatusMappingEntry: {
+      /** @description Raw carrier status exactly as the carrier sends it; not blank, no control characters, unique within the version. */
+      raw_status: string;
+      canonical_status: components['schemas']['TrackingCanonicalStatus'];
+    };
+    TrackingStatusMappingVersionPublishRequest: {
+      /**
+       * @description Canonical carrier code; the read-side aliases are not accepted on a write.
+       * @enum {string}
+       */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /** @description Label unique per carrier; not blank. */
+      version: string;
+      /**
+       * Format: date-time
+       * @description Start of the version; not in the past and later than the carrier's latest start. Defaults to the request time.
+       */
+      effective_from?: string;
+      /** @description Where the mapping comes from; not blank. */
+      source: string;
+      /** @description Evidence reference (document */
+      evidence_ref: string;
+      entries: components['schemas']['TrackingStatusMappingEntry'][];
+    };
+    TrackingStatusMappingVersionPublished: {
+      /** Format: uuid */
+      id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      version: string;
+      /** Format: date-time */
+      effective_from: string;
+      source: string;
+      evidence_ref: string;
+      entries: components['schemas']['TrackingStatusMappingEntry'][];
+      /** Format: date-time */
+      created_at: string;
+    };
+    TrackingStatusMappingVersionPublishResponse: {
+      data: components['schemas']['TrackingStatusMappingVersionPublished'];
       meta: components['schemas']['Meta'];
     };
     CarrierAddressLevelMapping: {
@@ -12207,6 +12268,69 @@ export interface operations {
         };
       };
       /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or on any unexpected failure, without detail */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  publishTrackingStatusMappingVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TrackingStatusMappingVersionPublishRequest'];
+      };
+    };
+    responses: {
+      /** @description The stored version and its entries */
+      201: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingStatusMappingVersionPublishResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields name a path (entries[3].canonical_status) and a code such as REQUIRED, INVALID_TYPE, INVALID_FORMAT, INVALID_LENGTH, UNKNOWN_FIELD, DUPLICATE, NOT_IN_TAXONOMY or IN_PAST. Submitted values are never echoed and nothing is stored. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description MAPPING_VERSION_CONFLICT; nothing is stored */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      /** @description Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail */
       503: {
         headers: {
           [name: string]: unknown;

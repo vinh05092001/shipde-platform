@@ -1230,6 +1230,13 @@ export type TrackingCanonicalStatus = components['schemas']['TrackingCanonicalSt
 export type TrackingStatusResolution = components['schemas']['TrackingStatusResolution'];
 export type TrackingStatusResolutionResponse =
   components['schemas']['TrackingStatusResolutionResponse'];
+export type TrackingStatusMappingEntry = components['schemas']['TrackingStatusMappingEntry'];
+export type TrackingStatusMappingVersionPublishRequest =
+  components['schemas']['TrackingStatusMappingVersionPublishRequest'];
+export type TrackingStatusMappingVersionPublished =
+  components['schemas']['TrackingStatusMappingVersionPublished'];
+export type TrackingStatusMappingVersionPublishResponse =
+  components['schemas']['TrackingStatusMappingVersionPublishResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
