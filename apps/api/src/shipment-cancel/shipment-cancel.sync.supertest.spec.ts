@@ -104,6 +104,7 @@ test('FEAT-SHP-06 A2 source order sync over HTTP + PostgreSQL', async (t) => {
       label: randomUUID(),
       encrypted_credentials: 'x',
       environment: 'sandbox',
+      permission_profile: 'ACTION',
     },
   });
   const order = (source_type = 'manual') =>
