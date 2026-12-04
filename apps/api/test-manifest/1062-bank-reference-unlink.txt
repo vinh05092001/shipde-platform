@@ -1,0 +1,2 @@
+# FEAT-BNK-01 A2 Bank reference links: list, unlink, the run respecting an unlink
+bun test ./src/bank-matches/match-list.unit.spec.ts && bun test ./src/bank-matches/unlink.unit.spec.ts && bun test ./src/bank-matches/unlinked-run.unit.spec.ts && bun test ./src/bank-matches/reference-matches.supertest.spec.ts

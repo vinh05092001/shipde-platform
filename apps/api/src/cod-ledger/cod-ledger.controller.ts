@@ -12,7 +12,7 @@ import { COD_LEDGER_PERMISSION, CodLedgerService } from './cod-ledger.service';
 
 type LedgerRequest = { correlationId?: string; actorContext?: ActorContext };
 
-/** FEAT-COD-01 A1: listCodLedger. */
+/** FEAT-COD-01 A1/A2: listCodLedger with the bank leg, period and summary. */
 @Controller('api/v1/cod-ledger')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(CodLedgerFilter)
@@ -33,9 +33,11 @@ export class CodLedgerController {
     }
     // Authorize before validating: the guard already ran, and the service re-checks in its snapshot.
     const query = ledgerQuery(raw);
-    const data = await this.ledger.list(actor, query);
+    const { data, bank_legs, summary } = await this.ledger.list(actor, query);
     const body: CodLedgerListResponse = {
       data,
+      bank_legs,
+      summary,
       meta: {
         correlation_id: normalizeCorrelationId(req.correlationId),
         page: query.page,

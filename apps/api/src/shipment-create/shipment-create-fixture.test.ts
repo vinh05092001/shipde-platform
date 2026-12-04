@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { strict as assert } from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
+import type { Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { CarrierCodeEnum, RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -29,8 +30,14 @@ export const carrier = {
   },
 };
 
+/**
+ * Extra modules and provider overrides a later feature (FEAT-SHP-05) builds the same app with,
+ * loaded only after the database URL is bound, like the modules here.
+ */
+type Extra = () => Promise<{ imports: Type[]; overrides: [symbol, unknown][] }>;
+
 /** Binds the database, builds the app with the scripted carrier and returns fixture helpers. */
-export async function createHarness(t: TestContext) {
+export async function createHarness(t: TestContext, load?: Extra) {
   // The isolated gate injects DATABASE_URL. GitHub Actions copies .env.example without exporting it,
   // and that database belongs to the runner, so only there the .env.example URL is used.
   const url =
@@ -66,11 +73,19 @@ export async function createHarness(t: TestContext) {
   const { ShipmentDraftsModule } = await import('../shipment-drafts/shipment-drafts.module');
   const { ShipmentCreateModule } = await import('./shipment-create.module');
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
+  const { CARRIER_ADDRESS_READER } = await import(
+    '../carrier-address-mapping/carrier-address-gate'
+  );
+  const { everyCodeMapped } = await import(
+    '../carrier-address-mapping/carrier-address-gate.unit-support'
+  );
+  const { ShipmentCreateReconciler } = await import('./shipment-create-reconciler');
   const { applyBodyParsers } = await import('../body-parsers');
 
+  const extra = load ? await load() : { imports: [], overrides: [] };
   const db = new PrismaService({ datasourceUrl: url });
-  const module = await Test.createTestingModule({
-    imports: [ShipmentDraftsModule, ShipmentCreateModule],
+  let builder = Test.createTestingModule({
+    imports: [ShipmentDraftsModule, ShipmentCreateModule, ...extra.imports],
   })
     .overrideProvider(APP_CONFIG)
     .useValue({})
@@ -78,20 +93,30 @@ export async function createHarness(t: TestContext) {
     .useValue(db)
     .overrideProvider(CARRIER_CREATE_GATEWAY)
     .useValue(carrier)
-    .compile();
+    // FEAT-ADR-02 D10: every code maps unless a spec passes the real reader as an extra override.
+    .overrideProvider(CARRIER_ADDRESS_READER)
+    .useValue(everyCodeMapped);
+  for (const [token, value] of extra.overrides)
+    builder = builder.overrideProvider(token).useValue(value);
+  const module = await builder.compile();
   const app = module.createNestApplication<NestExpressApplication>();
   applyBodyParsers(app, 5 * 1024 * 1024);
   const correlation = new CorrelationMiddleware();
   app.use(correlation.use.bind(correlation));
   await app.init();
+  // The scripted carrier answers in queue order: the background reconciler runs only when a test
+  // calls its sweep, never on its timer (FEAT-SHP-02 D13).
+  app.get(ShipmentCreateReconciler).onModuleDestroy();
   await app.get(RbacService).seedPromise;
 
   const merchants: string[] = [];
   t.after(async () => {
     try {
       const merchant_id = { in: merchants };
+      await db.shipmentUpdateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentCreateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentBulkCreateBatch.deleteMany({ where: { merchant_id } });
+      await db.shipmentBulkCreateJob.deleteMany({ where: { merchant_id } });
       await db.shipmentDraft.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });
       await db.order.deleteMany({ where: { merchant_id } });
@@ -163,6 +188,11 @@ export async function createHarness(t: TestContext) {
         recipient_province: 'Fixture',
         recipient_address: 'Fixture',
         fee_payer: 'RECIPIENT',
+        // FEAT-ADR-01 A2 confirmed codes (synthetic); FEAT-ADR-02 D10 resolves them before a create.
+        recipient_address_reference: 'fixture',
+        recipient_province_code: '79',
+        recipient_district_code: '760',
+        recipient_ward_code: '26734',
       },
     });
     return row.id;
@@ -216,13 +246,20 @@ export async function createHarness(t: TestContext) {
       edit: (id: string, body: object) =>
         http().patch(`${route}/${id}`).set('Authorization', auth).send(body),
       // A string body is sent as raw JSON text, so repeated keys and fractions reach the parser.
-      create: (id: string, body: object | string, k?: string) => {
+      create: (id: string, body: object | string, k?: string, verb = 'create') => {
         const req = http()
-          .post(`${route}/${id}/create`)
+          .post(`${route}/${id}/${verb}`)
           .set('Authorization', auth)
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-02 A2 manual settle of a command that waits for a person.
+      settle: (id: string, body: object) =>
+        http()
+          .post(`${route}/${id}/create/reconcile`)
+          .set('Authorization', auth)
+          .type('application/json')
+          .send(body),
       // FEAT-SHP-03 bulk create; a string body is sent as raw JSON text.
       bulk: (body: object | string, k?: string) => {
         const req = http()
@@ -231,6 +268,14 @@ export async function createHarness(t: TestContext) {
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-03 A2 background job: start it, then read its progress and report.
+      bulkJob: (body: object, k: string) =>
+        http()
+          .post(`${route}/bulk-create-jobs`)
+          .set('Authorization', auth)
+          .set('Idempotency-Key', k)
+          .send(body),
+      job: (id: string) => http().get(`${route}/bulk-create-jobs/${id}`).set('Authorization', auth),
     };
   }
 

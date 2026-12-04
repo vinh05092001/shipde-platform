@@ -10,11 +10,19 @@ import { inScopeSnapshot, orderOrigin, orderScopes } from '../orders/order-scope
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { ELIGIBILITY_RULES, type EligibilityRules } from '../serviceability/eligibility-rules';
+import {
+  SERVICEABILITY_PROBE,
+  type ServiceabilityProbe,
+} from '../serviceability/serviceability-probe';
+import { MAX_ACCOUNTS, SERVICEABILITY_PERMISSION } from '../serviceability/serviceability.service';
 import {
   notFound,
   orderAccess,
   SHIPMENT_DRAFT_PERMISSION,
 } from '../shipment-drafts/shipment-draft-access';
+import { readLiveCheck } from './live-read';
+import { withLiveReasons } from './live-reasons';
 import { accountOutcome, inputIssues, recoveryActions } from './recovery-plan';
 
 type Tx = Prisma.TransactionClient;
@@ -52,17 +60,22 @@ async function readRecoveryActor(tx: Tx, rbac: RbacService, actor: ActorContext)
   return { live, permissions, user };
 }
 
-/** FEAT-AVL-02 A1: why a shipment draft has no carrier option yet, and what the user can do. */
+/**
+ * FEAT-AVL-02: why a shipment draft has no carrier option yet, and what the user can do. A2 (D10)
+ * adds the FEAT-AVL-01 answers of the carriers, asked after the snapshot commits.
+ */
 @Injectable()
 export class ShippingRecoveryService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(ELIGIBILITY_RULES) private readonly rules: EligibilityRules,
+    @Inject(SERVICEABILITY_PROBE) private readonly probe: ServiceabilityProbe
   ) {}
 
   async plan(actor: ActorContext, id: string): Promise<ShipmentRecoveryPlan> {
     const merchant_id = actor.merchantId;
-    const plan = await inScopeSnapshot(this.db, async (tx: Tx) => {
+    const snapshot = await inScopeSnapshot(this.db, async (tx: Tx) => {
       const { live, permissions, user } = await readRecoveryActor(tx, this.rbac, actor);
       const scopes = await orderScopes(tx, live, permissions);
       if (!isUuid(id)) return null;
@@ -78,6 +91,9 @@ export class ShippingRecoveryService {
               recipient_province: true,
               recipient_district: true,
               recipient_ward: true,
+              recipient_province_code: true,
+              recipient_district_code: true,
+              recipient_ward_code: true,
             },
           },
         },
@@ -114,21 +130,34 @@ export class ShippingRecoveryService {
           status: true,
           environment: true,
           permission_profile: true,
+          expires_at: true,
         },
         orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
         take: RECOVERY_ACCOUNT_LIMIT,
       });
       const accounts = rows.map(accountOutcome);
-      return {
-        draft_id: draft.id,
-        draft_version: draft.version,
-        evidence_date: MATRIX_EVIDENCE_DATE,
-        ...recoveryActions(issues, accounts, access === 'write'),
-        editable: access === 'write',
-        input_issues: issues,
-        accounts,
-      };
+      // D10.1 and D10.2: carriers are asked only with the quote permission and a complete input.
+      const checkable = rows
+        .filter((_, i) => accounts[i].outcome === 'CHECKABLE')
+        .slice(0, MAX_ACCOUNTS);
+      const liveCheck =
+        issues.length === 0 && origin.warehouse_id && permissions.has(SERVICEABILITY_PERMISSION)
+          ? await readLiveCheck(tx, merchant_id, draft, origin.warehouse_id, checkable)
+          : null;
+      return { draft, issues, accounts, liveCheck, editable: access === 'write' };
     });
-    return plan ?? notFound();
+    if (!snapshot) return notFound();
+    const { draft, issues, liveCheck, editable } = snapshot;
+    const deps = { rules: this.rules, probe: this.probe, now: new Date() };
+    const accounts = await withLiveReasons(snapshot.accounts, liveCheck, deps, editable);
+    return {
+      draft_id: draft.id,
+      draft_version: draft.version,
+      evidence_date: MATRIX_EVIDENCE_DATE,
+      ...recoveryActions(issues, accounts, editable),
+      editable,
+      input_issues: issues,
+      accounts,
+    };
   }
 }

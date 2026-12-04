@@ -25,6 +25,8 @@ import {
   type PollShipment,
 } from './poll-store';
 import { prepareCall, TRACKING_SOURCE, type TrackingSource } from './tracking-source';
+import { queueUnmapped } from './unmapped-queue';
+import { mapPolledScans, type MappedScans } from './version-mapping';
 
 export type { PollShipment } from './poll-store';
 
@@ -33,12 +35,7 @@ const RUN_INTERVAL_MS = 2 * 60_000;
 export const POLL_CAPABILITY = 'TRACKING_POLL';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-export type PollAttempt = {
-  outcome: PollOutcome;
-  events: CheckedEvent[];
-  unmapped: number;
-  retryAfterMs: number;
-};
+export type PollAttempt = { outcome: PollOutcome; events: CheckedEvent[]; retryAfterMs: number };
 export type PollRunOutcome = {
   runId: string;
   seeded: number;
@@ -61,7 +58,6 @@ class ProviderUnavailable extends Error {}
 const attemptOf = (outcome: PollOutcome, retryAfterMs = 0): PollAttempt => ({
   outcome,
   events: [],
-  unmapped: 0,
   retryAfterMs: Number.isFinite(retryAfterMs) ? retryAfterMs : 0,
 });
 
@@ -98,6 +94,11 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     @Inject(CarrierCallRecorder) private readonly calls: CarrierCallRecorder,
     @Inject(TRACKING_SOURCE) private readonly source: TrackingSource
   ) {}
+
+  /** Whether any carrier is polled at all: false while no tracking source is bound (D12, D17). */
+  get polling(): boolean {
+    return this.source.carriers.some((code) => Object.hasOwn(CarrierCodeEnum, code));
+  }
 
   onModuleInit(): void {
     this.timer = setInterval(() => void this.tick(), RUN_INTERVAL_MS);
@@ -171,8 +172,8 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
 
   private async pollAndSave(target: PollShipment, runId: string, out: PollRunOutcome) {
     try {
-      // A shipment recorded final stops here, unless an unmapped scan still waits for mapping (D6).
-      const skip = !POLLABLE.includes(target.current_status) && target.unmapped === 0;
+      // A shipment recorded final stops here: no later version can map its old scans (A3 D22).
+      const skip = !POLLABLE.includes(target.current_status);
       const attempt = skip ? attemptOf('SKIPPED') : await this.poll(target);
       const saved = await this.save(target, runId, attempt);
       if (saved === null) {
@@ -180,7 +181,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         return;
       }
       out.stored += saved.stored;
-      out.unmapped += attempt.unmapped;
+      out.unmapped += saved.unmapped;
       out.outcomes[saved.outcome] = (out.outcomes[saved.outcome] ?? 0) + 1;
     } catch (error) {
       // The lease expires and the shipment is polled again; other shipments carry on.
@@ -213,7 +214,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       });
       attempt =
         checked.kind === 'EVENTS'
-          ? { ...attemptOf('SUCCEEDED'), events: checked.events, unmapped: checked.unmapped }
+          ? { ...attemptOf('SUCCEEDED'), events: checked.events }
           : attemptOf(checked.kind);
     } catch (error) {
       if (error instanceof CarrierIsolationError) {
@@ -240,9 +241,10 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * D4/D6: events are appended idempotently (BR-TRK-02: the (shipment, raw status, occurrence)
-   * key drops repeats, whichever channel stored them first), then the schedule is written, all
-   * in one transaction. A run whose lease was taken over writes nothing and returns null.
+   * D4/D6: scans are mapped by the version in force at each (A3 D18) and appended idempotently
+   * (BR-TRK-02: the (shipment, raw status, occurrence) key drops repeats, whichever channel stored
+   * them first); unmapped raw statuses are queued (D20); then the schedule is written, all in one
+   * transaction. A run whose lease was taken over writes nothing and returns null (D21).
    */
   private save(target: PollShipment, runId: string, attempt: PollAttempt) {
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -253,12 +255,15 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         WHERE shipment_id = ${target.id}::uuid AND claim_token = ${runId}::uuid
         FOR UPDATE`;
       if (held.length === 0) return null;
+      const answered = attempt.outcome === 'SUCCEEDED';
+      const scans: MappedScans = answered
+        ? await mapPolledScans(tx, target.carrier_code, attempt.events)
+        : { events: [], unmappedScans: 0, unmapped: new Map() };
       let stored = 0;
       let outcome = attempt.outcome;
-      let recheckFinal = false;
-      if (attempt.events.length > 0) {
+      if (scans.events.length > 0) {
         const created = await tx.shipmentEvent.createMany({
-          data: attempt.events.map((event) => ({
+          data: scans.events.map((event) => ({
             ...event,
             shipment_id: target.id,
             source: 'POLLING',
@@ -267,23 +272,20 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         });
         stored = created.count;
       }
+      await queueUnmapped(tx, target.carrier_code, scans.unmapped);
       if (outcome === 'SUCCEEDED') {
         const latest = await tx.shipmentEvent.findFirst({
           where: { shipment_id: target.id, shipment: { merchant_id: target.merchant_id } },
           orderBy: EVENT_ORDER,
           select: { normalized_status: true },
         });
-        // D6: polling ends only when no unmapped scan is left to store later (D4).
-        if (latest && FINAL.has(latest.normalized_status) && attempt.unmapped === 0)
-          outcome = 'FINAL';
-        else if (latest && FINAL.has(latest.normalized_status)) recheckFinal = true;
+        // A3 D22: a final status ends polling even with unmapped scans; the count is kept.
+        if (latest && FINAL.has(latest.normalized_status)) outcome = 'FINAL';
       }
       // Only an answer replaces the unmapped count; a failed or deferred poll keeps it (D6).
-      const unmapped = attempt.outcome === 'SUCCEEDED' ? attempt.unmapped : target.unmapped;
+      const unmapped = answered ? scans.unmappedScans : target.unmapped;
       const failures = failuresAfter(outcome, target.failures);
-      const delay = recheckFinal
-        ? FAILURE_CAP_MS
-        : nextDelayMs(outcome, failures, attempt.retryAfterMs);
+      const delay = nextDelayMs(outcome, failures, attempt.retryAfterMs);
       const next =
         delay === null
           ? Prisma.sql`NULL`
@@ -294,7 +296,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
           last_outcome = ${outcome}, consecutive_failures = ${failures}::int,
           last_unmapped = ${Math.min(unmapped, 500)}::int
         WHERE shipment_id = ${target.id}::uuid AND claim_token = ${runId}::uuid`;
-      return { stored, outcome };
+      return { stored, outcome, unmapped: answered ? scans.unmappedScans : 0 };
     });
   }
 }
