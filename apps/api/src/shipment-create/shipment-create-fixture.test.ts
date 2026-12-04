@@ -73,6 +73,12 @@ export async function createHarness(t: TestContext, load?: Extra) {
   const { ShipmentDraftsModule } = await import('../shipment-drafts/shipment-drafts.module');
   const { ShipmentCreateModule } = await import('./shipment-create.module');
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
+  const { CARRIER_ADDRESS_READER } = await import(
+    '../carrier-address-mapping/carrier-address-gate'
+  );
+  const { everyCodeMapped } = await import(
+    '../carrier-address-mapping/carrier-address-gate.unit-support'
+  );
   const { ShipmentCreateReconciler } = await import('./shipment-create-reconciler');
   const { applyBodyParsers } = await import('../body-parsers');
 
@@ -86,7 +92,10 @@ export async function createHarness(t: TestContext, load?: Extra) {
     .overrideProvider(PrismaService)
     .useValue(db)
     .overrideProvider(CARRIER_CREATE_GATEWAY)
-    .useValue(carrier);
+    .useValue(carrier)
+    // FEAT-ADR-02 D10: every code maps unless a spec passes the real reader as an extra override.
+    .overrideProvider(CARRIER_ADDRESS_READER)
+    .useValue(everyCodeMapped);
   for (const [token, value] of extra.overrides)
     builder = builder.overrideProvider(token).useValue(value);
   const module = await builder.compile();
@@ -178,6 +187,11 @@ export async function createHarness(t: TestContext, load?: Extra) {
         recipient_province: 'Fixture',
         recipient_address: 'Fixture',
         fee_payer: 'RECIPIENT',
+        // FEAT-ADR-01 A2 confirmed codes (synthetic); FEAT-ADR-02 D10 resolves them before a create.
+        recipient_address_reference: 'fixture',
+        recipient_province_code: '79',
+        recipient_district_code: '760',
+        recipient_ward_code: '26734',
       },
     });
     return row.id;
