@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-CLM-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 121, S10, Settlement, bank, cases and claims |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the foundation `claims` table, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the actor lock (`lockAndAuthorizeActor`), the order scope rule (`FEAT-SRC-01`), the UUID-only audit correlation (`TASK-AI-268`) and the strict JSON reading of `FEAT-IMP-04`. `FEAT-CLM-01` (deadline), `FEAT-CLM-02` (evidence) and `FEAT-CLP-01` A3 (effective policy) are not imported. |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the foundation `claims` table, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the actor lock (`lockAndAuthorizeActor`), the order scope rule (`FEAT-SRC-01`), the UUID-only audit correlation (`TASK-AI-268`) and the strict JSON reading of `FEAT-IMP-04`. `FEAT-CLM-01` (deadline) is not imported. Slice A2 reuses merged `FEAT-CLM-02` A1/A2 (#823, #930: the evidence checklist and its completeness verdict, which reads the merged `FEAT-CLP-01` A3 resolver #904). |
 | Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A claim sent twice, sent after its deadline, or sent by someone outside the shipment's warehouse misleads the carrier and the shop's recovery figures. A1 never calls a carrier: the carrier step is recorded as manual. |
-| Allowed paths | `apps/api/src/claim-submissions/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimSubmission` and its two back-relations), `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/**`, `apps/api/test-manifest/1180-claim-submission.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/claims/cases/[id]/page.tsx`, `apps/web/src/features/claim-submit/**`, one optional `headers` field in `apps/web/src/features/claim-policies/session-request.ts`, the `ClaimSubmission` type exports in `packages/contracts/src/index.ts`, `apps/web/src/tests/claim-submit-*.test.ts` and `apps/web/e2e/claim-submit*.ts`. |
+| Allowed paths | `apps/api/src/claim-submissions/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimSubmission` and its two back-relations), `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/**`, `apps/api/test-manifest/1180-claim-submission.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/claims/cases/[id]/page.tsx`, `apps/web/src/features/claim-submit/**`, one optional `headers` field in `apps/web/src/features/claim-policies/session-request.ts`, the `ClaimSubmission` type exports in `packages/contracts/src/index.ts`, `apps/web/src/tests/claim-submit-*.test.ts` and `apps/web/e2e/claim-submit*.ts`. Slice A2: `apps/api/src/claim-submissions/**`, `apps/api/src/claim-evidence/claim-evidence.service.ts` and `claim-evidence.module.ts` (export the checklist assembly, no behaviour change), `apps/api/test-manifest/1216-claim-submission-gates.txt`, `docs/product-spec/contracts/openapi.yaml` (the `submitClaim` description), `packages/contracts/src/openapi.ts`, `apps/web/src/features/claim-submit/submit-claim-api.ts`, `apps/web/src/features/claim-submit/submit-view.ts`, `apps/web/src/tests/claim-submit-*.test.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clm-03-b2` |
+| Branch | `feat/feat-clm-03-a2` |
 | Implementation checkout | A1 `.worktrees/clm03` from main `5a152e47`; Slice B `.worktrees/clm03b` from main `4d517158` |
-| Pull Request | A1 #856 (merged). Slice B pending, proposed title `[FEAT-CLM-03] Slice B: a finance user confirms a claim submission from the claim case screen`. |
+| Pull Request | A1 #856 and B #947 (merged). Slice A2 pending, proposed title `[FEAT-CLM-03] Slice A2: a claim is recorded as submitted only when an approved policy applies and its required evidence is all there`. |
 
 ## Business outcome
 
@@ -57,7 +57,13 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 12. **D12 — Outcomes.** 200 decoded strictly against `ClaimSubmissionResponse` (closed envelope, `data` and `meta`; uuid ids; `claim_status` `SUBMITTED`, `mode` `CONFIRMED`, `carrier_status` `MANUAL_REQUIRED`; `submitted_at` through the merged strict RFC 3339 parser; `meta.replayed` boolean; `data.claim_id` equal to the requested id) shows "submitted, file manually with the carrier" with the time in Vietnam time. 409 by `error.code`: `CLAIM_ALREADY_SUBMITTED` and `INVALID_STATE_TRANSITION` (already submitted / no longer a draft), `CLAIM_DEADLINE_PASSED` (expired), `CLAIM_INCOMPLETE` (no requested amount): settled, the confirm action is withdrawn, the key is dropped. 403 forbidden and 404 not found lock the section with no retry. 400 and 413 (the screen's own request was refused) are settled with no write. 401 for the still-stored session signs out and the page shows the sign-in panel with the 401's lookup code. Every other answer (5xx, 409 `CONFLICT` or `IDEMPOTENCY_CONFLICT`, any other 4xx, a network error, an off-contract 200) is "outcome unknown, retry": the claim may or may not have been recorded, and the retry button resends the same key (D11). Server `error.message` text is never shown.
 13. **D13 — Lookup code.** Every outcome other than the confirm state shows a lookup code: body `meta.correlation_id`, else the `x-correlation-id` header, else a client fallback (UUID v4) allocated when the request starts. A network error shows the fallback.
 
+14. **D14 — A2 gates on a manual submission.** After the A1 checks (replay, already submitted, state, deadline, amount, in that order), the submission assembles the merged FEAT-CLM-02 checklist for the claim in the same RepeatableRead snapshot, with the submitter's locked grants (`ClaimEvidenceService.assemble`, the code `GET /claims/{id}/evidence` runs after its own actor check; only evidence the submitter may see counts, CLM-02 D10). Verdict `UNKNOWN` (no approved policy in force, two in force, unsupported carrier or claim type, unreadable policy) is 409 `CLAIM_POLICY_NOT_APPROVED` with one field `policy` whose code is the CLM-02 reason. Verdict `INCOMPLETE` is 409 `CLAIM_EVIDENCE_INCOMPLETE` with one field `evidence` per missing code, in checklist order. Only `COMPLETE` is submitted; nothing is written on a refusal. A replay of a recorded submission is never re-gated.
+15. **D15 — A2 audit.** The `CLAIM_SUBMITTED` audit row also records the policy version that justified the submission (`policy_id`, `policy_version`); no evidence ids or text. No table change.
+16. **D16 — A2 screen.** SCR-CASE-01 maps the two new 409s to settled states: "no approved claim policy applies" and "required evidence is missing"; the confirm action is withdrawn and the key dropped, as for `CLAIM_INCOMPLETE`. Server text and field codes are not shown.
+
 ## Author boundary and scope
+
+In scope (A2): D14–D16 only. No new route, permission, table or migration.
 
 In scope: `POST /api/v1/claims/{id}/submit` with D1–D8, the `claim_submissions` table, the decision function, its OpenAPI operation and schemas with generated types, unit specs and an HTTP + PostgreSQL spec.
 
@@ -105,6 +111,9 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 | AC-CLM-03-13 | B. 403 or 404. | Forbidden or not-found state with lookup code; section locked. | unit + interaction |
 | AC-CLM-03-14 | B. 401 for the stored session; an answer after another tab replaced the session. | Sign-out and sign-in panel with the 401 lookup code; a replaced session shows reload and never signs out. | unit + interaction |
 | AC-CLM-03-15 | B. 503, network error, 409 `CONFLICT`; then retry. | Outcome-unknown state with lookup code; retry resends the same key and body; a replayed 200 settles it. | unit + interaction |
+| AC-CLM-03-16 | A2. A DRAFT claim with no approved policy in force, two in force, or an unsupported claim type. | 409 `CLAIM_POLICY_NOT_APPROVED`, field `policy` with the reason; claim unchanged, no submission row or audit. | unit + integration |
+| AC-CLM-03-17 | A2. An approved policy requires evidence the submitter cannot see or the shop does not hold; then all of it is there. | 409 `CLAIM_EVIDENCE_INCOMPLETE` with one `evidence` field per missing code; nothing written. Complete: 200 and the audit names the policy id and version. | unit + integration |
+| AC-CLM-03-18 | A2. SCR-CASE-01 receives either new 409. | Settled policy or evidence state; no confirm or retry action; server text hidden. | unit |
 
 ## UI states
 
@@ -126,7 +135,7 @@ No UI in A1. Slice B (D9-D13) adds the confirm dialog to SCR-CASE-01 at `/claims
 | Slice | Deliverable |
 |---|---|
 | A1 — Confirmed submission (this branch) | Write API, table, contract, AC-01…07. About 450 production lines including the contract and migration. |
-| A2 — Gates | Require complete evidence (FEAT-CLM-02 A2) and an approved effective policy (FEAT-CLP-01 A3) before a manual submission. |
+| A2 — Gates (this branch) | Require an approved effective policy and complete evidence before a manual submission (D14–D16), AC-16…18. |
 | A3 — Automatic submission | Shop opt-in with Owner plus finance approval, type and amount limits, and a carrier claim adapter once the capability is verified. |
 | B — Screen (this branch) | SCR-CASE-01 confirm dialog at `/claims/cases/{id}`, D9-D13, AC-08…15. About 350 production lines. Claim details (amounts, deadline, evidence, timeline) wait for the claim read API. |
 
@@ -134,6 +143,7 @@ No UI in A1. Slice B (D9-D13) adds the confirm dialog to SCR-CASE-01 at `/claims
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [ ] T05 — A2: D14–D16, gate tests (RED then GREEN), screen states.
 
 ## Constitution check
 
@@ -189,4 +199,4 @@ git diff --check
 
 ## Residual limitations
 
-A manual submission does not yet require complete evidence or an approved effective policy (A2): the person confirming attests to both. Automatic submission exists only as the decision function and cannot be enabled. The HTTP + PostgreSQL suite was not executed locally.
+From Slice A2 a manual submission requires an approved effective policy and complete visible evidence. Evidence codes with no source on main (packing photo or video, invoice, correspondence; CLM-02 D3) can never be met, so a policy requiring one refuses every submission until those uploads exist (FEAT-CLM-02 A3). Automatic submission exists only as the decision function and cannot be enabled. The HTTP + PostgreSQL suite was not executed locally.
