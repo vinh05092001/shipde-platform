@@ -25,6 +25,7 @@ import {
 } from './claim-policies/claim-policy-body-parser';
 import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
+import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboard-body-drain';
 import { registerCodDrillDownGuard } from './cod-drill-down/cod-drill-down-path-guard';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
@@ -84,6 +85,7 @@ import {
  * global JSON parser.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
+ * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
@@ -127,6 +129,7 @@ export function applyBodyParsers(
   registerCodLedgerBodyDrain(app);
   registerCodDrillDownGuard(app);
   registerReturnCustodyHttp(app);
+  registerAuditDashboardBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
