@@ -223,8 +223,8 @@ test('AC-QTE-03-13 another shop, an out-of-scope operator and a view-only role a
   await choose(b.owner, b.order, selection(a.account)).expect(404);
   const outside = await login(a.id, 'OPS_CSKH', ['WH-NONE']);
   await choose(outside, a.order, selection(a.account)).expect(404);
-  const finance = await login(a.id, 'FINANCE');
-  await choose(finance, a.order, selection(a.account)).expect(403);
+  const accountant = await login(a.id, 'ACCOUNTANT');
+  await choose(accountant, a.order, selection(a.account)).expect(403);
   assert.deepEqual(asked, [], 'no refused selection reaches the carrier');
   assert.equal(await db.quoteSnapshot.count({ where: { merchant_id: { in: [a.id, b.id] } } }), 0);
   const mine = await choose(a.owner, a.order, selection(a.account)).expect(201);
