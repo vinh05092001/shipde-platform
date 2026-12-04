@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 103, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04`, the shipment tracking events of `FEAT-TRK-02` (`shipment_events`, normalized status and carrier `occurred_at`), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`, `orders/order-scope.ts`) and the carrier account scope of `FEAT-CAR-01`. It does not need the fee checks (`FEAT-AUD-01`, `FEAT-AUD-03`): the candidate carries no money (D3). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-05, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-05; Slice B, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and delivery times; a wrong outcome could make Finance ask a carrier to waive a fee it may keep. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/late-delivery*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205030000_feat_aud_06_late_delivery_findings/**`, `apps/api/test-manifest/1370-late-delivery-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/late-delivery*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205030000_feat_aud_06_late_delivery_findings/**`, `apps/api/test-manifest/1370-late-delivery-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/reconciliation/imports/[id]/late-delivery/page.tsx`, `apps/web/src/features/late-delivery/**`, `apps/web/src/tests/late-delivery*.test.ts(x)` and one `export` keyword on `correlationOf` in `apps/web/src/features/waybill-matching/api.ts` (reused, not copied). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-06-a1` |
-| Implementation checkout | `.worktrees/aud06` from main `138796bc`. |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-06] Slice A1: flag charged deliveries that took longer than a reference, as suspicions only`. |
+| Branch | `feat/feat-aud-06-a1` (A1, merged #815); `feat/feat-aud-06-b` (Slice B) |
+| Implementation checkout | A1: `.worktrees/aud06` from main `138796bc`. B: `.worktrees/aud06b` from main `61b5d187`. |
+| Pull Request | A1: #815 (merged). B: pending, proposed title `[FEAT-AUD-06] Slice B: Finance checks a staged statement for late deliveries on screen and sees each candidate as a suspicion only`. |
 
 ## Business outcome
 
@@ -52,11 +52,21 @@ All decisions were taken by the author (Claude) on 2026-12-05 under the Operator
 9. **D9 — Kept apart from other findings.** The late-delivery result never feeds or blocks the COD, fee or weight checks; one line can carry several findings (BR-AUD-03).
 10. **D10 — HTTP.** The request takes no body: a route guard registered before the global JSON parser answers any body with the canonical 400 unread, and rewrites an undecodable import id (`%FF`) to a fixed unknown id so it reaches the canonical 404. A session without its own shop is 403 before the id or query is read. Responses use `res.end` with `Cache-Control: private, no-store` (no ETag); errors go through the FEAT-IMP-04 canonical filter. The route follows the FEAT-AUD-02/04 check shape.
 
+### Slice B decisions (Claude, 2026-12-04, under the Operator's standing authorization)
+
+11. **D11 — Route and entry.** The screen is `/reconciliation/imports/{id}/late-delivery`, next to the merged waybill-match page of the same statement (SCR-AUD-01 for one staged import). It renders only inside the signed-in session and is remounted per session token, so one session's result never shows in another; a 401 signs out only when it answered the token still stored (the FEAT-MAT-01 B rule).
+12. **D12 — Reference input.** Finance types the reference transit time; there is no default, because no approved delivery policy exists (D2). The field accepts only 1–720 whole hours written as ASCII digits without a leading zero, checked before any request; anything else shows a field error and sends nothing. The request sends exactly `?reference_hours=N` and no body.
+13. **D13 — Strict decoding.** The answer is accepted only when it is the closed `LateDeliveryCheckResponse` for exactly the import and reference sent: counts per outcome sum to `line_count`, `evidence_level` is SUSPECTED, `unverified_evidence` is exactly DELIVERY_POLICY and DELAY_CAUSE, the findings are the first `min(100, LATE_SUSPECTED)` in strictly rising row order with `findings_truncated` consistent, and each finding's arithmetic holds (`delivered_at` not before `picked_up_at`, `transit_minutes` equals the whole minutes between them, `over_minutes` = transit − reference × 60 ≥ 1). Anything else is treated as no answer.
+14. **D14 — Suspicion on screen.** Every result shows, before the numbers, that the candidates are suspicions only: no approved delivery policy and no verified delay cause, no money computed and nothing claimed from the carrier. Delivery runs are shown as a possible cause, not a judgement. A 201 says the check just ran; a 200 says the stored result for that reference is shown and nothing was recomputed. If the findings were cut at 100 the screen says how many are not listed.
+15. **D15 — Failures.** 401 expired, 403 forbidden (role or a parcel outside the actor's scope; nothing was stored), 404 not found, 409 `IMPORT_NOT_STAGED` not staged, 409 `CONFLICT` busy, and every other answer (no answer, 5xx, 400, off-contract) unknown. Busy and unknown offer a retry, which resends the same reference: the server stores one result per reference (D7), so a retry never checks twice. Server text is never shown; only the correlation id when it is a safe id. One click is one request; the button is disabled while it is pending.
+
 ## Author boundary and scope
 
 In scope: `POST /api/v1/carrier-statements/imports/{id}/late-delivery-findings?reference_hours=N`; the `late_delivery_findings` table and migration; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: an approved delivery policy and causal exclusions (D2, D3), any waiver amount, audit runs and reruns (FEAT-AUD-08), case creation, a paged findings list and the SCR-AUD-01 screen.
+Out of scope: an approved delivery policy and causal exclusions (D2, D3), any waiver amount, audit runs and reruns (FEAT-AUD-08), case creation and a paged findings list.
+
+Slice B in scope: the late-delivery screen of one staged import (D11–D15), its strict client and the web unit tests. Slice B adds no API, table or contract change. Deferred after B: A2 (approved delivery policy and causal exclusions, waiting on an approved policy source); a findings list beyond the first 100; links from the statement list to this screen; the combined per-waybill panel (FEAT-AUD-07 B).
 
 ## Business rules and edge cases
 
@@ -89,10 +99,13 @@ New operation `checkCarrierStatementLateDelivery` with schemas `LateDeliveryChec
 | AC-AUD-06-03 | A1. An accountant checks a staged import with a reference. | 201, one stored result per line for that reference, matched on the import's carrier account, events read for this shop only; masked audit row; no-store, no ETag; another reference stores its own results. | unit + integration, HTTP + PostgreSQL |
 | AC-AUD-06-04 | A1. A second request with the same reference; a BLOCKED import; another shop's, unknown and malformed ids. | 200 with the stored results unchanged; 409 IMPORT_NOT_STAGED; the same 404. | unit + integration |
 | AC-AUD-06-05 | A1. A shipment outside the actor's warehouse grant; a role without the permission; no session; a missing, out-of-range or extra query parameter; a body; `%FF`. | 403 with nothing stored and no tracking read (also on replay); 403; 401; 400 VALIDATION_ERROR; 400; 404; all with meta.correlation_id. | unit + integration |
+| AC-AUD-06-06 | B. Finance types a reference and checks a staged statement; the answer is 201 or 200. | The request sends only `reference_hours=N`, no body; the screen shows suspicion-only wording, counts per outcome, the listed candidates with picked up, delivered, transit, over and delivery runs, and whether it just ran or is the stored result; a truncated list says how many are not shown. An empty, zero, leading-zero, decimal or above-720 reference sends nothing. | web unit |
+| AC-AUD-06-07 | B. An answer that is not the closed contract for the sent import and reference (other import, other reference, counts not summing, a verified level, missing unverified evidence, findings out of order or with broken arithmetic, extra keys). | Never decoded; shown as no answer with a retry. | web unit |
+| AC-AUD-06-08 | B. 401, 403, 404, 409 IMPORT_NOT_STAGED, 409 CONFLICT, 400, 500, no answer. | expired, forbidden, not found, not staged, busy (retry), unknown (retry); fixed text only, never server text; correlation id when safe. | web unit |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows the candidates in a later slice (loading, not staged, out of scope, empty and error states).
+No UI in A1. Slice B (`/reconciliation/imports/{id}/late-delivery`): signed out (sign-in panel), ready (reference field and check button), invalid reference (field error, nothing sent), pending (button disabled, status line), result (suspicion banner, counts, candidate table or the no-candidate message, truncation note), forbidden (forbidden panel with correlation id), not found, not staged, busy and unknown (alert with fixed text; retry for busy and unknown).
 
 ## Slice plan and task breakdown
 
@@ -100,12 +113,14 @@ No UI in A1. SCR-AUD-01 shows the candidates in a later slice (loading, not stag
 |---|---|
 | A1 — Late-delivery candidates (this branch) | Stored per-line results for a staged import and reference, contract, AC-01…05. |
 | A2 — Policy and causes | An approved delivery policy and causal exclusions; only then a verified level (D2, D3). |
-| B — Screen | Late-delivery candidates in SCR-AUD-01 next to the other findings. |
+| B — Screen (this branch, `feat/feat-aud-06-b`) | Late-delivery check of one staged import on screen with a typed reference, AC-06…08 (D11–D15). |
 
 - [x] T01 — Record D1–D10 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D11–D15 and the Slice B matrix.
+- [ ] T06 — Implement the Slice B screen and client with web unit tests.
 
 ## Constitution check
 
