@@ -2515,6 +2515,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /imports/source-orders:
+    post:
+      tags: [Imports]
+      operationId: stageSourceOrderImport
+      summary: Stage a source-order CSV as a revision with every row and its lineage (FEAT-IMP-03 Slice A2)
+      description: >-
+        Requires a shop session with order:view_create; 401 and 403 are answered before any problem with
+        the body. The body is read and checked exactly as profileSourceOrderImport does; a file that is
+        not template v1 returns 400 and stores nothing. Otherwise the file is stored privately and one
+        revision is created with every data row, its raw template cells and their hash: BLOCKED when any
+        row has an ERROR issue, else STAGED. The same bytes sent again by the same shop return 200 with the
+        stored revision unchanged; a new revision returns 201. Nothing is promoted. A U+0000 character
+        returns 400 with content INVALID_ENCODING; a file name that is missing or not .csv returns 400 with
+        a file_name field code. The response never carries a cell value or column name.
+      parameters:
+        - name: file_name
+          in: query
+          required: true
+          description: Original file name; only its final segment is kept, sanitized, and it must end in .csv.
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: The same bytes were already staged by this shop; the stored revision, unchanged
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderImportRevisionEnvelope' }
+        '201':
+          description: A new STAGED or BLOCKED revision with every row stored
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderImportRevisionEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: MALWARE_SCANNER_UNAVAILABLE or STORAGE_UNAVAILABLE; nothing is staged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /imports/source-orders/profile:
     post:
       tags: [Imports]
@@ -20447,6 +20510,39 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/SourceOrderImportProfile' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SourceOrderImportRevision:
+      type: object
+      additionalProperties: false
+      description: A staged source-order file revision (FEAT-IMP-03 A2); the tenant and storage path stay internal.
+      # prettier-ignore
+      required: [id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, row_count, valid_row_count, warning_row_count, error_row_count, expected_cod_total_vnd, profile, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, description: Per-shop revision number. }
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+          description: BLOCKED when any row has an ERROR issue; only a STAGED revision can be promoted later.
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        file_size_bytes: { type: integer, minimum: 1 }
+        file_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        mapping_version: { type: integer, minimum: 1, description: Template version the columns were mapped with. }
+        normalization_version: { type: integer, minimum: 1, description: Version of the cell rules applied. }
+        row_count: { type: integer, minimum: 1 }
+        valid_row_count: { type: integer, minimum: 0 }
+        warning_row_count: { type: integer, minimum: 0 }
+        error_row_count: { type: integer, minimum: 0 }
+        expected_cod_total_vnd: { type: integer, minimum: 0, description: Sum in whole VND of every valid expected_cod_vnd cell. }
+        profile: { $ref: '#/components/schemas/SourceOrderImportProfile' }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    SourceOrderImportRevisionEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SourceOrderImportRevision' }
         meta: { $ref: '#/components/schemas/Meta' }
     CarrierHealth:
       type: object
