@@ -1445,6 +1445,7 @@ export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse
 export type ClaimSubmission = components['schemas']['ClaimSubmission'];
 export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
 export type ClaimTracking = components['schemas']['ClaimTracking'];
+export type ClaimTrackingEvent = components['schemas']['ClaimTrackingEvent'];
 export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
 export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
