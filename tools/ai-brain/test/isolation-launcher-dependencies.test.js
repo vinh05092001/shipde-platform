@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { mockTmpdir } = require('./helpers/mock-tmpdir');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -46,7 +47,7 @@ function snapshot(root) {
 function fixture(t) {
   const area = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-local-deps-'));
   t.after(() => fs.rmSync(area, { recursive: true, force: true }));
-  t.mock.method(os, 'tmpdir', () => area);
+  mockTmpdir(t, () => area);
   const localAppData = process.env.LOCALAPPDATA;
   process.env.LOCALAPPDATA = area;
   t.after(() => {
@@ -56,7 +57,7 @@ function fixture(t) {
   const host = path.join(area, 'host');
   const workers = ['worker-a', 'worker-b'].map((name) => path.join(area, name));
   const manifests = {
-    'pnpm-lock.yaml': 'fixture lock',
+    'bun.lock': 'fixture lock',
     'package.json': JSON.stringify({ private: true }),
     'apps/web/package.json': JSON.stringify({ private: true }),
     'packages/contracts/package.json': JSON.stringify({ name: '@shipde/contracts' }),
@@ -74,14 +75,14 @@ function fixture(t) {
   const cache = path.join(area, 'deps', hash.digest('hex').substring(0, 16));
   writeFile(cache, '.shipde-deps-ready', 'ready');
   writeFile(cache, 'packages/contracts/index.js', 'module.exports = "shared-cache";');
-  const consumer = 'node_modules/.pnpm/consumer/node_modules/consumer';
+  const consumer = 'node_modules/.bun/consumer@1.0.0/node_modules/consumer';
   writeFile(cache, `${consumer}/index.js`, 'module.exports = require("@shipde/contracts");');
   for (const rel of ['node_modules/consumer', 'apps/web/node_modules/consumer']) {
     directoryLink(cache, rel, consumer);
   }
   for (const rel of [
     'node_modules/@shipde/contracts',
-    'node_modules/.pnpm/node_modules/@shipde/contracts',
+    'node_modules/.bun/node_modules/@shipde/contracts',
     'apps/web/node_modules/@shipde/contracts',
     'packages/contracts/node_modules/@shipde/contracts',
   ]) {
@@ -97,7 +98,10 @@ function fixture(t) {
   t.mock.method(supervisor, 'withCleanGitEnv', (dir, callback) => callback('safegit'));
   t.mock.method(supervisor, 'safeGit', () => ({ status: 0, stdout: baseSha }));
   t.mock.method(cp, 'spawnSync', (command, args) => {
-    assert.ok(!String(command).includes('pnpm'), 'ready cache must not be installed again');
+    assert.ok(
+      !/(^|[\\/])bun(\.exe)?$/i.test(String(command)),
+      'ready cache must not be installed again'
+    );
     if (command === 'git' && args.some((arg) => String(arg).startsWith('refs/shipde/carry/'))) {
       return { status: 1, stdout: '' };
     }
@@ -175,7 +179,7 @@ test('provisioning preserves a symlinked directory dependency and resolves its w
   assert.deepEqual(snapshot(cache), before, 'provisioning must not mutate shared cache');
 });
 
-test('sequential worker provisioning isolates root, workspace and pnpm transitive resolutions', (t) => {
+test('sequential worker provisioning isolates root, workspace and bun store transitive resolutions', (t) => {
   const {
     workers: [workerA, workerB],
     cache,
@@ -199,7 +203,7 @@ test('sequential worker provisioning isolates root, workspace and pnpm transitiv
   for (const worker of [workerA, workerB]) {
     resolveFrom(worker, '.', '@shipde/contracts');
     resolveFrom(worker, 'apps/web', 'consumer');
-    resolveFrom(worker, 'node_modules/.pnpm/node_modules', '@shipde/contracts');
+    resolveFrom(worker, 'node_modules/.bun/node_modules', '@shipde/contracts');
     const consumerFile = createRequire(path.join(worker, 'entry.js')).resolve('consumer');
     assert.equal(createRequire(consumerFile)('@shipde/contracts'), worker);
     assert.ok(fs.realpathSync(consumerFile).startsWith(worker + path.sep));
@@ -214,19 +218,19 @@ test('sequential worker provisioning isolates root, workspace and pnpm transitiv
   }
   writeFile(
     workerA,
-    'node_modules/.pnpm/consumer/node_modules/consumer/index.js',
+    'node_modules/.bun/consumer@1.0.0/node_modules/consumer/index.js',
     'changed locally'
   );
   assert.match(
     fs.readFileSync(
-      path.join(cache, 'node_modules/.pnpm/consumer/node_modules/consumer/index.js'),
+      path.join(cache, 'node_modules/.bun/consumer@1.0.0/node_modules/consumer/index.js'),
       'utf8'
     ),
     /require/
   );
   assert.match(
     fs.readFileSync(
-      path.join(workerB, 'node_modules/.pnpm/consumer/node_modules/consumer/index.js'),
+      path.join(workerB, 'node_modules/.bun/consumer@1.0.0/node_modules/consumer/index.js'),
       'utf8'
     ),
     /require/
