@@ -7,6 +7,8 @@ import { SessionModule } from '../session/session.module';
 import { StorageService } from '../storage/storage.service';
 import { CarrierStatementsController } from './carrier-statements.controller';
 import { CarrierStatementsService } from './carrier-statements.service';
+import { CodCheckController } from './cod-check.controller';
+import { CodCheckService } from './cod-check.service';
 import { LateDeliveryController } from './late-delivery.controller';
 import { LateDeliveryService } from './late-delivery.service';
 import { StatementReadsController } from './statement-reads.controller';
@@ -20,6 +22,7 @@ import { WeightCheckService } from './weight-check.service';
   imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [
     CarrierStatementsController,
+    CodCheckController,
     StatementValidationController,
     WeightCheckController,
     StatementReadsController,
@@ -28,6 +31,7 @@ import { WeightCheckService } from './weight-check.service';
   providers: [
     StorageService,
     CarrierStatementsService,
+    CodCheckService,
     StatementValidationService,
     WeightCheckService,
     StatementReadsService,
