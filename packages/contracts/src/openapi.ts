@@ -2212,6 +2212,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/expected-fee': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Calculate one shipment's expected base freight from the shop's rate card
+     * @description FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing, out-of-scope and malformed ids return the same 404. The rate card is the shop's card for the shipment's carrier account in force on the shipment's Vietnam calendar date; two such cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE. Weight is the carrier charged weight when reported, else the larger of the declared and volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND). authoritative is always false: rate card approval is not recorded yet, so the result cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getShipmentExpectedFee'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/waybill-matches': {
     parameters: {
       query?: never;
@@ -6646,6 +6666,71 @@ export interface components {
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
+    ShipmentExpectedFee: {
+      /** Format: uuid */
+      shipment_id: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      tracking_code: string;
+      /** @enum {string} */
+      status: 'CALCULATED' | 'DATA_INCOMPLETE' | 'NO_RATE' | 'RATE_AMBIGUOUS';
+      reasons: (
+        | 'WEIGHT_MISSING'
+        | 'DIMENSIONS_INVALID'
+        | 'ROUTE_UNRESOLVED'
+        | 'NO_RATE_CARD'
+        | 'RATE_CARD_OVERLAP'
+        | 'RATE_CARD_INVALID'
+        | 'NO_TIER'
+        | 'TIER_OVERLAP'
+        | 'TIER_INVALID'
+        | 'TOO_MANY_TIERS'
+      )[];
+      /** @constant */
+      authoritative: false;
+      rate_card: null | {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+        volumetric_divisor: number;
+      };
+      /** @enum {string|null} */
+      route_type: 'INTRA_PROVINCE' | 'INTER_PROVINCE' | null;
+      weight: {
+        /** @enum {string|null} */
+        basis: 'CARRIER_CHARGED' | 'SHOP_DECLARED' | 'VOLUMETRIC' | null;
+        chargeable_g: number | null;
+        carrier_charged_g: number | null;
+        declared_g: number | null;
+        volumetric_g: number | null;
+      };
+      components: {
+        /** @enum {string} */
+        code: 'BASE_FREIGHT';
+        amount: number;
+        tier: {
+          weight_from_g: number;
+          weight_to_g: number;
+          base_fee: number;
+          step_fee: number;
+          step_weight_g: number;
+          steps: number;
+        };
+      }[];
+      uncovered_components: string[];
+      expected_total: number | null;
+    };
+    ShipmentExpectedFeeResponse: {
+      data: components['schemas']['ShipmentExpectedFee'];
       meta: {
         correlation_id: string;
         /** Format: date-time */
@@ -11998,6 +12083,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShipmentExpectedFee: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Expected base freight, or the reasons it could not be calculated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentExpectedFeeResponse'];
         };
       };
       400: components['responses']['Error'];
