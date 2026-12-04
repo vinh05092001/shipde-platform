@@ -104,7 +104,8 @@ import {
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
- * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position; it also covers the
+ * finding case money route (FEAT-CAS-02).
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the

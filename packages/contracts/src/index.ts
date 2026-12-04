@@ -1538,6 +1538,7 @@ export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
 export type FindingCase = components['schemas']['FindingCase'];
 export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
+export type FindingCaseMoneyUpdate = components['schemas']['FindingCaseMoneyUpdate'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
