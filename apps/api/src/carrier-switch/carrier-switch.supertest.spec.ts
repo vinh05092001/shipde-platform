@@ -284,26 +284,29 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
     }
   });
 
-  await t.test('AC-SHP-07-01: a parcel handed over in a pickup request is past pickup', async () => {
-    const plan = async (id: string) => {
-      const res = await ownerA.read(id).expect(200);
-      const { status, stage, switchable, blocked_reason, accounts: a } = res.body.data;
-      return [status, stage, switchable, blocked_reason, a.length];
-    };
-    // FEAT-PUP-02 keeps the DRAFT status and adds no event; the handover record alone closes it.
-    const handed = await shipment(A.merchantId, A.w1, current, 'DRAFT');
-    await handover(A.merchantId, A.w1, current, handed, 'HANDED_OVER');
-    assert.deepEqual(await plan(handed), ['DRAFT', 'AFTER_PICKUP', false, 'AFTER_PICKUP', 0]);
-    // A parcel the courier did not take stays open, and so does one another shop recorded.
-    const missing = await shipment(A.merchantId, A.w1, current, 'DRAFT');
-    await handover(A.merchantId, A.w1, current, missing, 'MISSING');
-    assert.deepEqual(await plan(missing), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
-    const C = await shop();
-    const otherAccount = await account(C.merchantId, 'GHN', 'ACTIVE');
-    const foreign = await shipment(A.merchantId, A.w1, current, 'DRAFT');
-    await handover(C.merchantId, C.w1, otherAccount, foreign, 'HANDED_OVER');
-    assert.deepEqual(await plan(foreign), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
-  });
+  await t.test(
+    'AC-SHP-07-01: a parcel handed over in a pickup request is past pickup',
+    async () => {
+      const plan = async (id: string) => {
+        const res = await ownerA.read(id).expect(200);
+        const { status, stage, switchable, blocked_reason, accounts: a } = res.body.data;
+        return [status, stage, switchable, blocked_reason, a.length];
+      };
+      // FEAT-PUP-02 keeps the DRAFT status and adds no event; the handover record alone closes it.
+      const handed = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+      await handover(A.merchantId, A.w1, current, handed, 'HANDED_OVER');
+      assert.deepEqual(await plan(handed), ['DRAFT', 'AFTER_PICKUP', false, 'AFTER_PICKUP', 0]);
+      // A parcel the courier did not take stays open, and so does one another shop recorded.
+      const missing = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+      await handover(A.merchantId, A.w1, current, missing, 'MISSING');
+      assert.deepEqual(await plan(missing), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
+      const C = await shop();
+      const otherAccount = await account(C.merchantId, 'GHN', 'ACTIVE');
+      const foreign = await shipment(A.merchantId, A.w1, current, 'DRAFT');
+      await handover(C.merchantId, C.w1, otherAccount, foreign, 'HANDED_OVER');
+      assert.deepEqual(await plan(foreign), ['DRAFT', 'BEFORE_PICKUP', true, null, 3]);
+    }
+  );
 
   await t.test(
     'AC-SHP-07-05: another shop, out-of-scope and malformed ids look missing',
