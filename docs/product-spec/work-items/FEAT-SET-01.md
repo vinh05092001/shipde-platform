@@ -100,6 +100,9 @@ A2 adds nullable `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at` an
 - `prisma/migrations/20261204201500_feat_set_01_settlement_policy_review/migration.sql:1` — review columns, widened status CHECK, per-status review CHECK.
 - `apps/api/src/settlement-policies/effective-settlement-policy.ts` — A3: version in force on the local delivery date, mapping to FEAT-MIS-01 terms, `predictEffectiveMilestones` (D13).
 - `apps/api/src/settlement-policies/effective-settlement-policy.repository.ts` — A3: one tenant-bound, bounded query for APPROVED versions without free text (D14).
+- `apps/web/src/features/settlement-policies/draft-rules.ts` — B2: browser create rules, body, created decode and outcome per answer (D20).
+- `apps/web/src/features/settlement-policies/SettlementPolicyCreate.tsx`, `DraftFields.tsx` — B2: the create-draft form with a single-send guard (D20).
+- `apps/web/src/features/settlement-policies/account-names.ts` — B2: best-effort carrier account names (D18); the filter lives in `useSettlementPolicies.ts` and `SettlementPolicyList.tsx` (D19).
 
 ## Acceptance matrix
 
@@ -157,7 +160,7 @@ No UI in A1-A3. B1 (`/reconciliation/rates/settlement`): loading, empty (first p
 - [x] T13 — Implement the B1 tab and review actions; unit rows GREEN.
 - [ ] T14 — Run the B1 interaction specs in CI.
 - [x] T15 — Record D18-D20 and the B2 matrix.
-- [ ] T16 — Implement the B2 form, names and filter; unit rows GREEN.
+- [x] T16 — Implement the B2 form, names and filter; unit rows GREEN.
 - [ ] T17 — Run the B2 interaction specs in CI.
 
 ## Constitution check
@@ -193,6 +196,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-SET-01-16, 17 | `apps/web/src/tests/settlement-policies-decode.test.ts` | B1. `bun test` from `apps/web`: a stored version and list page decode; an extra or missing key, unknown status, weekday 8, empty or duplicate weekdays, cutoff 24:00, out-of-range days, impossible holiday, non-UUID account, bad timestamp, wrong page, page size or empty correlation id give null. GREEN: pass. |
 | AC-SET-01-18 | `apps/web/src/tests/settlement-policies-review.test.ts`, `settlement-policies-access.test.ts` | B1. RED with the self-review rule removed (`review: true`): the submitter is offered approve (`actual: true, expected: false`). GREEN: pass. `loadAuthorAccess` with the approve code answers from the role; its default stays the author code. |
 | AC-SET-01-19 | `apps/web/src/tests/settlement-policies-review.test.ts` | B1. RED with the 403 code ignored: SELF_REVIEW_FORBIDDEN maps to `forbidden`, expected `self`. GREEN: every answer has its kind, reload decision and correlation id, and no server message. Reason rules (blank, control character, newline, 501 code points; 500 after NFC passes). |
+| AC-SET-01-20, 21 | `apps/web/src/tests/settlement-policies-create.test.ts` | B2. `bun test` from `apps/web`. RED with the `effective_from` rule removed: `actual: [], expected: ['effective_from']` for 2026-02-30; RED with the holiday comparison removed from the created decode: a 201 with other holidays counted as created. GREEN: every invalid value of AC-21 stopped with no body; the body is sorted, trimmed and sends `effective_to: null`; each answer (400 with fields, 409, 403, 5xx, network, undecodable 201, 401, replaced) has its kind, reload decision and correlation id and no server text. |
+| AC-SET-01-22 | `apps/web/src/tests/settlement-policies-names.test.ts` | B2. Names decode to carrier, alias and id tail keyed by lower-case id; any malformed row or envelope gives no names. GREEN: pass. |
+| AC-SET-01-20…22 | `apps/web/e2e/settlement-policies-create.interactions.spec.ts` | B2. Stubbed Chromium interaction spec with axe (create with one POST on a double click, browser validation, 400/503/403 answers, viewer without grant, names and filter, forbidden names); the shared harness serves an empty names list by default so the B1 specs keep ids. Written and type-checked, not run locally (no Playwright by rule). |
 | AC-SET-01-16…19 | `apps/web/e2e/settlement-policies.interactions.spec.ts`, `settlement-policies-review.interactions.spec.ts` | B1. Stubbed Chromium interaction specs with axe; written and type-checked, not run locally (no Playwright by rule); picked up by name in CI. |
 
 ## Verification commands
