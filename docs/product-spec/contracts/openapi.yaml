@@ -8851,7 +8851,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Upload attachment (FEAT-COM-06)
-      description: Upload one PNG as evidence for a return in the current merchant and actor scope.
+      description: Upload one PNG, JPEG or WebP image as evidence for a return in the current merchant and actor scope. The file name extension must match the media type and the content must pass that format's signature gate; any other media type, including PDF, is rejected with INVALID_FILE_TYPE.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -21170,7 +21170,8 @@ components:
           type: string
         mime_type:
           type: string
-          enum: [image/png]
+          enum: [image/png, image/jpeg, image/webp]
+          description: Compared after trimming and lower-casing; stored in canonical form.
         content_base64:
           type: string
         checksum_sha256:
