@@ -30,6 +30,8 @@ test('AC-CLM-03-10..13: settled and locked outcomes drop the key and offer no ac
     'already',
     'expired',
     'incomplete',
+    'policy',
+    'evidence',
     'forbidden',
     'not-found',
     'replaced',

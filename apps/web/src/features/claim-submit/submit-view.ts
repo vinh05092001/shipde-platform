@@ -48,6 +48,16 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
     'Khiếu nại chưa có số tiền yêu cầu',
     'Cần nhập số tiền yêu cầu bồi thường trước khi gửi. Khiếu nại không thay đổi.',
   ],
+  policy: [
+    'risk',
+    'Chưa có chính sách khiếu nại đã duyệt áp dụng',
+    'Cần một phiên bản chính sách khiếu nại đã duyệt của hãng cho loại khiếu nại này trước khi gửi. Khiếu nại không thay đổi.',
+  ],
+  evidence: [
+    'risk',
+    'Khiếu nại còn thiếu chứng cứ bắt buộc',
+    'Xem danh sách chứng cứ của khiếu nại và bổ sung các mục chính sách yêu cầu trước khi gửi. Khiếu nại không thay đổi.',
+  ],
   rejected: [
     'risk',
     'Yêu cầu gửi không hợp lệ',
@@ -76,7 +86,14 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
 };
 
 const LOCKED: ReadonlySet<SubmitKind> = new Set(['forbidden', 'not-found', 'replaced']);
-const SETTLED: ReadonlySet<SubmitKind> = new Set(['submitted', 'already', 'expired', 'incomplete']);
+const SETTLED: ReadonlySet<SubmitKind> = new Set([
+  'submitted',
+  'already',
+  'expired',
+  'incomplete',
+  'policy',
+  'evidence',
+]);
 
 /** Every message and action of the section, from the state alone (D12). */
 export function submitView(state: SubmitState): SubmitView {

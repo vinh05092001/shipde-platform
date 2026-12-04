@@ -1,0 +1,4 @@
+# FEAT-CLM-03 Slice A2 policy and evidence gates on a claim submission
+bun test ./src/claim-submissions/claim-submission-gate.unit.spec.ts
+bun test ./src/claim-submissions/claim-submissions.unit.spec.ts
+bun test ./src/claim-evidence/claim-evidence.unit.spec.ts
