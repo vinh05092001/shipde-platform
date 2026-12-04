@@ -9649,7 +9649,11 @@ paths:
         it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409
         CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a
         requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or
-        CLAIM_INCOMPLETE. Automatic submission is not offered.
+        CLAIM_INCOMPLETE. A2: the claim's evidence checklist (getClaimEvidence) must then be
+        COMPLETE for the submitter: verdict UNKNOWN gives 409 CLAIM_POLICY_NOT_APPROVED with field
+        policy (the completeness reason) and INCOMPLETE gives 409 CLAIM_EVIDENCE_INCOMPLETE with one
+        field evidence per missing code. A replay is never re-checked. Automatic submission is not
+        offered.
       parameters:
         - $ref: '#/components/parameters/Id'
         - $ref: '#/components/parameters/IdempotencyKey'
