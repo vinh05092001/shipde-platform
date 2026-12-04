@@ -1,8 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The tracking route as Express matches it: case-insensitive, optional trailing slash. */
-const TRACKING_PATH = /^\/api\/v1\/shipments\/[^/]+\/tracking\/?$/i;
+/**
+ * The tracking routes (A1 timeline, A2 events page and waybill lookup) and the label (FEAT-LBL-01)
+ * route as Express matches them: any case, optional `/`.
+ */
+const TRACKING_PATH =
+  /^\/api\/v1\/(?:shipments\/[^/]+\/(?:tracking(?:\/events)?|label)|tracking\/waybills\/[^/]+)\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 
@@ -18,7 +22,7 @@ function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: the tracking read takes no body. Registered in `applyBodyParsers` before the global JSON
+ * D7: the tracking and label reads take no body. Registered in `applyBodyParsers` before the global JSON
  * parser, it answers any GET body with the canonical 400 (never read, so no 413/415 and no parser
  * error page) and leaves every other request untouched.
  */
@@ -39,7 +43,7 @@ export function registerTrackingBodyGuard(app: { use: (...args: any[]) => unknow
       JSON.stringify({
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Yêu cầu xem hành trình không nhận nội dung',
+          message: 'Yêu cầu đọc vận đơn không nhận nội dung',
           retryable: false,
           fields: [{ field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' }],
         },

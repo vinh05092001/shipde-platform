@@ -1,0 +1,4 @@
+# FEAT-SHP-01 Slice A2b shipment draft discard and per-order draft list
+bun test ./src/shipment-drafts/shipment-draft-lifecycle.unit.spec.ts
+bun test ./src/shipment-drafts/shipment-draft-lifecycle.supertest.spec.ts
+bun test ./src/shipment-drafts/shipment-draft-body-parser.unit.spec.ts

@@ -17,12 +17,36 @@ export const body = {
   entity_id: 'ret-12345',
   content_base64: png.toString('base64'),
 };
+/** The scalar columns of Attachment (prisma/schema.prisma); Prisma rejects any other create key. */
+export const ATTACHMENT_COLUMNS = [
+  'id',
+  'merchant_id',
+  'file_name',
+  'file_size',
+  'mime_type',
+  'checksum_sha256',
+  'storage_key',
+  'storage_bucket',
+  'entity_type',
+  'entity_id',
+  'branch_id',
+  'warehouse_id',
+  'uploaded_by',
+  'status',
+  'retention_days',
+  'expires_at',
+  'metadata',
+  'deleted_at',
+  'created_at',
+  'updated_at',
+];
 export function fixture() {
   const actor = { merchantId: randomUUID(), userId: randomUUID() } as ActorContext;
   const objects = new Map<string, Buffer>();
   const audits: any[] = [];
   const attachments: any[] = [];
   const intents: any[] = [];
+  const createData: any[] = [];
   const storage = {
     putObject: async (key: string, bytes: Buffer) => {
       objects.set(key, bytes);
@@ -44,6 +68,7 @@ export function fixture() {
     },
     returnRecord: {
       findFirst: async () => ({
+        id: randomUUID(),
         return_warehouse_id: 'warehouse',
         shipment: { branch_id: 'branch' },
       }),
@@ -68,6 +93,10 @@ export function fixture() {
     },
     attachment: {
       create: async ({ data }: any) => {
+        const unknown = Object.keys(data).filter((k) => !ATTACHMENT_COLUMNS.includes(k));
+        if (unknown.length)
+          throw Error(`Unknown argument \`${unknown[0]}\` (PrismaClientValidationError)`);
+        createData.push(data);
         const row = { ...data, created_at: new Date(), updated_at: new Date() };
         attachments.push(row);
         return row;
@@ -105,5 +134,5 @@ export function fixture() {
   const upload = (dto: UploadAttachmentDto = body, key?: string) =>
     service.uploadAttachment(actor, dto, png, '127.0.0.1', UPLOAD_CORRELATION, key);
   const counts = () => [intents.length, objects.size, attachments.length, audits.length];
-  return { upload, counts, objects, storage, audits, intents, prisma, actor };
+  return { upload, counts, objects, storage, audits, intents, prisma, actor, createData };
 }

@@ -3,6 +3,7 @@ import { test, describe, beforeEach } from 'node:test';
 import { UsersService } from './users.service';
 import { RoleEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { parseUserListQuery } from './user-list.policy';
 
 /**
  * Mock Prisma Client for UsersService unit testing.
@@ -115,8 +116,9 @@ class MockPrismaService {
     return row ? [{ ...row }] : [];
   };
 
-  $transaction = async (fn: (tx: any) => Promise<any>) => {
-    // Execute function with current mock instance acting as tx
+  $transaction = async (fn: ((tx: any) => Promise<any>) | Promise<any>[]) => {
+    // A batch (the users list) resolves its queries; a callback runs with this mock as tx.
+    if (Array.isArray(fn)) return Promise.all(fn);
     return await fn(this);
   };
 }
@@ -275,7 +277,11 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
   // =========================================================================
   describe('listUsers (AC-USR-02-01)', () => {
     test('returns paginated users scoped strictly to caller merchant', async () => {
-      const res = await usersService.listUsers(MERCHANT_ID, { page: 1, limit: 10 }, 'corr-1');
+      const res = await usersService.listUsers(
+        MERCHANT_ID,
+        parseUserListQuery({ page: '1', limit: '10' }),
+        'corr-1'
+      );
       assert.strictEqual(res.data.length, 3);
       assert.strictEqual(res.meta.total, 3);
       assert.strictEqual(res.meta.page, 1);
@@ -288,13 +294,21 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
     });
 
     test('filters users by search query', async () => {
-      const res = await usersService.listUsers(MERCHANT_ID, { search: 'Operator' }, 'corr-2');
+      const res = await usersService.listUsers(
+        MERCHANT_ID,
+        parseUserListQuery({ search: 'Operator' }),
+        'corr-2'
+      );
       assert.strictEqual(res.data.length, 1);
       assert.strictEqual(res.data[0].id, OPERATOR_USER_ID);
     });
 
     test('filters users by role', async () => {
-      const res = await usersService.listUsers(MERCHANT_ID, { role: RoleEnum.OWNER }, 'corr-3');
+      const res = await usersService.listUsers(
+        MERCHANT_ID,
+        parseUserListQuery({ role: RoleEnum.OWNER }),
+        'corr-3'
+      );
       assert.strictEqual(res.data.length, 2);
       for (const u of res.data) {
         assert.strictEqual(u.role, RoleEnum.OWNER);

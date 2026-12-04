@@ -1,0 +1,2 @@
+# TASK-AI-273 Manifest runner accepts 4-digit prefixes and orders files numerically
+bun test ./scripts/run-test-manifest.test.mjs

@@ -10,7 +10,7 @@ import {
   Inject,
   Headers,
 } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { type Request, type Response } from 'express';
 import { BulkService } from './bulk.service';
 import { validateBulkActionDto, validateBulkIdempotencyKey } from './bulk.dto';
 import { SessionGuard } from '../session/session.guard';
@@ -87,6 +87,8 @@ export class BulkController {
       effectiveIdempotencyKey
     );
 
+    // Results can carry user rows (export_csv): never store them in shared caches.
+    res.setHeader('Cache-Control', 'private, no-store');
     return res.status(HttpStatus.OK).json(result);
   }
 }

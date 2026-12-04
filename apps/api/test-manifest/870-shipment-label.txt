@@ -1,0 +1,2 @@
+# Shipment label retrieval (FEAT-LBL-01)
+bun test ./src/labels/label.unit.spec.ts && bun test ./src/labels/label.supertest.spec.ts

@@ -34,15 +34,15 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "verifiedBy": "codex",
     "versionRef": {
       "node": ">=24.0.0",
-      "pnpm": ">=11.0.0"
+      "bun": ">=1.4.5"
     },
     "capability": "runtime",
     "registrationPending": false
   },
   {
     "workItemId": "GOAL-AUTOCLAW-REPOS-8",
-    "toolId": "pnpm",
-    "repo": "pnpm/pnpm",
+    "toolId": "bun",
+    "repo": "oven-sh/bun",
     "state": "INSTALLED",
     "evidenceRef": "package.json:packageManager",
     "command": null,
@@ -50,8 +50,8 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
     "blockedReason": "Execution not verified; await requirement or comparative measurement.",
     "verifiedAt": "2026-10-17T00:00:00.000Z",
     "verifiedBy": "codex",
-    "versionRef": "pnpm@11.23.0",
-    "capability": "dependencies/workspaces/SBOM",
+    "versionRef": "bun@1.4.5",
+    "capability": "dependencies/workspaces/scripts",
     "registrationPending": false
   },
   {
@@ -92,6 +92,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@shipde/config": "workspace:*",
       "@shipde/contracts": "workspace:*",
+      "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
       "rxjs": "^7.8.2"
@@ -116,13 +117,13 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@types/js-yaml": "^4.0.9",
       "@types/node": "^20",
-      "@typescript-eslint/parser": "^8.68.0",
+      "@typescript-eslint/typescript-estree": "8.68.0",
       "@typescript/native-preview": "7.0.0-dev.20260707.2",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "oxlint": "1.96.0",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -161,13 +162,13 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@types/js-yaml": "^4.0.9",
       "@types/node": "^20",
-      "@typescript-eslint/parser": "^8.68.0",
+      "@typescript-eslint/typescript-estree": "8.68.0",
       "@typescript/native-preview": "7.0.0-dev.20260707.2",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "oxlint": "1.96.0",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -191,13 +192,13 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@types/js-yaml": "^4.0.9",
       "@types/node": "^20",
-      "@typescript-eslint/parser": "^8.68.0",
+      "@typescript-eslint/typescript-estree": "8.68.0",
       "@typescript/native-preview": "7.0.0-dev.20260707.2",
+      "js-yaml": "^4.3.2",
       "lefthook": "1.11.3",
       "openapi-typescript": "^7.13.0",
       "oxlint": "1.96.0",
       "prisma": "^6.19.2",
-      "tsx": "^4.21.0",
       "turbo": "^2.4.4",
       "typescript": "^5"
     },
@@ -227,6 +228,7 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "@prisma/client": "^6.19.2",
       "@shipde/config": "workspace:*",
       "@shipde/contracts": "workspace:*",
+      "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
       "rxjs": "^7.8.2"
@@ -247,7 +249,7 @@ Trigger: existing app/scripts/test infrastructure. No duplicate adapters, fake s
 | ------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Git           | scripts/ai/bootstrap-worktrees.ps1                                                                               | ref ? worktree; host presence only                                               |
 | Node          | package.json:engines                                                                                             | script ? exit/output; product not executed                                       |
-| pnpm          | package.json:packageManager; pnpm-workspace.yaml; pnpm-lock.yaml                                                 | manifests/lock ? dependencies; SBOM not generated                                |
+| Bun           | package.json:packageManager; package.json:workspaces; bunfig.toml; bun.lock                                      | manifests/lock ? dependencies; SBOM not generated                                |
 | Compose       | infra/docker/compose.yml; infra/docker/wait.ts                                                                   | environment ? services/readiness; not started                                    |
 | NestJS        | apps/api/src/main.ts; apps/api/package.json                                                                      | config ? server; not started                                                     |
 | Prisma        | prisma/schema.prisma; package.json:scripts.db:generate                                                           | schema ? client; not generated/migrated                                          |
