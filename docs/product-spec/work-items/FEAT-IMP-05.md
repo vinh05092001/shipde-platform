@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 93, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or the unmerged `FEAT-IMP-04` carrier statement import. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A3, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
-| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/810-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206090000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-05-a1` |
-| Implementation checkout | `.worktrees/imp05` from main `2aaac0b7` |
-| Pull Request | pending, proposed title `[FEAT-IMP-05] Slice A1: stage a bank statement once, with masked counterparties and deduplicated transactions` |
+| Branch | `feat/feat-imp-05-a3` (Slice A1 merged from `feat/feat-imp-05-a1`, PR #868; Slice A2 open on `feat/feat-imp-05-a2`, PR #910) |
+| Implementation checkout | `.worktrees/imp05a3` from main `f22d0f89` |
+| Pull Request | A1: #868 (merged). A2: #910 (open). A3: pending, proposed title `[FEAT-IMP-05] Slice A3: promote a staged bank statement into bank transactions, once per shop and transaction id` |
 
 ## Business outcome
 
@@ -58,6 +58,17 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 11. **D11 — Tests.** The HTTP + PostgreSQL suite overrides `StorageService` with an in-memory store to assert exact stored bytes and the storage-failure path, uses per-run transaction ids, the injected `DATABASE_URL`, the CI runner URL only when `GITHUB_ACTIONS` is `true`, and otherwise fails closed. The response lists the issues of the first 100 lines that have any, plus `issues_truncated`.
 12. **D12 — Shared CSV reader boundary.** Bank statements need cells exactly as written and empty surplus cells reported, which the shared FEAT-COM-04 reader does not do. `parseCsv` gets two opt-in options, `keepCellWhitespace` (no trimming of data cells; headers still trimmed; a quote must be the first character of a cell; an all-blank record is still skipped) and `keepEmptySurplus` (an empty cell beyond the header width becomes an empty `__extra_<n>` key). Only `readBankStatement` passes them; FEAT-COM-04 imports and carrier statements call `parseCsv` without options and keep their behavior, checked by their unit specs. A later caller may add its own options to the same object.
 
+### Slice A3 decisions (Claude, 2026-12-04)
+
+A3 is built on main without the open A2 reads (PR #910); it reads no A2 code. Its decision and AC numbers follow A2's (D13–D17, AC-07…12).
+
+18. **D18 — Route and permission.** `POST /api/v1/bank-statements/imports/{import_id}/promotion` with no body, behind `reconciliation:import_settlement_bank` like the upload (D2). A session without its own shop is 403 before the id is looked at. The write runs in one READ COMMITTED transaction that first takes the A1 shop lock (`FOR NO KEY UPDATE`, so uploads and promotions of one shop are serialized) and re-reads the grant with `RbacService.lockAndAuthorizeActor`. A malformed, unknown or other shop's import id is the same 404 `RESOURCE_NOT_FOUND`, answered after authorization. A route guard registered in `applyBodyParsers` rewrites an undecodable id (`%FF`) to a fixed unknown id and answers any body with the canonical 400 without reading it (the FEAT-BNK-01 D10 rule, reusing its `hasBody`). 201 for a new promotion, 200 for a replay; answers use the A1 filter (D8), `Cache-Control: private, no-store`.
+19. **D19 — What is promoted.** Only a STAGED import (a BLOCKED one is 409 `IMPORT_NOT_STAGED`, nothing written). One `bank_transactions` row per non-ERROR line that is not a duplicate (D7), inbound and outbound alike (the schema's `bank_transactions` carries a direction; allocation reads only CREDIT): transaction id, posting instant (the stored milliseconds), integer VND amount, direction, transfer reference exactly as staged, masked counterparty (CREDIT only, D6), canonical hash and lineage to the staged line (import, line, row number). A duplicate line is evidence, never a second transaction: its transaction is the earlier line's. Unique per shop and transaction id (schema `bank_transactions`), never across shops.
+20. **D20 — A transaction is never promoted twice or overwritten.** Under D7 a later copy of a staged transaction is a duplicate or blocks its file, so a candidate id should never be held already; if one is (for example a line staged before this rule existed), the request is 409 `TRANSACTION_ALREADY_PROMOTED` and nothing is written (all or nothing). A residual unique collision is 409 `CONFLICT` (retryable).
+21. **D21 — Once per import, with actor and source file.** One `bank_statement_promotions` row per import (unique import id) records actor, time, the counts (transactions, inbound, outbound, duplicate lines left out) and the FEAT-IMP-01 raw source file of type `BANK_STATEMENT` with the same SHA-256 in the same shop when one is held (found by checksum, never named by the client; null otherwise). Every promoted transaction references its promotion. A replay answers 200 with the stored promotion and writes nothing. The import stays STAGED: FEAT-BNK-01/02/03 read STAGED imports and lines and are unchanged; promotion is a separate fact.
+22. **D22 — Audit.** One `AuditLog` row `bank_statement_import.promoted` per new promotion in the same transaction: revision, the counts and whether a source file is linked; the correlation id only when it is a UUID. No file name, transaction id, reference, name or amount.
+23. **D23 — Deferred to a later slice (A4).** The correction path for a conflicting transaction, the `import.promoted` outbox event, reading `bank_transactions`, and moving the FEAT-BNK consumers from staged lines to promoted transactions.
+
 ## Author boundary
 
 Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module except the opt-in reader options of D12, no change to `.github/`, gate configs or the lockfile.
@@ -68,16 +79,17 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 |---|---|
 | A1 — Stage a bank statement (this branch) | Tables, upload API, contract, AC-01…06. One endpoint: module about 816 lines including its route-scoped body reader (139) and catch-all filter (102), migration 108, OpenAPI 147. Above the 600-line target because the reader, filter, privacy redaction and dedupe cannot be split from the endpoint without shipping an unsafe slice. |
 | A2 — Read imports and lines | List imports, one import, its lines with filters (status, direction, issue code) and paging; masked fields only. |
-| A3 — Promote | Promote a STAGED import into `bank_transactions` (unique per shop and transaction id) with actor and time; link the FEAT-IMP-01 source file once merged; a correction path for conflicting transactions. |
+| A3 — Promote (this branch) | Promote a STAGED import into `bank_transactions` (unique per shop and transaction id) with actor and time; link the FEAT-IMP-01 source file by checksum. AC-13…17, D18–D23. About 450 production lines: promotion service, controller, route guard, migration (two tables), OpenAPI. |
+| A4 — Correct and publish | A correction path for conflicting transactions, the `import.promoted` event, reading promoted transactions. |
 | B — SCR-IMPORT-01 bank card | Upload, validation counts, duplicates and candidates, issues, hash and revision history. |
 
 ## In scope
 
-The two tables and migration, `POST /api/v1/bank-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+A1: the two tables and migration, `POST /api/v1/bank-statements/imports`, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests. A3: `POST /api/v1/bank-statements/imports/{import_id}/promotion`, tables `bank_transactions` and `bank_statement_promotions`, contract, unit tests and an HTTP + PostgreSQL spec.
 
 ## Out of scope
 
-Reading imports and lines, promotion, bank allocation (FEAT-BNK-*), bank accounts as a dimension, bank-specific layouts and XLSX, bank APIs, the screen, and any change to other import modules.
+Reading imports and lines (A2), correcting conflicting transactions and the promotion event (A4), bank allocation (FEAT-BNK-*), bank accounts as a dimension, bank-specific layouts and XLSX, bank APIs, the screen, and any change to other import modules.
 
 ## Business rules and edge cases
 
@@ -104,6 +116,8 @@ No UI in A1. Slice B (SCR-IMPORT-01 bank card) covers upload, validating, STAGED
 
 New tables `bank_statement_imports` and `bank_statement_import_lines` (additive migration). New operation `importBankStatement` and schemas `BankStatementImportInput`, `BankStatementImport`, `BankStatementIssue`, `BankStatementImportResponse`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
 
+A3: new tables `bank_transactions` and `bank_statement_promotions` (additive migration). New operation `promoteBankStatementImport` and schemas `BankStatementPromotion`, `BankStatementPromotionResponse`, exported from `@shipde/contracts`. No outbox event (A4), no change to an existing operation or to the import status.
+
 ## Acceptance matrix
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
@@ -114,6 +128,11 @@ New tables `bank_statement_imports` and `bank_statement_import_lines` (additive 
 | AC-IMP-05-04 | A1. The same file again; a file repeating a staged transaction; a transaction repeated with other content. | Same import with 200 and no new revision, line or audit row; the repeat is a DUPLICATE_TRANSACTION warning and not a candidate; other content is CONFLICTING_TRANSACTION and BLOCKED. | unit + integration |
 | AC-IMP-05-05 | A1. No session, a role without the grant, and another shop uploading the same file. | 401 and 403 with nothing written; the other shop gets its own revision 1 with no duplicates. | integration, HTTP + PostgreSQL |
 | AC-IMP-05-06 | A1. A handler fails with a non-HTTP error, or private storage is down. | 500 INTERNAL_ERROR without detail and one structured log line without the correlation text; storage down is 503 retryable with no import left. | unit filter + integration |
+| AC-IMP-05-13 | A3. An accountant promotes a STAGED import with an inbound, an outbound and a duplicate line. | 201: one bank transaction per non-duplicate line with id, instant, integer VND, direction, reference, masked inbound name and lineage; the duplicate is not promoted; the promotion records actor, time and counts and links the FEAT-IMP-01 raw file of the same checksum when held; one audit row without bank data; the import stays STAGED. | unit + integration |
+| AC-IMP-05-14 | A3. The same import is promoted again. | 200 with the stored promotion; no new transaction, promotion or audit row. | unit + integration |
+| AC-IMP-05-15 | A3. A BLOCKED import; an import whose transaction id is already promoted. | 409 IMPORT_NOT_STAGED; 409 TRANSACTION_ALREADY_PROMOTED; nothing written. | unit + integration |
+| AC-IMP-05-16 | A3. No session, a role without the grant, a shopless session, a malformed, unknown or other shop's id, an undecodable id, a request with a body. | 401, 403, 403, the same 404 after the guards, 404, and 400 without reading the body. | unit + integration |
+| AC-IMP-05-17 | A3. Another shop promotes its own import holding the same transaction ids. | 201 with its own transactions: uniqueness is per shop. | integration, HTTP + PostgreSQL |
 
 ## Task breakdown
 
@@ -121,6 +140,9 @@ New tables `bank_statement_imports` and `bank_statement_import_lines` (additive 
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T08 — Record D18–D23 and the A3 matrix (AC-13…17).
+- [ ] T09 — A3 unit tests, promotion module, migration and contract; unit rows GREEN.
+- [ ] T10 — Run the A3 HTTP + PostgreSQL spec in CI.
 
 ## Author checklist
 
@@ -198,4 +220,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Imports and lines cannot be read yet (A2) and nothing is promoted (A3), so staged transactions have no consumer besides later dedupe. Only the canonical template v1 is accepted: bank exports must be mapped to it, including an explicit time offset. Transaction ids are deduplicated per shop, not per bank account, so two banks reusing an id would block a file (visible, never silent) until bank accounts exist. A conflicting transaction cannot yet be corrected (A3). The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The `posted_at` column keeps milliseconds; finer digits live in `raw_payload` and the canonical hash only. The body of an upload is buffered by the connection while the guards run (bounded by the read limit once read). Round 3 was verified without local Node (Bun harness); typecheck, lint and the HTTP + PostgreSQL suite run in CI. The HTTP + PostgreSQL suite and the migration were not executed locally.
+Imports and lines cannot be read on main yet (A2, PR #910). A3 promotes a STAGED import into `bank_transactions`, but nothing reads them yet and the FEAT-BNK consumers still read staged lines (A4). Only the canonical template v1 is accepted: bank exports must be mapped to it, including an explicit time offset. Transaction ids are deduplicated per shop, not per bank account, so two banks reusing an id would block a file (visible, never silent) until bank accounts exist. A conflicting transaction cannot yet be corrected (A4). The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The `posted_at` column keeps milliseconds; finer digits live in `raw_payload` and the canonical hash only. The body of an upload is buffered by the connection while the guards run (bounded by the read limit once read). Round 3 was verified without local Node (Bun harness); typecheck, lint and the HTTP + PostgreSQL suite run in CI. The HTTP + PostgreSQL suite and the migration were not executed locally.
