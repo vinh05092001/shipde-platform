@@ -6510,6 +6510,53 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/cod-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementCod
+      description: >-
+        FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement
+        import with the expected source COD of the shipment matched on the import's carrier account
+        and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise
+        UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check
+        (201) and later requests return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The check had already run; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /claims/{id}/tracking-events:
     post:
       tags: [Claims]
@@ -13744,6 +13791,98 @@ components:
             next_cursor:
               type: [string, 'null']
               description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CodFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        shipment_status:
+          type: string
+          enum: [DELIVERED, RETURNED, CANCELLED]
+        outcome:
+          type: string
+          enum: [COD_SHORT, COD_OVER]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        difference_vnd:
+          type: integer
+          description: Carrier COD minus expected COD, integer VND; negative when short.
+        suspected_amount_vnd:
+          type: integer
+          minimum: 1
+          description: The absolute difference, a suspected amount only (not verified or accepted).
+    CodCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        MATCHED:
+          type: integer
+          minimum: 0
+        COD_SHORT:
+          type: integer
+          minimum: 0
+        COD_OVER:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    CodCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/CodCheckCounts'
+        findings:
+          type: array
+          description: The first 100 COD_SHORT and COD_OVER results, in row order.
+          items:
+            $ref: '#/components/schemas/CodFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    CodCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodCheck'
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
