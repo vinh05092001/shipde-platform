@@ -9,6 +9,7 @@ import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
+import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
@@ -63,11 +64,12 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
- * path guard and reader FEAT-CLM-04 D7, the body-free audit dashboard read FEAT-DASH-03), each
- * answering malformed or oversized JSON with its canonical envelope, the body-free weight check
- * (FEAT-AUD-04 D9, which also rewrites an undecodable import id), the return issue case open
- * (FEAT-RET-06), the body-free usage statement read (FEAT-BIL-02) and the body-free late-delivery
- * check (FEAT-AUD-06 D10, which also rewrites an undecodable import id), then the global JSON parser.
+ * path guard and reader FEAT-CLM-04 D7 and claim deadline read FEAT-CLM-01), each answering malformed or oversized JSON with its
+ * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
+ * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
+ * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
+ * undecodable import id), then the global JSON parser.
+ * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
@@ -124,6 +126,7 @@ export function applyBodyParsers(
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
+  registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON

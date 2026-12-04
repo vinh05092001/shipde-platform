@@ -50,6 +50,7 @@ import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
+import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
 import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
@@ -113,6 +114,7 @@ import { BillingModule } from './billing/billing.module';
     QuotesModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
+    ClaimDeadlinesModule,
     ClaimTrackingModule,
     RateVersionsModule,
     SettlementPeriodsModule,
