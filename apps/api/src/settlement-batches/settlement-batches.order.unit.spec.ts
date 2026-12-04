@@ -97,6 +97,9 @@ test('AC-BAT-02-05 a session without a shop is 403 before a malformed body is ju
 function serviceWith(periodStatus: string) {
   const writes: string[] = [];
   const tx = {
+    // The shop owner: every carrier account is inside the grants (D10).
+    user: { findFirst: async () => ({ role: 'OWNER', custom_role_id: null }) },
+    auditPeriod: { findFirst: async () => ({ id: PERIOD }) },
     $queryRaw(strings: TemplateStringsArray) {
       const sql = strings.join('?');
       if (sql.includes('FROM audit_periods'))
