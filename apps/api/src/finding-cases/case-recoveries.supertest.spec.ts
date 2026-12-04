@@ -341,7 +341,7 @@ test('AC-CAS-03-13/14/18/19 two installments recover the case, replay, read, fre
   // AC-CAS-03-18: the accepted amount is frozen once an installment exists; unchanged still passes.
   denied(await money('walk', { accepted_vnd: 120000 }), 409, 'RECOVERY_STARTED');
   assert.equal((await money('walk', { accepted_vnd: 100000 })).status, 200);
-  // The close edge cannot apply before the installments reach the accepted amount.
+  // The case is still PARTIALLY_RECOVERED, so a close that claims RECOVERED_FULL meets a changed state.
   denied(await move('walk', 'RECOVERED_FULL', 'CLOSED_RECOVERED'), 409, 'CASE_STATE_CHANGED');
   const second = await recover(owner, 'walk', installment(2, 40000));
   assert.equal(second.status, 201, JSON.stringify(second.body));
@@ -405,7 +405,8 @@ test('AC-CAS-03-15 a bank line is never overspent by installments and allocation
   assert.deepEqual(await caseOf('spent'), ['PARTIALLY_RECOVERED', 100000n, 80000n]);
   // The FEAT-BNK-03 allocation counts the installments already on the line.
   denied(await allocate(4, 1), 409, 'LINE_OVER_ALLOCATED');
-  denied(await allocate(3, 1), 409, 'LINE_OVER_ALLOCATED');
+  // Line 3 already carries this account and batch's allocation, so another amount on that link is a conflicting replay.
+  denied(await allocate(3, 1), 409, 'ALLOCATION_EXISTS');
   assert.equal(
     await db.bankAllocation.count({
       where: { merchant_id: shop, bank_line_id: { in: [line(3), line(4)] } },
