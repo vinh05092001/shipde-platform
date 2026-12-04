@@ -1362,6 +1362,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/source-orders': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stage a source-order CSV as a revision with every row and its lineage (FEAT-IMP-03 Slice A2)
+     * @description Requires a shop session with order:view_create; 401 and 403 are answered before any problem with the body. The body is read and checked exactly as profileSourceOrderImport does; a file that is not template v1 returns 400 and stores nothing. Otherwise the file is stored privately and one revision is created with every data row, its raw template cells and their hash: BLOCKED when any row has an ERROR issue, else STAGED. The same bytes sent again by the same shop return 200 with the stored revision unchanged; a new revision returns 201. Nothing is promoted. A U+0000 character returns 400 with content INVALID_ENCODING; a file name that is missing or not .csv returns 400 with a file_name field code. The response never carries a cell value or column name.
+     */
+    post: operations['stageSourceOrderImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/imports/source-orders/profile': {
     parameters: {
       query?: never;
@@ -9505,6 +9525,40 @@ export interface components {
       data: components['schemas']['SourceOrderImportProfile'];
       meta: components['schemas']['Meta'];
     };
+    /** @description A staged source-order file revision (FEAT-IMP-03 A2); the tenant and storage path stay internal. */
+    SourceOrderImportRevision: {
+      /** Format: uuid */
+      id: string;
+      /** @description Per-shop revision number. */
+      revision: number;
+      /**
+       * @description BLOCKED when any row has an ERROR issue; only a STAGED revision can be promoted later.
+       * @enum {string}
+       */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      /** @description Template version the columns were mapped with. */
+      mapping_version: number;
+      /** @description Version of the cell rules applied. */
+      normalization_version: number;
+      row_count: number;
+      valid_row_count: number;
+      warning_row_count: number;
+      error_row_count: number;
+      /** @description Sum in whole VND of every valid expected_cod_vnd cell. */
+      expected_cod_total_vnd: number;
+      profile: components['schemas']['SourceOrderImportProfile'];
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    SourceOrderImportRevisionEnvelope: {
+      data: components['schemas']['SourceOrderImportRevision'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierHealth: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -14282,6 +14336,60 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       /** @description MALWARE_SCANNER_UNAVAILABLE; no import is staged without a scanner verdict */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  stageSourceOrderImport: {
+    parameters: {
+      query: {
+        /** @description Original file name; only its final segment is kept, sanitized, and it must end in .csv. */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'text/csv': string;
+      };
+    };
+    responses: {
+      /** @description The same bytes were already staged by this shop; the stored revision, unchanged */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderImportRevisionEnvelope'];
+        };
+      };
+      /** @description A new STAGED or BLOCKED revision with every row stored */
+      201: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderImportRevisionEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description MALWARE_SCANNER_UNAVAILABLE or STORAGE_UNAVAILABLE; nothing is staged */
       503: {
         headers: {
           [name: string]: unknown;

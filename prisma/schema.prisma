@@ -170,6 +170,7 @@ model Merchant {
   return_condition_checks ReturnConditionCheck[]
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
+  source_order_imports  SourceOrderImport[]
   bank_reference_matches BankReferenceMatch[]
   bank_allocations  BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
@@ -2668,6 +2669,62 @@ model AuditRun {
   @@unique([shipment_id, run_number])
   @@unique([previous_run_id])
   @@map("audit_runs")
+}
+
+// ----------------------------------------------------------------------------
+// FEAT-IMP-03 A2: staged source-order file revisions with row lineage (integer VND)
+// ----------------------------------------------------------------------------
+
+model SourceOrderImport {
+  id                     String   @id @default(uuid()) @db.Uuid
+  merchant_id            String   @db.Uuid
+  revision               Int
+  status                 String   @db.VarChar(16)
+  file_name              String   @db.VarChar(255)
+  file_size_bytes        Int
+  file_sha256            String   @db.Char(64)
+  storage_path           String   @db.VarChar(512)
+  mapping_version        Int
+  normalization_version  Int
+  row_count              Int
+  valid_row_count        Int
+  warning_row_count      Int
+  error_row_count        Int
+  expected_cod_total_vnd BigInt
+  profile                Json     @db.JsonB
+  created_by             String   @db.Uuid
+  created_at             DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant               @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows     SourceOrderImportRow[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, revision])
+  @@unique([merchant_id, file_sha256])
+  @@map("source_order_imports")
+}
+
+model SourceOrderImportRow {
+  id               String  @id @default(uuid()) @db.Uuid
+  import_id        String  @db.Uuid
+  merchant_id      String  @db.Uuid
+  row_number       Int
+  status           String  @db.VarChar(16)
+  raw_payload      Json    @db.JsonB
+  raw_sha256       String  @db.Char(64)
+  source_order_id  String? @db.VarChar(128)
+  expected_cod_vnd BigInt?
+  carrier_code     String? @db.VarChar(32)
+  waybill          String? @db.VarChar(64)
+  delivery_status  String? @db.VarChar(32)
+  canonical        Json    @db.JsonB
+  issues           Json?   @db.JsonB
+
+  import SourceOrderImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, source_order_id])
+  @@map("source_order_import_rows")
 }
 
 // ----------------------------------------------------------------------------

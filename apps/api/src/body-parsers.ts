@@ -138,7 +138,8 @@ import {
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
- * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position; A2 reads its staging
+ * route with the same reader.
  * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-RET-03 adds the return condition path guard among the path guards and shares the FEAT-RET-02
  * reader.
