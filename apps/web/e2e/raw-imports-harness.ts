@@ -4,7 +4,8 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 
 // FEAT-IMP-01 Slice B1: the real data sources page, AuthProvider, AppShell and fetch decoding run
 // in Chromium; only HTTP answers are stubbed through page.route, so no server or database is needed.
-export const ORIGIN = 'http://raw-imports.test';
+// localhost is a secure context, so Web Crypto runs as on the HTTPS site (D25).
+export const ORIGIN = 'http://localhost:47318';
 export const LIST = '/api/v1/raw-imports';
 export const SECRET = 'internal detail: bucket raw-imports on store-host-3';
 export const CHECKSUM = 'ab'.repeat(32);
