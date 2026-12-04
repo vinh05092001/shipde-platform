@@ -4355,6 +4355,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/expected-fee:
+    get:
+      tags: [Reconciliation]
+      operationId: getShipmentExpectedFee
+      summary: Calculate one shipment's expected base freight from the shop's rate card
+      description: >-
+        FEAT-AUD-01 A1, read-only. Requires reconciliation:run_review_audit and
+        reconciliation:view_contract_rates, re-read with the session and branch/warehouse grants in
+        one snapshot; visibility follows the order read rule (as getTracking). Foreign, missing,
+        out-of-scope and malformed ids return the same 404. The rate card is the shop's card for
+        the shipment's carrier account in force on the shipment's Vietnam calendar date; two such
+        cards are RATE_AMBIGUOUS, none is NO_RATE. The route is INTRA_PROVINCE when the warehouse
+        province equals the recipient province, else INTER_PROVINCE; unknown is DATA_INCOMPLETE.
+        Weight is the carrier charged weight when reported, else the larger of the declared and
+        volumetric (L x W x H cm x 1000 / divisor, rounded up) weights. A tier covers weights above
+        weight_from_g up to weight_to_g; its fee is base_fee plus step_fee per started
+        step_weight_g above weight_from_g. Only CALCULATED carries an amount (integer VND).
+        authoritative is always false: rate card approval is not recorded yet, so the result
+        cannot declare a carrier charge wrong (BR-RATE-01). Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Expected base freight, or the reasons it could not be calculated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentExpectedFeeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /waybill-matches:
     get:
       tags: [Reconciliation]
@@ -13878,6 +13919,121 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ShipmentTracking'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    ShipmentExpectedFee:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          carrier_code,
+          tracking_code,
+          status,
+          reasons,
+          authoritative,
+          rate_card,
+          route_type,
+          weight,
+          components,
+          uncovered_components,
+          expected_total,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        status:
+          type: string
+          enum: [CALCULATED, DATA_INCOMPLETE, NO_RATE, RATE_AMBIGUOUS]
+        reasons:
+          type: array
+          items:
+            type: string
+            enum:
+              [
+                WEIGHT_MISSING,
+                DIMENSIONS_INVALID,
+                ROUTE_UNRESOLVED,
+                NO_RATE_CARD,
+                RATE_CARD_OVERLAP,
+                RATE_CARD_INVALID,
+                NO_TIER,
+                TIER_OVERLAP,
+                TIER_INVALID,
+                TOO_MANY_TIERS,
+              ]
+        authoritative:
+          type: boolean
+          const: false
+        rate_card:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, effective_from, effective_to, volumetric_divisor]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer }
+                effective_from: { type: string, format: date }
+                effective_to:
+                  type: [string, 'null']
+                  format: date
+                volumetric_divisor: { type: integer }
+        route_type:
+          type: [string, 'null']
+          enum: [INTRA_PROVINCE, INTER_PROVINCE, null]
+        weight:
+          type: object
+          additionalProperties: false
+          required: [basis, chargeable_g, carrier_charged_g, declared_g, volumetric_g]
+          properties:
+            basis:
+              type: [string, 'null']
+              enum: [CARRIER_CHARGED, SHOP_DECLARED, VOLUMETRIC, null]
+            chargeable_g: { type: [integer, 'null'], minimum: 1 }
+            carrier_charged_g: { type: [integer, 'null'], minimum: 1 }
+            declared_g: { type: [integer, 'null'], minimum: 1 }
+            volumetric_g: { type: [integer, 'null'], minimum: 1 }
+        components:
+          type: array
+          maxItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, amount, tier]
+            properties:
+              code: { type: string, enum: [BASE_FREIGHT] }
+              amount: { type: integer, minimum: 0 }
+              tier:
+                type: object
+                additionalProperties: false
+                required: [weight_from_g, weight_to_g, base_fee, step_fee, step_weight_g, steps]
+                properties:
+                  weight_from_g: { type: integer, minimum: 0 }
+                  weight_to_g: { type: integer, minimum: 1 }
+                  base_fee: { type: integer, minimum: 0 }
+                  step_fee: { type: integer, minimum: 0 }
+                  step_weight_g: { type: integer, minimum: 0 }
+                  steps: { type: integer, minimum: 0 }
+        uncovered_components:
+          type: array
+          items: { type: string }
+        expected_total: { type: [integer, 'null'], minimum: 0 }
+    ShipmentExpectedFeeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentExpectedFee'
         meta:
           type: object
           required: [correlation_id, evaluated_at]

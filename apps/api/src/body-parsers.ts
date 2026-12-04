@@ -29,6 +29,7 @@ import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
@@ -52,7 +53,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
- * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
+ * (an undecodable shipment id on the tracking, label, expected-fee or cancel route becomes a fixed
+ * unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), the body-free duplicate deduction read (FEAT-AUD-05 D7), the
  * body-free bank exact-match command (FEAT-BNK-01 D10), waybill
@@ -70,6 +72,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
  * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
  * undecodable import id), then the global JSON parser.
+ * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
@@ -122,6 +125,7 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
