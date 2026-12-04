@@ -12,14 +12,16 @@ import {
   formatVnd,
   unpaidLine,
 } from './tracking-view';
+import { RecordOutcomeNotice, RecordStepForms } from './RecordStepForms';
 import { useClaimTracking } from './useClaimTracking';
+import { useRecordStep } from './useRecordStep';
 
 const TONE = {
   warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
   risk: 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)',
 };
 
-/** SCR-CASE-01 tracking section, read part (FEAT-CLM-04 Slice B1, D14-D17). */
+/** SCR-CASE-01 tracking section: the read (FEAT-CLM-04 Slice B1, D14-D17) and record (B2, D18-D20). */
 export function ClaimTrackingPanel({
   token,
   claimId,
@@ -30,6 +32,8 @@ export function ClaimTrackingPanel({
   onSessionInvalid: (correlationId: string) => void;
 }) {
   const { outcome, loading, reload } = useClaimTracking(token, claimId, onSessionInvalid);
+  // Lives here, not in the loaded details, so its answer survives a re-read that fails (D20).
+  const record = useRecordStep(token, claimId, reload, onSessionInvalid);
   const kind = outcome?.kind;
   const message = kind && kind !== 'loaded' && kind !== 'session' ? TRACKING_MESSAGES[kind] : null;
   return (
@@ -56,7 +60,11 @@ export function ClaimTrackingPanel({
           <CorrelationId value={outcome.correlationId} />
         </div>
       )}
+      <RecordOutcomeNotice record={record} />
       {outcome?.tracking && <TrackingDetails tracking={outcome.tracking} />}
+      {outcome?.tracking && (
+        <RecordStepForms tracking={outcome.tracking} record={record} reading={loading} />
+      )}
     </section>
   );
 }
