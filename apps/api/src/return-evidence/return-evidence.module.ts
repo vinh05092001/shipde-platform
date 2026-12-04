@@ -6,6 +6,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { ReturnEvidenceController } from './return-evidence.controller';
+import { ReturnEvidenceReadService } from './return-evidence-read.service';
 import { ReturnEvidenceService } from './return-evidence.service';
 
 @Module({
@@ -14,6 +15,7 @@ import { ReturnEvidenceService } from './return-evidence.service';
   providers: [
     { provide: APP_CONFIG, useFactory: (): AppConfig => validateConfig() },
     ReturnEvidenceService,
+    ReturnEvidenceReadService,
   ],
 })
 export class ReturnEvidenceModule {}

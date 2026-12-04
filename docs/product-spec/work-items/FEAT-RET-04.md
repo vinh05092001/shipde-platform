@@ -123,7 +123,7 @@ A2 key files: `apps/api/src/return-evidence/return-evidence-read.service.ts` (ch
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T04 — Record D7–D10 and the A2 matrix (AC-RET-04-09…12).
-- [ ] T05 — Implement A2 with unit rows GREEN; the A2 HTTP + PostgreSQL rows run in the isolated gate.
+- [x] T05 — Implement A2 with unit rows GREEN; the A2 HTTP + PostgreSQL rows run in the isolated gate.
 
 ## Constitution check
 
@@ -147,6 +147,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-04-02, 03 | `return-evidence.unit.spec.ts` | Round 6 fix. RED before the fix: with the database stub rejecting a malformed UUID as Prisma does, a capture for a valid UUID with a leading space reached the query (the shared `isUuid` trims) and failed with that error, a 500 instead of 404; a capture with `mime_type: 'image/png\n'` passed the trimmed comparison and reached `putObject` with that Content-Type (503 `STORAGE_UNAVAILABLE`). Both new tests failed. GREEN: capture uses the strict `orders/order-input` `isUuid` (no trim), so padded IDs are 404 `RETURN_NOT_FOUND` with no query; `mime_type` must equal `image/png` exactly, padded or case-varied values are 400 `INVALID_FILE_TYPE`, a padded checksum is 400 `VALIDATION_ERROR`, nothing is stored, and a valid capture stores `Content-Type` `image/png`. The shared `branches.service` helper is unchanged. |
 | AC-RET-04-01…08 | both unit files | GREEN: 13 of 13 pass in `return-evidence.unit.spec.ts`; the COM-06 upload unit files stay green (`upload.unit.spec.ts` 7/7, `upload-idempotency.unit.spec.ts`). |
 | AC-RET-04-05 (D5 delete) | migration in in-memory PGlite (`@electric-sql/pglite` 0.3.16) with stub `merchants`, `return_records`, `attachments` | Round 2 fix. RED with `ON DELETE CASCADE` on `attachment_id`: `DELETE FROM attachments` succeeded and the evidence row went 1→0. GREEN with `NO ACTION`: the attachment delete is refused (FK violation), evidence stays 1; a return delete removes its evidence; a merchant delete removes both. The supertest now also asserts the attachment delete is rejected and the row remains. |
+| AC-RET-04-09…12 | `return-evidence-read.unit.spec.ts`, `return-evidence-http.unit.spec.ts` | Slice A2, from `apps/api`: `bun test ./src/return-evidence/return-evidence-read.unit.spec.ts ./src/return-evidence/return-evidence-http.unit.spec.ts` 10 of 10 pass; A1 `return-evidence.unit.spec.ts` stays 13 of 13. RED with the attachment status and scope filter removed: AC-RET-04-11 failed (deleted and out-of-grant evidence listed). RED with a failed audit write swallowed: AC-RET-04-12 failed (evidence returned without its access row). |
+| AC-RET-04-09 | `return-evidence-read.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1191-return-direct-evidence-read.txt`. |
 | AC-RET-04-01, 03, 05 | `return-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1190-return-direct-evidence.txt` for the isolated gate. |
 
 ## Verification commands

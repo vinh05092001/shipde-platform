@@ -4308,7 +4308,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List a return's direct evidence (FEAT-RET-04)
+     * @description The return's captured evidence in capture order, possibly none, with the capture fields only (no file name or storage location). Same permission and scope checks as captureReturnDirectEvidence; evidence whose attachment is outside the caller's warehouse or branch grants, or deleted, is omitted. Each read writes one access audit row before the data is returned; when that row cannot be written the answer is 503 SERVICE_UNAVAILABLE. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    get: operations['listReturnDirectEvidence'];
     put?: never;
     /**
      * Capture direct return evidence (FEAT-RET-04)
@@ -12077,6 +12081,14 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnDirectEvidence'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnDirectEvidenceListResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnDirectEvidence'][];
       meta: {
         correlation_id: string;
       };
@@ -21063,6 +21075,33 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listReturnDirectEvidence: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return's direct evidence, possibly none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnDirectEvidenceListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
