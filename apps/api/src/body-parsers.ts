@@ -44,6 +44,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
+import { registerCaseTransitionBodyParser } from './finding-cases/case-transition-body';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
@@ -113,6 +114,8 @@ import {
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * finding case money route (FEAT-CAS-02).
+ * The finding case transition reader (FEAT-CAS-03) answers malformed or oversized JSON with its
+ * canonical envelope too.
  * FEAT-AUD-08: the tracking path guard also rewrites an undecodable shipment or run id on the audit
  * run routes, and the body-free audit run create and read guard follows the weight check.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
@@ -232,6 +235,7 @@ export function applyBodyParsers(
   registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
+  registerCaseTransitionBodyParser(app);
   registerUsageRequestGuard(app);
   registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);

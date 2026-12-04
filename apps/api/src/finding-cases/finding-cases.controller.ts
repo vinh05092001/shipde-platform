@@ -20,6 +20,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CASE_PERMISSION } from './case-actor';
 import { MONEY_PERMISSION, moneyLevelsInput } from './case-money';
+import { TRANSITION_PERMISSION, transitionInput } from './case-transitions';
 import { type MoneyBodyError, raiseMoneyBodyError } from './finding-case-guard';
 import { FindingCasesService } from './finding-cases.service';
 
@@ -50,7 +51,8 @@ function send(res: Response, status: number, data: FindingCase, correlation_id: 
 }
 
 /**
- * FEAT-CAS-01 A1: openFindingCase and getFindingCase; FEAT-CAS-02 A1: updateFindingCaseMoney.
+ * FEAT-CAS-01 A1: openFindingCase and getFindingCase; FEAT-CAS-02 A1: updateFindingCaseMoney;
+ * FEAT-CAS-03 A1: transitionFindingCase.
  * The canonical /orders filter is reused.
  */
 @Controller('api/v1/findings')
@@ -75,6 +77,16 @@ export class FindingCasesController {
     const actor = shopActor(req);
     const correlation_id = req.correlationId || normalizeCorrelationId();
     send(res, 200, await this.cases.read(actor, id), correlation_id);
+  }
+
+  /** FEAT-CAS-03: the body (read by the transition body parser) is validated after the guards. */
+  @Post(':id/case/transitions')
+  @RequirePermissions(CASE_PERMISSION, TRANSITION_PERMISSION)
+  async transition(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
+    const actor = shopActor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const { from, to } = transitionInput(req.body);
+    send(res, 200, await this.cases.transition(actor, id, from, to), correlation_id);
   }
 
   /**
