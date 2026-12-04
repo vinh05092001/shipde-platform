@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (A3) `prisma/migrations/20261205140000_feat_src_02_file_ingestion/**`, the one-entry `RAW_SOURCE_TYPES` widening in `apps/api/src/raw-imports/raw-import-input.ts` (D14), `apps/api/test-manifest/1700-order-file-ingestion.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (A3) `prisma/migrations/20261205140000_feat_src_02_file_ingestion/**`, the one-entry `RAW_SOURCE_TYPES` widening in `apps/api/src/raw-imports/raw-import-input.ts` (D14), `apps/api/test-manifest/1715-order-file-ingestion.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-src-02-a3` (A1 `feat/feat-src-02-a1`, merged #734) |
 | Pull Request | A1 #734 (merged). A3 pending, proposed title `[FEAT-SRC-02] Slice A3: ingest the order rows of a stored source file once per external id, with file, revision and row lineage`. |
@@ -84,6 +84,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - `apps/api/src/orders/orders.ingest.service.ts:45` — retry on unique violation; `:78` locked snapshot, inserts and masked audit.
 - `prisma/schema.prisma:893` — `OrderIngestion`; `prisma/migrations/20261202190500_feat_src_02_order_ingestion/migration.sql` — CHECKs and unique key.
 - `docs/product-spec/contracts/openapi.yaml:2737` — `ingestOrders` and `OrderIngestion*` schemas.
+- A3: `apps/api/src/orders/ingest-file-input.ts` — file envelope, `source_row` and in-batch repeats (D11, D13); `apps/api/src/orders/ingest-plan.ts` `fileRows` — claimed file rows and `SOURCE_ROW_CONFLICT`; `apps/api/src/orders/orders.ingest.service.ts` `sourceFile`/`lineage` — the shop's `SOURCE_ORDER` file read in the snapshot and the file, checksum and row in lineage and audit (D12, D15); `prisma/migrations/20261205140000_feat_src_02_file_ingestion/migration.sql` — columns, CHECKs, composite file key, unique file row, `SOURCE_ORDER` (D14); `ingestOrderFile` in the OpenAPI.
 
 ## Acceptance matrix
 
@@ -113,7 +114,8 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A3 plan: D11–D15, AC-07 detail, register and traceability rows.
-- [ ] T06 A3 unit tests, implementation, migration and contracts; supertest in the CI gate; independent review.
+- [x] T06 A3 unit tests (causal RED), implementation, migration and contracts.
+- [ ] T07 A3 supertest in the CI gate; independent review.
 
 ## Constitution check
 
@@ -132,6 +134,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-SRC-02-02, 03, 04, 05 | `apps/api/src/orders/ingest.unit.spec.ts` | RED (Claude, 2026-12-02): without NFC in the hash, without the stored-origin scope check and without remembering created codes, 1 pass / 3 fail. GREEN: 4 pass / 0 fail. |
+| AC-SRC-02-07 (A3) | `apps/api/src/orders/ingest-file.unit.spec.ts` | RED (Claude, 2026-12-04): with the claimed-row check removed, "a claimed file row never becomes a second order" fails; with `source_row` dropped from lineage, "lineage names the file, its checksum and the row" fails. GREEN: 4 pass / 0 fail (with the A1 unit spec, 8 pass). |
+| AC-SRC-02-07 (A3) | `apps/api/src/orders/ingest-file.supertest.spec.ts` | Written and type-checked, not run by the author (no local database); manifest `apps/api/test-manifest/1715-order-file-ingestion.txt`. |
 | AC-SRC-02-01, 02, 04, 05 | `apps/api/src/orders/ingest.supertest.spec.ts` | Written, not run by the author (no local database by rule). Uses `DATABASE_URL`, falls back to the `.env.example` URL only when `GITHUB_ACTIONS=true`, otherwise fails fast. |
 
 ## Verification commands

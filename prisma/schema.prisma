@@ -760,8 +760,10 @@ model RawSourceFile {
   created_at          DateTime @default(now()) @db.Timestamptz
 
   merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  order_ingestions    OrderIngestion[]
 
   @@unique([merchant_id, source_type, sha256])
+  @@unique([id, merchant_id])
   @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
   @@map("raw_source_files")
 }
@@ -1412,11 +1414,17 @@ model OrderIngestion {
   row_no            Int
   ingested_by       String   @db.Uuid
   ingested_at       DateTime @default(now()) @db.Timestamptz
+  // FEAT-SRC-02 A3 (D12): set together for channel FILE, all null for API (DB CHECK).
+  raw_source_file_id     String? @db.Uuid
+  raw_source_file_sha256 String? @db.Char(64)
+  source_row             Int?
 
-  order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  order           Order          @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  raw_source_file RawSourceFile? @relation(fields: [raw_source_file_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "order_ingestions_raw_source_file_fkey")
 
   @@unique([merchant_id, source_system, external_order_id], map: "order_ingestions_merchant_source_external_order_key")
   @@unique([order_id, merchant_id])
+  @@unique([raw_source_file_id, source_row])
   @@index([merchant_id, batch_id])
   @@map("order_ingestions")
 }

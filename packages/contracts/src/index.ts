@@ -1206,6 +1206,7 @@ export type ShipmentRecoveryAccount = components['schemas']['ShipmentRecoveryAcc
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderFileIngestionInput = components['schemas']['OrderFileIngestionInput'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];

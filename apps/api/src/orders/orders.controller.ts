@@ -101,6 +101,15 @@ export class OrdersController {
     return this.ingestion.ingest(actor, body, normalizeCorrelationId(req.correlationId));
   }
 
+  /** FEAT-SRC-02 A3: the order rows of a stored source file, with file, checksum and row lineage. */
+  @Post('ingestions/files')
+  @HttpCode(200)
+  @RequirePermissions(ORDER_CREATE)
+  async ingestFile(@Req() req: ShopRequest, @Body() body: unknown) {
+    const actor = await this.shopActor(req);
+    return this.ingestion.ingestFile(actor, body, normalizeCorrelationId(req.correlationId));
+  }
+
   @Get(':id')
   @RequirePermissions(ORDER_VIEW)
   async detail(@Req() req: ShopRequest, @Param('id') id: string) {
