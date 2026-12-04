@@ -5,6 +5,7 @@ import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
+import { registerBankPromotionRouteGuard } from './bank-statements/bank-promotion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
@@ -43,6 +44,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
+import { registerCaseTransitionBodyParser } from './finding-cases/case-transition-body';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
@@ -113,6 +115,8 @@ import {
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * finding case money route (FEAT-CAS-02).
+ * The finding case transition reader (FEAT-CAS-03) answers malformed or oversized JSON with its
+ * canonical envelope too.
  * FEAT-AUD-08: the tracking path guard also rewrites an undecodable shipment or run id on the audit
  * run routes, and the body-free audit run create and read guard follows the weight check.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
@@ -147,6 +151,8 @@ import {
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
  * FEAT-MIS-01 A2 adds the body-free missing statement list drain in the same position.
+ * The body-free bank statement promotion (FEAT-IMP-05 A3 D18) rewrites an undecodable import id and
+ * refuses a body.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -164,6 +170,7 @@ export function applyBodyParsers(
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
   registerSuggestionRouteGuard(app);
+  registerBankPromotionRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
@@ -230,6 +237,7 @@ export function applyBodyParsers(
   registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
+  registerCaseTransitionBodyParser(app);
   registerUsageRequestGuard(app);
   registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
