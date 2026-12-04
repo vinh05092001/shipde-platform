@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A milestone predicted too early raises a false "missing COD" alert on money the carrier is not yet due to pay; one predicted too late hides a real missing transfer. A1 is pure computation. A2 adds a read-only route; a scope mistake would show another branch's or another shop's waybills. |
 | Allowed paths | `apps/api/src/missing-statements/**`, `apps/api/test-manifest/1300-missing-statement.txt`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/test-manifest/1305-missing-statement-list.txt`, one import and one module line in `apps/api/src/app.module.ts`, one drain registration and one doc-comment sentence in `apps/api/src/body-parsers.ts`, an exported scope-reference helper in `apps/api/src/cod-ledger/cod-scope.ts` (no behaviour change to `shipmentScope`), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. Slice B: `apps/web/src/features/missing-statements/**`, `apps/web/src/app/reconciliation/missing-statements/page.tsx`, one target in `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/missing-statements-*.test.ts`, `apps/web/e2e/missing-statements*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mis-01-b` (Slice A2: `feat/feat-mis-01-a2`) |
+| Branch | `feat/feat-mis-01-b` |
 | Implementation checkout | Slice A1: `.worktrees/mis01` from main `68f2e76d`. Post-merge fix: `.worktrees/mis01fix` from main `aa93b837`. Slice A2: `.worktrees/mis01a2` from main `3459fa0b`. Slice B: `.worktrees/mis01b` from main `b37d62dc`. |
-| Pull Request | Slice A1 merged from `feat/feat-mis-01-a1` as #810 (`243deddd`). Post-merge fix merged as #826 (`511b5cb1`). Slice A2 merged as #940 (`19ae1533`). Slice B pending, proposed title `[FEAT-MIS-01] Slice B: finance sees how many unreported delivered waybills are in each of the six missing-statement states, and which ones`. |
+| Pull Request | Slice A1 merged from `feat/feat-mis-01-a1` as #810 (`243deddd`). Post-merge fix merged as #826 (`511b5cb1`). Slice A2 merged from `feat/feat-mis-01-a2` as #940 (`19ae1533`). Slice B pending, proposed title `[FEAT-MIS-01] Slice B: finance sees how many unreported delivered waybills are in each of the six missing-statement states, and which ones`. |
 
 ## Business outcome
 
