@@ -15,7 +15,7 @@
 | Risk | MEDIUM. If one status could set or overwrite the other, a batch the carrier calls transferred would look paid while the bank has nothing, hiding missing COD money; a foreign batch write would leak or corrupt another shop's settlement. |
 | Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter,settlement-periods.controller}.ts` (number-literal and path checks, deferred body problems, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090200_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A1b: `apps/api/src/settlement-batches/**` only (service, specs) and the existing manifest `1430-settlement-batch-status.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bat-02-a1b` (Slice A1b; Slice A1 merged from `feat/feat-bat-02-a1`, #884) |
+| Branch | `feat/feat-bat-02-a1b` |
 | Implementation checkout | `.worktrees/bat02a1b` from `origin/main` `45e9bff9` (Slice A1: `.worktrees/bat02`) |
 | Pull Request | Slice A1: #884 (merged). Slice A1b: pending, proposed title `[FEAT-BAT-02] Slice A1b: batch writes stay inside the accountant's carrier-account and warehouse grants` |
 
