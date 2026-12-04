@@ -15,7 +15,7 @@
 | Risk | HIGH. A staged statement is the input of COD and fee audits; a line that vanished or an error shown as a warning would let a wrong statement be promoted, and another shop's import is confidential. |
 | Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts` (A2: two more), the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, A2: `apps/api/src/carrier-statements/statement-validation-issues*.ts` and `apps/api/test-manifest/1155-statement-validation-issues.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-02-a1` (A1, merged #847); `feat/feat-imp-02-a2` (A2) |
+| Branch | `feat/feat-imp-02-a2` |
 | Implementation checkout | A1 `.worktrees/imp02` from main `7f3f7a28`; A2 `.worktrees/imp02a2` from main `6b335c6e` |
 | Pull Request | A1 #847 (merged); A2 pending, proposed title `[FEAT-IMP-02] Slice A2: page the issue lines of a carrier statement's validation report by severity, field and code` |
 
