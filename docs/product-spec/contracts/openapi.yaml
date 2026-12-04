@@ -5146,8 +5146,13 @@ paths:
         outage is UNKNOWN_ERROR and never unsupported, an account to repair is
         ACCOUNT_ACTION_REQUIRED, and a carrier whose serviceability or create API is not verified
         is MANUAL_ONLY. no_option is true when an input is missing or no account is CHECKABLE; then
-        KEEP_DRAFT and MANUAL_CARRIER are always offered. Responses are Cache-Control private,
-        no-store and carry no ETag. A request body is drained unread; one over 16 KiB is 413.
+        KEEP_DRAFT and MANUAL_CARRIER are always offered. A2: when the input is complete and the
+        caller also holds shipment:quote_carrier, the first 20 CHECKABLE accounts are asked through
+        the FEAT-AVL-01 check; an account becomes UNSUPPORTED or INPUT_REQUIRED, with the carrier's
+        reason and EDIT_INPUT, only when every service of it says so. A timeout, carrier error or
+        missing adapter leaves it CHECKABLE and is never reported as unsupported. Responses are
+        Cache-Control private, no-store and carry no ETag. A request body is drained unread; one
+        over 16 KiB is 413.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
@@ -15518,18 +15523,25 @@ components:
         carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
         outcome:
           type: string
-          enum: [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY]
-          description: UNKNOWN_ERROR is a temporary outage and is never reported as unsupported.
+          enum:
+            [CHECKABLE, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED, MANUAL_ONLY, UNSUPPORTED,
+             INPUT_REQUIRED]
+          description: >-
+            UNKNOWN_ERROR is a temporary outage and is never reported as unsupported. UNSUPPORTED
+            and INPUT_REQUIRED (A2) are the FEAT-AVL-01 answers of every service of the account.
         reason:
           type: [string, 'null']
           enum:
             [TEMPORARILY_UNAVAILABLE, ACCOUNT_NOT_VERIFIED, ACCOUNT_INACTIVE,
-             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, null]
+             PARTNER_CONFIRMATION_REQUIRED, UNVERIFIED, OBSERVE_ONLY, ADDRESS_LEVEL_REQUIRED,
+             ROUTE_NOT_SERVED, WEIGHT_LIMIT_EXCEEDED, SIZE_LIMIT_EXCEEDED, COD_LIMIT_EXCEEDED,
+             GOODS_PROHIBITED, GOODS_NOT_ALLOWED_FOR_SERVICE, CARRIER_REJECTED, null]
         actions:
           type: array
+          description: In this fixed order, each at most once.
           items:
             type: string
-            enum: [RETRY, FIX_CONNECTION, MANUAL_CARRIER]
+            enum: [EDIT_INPUT, RETRY, FIX_CONNECTION, MANUAL_CARRIER]
     ShipmentCarrierSwitchEnvelope:
       type: object
       additionalProperties: false
