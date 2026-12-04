@@ -11,6 +11,8 @@ import { LateDeliveryController } from './late-delivery.controller';
 import { LateDeliveryService } from './late-delivery.service';
 import { StatementReadsController } from './statement-reads.controller';
 import { StatementReadsService } from './statement-reads.service';
+import { StatementValidationController } from './statement-validation.controller';
+import { StatementValidationService } from './statement-validation.service';
 import { WeightCheckController } from './weight-check.controller';
 import { WeightCheckService } from './weight-check.service';
 
@@ -18,6 +20,7 @@ import { WeightCheckService } from './weight-check.service';
   imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [
     CarrierStatementsController,
+    StatementValidationController,
     WeightCheckController,
     StatementReadsController,
     LateDeliveryController,
@@ -25,6 +28,7 @@ import { WeightCheckService } from './weight-check.service';
   providers: [
     StorageService,
     CarrierStatementsService,
+    StatementValidationService,
     WeightCheckService,
     StatementReadsService,
     LateDeliveryService,

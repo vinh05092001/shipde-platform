@@ -4,11 +4,24 @@ const MAX_CSV_ROWS = 50_000;
 const MAX_CSV_FIELDS_PER_ROW = 10_000;
 const MAX_RETAINED_SURPLUS_COLUMNS = 10;
 
+export interface CsvParseOptions {
+  /** A quote may open a field only as its first character; `A, "1"` is broken quoting. */
+  strictQuotes?: boolean;
+  /**
+   * Mark a row past the field limit only when a dropped field is populated, so a run of empty
+   * trailing cells never reads as surplus data.
+   */
+  populatedOverflowOnly?: boolean;
+  /** Blank records count toward the record limit, as they do toward row numbers. */
+  countBlankRecords?: boolean;
+}
+
 /**
  * Opt-in strictness for a caller that must keep cells exactly as written (FEAT-IMP-05 bank
  * statements). The defaults keep the behavior shared by FEAT-COM-04 imports and carrier statements.
+ * The inherited CsvParseOptions are the FEAT-IMP-03 source-order profile switches.
  */
-export interface ParseCsvOptions {
+export interface ParseCsvOptions extends CsvParseOptions {
   /**
    * Keep every data cell exactly as written: no trimming, so `" GHN-7"` stays distinct from
    * `"GHN-7"`, and a quote may only open a cell as its first character. Headers are still
@@ -44,18 +57,21 @@ export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
   let currentField = '';
   let insideQuotes = false;
   let rowOverflowed = false;
+  // Any character (a quote or delimiter included) starts a record; with countBlankRecords a
+  // final `""` without a trailing newline is a record too.
+  let recordStarted = false;
 
   const pushField = (value: string): void => {
     if (currentRow.length < MAX_CSV_FIELDS_PER_ROW) {
       currentRow.push(value);
-    } else {
+    } else if (!options.populatedOverflowOnly || value.length > 0) {
       rowOverflowed = true;
     }
   };
 
   const finishRow = (): void => {
     pushField(cellValue(currentField));
-    if (rawRows.length >= MAX_CSV_ROWS) {
+    if ((options.countBlankRecords ? ordinal : rawRows.length) >= MAX_CSV_ROWS) {
       throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
     }
     ordinal++;
@@ -71,11 +87,13 @@ export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
     currentRow = [];
     currentField = '';
     rowOverflowed = false;
+    recordStarted = false;
   };
 
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     const nextChar = text[i + 1];
+    recordStarted = true;
 
     if (insideQuotes) {
       if (char === '"') {
@@ -101,7 +119,7 @@ export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
     } else {
       if (char === '"') {
         // RFC 4180: a quote may only open a field; mid-field it means a malformed row.
-        if (cellValue(currentField).length > 0) {
+        if ((options.strictQuotes ? currentField : cellValue(currentField)).length > 0) {
           throw new Error('CSV contains a quote inside an unquoted field');
         }
         insideQuotes = true;
@@ -124,7 +142,11 @@ export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
   if (insideQuotes) {
     throw new Error('CSV contains an unterminated quoted field');
   }
-  if (currentField.length > 0 || currentRow.length > 0) {
+  if (
+    currentField.length > 0 ||
+    currentRow.length > 0 ||
+    (options.countBlankRecords && recordStarted)
+  ) {
     finishRow();
   }
 
