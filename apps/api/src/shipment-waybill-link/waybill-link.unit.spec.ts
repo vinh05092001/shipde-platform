@@ -85,13 +85,19 @@ describe('FEAT-SHP-04 waybill link transport (AC-SHP-04-03, AC-SHP-04-05)', () =
   });
 });
 
-type Writes = { claims: unknown[]; shipments: any[]; links: any[]; audits: any[] };
+type Writes = {
+  claims: unknown[];
+  shipments: any[];
+  links: any[];
+  audits: any[];
+  orders: unknown[];
+};
 
 /** An Owner session over one draft at version 2 whose order ships from W1. */
 function harness(
   opts: { link?: object; status?: string; account?: boolean; taken?: boolean } = {}
 ) {
-  const writes: Writes = { claims: [], shipments: [], links: [], audits: [] };
+  const writes: Writes = { claims: [], shipments: [], links: [], audits: [], orders: [] };
   const tx = {
     user: {
       findFirst: async () => ({
@@ -142,6 +148,7 @@ function harness(
       },
     },
     auditLog: { create: async (args: any) => writes.audits.push(args.data) },
+    order: { updateMany: async (args: unknown) => (writes.orders.push(args), { count: 1 }) },
   };
   const db = {
     extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) },
@@ -225,6 +232,17 @@ describe('FEAT-SHP-04 waybill link service', () => {
     const other = harness({ link, status: 'CREATED' });
     const refused = await conflictCode(other.run({ ...valid, waybill_code: 'GHN-999' }));
     assert.equal(refused.code, 'SHIPMENT_ALREADY_LINKED');
+  });
+
+  it('FEAT-SHP-06 D13: a linked waybill clears the order synced status, locking its row', async () => {
+    const { writes, run } = harness();
+    await run();
+    assert.deepEqual(writes.orders, [
+      {
+        where: { id: ORDER, merchant_id: 'm1' },
+        data: { shipping_status: null, shipping_status_at: null },
+      },
+    ]);
   });
 
   it('AC-SHP-04-02: refuses a stale version, a used waybill and a non-draft', async () => {

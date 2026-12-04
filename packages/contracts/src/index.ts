@@ -1411,6 +1411,12 @@ export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintIt
 export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
+/**
+ * FEAT-SHP-06 A2 (D12): outbox event type of a shipping status synced back to the source order.
+ * Payload: schema_version 1, merchant_id, order_id, source_system, shipment_id, cancel_request_id,
+ * shipping_status, occurred_at (ids only).
+ */
+export const SOURCE_ORDER_SYNC_EVENT = 'SOURCE_ORDER_SHIPPING_STATUS' as const;
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
 export type BillableEventsRecordResponse = components['schemas']['BillableEventsRecordResponse'];
 export type CodLedgerState = components['schemas']['CodLedgerState'];

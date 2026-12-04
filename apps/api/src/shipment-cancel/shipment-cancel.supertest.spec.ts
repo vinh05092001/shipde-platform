@@ -75,6 +75,11 @@ test('FEAT-SHP-06 shipment cancel over HTTP + PostgreSQL', async (t) => {
   t.after(async () => {
     try {
       const merchant_id = { in: merchants };
+      // A2: confirmed cancels (AC-03, AC-04) write source-sync outbox rows keyed by merchant.
+      for (const m of merchants)
+        await db.outboxEvent.deleteMany({
+          where: { idempotency_key: { startsWith: `shp06:source-sync:${m}:` } },
+        });
       await db.auditLog.deleteMany({ where: { merchant_id } });
       await db.shipment.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });

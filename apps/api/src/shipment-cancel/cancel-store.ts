@@ -17,6 +17,7 @@ import {
   type FailureCode,
 } from './cancel-gateway';
 import { CANCELLABLE, NEXT_ACTION, OPEN_STATUSES, type CancelStatus } from './cancel-input';
+import { syncSourceOrder } from './source-sync';
 
 type Tx = Prisma.TransactionClient;
 
@@ -41,6 +42,7 @@ export function conflict(code: string, message: string, next_action: string, ret
 export type LockedShipment = {
   id: string;
   merchant_id: string;
+  order_id: string;
   branch_id: string | null;
   warehouse_id: string | null;
   carrier_code: CarrierCodeEnum;
@@ -60,7 +62,8 @@ export type LockedShipment = {
  */
 export async function lockShipment(tx: Tx, merchant_id: string, id: string) {
   const rows = await tx.$queryRaw<LockedShipment[]>`
-    SELECT id::text AS id, merchant_id::text AS merchant_id, branch_id, warehouse_id,
+    SELECT id::text AS id, merchant_id::text AS merchant_id, order_id::text AS order_id,
+      branch_id, warehouse_id,
       carrier_code::text AS carrier_code, carrier_account_id::text AS carrier_account_id,
       tracking_code, current_status::text AS current_status
     FROM shipments
@@ -124,7 +127,7 @@ export function outcomeStatus(outcome: CancelOutcome): {
  * A carrier confirmation is a fact about the waybill whatever attempt sent it (a late answer after
  * the call limit included): it settles the request while it is still open (PENDING or
  * OUTCOME_UNKNOWN, at any attempt) and always moves the shipment to CANCELLED with the cancel event
- * on its timeline (D7).
+ * on its timeline (D7); that move also syncs the source order (D11).
  */
 export async function recordOutcome(
   tx: Tx,
@@ -136,7 +139,7 @@ export async function recordOutcome(
   const { status, failure_code } = outcomeStatus(outcome);
   const confirmed = status === 'CANCELLED';
   const now = new Date();
-  await lockShipment(tx, request.merchant_id, request.shipment_id);
+  const shipment = await lockShipment(tx, request.merchant_id, request.shipment_id);
   const claimed = await tx.shipmentCancelRequest.updateMany({
     where: confirmed
       ? { id: request.id, status: { in: OPEN_STATUSES } }
@@ -144,6 +147,7 @@ export async function recordOutcome(
     data: { status, failure_code, updated_at: now },
   });
   let applied = claimed.count === 1;
+  let source_order_synced = false;
   if (confirmed) {
     const moved = await tx.shipment.updateMany({
       where: {
@@ -168,6 +172,13 @@ export async function recordOutcome(
           source: 'CANCEL_COMMAND',
         },
       });
+      const sync = {
+        merchant_id: request.merchant_id,
+        order_id: shipment.order_id,
+        shipment_id: request.shipment_id,
+        cancel_request_id: request.id,
+      };
+      source_order_synced = await syncSourceOrder(tx, sync, now, cid);
     }
     // FEAT-LBL-03 D2: the cancelled waybill's label is void in the same transaction (idempotent).
     await voidLabel(tx, {
@@ -178,7 +189,8 @@ export async function recordOutcome(
       correlation_id: cid,
     });
   }
-  if (applied) await audit(tx, actor, `SHIPMENT_CANCEL_${status}`, request, cid, { failure_code });
+  const facts = confirmed ? { failure_code, source_order_synced } : { failure_code };
+  if (applied) await audit(tx, actor, `SHIPMENT_CANCEL_${status}`, request, cid, facts);
 }
 
 /**

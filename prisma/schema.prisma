@@ -1168,6 +1168,11 @@ model Order {
   // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
   prohibited_goods_ack_by String?     @db.Uuid
   prohibited_goods_ack_at DateTime?   @db.Timestamptz
+  // FEAT-SHP-06 A2 (D11): the shipping status a Ship Dễ command last synced to the source order and
+  // when; both null until one syncs (CHECK in SQL). A carrier-confirmed cancel of the order's last
+  // live shipment writes CANCELLED; a waybill linked later clears both (D13).
+  shipping_status      ShipmentStatusEnum?
+  shipping_status_at   DateTime?      @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]

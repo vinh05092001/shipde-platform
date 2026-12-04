@@ -185,6 +185,14 @@ export class WaybillLinkService {
       },
       select: { id: true },
     });
+    // FEAT-SHP-06 D13: a new shipment makes the order live again, so a synced CANCELLED is cleared.
+    // Unconditional on the status so it always takes the order row lock: a filter on the status
+    // would skip a row whose CANCELLED is not yet committed, and serialising with the cancel's
+    // source sync (D11) needs the lock whatever the status.
+    await tx.order.updateMany({
+      where: { id: draft.order_id, merchant_id },
+      data: { shipping_status: null, shipping_status_at: null },
+    });
     const link = await tx.shipmentWaybillLink.create({
       data: {
         merchant_id,
