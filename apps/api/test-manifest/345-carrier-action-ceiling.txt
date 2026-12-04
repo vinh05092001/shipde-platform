@@ -1,0 +1,2 @@
+# FEAT-CAR-03 Slice CMD carrier action ceiling
+bun test ./src/shipment-cancel/shipment-cancel.ceiling.unit.spec.ts
