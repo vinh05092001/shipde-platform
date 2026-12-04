@@ -73,7 +73,7 @@ export class UnconfirmedCarrierGateway implements CarrierCreateGateway {
   }
 }
 
-const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const FAILURES: readonly string[] = [
   'CARRIER_REJECTED',
   'CARRIER_AUTH_REQUIRED',
