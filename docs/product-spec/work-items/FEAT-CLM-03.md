@@ -15,7 +15,7 @@
 | Risk | HIGH. A claim sent twice, sent after its deadline, or sent by someone outside the shipment's warehouse misleads the carrier and the shop's recovery figures. A1 never calls a carrier: the carrier step is recorded as manual. |
 | Allowed paths | `apps/api/src/claim-submissions/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimSubmission` and its two back-relations), `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/**`, `apps/api/test-manifest/1180-claim-submission.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/claims/cases/[id]/page.tsx`, `apps/web/src/features/claim-submit/**`, one optional `headers` field in `apps/web/src/features/claim-policies/session-request.ts`, the `ClaimSubmission` type exports in `packages/contracts/src/index.ts`, `apps/web/src/tests/claim-submit-*.test.ts` and `apps/web/e2e/claim-submit*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clm-03-b` (A1 on `feat/feat-clm-03-a1`, merged) |
+| Branch | `feat/feat-clm-03-b` |
 | Implementation checkout | A1 `.worktrees/clm03` from main `5a152e47`; Slice B `.worktrees/clm03b` from main `4d517158` |
 | Pull Request | A1 #856 (merged). Slice B pending, proposed title `[FEAT-CLM-03] Slice B: a finance user confirms a claim submission from the claim case screen`. |
 
