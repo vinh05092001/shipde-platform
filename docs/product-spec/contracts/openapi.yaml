@@ -5058,11 +5058,17 @@ paths:
         lists at most 20 sources, newest first, and says when more exist. Only ids and times are
         returned, never file names, links or contents. Responses are Cache-Control private,
         no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        FEAT-CLM-02 A2: the shop's APPROVED claim policy version for the shipment's carrier and
+        the claim type, in force on the Asia/Ho_Chi_Minh local day the claim was created, is read
+        in the same snapshot. Each item it lists is marked required and completeness says
+        COMPLETE or INCOMPLETE (with the missing codes) over the evidence this reader may see.
+        When no single approved version applies the checklist is still returned, nothing is
+        required and the verdict is UNKNOWN with a reason.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Evidence checklist with the stored sources per code
+          description: Evidence checklist with the stored sources per code and the policy verdict
           content:
             application/json:
               schema:
@@ -17164,11 +17170,14 @@ components:
     ClaimEvidenceItem:
       type: object
       additionalProperties: false
-      required: [code, available, sources, truncated]
+      required: [code, available, required, sources, truncated]
       properties:
         code:
           $ref: '#/components/schemas/ClaimPolicyEvidence'
         available: { type: boolean }
+        required:
+          type: boolean
+          description: The applied claim policy lists this code; false when no policy applies.
         sources:
           type: array
           maxItems: 20
@@ -17179,7 +17188,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items]
+      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items, completeness]
       properties:
         claim_id: { type: string, format: uuid }
         shipment_id: { type: string, format: uuid }
@@ -17194,6 +17203,43 @@ components:
           maxItems: 7
           items:
             $ref: '#/components/schemas/ClaimEvidenceItem'
+        completeness:
+          $ref: '#/components/schemas/ClaimEvidenceCompleteness'
+    ClaimEvidenceCompleteness:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [verdict, reason, policy_day, policy, required_count, missing]
+      properties:
+        verdict:
+          type: string
+          enum: [COMPLETE, INCOMPLETE, UNKNOWN]
+        reason:
+          type: [string, 'null']
+          enum: [NO_APPROVED_POLICY, POLICY_CONFLICT, UNSUPPORTED_CLAIM_TYPE, UNSUPPORTED_CARRIER, POLICY_UNREADABLE, null]
+          description: Why no policy applies; null unless the verdict is UNKNOWN.
+        policy_day:
+          type: string
+          format: date
+          description: The Asia/Ho_Chi_Minh local day the claim was created, used to pick the policy.
+        policy:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, effective_from, effective_to]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                effective_from: { type: string, format: date }
+                effective_to: { type: [string, 'null'], format: date }
+        required_count: { type: integer, minimum: 0, maximum: 7 }
+        missing:
+          type: array
+          maxItems: 7
+          description: Required codes with no visible source, in checklist order.
+          items:
+            $ref: '#/components/schemas/ClaimPolicyEvidence'
     ClaimEvidenceChecklistResponse:
       type: object
       additionalProperties: false
