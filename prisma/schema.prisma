@@ -166,6 +166,7 @@ model Merchant {
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations  BankAllocation[]
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
@@ -183,6 +184,7 @@ model Merchant {
   warehouses        Warehouse[]
   imports           Import[]
   attachments       Attachment[]
+  return_direct_evidence ReturnDirectEvidence[]
   return_issue_cases ReturnIssueCase[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
@@ -794,6 +796,7 @@ model CarrierStatementImport {
   carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations      BankAllocation[]
   weight_findings       WeightFinding[]
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
@@ -955,6 +958,7 @@ model CarrierAccount {
   statement_imports    CarrierStatementImport[]
   audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations     BankAllocation[]
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
@@ -1584,6 +1588,7 @@ model ReturnRecord {
   expected_return_at   DateTime?         @db.Timestamptz
   received_at          DateTime?         @db.Timestamptz
   condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  direct_evidence      ReturnDirectEvidence[]
   issue_cases          ReturnIssueCase[]
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
@@ -1935,9 +1940,32 @@ model Attachment {
   updated_at           DateTime          @default(now()) @updatedAt @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  direct_evidence      ReturnDirectEvidence?
 
   @@index([merchant_id, entity_type, entity_id])
   @@map("attachments")
+}
+
+// FEAT-RET-04: direct evidence for a return; append-only (an UPDATE trigger refuses changes).
+// Deletes follow the merchant or return only; the attachment FK is NO ACTION.
+model ReturnDirectEvidence {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id        String       @db.Uuid
+  return_record_id   String       @db.Uuid
+  attachment_id      String       @unique @db.Uuid
+  waybill            String       @db.VarChar(128)
+  actor_user_id      String       @db.Uuid
+  server_captured_at DateTime     @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  checksum_sha256    String       @db.Char(64)
+  file_size          BigInt
+  mime_type          String       @db.VarChar(32) // image/png
+
+  merchant           Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record      ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  attachment         Attachment   @relation(fields: [attachment_id], references: [id], onDelete: NoAction)
+
+  @@index([merchant_id, return_record_id])
+  @@map("return_direct_evidence")
 }
 
 // Persisted before S3 writes. Ambiguous outcomes retain the object key for cleanup.
@@ -2015,12 +2043,39 @@ model BankStatementImportLine {
   issues                   Json?     @db.JsonB
 
   import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  allocations     BankAllocation[]
   reference_match BankReferenceMatch?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, transaction_id])
   @@map("bank_statement_import_lines")
+}
+
+// ----------------------------------------------------------------------------
+// FEAT-BNK-03: confirmed allocations of an inbound bank line to carrier settlement batches
+// ----------------------------------------------------------------------------
+
+/// One many-to-many link with its amount in integer VND; a batch is (carrier account, batch_ref).
+model BankAllocation {
+  id                          String   @id @default(uuid()) @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  carrier_account_id          String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  carrier_statement_import_id String   @db.Uuid
+  amount_vnd                  BigInt
+  allocated_by                String   @db.Uuid
+  created_at                  DateTime @default(now()) @db.Timestamptz
+
+  merchant         Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line        BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account  CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref])
+  @@index([merchant_id, carrier_account_id, batch_ref])
+  @@map("bank_allocations")
 }
 
 // FEAT-BNK-01: an inbound bank transaction linked to the one carrier settlement batch whose
