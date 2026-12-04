@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 80, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses the foundation `return_records` and `discrepancies` tables, the merged `FEAT-COM-06` return attachments and return scope rule (`apps/api/src/attachments/return-scope.ts`), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` scopes), `lockAndAuthorizeActor` and the audit correlation rule (#787). Does not need the unmerged FEAT-RET-01…05 branches: branched from `origin/main` `68f2e76d`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The case and its discrepancy back a carrier claim (FEAT-CLM). A case on another shop's or warehouse's return, a case that names the wrong waybill or evidence, a duplicate case or one that can be altered later weakens or corrupts a claim. No money moves (the discrepancy amount stays 0) and no carrier is called. |
-| Allowed paths | `apps/api/src/return-issues/**`, `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1280-return-issue-case.txt`, `apps/api/test-manifest/1285-return-issue-read.txt` (A2), `prisma/schema.prisma` (`ReturnIssueCase`, its back-relations and the `R1_RETURN_GOODS` discrepancy type), `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-issues/**`, `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1280-return-issue-case.txt`, `apps/api/test-manifest/1285-return-issue-read.txt` (A2), `apps/web/src/features/return-issues/**`, `apps/web/src/app/page.tsx` (one panel on the returns tab) and `apps/web/src/tests/return-issue-*.test.ts` (B), `prisma/schema.prisma` (`ReturnIssueCase`, its back-relations and the `R1_RETURN_GOODS` discrepancy type), `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-06-a2` (Slice A2; A1 merged from `feat/feat-ret-06-a1`, #859) |
-| Implementation checkout | A2: `.worktrees/ret06a2`, from `origin/main` `69a06880`. A1: `.worktrees/ret06`, from `68f2e76d`. |
-| Pull Request | A1 merged (#859, #881). A2 pending: proposed title `[FEAT-RET-06] Slice A2: list and show a return's issue cases with their discrepancy and evidence`. |
+| Branch | `feat/feat-ret-06-b` (Slice B; A1 merged #859/#881, A2 merged #895) |
+| Implementation checkout | B: `.worktrees/ret06b`, from `origin/main` `3459fa0b`. A2: `.worktrees/ret06a2`, from `origin/main` `69a06880`. A1: `.worktrees/ret06`, from `68f2e76d`. |
+| Pull Request | A1 merged (#859, #881). A2 merged (#895). B pending: proposed title `[FEAT-RET-06] Slice B: open and view a return's issue cases from the returns tab`. |
 
 ## Business outcome
 
@@ -41,7 +41,7 @@ A return is a `return_records` row of the shop; its `tracking_code` is the waybi
 
 ## Decisions and clarification markers
 
-D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D11 on 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D16 on 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
 
 1. **D1 — A1 is the open command.** `POST /api/v1/returns/{return_id}/issue-cases` (operation `openReturnIssueCase`), `return_id` being the return record UUID. Listing, closing and SCR-RET-01 are later slices.
 2. **D2 — The client names the issue only.** The body is exactly `{ "issue_type": "MISSING_ITEM" | "WRONG_ITEM" | "DAMAGED" }`. Any other key (waybill, shipment, evidence, actor, time, amount, scope) is 400 `UNKNOWN_FIELD`; a missing type is `REQUIRED`; any other value is `INVALID_VALUE` and is never quoted back. No free text in A1, so nothing personal reaches the case or its audit.
@@ -55,6 +55,11 @@ D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D11 on 2026-12-
 9. **D9 — What a read shows.** Each case carries its fields from A1 (without `evidence_attachment_ids`), its discrepancy (`id`, `type`, `status`, `amount` in integer VND, `resolved_at`) and `evidence`: the stored snapshot ids, in stored order, that pass BR-COM06-05 for the reading actor, each with `mime_type`, `file_size`, `checksum_sha256`, `status` and `uploaded_at` from the FEAT-COM-06 attachment. File name, storage key and bucket, uploader and metadata are never returned. Evidence outside the actor's scope is neither listed nor counted, so `evidence` may be empty; a snapshot id whose attachment row no longer exists is omitted. The discrepancy is read with the session `merchant_id`.
 10. **D10 — Reads write nothing.** No audit row and no lock; the answer is `private, no-store`, written with `res.end` (no ETag), through the same exception filter as A1.
 11. **D11 — Undecodable ids on reads.** The route reader of D7 also matches `GET` on both read paths (same `req.path` rule) and only rewrites an undecodable `return_id` or `case_id` segment (`%FF`) to the fixed unknown id in origin form, so the canonical 404 answers after the guards; it never reads a `GET` body.
+12. **D12 — B: where and which return.** Slice B adds an issue step, `ReturnIssuePanel`, to the console's returns tab (SCR-RET-01), below the FEAT-COM-06 evidence panel. No returns list or lookup operation is on `main` yet (FEAT-RET-01…03), so the operator pastes the return record id (UUID) shown by the receipt flow; a value that is not a UUID is refused in the browser and never sent. The receipt checklist, camera capture and the free-text note of SCR-RET-01 stay with FEAT-RET-02/03.
+13. **D13 — B: access.** The panel reuses the FEAT-COM-06 access check (`loadUploadAccess`: `GET /me` and `/roles`, `shipment:receive_return` or `iam:shop_config`), the same permissions A1 and A2 require. Without them it shows the dedicated forbidden state and sends nothing. The server stays the authority: an API 403 (`SCOPE_FORBIDDEN` or a removed grant) shows the forbidden state for that return.
+14. **D14 — B: view.** Loading a return calls `listReturnIssueCases` and shows each case (issue type, waybill, opened time, discrepancy status and amount in VND, evidence count and each evidence's type, size, SHA-256, status and upload time). The answer is decoded strictly against `ReturnIssueCaseListResponse` (closed objects, at most three cases, every case of the requested return, enums, UUIDs, timestamps); anything else is the unavailable state. States: checking access, loading, empty (no case yet), forbidden (403), not found (404: unknown, other shop or malformed, one message), unavailable (5xx, network or off-contract, with the lookup code and a retry), success. Server text is never shown; only our copy and the correlation id.
+15. **D15 — B: open.** The operator picks MISSING_ITEM, WRONG_ITEM or DAMAGED and opens the case; the body is exactly `{"issue_type": ...}`. 201 says a case was opened, 200 says the case already existed (no second discrepancy) and both reload the list. 409 explains the known code (`RETURN_NOT_RECEIVED`, `WAYBILL_MISSING`, `EVIDENCE_REQUIRED`, `ISSUE_CASE_CONFLICT` retryable); 400/413 settle as rejected. A 5xx, a network failure or an off-contract answer leaves the outcome unknown: the command (return id and type) is kept frozen and the resend button sends exactly it, which is safe because a repeat returns the stored case (D4). No Idempotency-Key: the return and issue type are the natural key.
+16. **D16 — B: session.** A 401 on any call signs out (`logout`) and shows nothing from the answer. An answer that arrives after the stored session changed (another tab signed in or out) is dropped and shows only "session changed". The panel is keyed by the session token, so another session starts empty; nothing is written to browser storage.
 
 ## Author boundary and scope
 
@@ -62,7 +67,9 @@ In scope: `openReturnIssueCase`; the `return_issue_cases` table and the `R1_RETU
 
 A2 in scope: `listReturnIssueCases`, `getReturnIssueCase`, the `ReturnIssueCaseDetail` schemas, the `GET` id rewrite, unit and HTTP + PostgreSQL tests. No migration.
 
-Out of scope: closing or resolving cases (A1 and A2); valuing the discrepancy; building the claim package (FEAT-CLM); a free-text note; the receipt flow and checklist (FEAT-RET-02/03); SCR-RET-01.
+B in scope: the issue step on the returns tab (D12–D16): view a return's cases and open one, with strict decoders and unit tests. No API, contract or migration change.
+
+Out of scope: closing or resolving cases (A1, A2, B); valuing the discrepancy; building the claim package (FEAT-CLM); a free-text note; the receipt flow, checklist, camera capture and a return lookup by waybill (FEAT-RET-01…03); a stubbed browser interaction suite for the panel (later slice B2).
 
 ## Business rules and edge cases
 
@@ -100,10 +107,14 @@ A2 adds `listReturnIssueCases` and `getReturnIssueCase` with schemas `ReturnIssu
 | AC-RET-06-11 | A2. No permission; malformed, unknown or other-shop return; ungranted scope; no session. | 403 before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; 401. | unit + integration |
 | AC-RET-06-12 | A2. A case whose evidence includes an attachment in a warehouse outside the reader's grants. | That evidence is neither listed nor counted; a wildcard reader sees all of it; a reader who sees none gets an empty list. | unit |
 | AC-RET-06-13 | A2. `GET` with `%FF` as return or case id. | The reader rewrites it to the fixed unknown id in origin form and does not read the body; the answer is the canonical 404. | unit |
+| AC-RET-06-14 | B. The returns tab loads a return's cases: a published list; a list with an extra key, a case of another return, four cases, a bad enum or evidence item. | Cases shown in order with discrepancy and evidence metadata; every off-contract answer is the unavailable state, nothing from it shown. | unit (web) |
+| AC-RET-06-15 | B. List and open answer 401, 403, 404, 409 with each known and an unknown code, 400, 413, 5xx, a network failure. | Session, forbidden, not found, conflict with the known code only, rejected, unavailable; server text never reaches the error; the correlation id is kept. | unit (web) |
+| AC-RET-06-16 | B. Open DAMAGED: 201 new case, 200 stored case (also with no evidence id in scope), a return id that is not a UUID. | 201 is "opened", 200 is "already open"; the body sent is exactly `{"issue_type":"DAMAGED"}` with the session token; a non-UUID id is refused before any request. | unit (web) |
+| AC-RET-06-17 | B. An unknown open outcome; an answer after the stored session changed. | The command stays frozen and a resend sends the same return and type; the late answer is dropped as "session changed". | unit (web) |
 
 ## UI states
 
-No UI in A1. SCR-RET-01 consumes this operation later: 201/200 show the case and its evidence count; 400 settles; 403/404 show the ownership banner; 409 explains what is missing (receipt, waybill, evidence); 5xx keeps the command for a resend, which is safe because a repeat returns the stored case.
+Slice B (D12–D16) implements the issue step on the returns tab: checking access, loading, empty, forbidden, not found, unavailable with retry, success list; for the open command opened, already open, 409 explained, rejected, unknown with resend of the same command, session ended. A1 rule kept: 201/200 show the case and its evidence count; 400 settles; 403/404 show the ownership banner; 409 explains what is missing (receipt, waybill, evidence); 5xx keeps the command for a resend, which is safe because a repeat returns the stored case.
 
 ## Slice plan and task breakdown
 
@@ -111,7 +122,8 @@ No UI in A1. SCR-RET-01 consumes this operation later: 201/200 show the case and
 |---|---|
 | A1 — Open (this branch) | Open command, case table and discrepancy type, commit-time authorization, contract, AC-01…08. About 600 hand-written production lines (module 521, migration and schema 76, wiring 6) plus 93 OpenAPI and generated contract lines. |
 | A2 — Read (this branch) | List and show a return's cases with their discrepancy and evidence (D8–D11, AC-09…13). No migration. |
-| B — Screen | Issue step on SCR-RET-01. |
+| B — Screen (this branch) | Issue step on SCR-RET-01: view and open a return's cases from the returns tab (D12–D16, AC-14…17). No API change. |
+| B2 — Interactions | Stubbed browser interaction suite for the panel; return lookup by waybill once FEAT-RET-01…03 ship. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
@@ -119,6 +131,8 @@ No UI in A1. SCR-RET-01 consumes this operation later: 201/200 show the case and
 - [x] T04 — Record D8–D11 and the A2 matrix (AC-RET-06-09…13).
 - [x] T05 — Write the A2 tests; implement the reads and contract; unit rows GREEN with causal RED.
 - [ ] T06 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
+- [x] T07 — Record D12–D16 and the B matrix (AC-RET-06-14…17).
+- [ ] T08 — Write the B unit tests; implement the panel, client and decoders; unit rows GREEN.
 
 ## Constitution check
 
@@ -178,6 +192,7 @@ git diff --check
 | 6 | `097c6060` | CHANGES_REQUIRED (Codex) | P1 the body reader matched the raw `req.url`, so an absolute-form request target skipped it and the global JSON parser collapsed duplicate `issue_type` keys instead of the canonical 400 (D7, AC-RET-06-07). Fix: match `req.path` (the pathname Express routes on) and rebuild a rewritten `%FF` target in origin form, as FEAT-RET-04 does. No other reader in the module matches the raw target. |
 | 7 | pending | pending | Fresh exact-head review. |
 | A2-1 | pending | pending | Fresh exact-head review of Slice A2. |
+| B-1 | pending | pending | Fresh exact-head review of Slice B. |
 | post-merge | this PR | pending | `ReturnIssueModule` imports the shared `PrismaModule` (one client and pool per app, FEAT-COM-07 #873) instead of providing its own `PrismaService`, which opened a second pool and adds to CI "too many clients". |
 
 ## Residual limitations
