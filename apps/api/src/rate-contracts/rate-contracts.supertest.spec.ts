@@ -112,7 +112,7 @@ async function shop() {
     ).id;
   return { id, owner: await login(id), a1: await account(), a2: await account() };
 }
-const pdf = (marker = randomUUID()) => Buffer.from(`%PDF-1.7\n% ${marker}\n%%EOF\n`);
+const pdf = (marker: string = randomUUID()) => Buffer.from(`%PDF-1.7\n% ${marker}\n%%EOF\n`);
 function body(carrier_account_id: string, over: Record<string, unknown> = {}) {
   return {
     carrier_account_id,
