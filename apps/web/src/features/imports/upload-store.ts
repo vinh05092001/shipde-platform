@@ -147,6 +147,15 @@ function settleLock(next: ScreenLock): void {
   }
 }
 
+/**
+ * A 401 or 403 from the access check, the history list or the template download (D-B1b-2):
+ * locks the screen only while `owner` (the session that sent the request) is still signed in.
+ */
+export function lockForOwner(owner: UploadOwner | null, lock: ScreenLock): void {
+  resyncAndNotify();
+  if (sameOwner(owner, state.owner)) settleLock(lock);
+}
+
 /** Sends the frozen command once; the answer lands in the store even if the form unmounted. */
 export async function submitUpload(): Promise<void> {
   resyncAndNotify();

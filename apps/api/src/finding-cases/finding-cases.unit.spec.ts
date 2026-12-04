@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { vnd } from './case-view';
 import { FindingCasesService } from './finding-cases.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -63,6 +64,10 @@ function fixture(o: Options = {}) {
     );
   const caseRow = () =>
     stored && {
+      // FEAT-CAS-02 columns as Prisma returns them before any level is recorded.
+      verified_vnd: null,
+      accepted_vnd: null,
+      received_vnd: null,
       ...stored,
       discrepancy_id: FINDING,
       status: 'SUSPECTED',
@@ -139,6 +144,11 @@ test('AC-CAS-01-01 opening a finding creates its SUSPECTED case with an ids-only
   assert.equal(f.locks.length, 1, 'the write locks the actor rows first');
   assert.equal(view.status, 'SUSPECTED');
   assert.equal(view.suspected_vnd, 125000);
+  assert.deepEqual(
+    [view.verified_vnd, view.accepted_vnd, view.received_vnd],
+    [null, null, null],
+    'FEAT-CAS-02: an open case has no other money level yet'
+  );
   assert.equal(view.finding_id, FINDING);
   assert.deepEqual(view.finding, {
     type: 'D1_WEIGHT',
@@ -267,4 +277,11 @@ test('AC-CAS-01-06 an amount outside 0..MAX_SAFE_INTEGER fails closed before any
   }
   const max = fixture({ amount: BigInt(Number.MAX_SAFE_INTEGER) });
   assert.equal((await max.service.open(max.actor, FINDING)).view.suspected_vnd, 2 ** 53 - 1);
+});
+
+test('AC-CAS-01-06 a missing money column fails closed instead of answering NaN', () => {
+  assert.throws(
+    () => vnd(undefined as never),
+    (err: unknown) => err instanceof CanonicalApiException && err.getStatus() === 500
+  );
 });

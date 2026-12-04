@@ -181,6 +181,7 @@ model Merchant {
   claim_tracking_events ClaimTrackingEvent[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
+  audit_runs        AuditRun[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
   mfa_challenges    MfaChallenge[]
@@ -774,6 +775,7 @@ model RawSourceFile {
   superseded_links    RawSourceFileRevision[] @relation("RawRevisionSupersedes")
   lineage_links       RawSourceFileRevision[] @relation("RawRevisionLineage")
   statement_promotions CarrierStatementPromotion[]
+  bank_promotions      BankStatementPromotion[]
 
   @@unique([merchant_id, source_type, sha256])
   @@unique([id, merchant_id, source_type])
@@ -1250,6 +1252,7 @@ model RateContractVersion {
 
   carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
   rules                  RateRule[]
+  test_examples          RateTestExample[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, carrier_account_id, service_code, version])
@@ -1272,6 +1275,27 @@ model RateRule {
 
   @@unique([version_id, zone, weight_from_g])
   @@map("rate_rules")
+}
+
+// FEAT-RATE-05 A2: a named parcel with one expected total (NULL = must not be priced), re-run at approval.
+model RateTestExample {
+  id                 String              @id @default(uuid()) @db.Uuid
+  merchant_id        String              @db.Uuid
+  version_id         String              @db.Uuid
+  name               String              @db.VarChar(120)
+  zone               String              @db.VarChar(32)
+  actual_weight_g    Int
+  length_cm          Int?
+  width_cm           Int?
+  height_cm          Int?
+  expected_total_vnd BigInt?
+  created_by         String              @db.Uuid
+  created_at         DateTime            @default(now()) @db.Timestamptz
+
+  rate_version       RateContractVersion @relation(fields: [merchant_id, version_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, version_id, name])
+  @@map("rate_test_examples")
 }
 
 // ----------------------------------------------------------------------------
@@ -1725,6 +1749,7 @@ model Shipment {
   pickup_items         PickupRequestItem[]
   handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
+  audit_runs           AuditRun[]
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
@@ -2142,14 +2167,38 @@ model FindingCase {
   discrepancy_id       String      @db.Uuid
   status               String      @db.VarChar(32)
   suspected_vnd        BigInt
+  // FEAT-CAS-02: the other three money levels, each recorded separately; NULL = not established.
+  verified_vnd         BigInt?
+  accepted_vnd         BigInt?
+  received_vnd         BigInt?
   opened_by            String      @db.Uuid
   opened_at            DateTime    @default(now()) @db.Timestamptz
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  periods              FindingCasePeriod[]
 
   @@unique([discrepancy_id])
+  // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
+  @@unique([id, merchant_id])
   @@index([merchant_id, status])
   @@map("finding_cases")
+}
+
+// FEAT-CAS-04: carry-forward is a case-period link, not a case state (BR-CAS-03). One row per
+// period a case was carried into; the period is a `YYYY-MM` calendar month (D2).
+model FindingCasePeriod {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  case_id              String      @db.Uuid
+  period               String      @db.VarChar(7)
+  carried_by           String      @db.Uuid
+  carried_at           DateTime    @default(now()) @db.Timestamptz
+
+  finding_case         FindingCase @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([case_id, period])
+  @@index([merchant_id, period])
+  @@map("finding_case_periods")
 }
 
 // ----------------------------------------------------------------------------
@@ -2497,6 +2546,37 @@ model AttachmentOrphanCleanup {
   @@map("attachment_orphan_cleanups")
 }
 
+// FEAT-AUD-08 A1: one immutable audit run of a shipment's expected fee. Its inputs, rules and result
+// are snapshotted when it runs and never rewritten (DB trigger); a rerun is a new row linked to the
+// run it follows.
+model AuditRun {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  shipment_id         String   @db.Uuid
+  run_number          Int
+  previous_run_id     String?  @db.Uuid
+  rule_set            String   @db.VarChar(32)
+  rule_version        Int
+  input_snapshot_hash String   @db.Char(64)
+  inputs              Json
+  rules               Json
+  result              Json
+  idempotency_key     String   @db.VarChar(128)
+  created_by          String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment   @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  previous AuditRun?  @relation("AuditRunChain", fields: [previous_run_id, merchant_id, shipment_id], references: [id, merchant_id, shipment_id], onDelete: NoAction, onUpdate: NoAction)
+  reruns   AuditRun[] @relation("AuditRunChain")
+
+  @@unique([id, merchant_id, shipment_id])
+  @@unique([merchant_id, idempotency_key])
+  @@unique([shipment_id, run_number])
+  @@unique([previous_run_id])
+  @@map("audit_runs")
+}
+
 // ----------------------------------------------------------------------------
 // FEAT-IMP-05: staged bank statement imports with line lineage (integer VND)
 // ----------------------------------------------------------------------------
@@ -2520,8 +2600,9 @@ model BankStatementImport {
   created_by            String   @db.Uuid
   created_at            DateTime @default(now()) @db.Timestamptz
 
-  merchant Merchant                  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  lines    BankStatementImportLine[]
+  merchant  Merchant                  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  lines     BankStatementImportLine[]
+  promotion BankStatementPromotion?
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, revision])
@@ -2551,11 +2632,60 @@ model BankStatementImportLine {
   allocations     BankAllocation[]
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
+  bank_transaction BankTransaction?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, transaction_id])
   @@map("bank_statement_import_lines")
+}
+
+// FEAT-IMP-05 A3 (D21): one promotion per STAGED bank statement import, with actor, time, counts
+// and the FEAT-IMP-01 raw source file of the same checksum when one is held.
+model BankStatementPromotion {
+  id                       String   @id @default(uuid()) @db.Uuid
+  merchant_id              String   @db.Uuid
+  import_id                String   @db.Uuid
+  raw_source_file_id       String?  @db.Uuid
+  transaction_count        Int
+  credit_transaction_count Int
+  debit_transaction_count  Int
+  duplicate_line_count     Int
+  promoted_by              String   @db.Uuid
+  promoted_at              DateTime @db.Timestamptz
+
+  import       BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  source_file  RawSourceFile?      @relation(fields: [merchant_id, raw_source_file_id], references: [merchant_id, id], onDelete: NoAction)
+  transactions BankTransaction[]
+
+  @@unique([import_id, merchant_id])
+  @@map("bank_statement_promotions")
+}
+
+// FEAT-IMP-05 A3 (D19): one promoted bank transaction per shop and transaction id, copied from its
+// staged line (lineage: import, line, row), integer VND, masked inbound name only.
+model BankTransaction {
+  id                       String   @id @default(uuid()) @db.Uuid
+  merchant_id              String   @db.Uuid
+  transaction_id           String   @db.VarChar(128)
+  posted_at                DateTime @db.Timestamptz
+  amount_vnd               BigInt
+  direction                String   @db.VarChar(8)
+  transfer_reference       String?  @db.VarChar(140)
+  counterparty_name_masked String?  @db.VarChar(1024)
+  canonical_sha256         String   @db.Char(64)
+  import_id                String   @db.Uuid
+  line_id                  String   @db.Uuid
+  row_number               Int
+  promoted_at              DateTime @db.Timestamptz
+
+  promotion BankStatementPromotion  @relation(fields: [import_id, merchant_id], references: [import_id, merchant_id], onDelete: Cascade)
+  line      BankStatementImportLine @relation(fields: [line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([merchant_id, transaction_id])
+  @@unique([line_id, merchant_id])
+  @@index([import_id, row_number])
+  @@map("bank_transactions")
 }
 
 // ----------------------------------------------------------------------------
