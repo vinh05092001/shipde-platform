@@ -47,7 +47,7 @@ function Party({
 }) {
   return (
     <section data-testid={testId} className="space-y-0.5 border-t border-black pt-2">
-      <h3 className="text-xs font-semibold uppercase">{title}</h3>
+      <h2 className="text-xs font-semibold uppercase">{title}</h2>
       <p className="font-semibold">{name}</p>
       <p className="tabular-nums">
         {phone}
