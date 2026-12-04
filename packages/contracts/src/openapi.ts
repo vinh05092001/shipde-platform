@@ -3280,7 +3280,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BNK-01. Links each inbound transaction of a STAGED bank statement import to the carrier settlement batch whose reference equals its transfer reference exactly (BR-BNK-01): no trimming, case folding or substring search. A link is made only when exactly one batch of the shop's STAGED carrier statements carries the reference and its carrier account is in the caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second link. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body. Requires reconciliation:allocate_bank_receipt. */
+    /** @description FEAT-BNK-01. Links each inbound transaction of a STAGED bank statement import to the carrier settlement batch whose reference equals its transfer reference exactly (BR-BNK-01): no trimming, case folding or substring search. A link is made only when exactly one batch of the shop's STAGED carrier statements carries the reference and its carrier account is in the caller's scope; two or more batches are AMBIGUOUS and left for review; none, or one outside the caller's scope, is NO_MATCH. Error, duplicate, outbound and reference-less lines are not eligible. A transaction already linked is ALREADY_MATCHED, so a re-run creates no second link; one a Finance approver unlinked (FEAT-BNK-01 A2) is UNLINKED and never linked again. The link carries no amount (allocation is FEAT-BNK-03). The command takes no body. Requires reconciliation:allocate_bank_receipt. */
     post: operations['runBankExactMatch'];
     delete?: never;
     options?: never;
@@ -3322,6 +3322,40 @@ export interface paths {
      */
     put: operations['carryFindingCaseForward'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-reference-matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BNK-01 A2. Lists the exact-reference links of one bank statement import (import_id, any status, in bank row order) or of one carrier batch (carrier_account_id with batch_ref, exact, oldest first), at most 200 with has_more. Exactly one selector. Only links whose carrier account is inside the caller's grants are listed. An unknown, malformed or foreign import, and an unknown, foreign or out-of-scope account, are each one identical 404. A link carries no amount. Requires reconciliation:allocate_bank_receipt. */
+    get: operations['listBankReferenceMatches'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-reference-matches/{id}/unlink': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-01 A2. A Finance approver removes an exact-reference link with a listed reason code and a note: the link is kept, every field copied, as an unlink record and removed from the live links. The exact-reference run never links that transaction again (outcome UNLINKED). Unlinking the same link again with the same reason code and note returns the stored unlink with 200; anything else is 409 MATCH_UNLINKED. Requires reconciliation:allocate_bank_receipt and the Finance approver grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants is not found. */
+    post: operations['unlinkBankReferenceMatch'];
     delete?: never;
     options?: never;
     head?: never;
@@ -7403,7 +7437,7 @@ export interface components {
       row_number: number;
       transaction_id: string;
       /** @enum {string} */
-      outcome: 'MATCHED' | 'ALREADY_MATCHED' | 'AMBIGUOUS' | 'NO_MATCH';
+      outcome: 'MATCHED' | 'ALREADY_MATCHED' | 'UNLINKED' | 'AMBIGUOUS' | 'NO_MATCH';
       /** @description The new link for MATCHED; null for every other outcome. */
       batch: components['schemas']['BankExactMatchBatch'] | null;
     };
@@ -7415,6 +7449,8 @@ export interface components {
       eligible_count: number;
       matched_count: number;
       already_matched_count: number;
+      /** @description Transactions a Finance approver unlinked; never linked again (FEAT-BNK-01 A2). */
+      unlinked_count: number;
       ambiguous_count: number;
       no_match_count: number;
       /** @description The first 100 eligible lines in row order. */
@@ -7577,6 +7613,70 @@ export interface components {
     };
     BankAllocationReversalResponse: {
       data: components['schemas']['BankAllocationReversal'];
+      meta: components['schemas']['Meta'];
+    };
+    BankReferenceMatchLink: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      /** Format: uuid */
+      import_id: string;
+      row_number: number;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /** @enum {string} */
+      match_kind: 'EXACT_REFERENCE';
+      /** Format: uuid */
+      matched_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    BankReferenceMatchList: {
+      items: components['schemas']['BankReferenceMatchLink'][];
+      has_more: boolean;
+    };
+    BankReferenceMatchListResponse: {
+      data: components['schemas']['BankReferenceMatchList'];
+      meta: components['schemas']['Meta'];
+    };
+    BankReferenceUnlinkRequest: {
+      /** @enum {string} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_REFERENCE' | 'DUPLICATE' | 'OTHER';
+      /** @description NFC, not blank, no control characters. Kept in the unlink record, not the audit log. */
+      note: string;
+    };
+    BankReferenceUnlink: {
+      /** Format: uuid */
+      match_id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /** @enum {string} */
+      match_kind: 'EXACT_REFERENCE';
+      /** Format: uuid */
+      matched_by: string;
+      /** Format: date-time */
+      matched_at: string;
+      /** Format: uuid */
+      unlinked_by: string;
+      /** Format: date-time */
+      unlinked_at: string;
+      /** @enum {string} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_REFERENCE' | 'DUPLICATE' | 'OTHER';
+      note: string;
+    };
+    BankReferenceUnlinkResponse: {
+      data: components['schemas']['BankReferenceUnlink'];
       meta: components['schemas']['Meta'];
     };
     BankAllocationInput: {
@@ -17722,6 +17822,78 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listBankReferenceMatches: {
+    parameters: {
+      query?: {
+        import_id?: string;
+        carrier_account_id?: string;
+        batch_ref?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The selected import's or batch's links inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReferenceMatchListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  unlinkBankReferenceMatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankReferenceUnlinkRequest'];
+      };
+    };
+    responses: {
+      /** @description Unlinked now, or the stored unlink of the same request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReferenceUnlinkResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description MATCH_UNLINKED, or CONFLICT (retryable) when a concurrent write won. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

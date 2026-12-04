@@ -5,6 +5,7 @@ import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
+import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
 import { registerBankPromotionRouteGuard } from './bank-statements/bank-promotion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
@@ -136,6 +137,8 @@ import {
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-05 adds its own route-scoped reader or guard in the same position.
+ * FEAT-BNK-01 A2 adds its own route-scoped reader for the bank reference unlink in the same
+ * position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -234,6 +237,9 @@ export function applyBodyParsers(
   // FEAT-BNK-03 bank allocation and its A2 reversal: set aside unread like FEAT-IMP-05; the
   // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
+  // FEAT-BNK-01 A2 bank reference unlink: set aside unread like FEAT-IMP-05 and read by the
+  // controller after the guards and the shop check (D16); an undecodable id is rewritten first.
+  registerUnlinkBodyParser(app);
   registerCasePeriodGuard(app);
   registerWeightCheckGuard(app);
   registerAuditRunBodyGuard(app);

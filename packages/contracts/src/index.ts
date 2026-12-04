@@ -1394,6 +1394,12 @@ export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
 export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRunResponse'];
+export type BankReferenceMatchLink = components['schemas']['BankReferenceMatchLink'];
+export type BankReferenceMatchList = components['schemas']['BankReferenceMatchList'];
+export type BankReferenceMatchListResponse = components['schemas']['BankReferenceMatchListResponse'];
+export type BankReferenceUnlinkRequest = components['schemas']['BankReferenceUnlinkRequest'];
+export type BankReferenceUnlink = components['schemas']['BankReferenceUnlink'];
+export type BankReferenceUnlinkResponse = components['schemas']['BankReferenceUnlinkResponse'];
 
 // FEAT-BNK-03: confirmed bank line to carrier batch allocations.
 export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
