@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MAT-02` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 95, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Extends the FEAT-MAT-01 Slice A1 waybill match read (PASSed, not yet merged; this branch is stacked on `feat/feat-mat-01-a1-primary-exact-match` at `3d034afa`). Uses the same merged sessions, RBAC, carrier-account and order read scope rules, and the foundation `shipments` table. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A1 is merged (#888) and extends the FEAT-MAT-01 A1 waybill match read (#851). Slice A2 extends the merged FEAT-MAT-01 A2 statement run (#903) and its `waybill_match_results` table, whose CHECKs already admit `SECONDARY_EXACT` and `NO_SOURCE_ORDER_ID`. Uses the same merged sessions, RBAC, carrier-account and order read scope rules, and the foundation `shipments` table. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | HIGH. A wrong secondary match attaches a carrier charge or COD to the wrong parcel. The rule therefore only ever matches one exact candidate of the same shop and carrier account and never overrides a primary conflict. A1 is read-only. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/test-manifest/1220-source-order-matching.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Risk | HIGH. A wrong secondary match attaches a carrier charge or COD to the wrong parcel. The rule therefore only ever matches one exact candidate of the same shop and carrier account and never overrides a primary conflict. A1 is read-only. A2 writes the secondary result into the same immutable per-line row FEAT-MAT-01 A2 stores; no new table, migration or carrier call. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/test-manifest/1220-source-order-matching.txt`, A2: `apps/api/test-manifest/1750-statement-source-order-matching.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-02-a1` |
-| Implementation checkout | `.worktrees/mat02` from `feat/feat-mat-01-a1-primary-exact-match` `3d034afa`. |
-| Pull Request | Pending. Proposed title `[FEAT-MAT-02] Slice A1: match by source order id only when exactly one shipment fits`. |
+| Branch | A1 `feat/feat-mat-02-a1` (merged, #888); A2 `feat/feat-mat-02-a2` |
+| Implementation checkout | A1 `.worktrees/mat02` from `feat/feat-mat-01-a1-primary-exact-match` `3d034afa`; A2 `.worktrees/mat02a2` from main `fd23f13d`. |
+| Pull Request | A1 #888 (merged). A2 pending, proposed title `[FEAT-MAT-02] Slice A2: tie a statement line to its shipment by source order id when its waybill finds nothing`. |
 
 ## Business outcome
 
@@ -49,11 +49,21 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 4. **D4 — Explicit reason.** The answer carries `reason`: null when MATCHED; `NO_CANDIDATE` when the deciding rule found nothing; `AMBIGUOUS_CANDIDATES` when two or more fit (either rule); `NO_SOURCE_ORDER_ID` when the waybill found nothing and no source order id was given. It also carries `source_order_id` (the trimmed id or null) and `rule`, the rule that decided. These fields are added to the FEAT-MAT-01 response, which is not merged and has no consumer yet.
 5. **D5 — Scope, session, errors.** Unchanged from FEAT-MAT-01 D5–D7: one RepeatableRead snapshot, the account read rule first (same 404), and a secondary MATCHED shipment outside the caller's branch/warehouse scope is the same 404 as a primary one. AMBIGUOUS and NO_MATCH name no shipment. No audit row (read-only, no Restricted data).
 
+### Slice A2 decisions (2026-12-04)
+
+6. **D6 — Both rules in the statement run.** The merged FEAT-MAT-01 A2 command `POST /api/v1/carrier-statements/imports/{id}/waybill-matches` applies the primary rule and then, per D1, the secondary rule to each line of a `STAGED` import. No new endpoint, parameter, table or migration; the run's guards, RepeatableRead transaction, idempotence (201 first run, 200 stored), 409 retry and masked audit are reused unchanged. Results stored by a run before this slice stay as stored (they are a snapshot).
+7. **D7 — The line's source order id.** The staged `source_order_id` (FEAT-IMP-04 already trimmed and checked it) is read through the D2 normalizer. Null is "none". A stored value the normalizer rejects or rewrites is corrupt data: 500 `INTERNAL_ERROR`, nothing written, like a staged line without a waybill.
+8. **D8 — Bulk secondary read.** Only the lines whose primary answer is NO_MATCH and that carry an id are looked up: the shop's shipments of the import's carrier account whose `order_code` is one of those ids, in chunks of 1000 ids, at most 21 rows per order code (window rank), each re-checked byte-equal in code by `decideSourceOrderMatch`. More than 20 is AMBIGUOUS, as in A1.
+9. **D9 — One claim per shipment against the waybill.** A secondary match on a shipment that another line of the same statement already MATCHED through its own waybill is AMBIGUOUS (`AMBIGUOUS_CANDIDATES`, rule SECONDARY_EXACT, no shipment): the carrier reported that parcel twice under two waybills and a person decides (FEAT-MAT-03). The primary match stands (D1). Two lines whose order id both point at one shipment and whose waybill is unknown both match it, as two lines with one repeated waybill both match through the primary rule (FEAT-IMP-04 keeps a repeated line as evidence).
+10. **D10 — Reasons, scope, response.** A primary miss with no id is stored as NO_MATCH, `NO_SOURCE_ORDER_ID`, rule PRIMARY_EXACT (replacing FEAT-MAT-01 A2's `NO_CANDIDATE` for that case, as D4 defines); a secondary miss is NO_MATCH, `NO_CANDIDATE`, rule SECONDARY_EXACT. A secondary MATCHED shipment passes the same order read scope as a primary one (FEAT-MAT-01 D11: 403, nothing written). The response contract is unchanged (counts per status); the masked audit row adds the count of secondary matches only.
+
 ## Author boundary and scope
 
 In scope: the optional `source_order_id` on `GET /api/v1/waybill-matches`, the secondary rule, the `reason`, `rule` and `source_order_id` response fields, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: running both rules over staged statement lines and storing one result per line (A2, with FEAT-MAT-01 A2), lineage through `order_ingestions.external_order_id` (an OMS id, not the code shops give carriers), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), any screen.
+Slice A2 in scope: the secondary rule inside the FEAT-MAT-01 A2 statement run, the D9 claim conflict, the D10 reasons, unit and HTTP + PostgreSQL tests.
+
+Out of scope: lineage through `order_ingestions.external_order_id` (an OMS id, not the code shops give carriers), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), any screen.
 
 ## Business rules and edge cases
 
@@ -64,7 +74,7 @@ Out of scope: running both rules over staged statement lines and storing one res
 
 ## API, event and data impact
 
-`matchWaybill` gains the optional query parameter `source_order_id`; `WaybillMatch` gains required `source_order_id` (string or null) and `reason` (enum or null), and `rule` gains `SECONDARY_EXACT`. Generated types regenerated. No table, migration or event.
+`matchWaybill` gains the optional query parameter `source_order_id`; `WaybillMatch` gains required `source_order_id` (string or null) and `reason` (enum or null), and `rule` gains `SECONDARY_EXACT`. Generated types regenerated. No table, migration or event. A2 changes no contract: the statement run's response is unchanged and the stored rows use the vocabulary FEAT-MAT-01 A2 already admits.
 
 ## WHERE (key files)
 
@@ -74,6 +84,8 @@ Out of scope: running both rules over staged statement lines and storing one res
 - `apps/api/src/waybill-matching/waybill-match.ts:60` — `source_order_id` query validation (D2).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:93` — secondary candidate read for one shop and account (D3).
 - `apps/api/src/waybill-matching/waybill-match.service.ts:109` — order read scope on any matched shipment (D5).
+- `apps/api/src/waybill-matching/statement-source-order.ts` — A2: line source order id (D7), secondary decision per line with the claim conflict (D8–D10).
+- `apps/api/src/waybill-matching/statement-match.service.ts` — A2: bulk secondary read for the import account (D8), scope of every matched shipment and audit count (D10).
 
 ## Acceptance matrix
 
@@ -84,22 +96,29 @@ Out of scope: running both rules over staged statement lines and storing one res
 | AC-MAT-02-03 | A1. The waybill matches, or is AMBIGUOUS, while a source order id is also given. | The primary answer stands (rule PRIMARY_EXACT); the secondary rule is not run. | unit + integration |
 | AC-MAT-02-04 | A1. Empty, too long, control-character or repeated `source_order_id`. | 400 VALIDATION_ERROR on `source_order_id`, never echoing the value. | unit + integration |
 | AC-MAT-02-05 | A1. A secondary match in an ungranted warehouse; another shop; a role without the permission. | 404 RESOURCE_NOT_FOUND for the scoped accountant and the other shop, MATCHED for the owner; 403 FORBIDDEN. | unit + integration |
+| AC-MAT-02-06 | A2. A staged statement whose unknown-waybill lines carry: the id of one shipment of the account (padded in the file); the id of a re-shipped order (two shipments); an id in another case; the id of another account's shipment only; no id. | 201; stored per line: MATCHED SECONDARY_EXACT with that shipment; AMBIGUOUS AMBIGUOUS_CANDIDATES with no shipment; NO_MATCH NO_CANDIDATE SECONDARY_EXACT twice; NO_MATCH NO_SOURCE_ORDER_ID PRIMARY_EXACT; counts in the response; audit counts only. | unit + integration |
+| AC-MAT-02-07 | A2. Lines whose waybill matches or is AMBIGUOUS also carry an id; a line's id points at a shipment another line matched by its waybill. | The primary answers stand and their ids are never looked up; the claimed shipment's line is AMBIGUOUS SECONDARY_EXACT with no shipment. | unit + integration |
+| AC-MAT-02-08 | A2. A warehouse-scoped accountant's statement has a secondary match in an ungranted warehouse; a stored id the normalizer rejects. | 403 FORBIDDEN with nothing written, the owner's run stores it; 500 INTERNAL_ERROR with nothing written. | unit + integration |
+| AC-MAT-02-09 | A2. The secondary read is bounded and capped. | One query per 1000 ids, bound to the shop and the import account, at most 21 rows per code; more than 20 candidates is AMBIGUOUS. | unit |
 
 ## UI states
 
-No UI in A1.
+No UI in A1 or A2.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Secondary rule on the match read (this branch) | Parameter, rule, reason, contract, AC-01…05. About 110 production lines. |
-| A2 — Statement lines | Apply both rules to each staged FEAT-IMP-04 line and persist rule, status and reason (with FEAT-MAT-01 A2). |
+| A2 — Statement lines (branch `feat/feat-mat-02-a2`) | Apply both rules to each staged FEAT-IMP-04 line and persist rule, status and reason in the FEAT-MAT-01 A2 run (D6–D10, AC-06…09). About 120 production lines. |
 
 - [x] T01 — Record D1–D5 and the A1 matrix.
 - [x] T02 — Write the A1 tests; observe RED on unit rows.
 - [x] T03 — Implement and regenerate the contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate (A1 merged, #888).
+- [x] T05 — Record D6–D10 and the A2 matrix rows AC-06…09.
+- [ ] T06 — Implement A2 with unit rows GREEN; HTTP suite listed for CI.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 
 ## Constitution check
 
@@ -141,4 +160,4 @@ git diff --check
 
 ## Residual limitations
 
-No index covers `shipments(merchant_id, carrier_account_id, order_code)`; one lookup scans the account's shipments of the shop, like the primary read. A secondary match does not check whether the shipment is already claimed by another statement line through its own waybill; one result per shipment and per line is A2's job. The HTTP + PostgreSQL suite was not executed locally.
+No index covers `shipments(merchant_id, carrier_account_id, order_code)`; one lookup scans the account's shipments of the shop, like the primary read. In A1 a secondary match does not check whether the shipment is already claimed by another statement line through its own waybill; A2 does (D9) within one statement, not across statements (FEAT-MAT-04). A2's bulk order-code read has no index either; it scans the account's shipments of the shop once per 1000 ids. The HTTP + PostgreSQL suite was not executed locally.
