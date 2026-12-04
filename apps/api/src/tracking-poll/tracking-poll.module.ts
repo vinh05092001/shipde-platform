@@ -4,6 +4,7 @@ import { CapabilityRegistry } from '../carrier-capabilities/capability-registry'
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { CarrierHealthModule } from '../carrier-health/carrier-health.module';
 import { CarrierIsolationModule } from '../carrier-isolation/carrier-isolation.module';
+import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { GhnTrackingSource } from './ghn-tracking-source';
 import { TrackingPoller } from './tracking-poller';
@@ -15,9 +16,8 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
  * binds the GHN adapter when a GHN endpoint and the vault key are configured, else no source.
  */
 @Module({
-  imports: [CarrierIsolationModule, CarrierHealthModule, CarrierCapabilitiesModule],
+  imports: [PrismaModule, CarrierIsolationModule, CarrierHealthModule, CarrierCapabilitiesModule],
   providers: [
-    PrismaService,
     TrackingPoller,
     {
       provide: TRACKING_SOURCE,

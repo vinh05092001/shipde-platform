@@ -160,6 +160,14 @@ describe('FEAT-PUP-01 pickup request', () => {
     assert.equal(created.length, 0);
   });
 
+  it('AC-PUP-01-04: a past date and an invalid shift are refused together', async () => {
+    const { service, created } = serviceWith([{ id: S1, account: ACC1, warehouse: W1 }]);
+    const late = { ...body([S1]), pickup_date: '2026-12-02', shift: 'NIGHT' };
+    const e = await rejection(() => service.create(actor, late, KEY, CID));
+    assert.deepEqual(fieldsOf(e), ['shift:INVALID', 'pickup_date:OUT_OF_RANGE']);
+    assert.equal(created.length, 0);
+  });
+
   it('AC-PUP-01-01: the shift window is the Vietnam-local hours of the pickup date', () => {
     const w = pickupWindow('2026-12-04', 'MORNING');
     assert.equal(w.window_start.toISOString(), '2026-12-04T01:00:00.000Z');
@@ -167,7 +175,7 @@ describe('FEAT-PUP-01 pickup request', () => {
   });
 
   it('AC-PUP-01-04: dates outside today..today+6 and ended shifts are refused', () => {
-    const at = (pickup_date: string, shift: Shift, now = NOW) =>
+    const at = (pickup_date: string, shift: Shift | null, now = NOW) =>
       bookableErrors(pickup_date, shift, now).map((f) => `${f.field}:${f.code}`);
     assert.deepEqual(at('2026-12-03', 'MORNING'), []); // 12:00 has not passed at 09:30
     assert.deepEqual(at('2026-12-09', 'EVENING'), []);
@@ -175,6 +183,9 @@ describe('FEAT-PUP-01 pickup request', () => {
     assert.deepEqual(at('2026-12-10', 'MORNING'), ['pickup_date:OUT_OF_RANGE']);
     const noon = new Date('2026-12-03T05:00:00Z'); // 12:00 in Vietnam
     assert.deepEqual(at('2026-12-03', 'MORNING', noon), ['shift:WINDOW_PASSED']);
+    // Without a valid shift only the date range is checked.
+    assert.deepEqual(at('2026-12-02', null), ['pickup_date:OUT_OF_RANGE']);
+    assert.deepEqual(at('2026-12-03', null, noon), []);
   });
 
   it('AC-PUP-01-07: duplicate JSON keys and undecodable ids are refused', () => {

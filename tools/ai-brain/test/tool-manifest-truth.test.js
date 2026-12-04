@@ -54,11 +54,11 @@ const INSTALLED_EXPECTATIONS = {
     section: 'devDependencies',
     member: 'openapi-typescript',
   },
-  pnpm: {
+  bun: {
     file: 'package.json',
     section: 'packageManager',
     member: null,
-    pattern: /^pnpm@\d+/,
+    pattern: /^bun@\d+/,
     ref: 'package.json:packageManager',
   },
   biome: { file: 'package.json', section: 'devDependencies', member: '@biomejs/biome' },
@@ -161,12 +161,12 @@ describe('GOAL-AUTOCLAW-REPOS-1 — tool-manifest truth (AC-1, AC-2, AC-4)', () 
     }
   });
 
-  test('AC-1: pnpm is pinned by packageManager and node by engines', () => {
+  test('AC-1: bun is pinned by packageManager and node by engines', () => {
     const pkg = readJson('package.json');
     assert.match(
       String(pkg.packageManager || ''),
-      /^pnpm@\d+/,
-      'package.json must pin pnpm via packageManager'
+      /^bun@\d+\.\d+\.\d+$/,
+      'package.json must pin an exact bun version via packageManager'
     );
     assert.ok(
       String(pkg.engines?.node || '').length > 0,
@@ -174,8 +174,9 @@ describe('GOAL-AUTOCLAW-REPOS-1 — tool-manifest truth (AC-1, AC-2, AC-4)', () 
     );
 
     const byId = Object.fromEntries(readManifest().map((entry) => [entry.id, entry]));
-    assert.equal(byId.pnpm.installed, true, 'pnpm must be installed:true');
-    assert.equal(byId.pnpm.evidenceRef, 'package.json:packageManager');
+    assert.equal(byId.bun.installed, true, 'bun must be installed:true');
+    assert.equal(byId.bun.evidenceRef, 'package.json:packageManager');
+    assert.equal(byId.pnpm, undefined, 'pnpm is no longer the package manager');
     assert.equal(byId.node.installed, true, 'node must be installed:true');
     assert.equal(byId.node.evidenceRef, 'package.json:engines');
   });
@@ -232,7 +233,8 @@ describe('GOAL-AUTOCLAW-REPOS-1 — tool-manifest truth (AC-1, AC-2, AC-4)', () 
   });
 
   test('AC-4: no entry asks for an install — the manifest only records evidence', () => {
-    const forbidden = /pnpm add|npm i |npm install|pip install|winget install|choco install/;
+    const forbidden =
+      /pnpm add|bun add|bun install|npm i |npm install|pip install|winget install|choco install/;
     for (const entry of readManifest()) {
       const fields = [entry.command, entry.evidenceRef, entry.note, entry.blockedReason]
         .filter((value) => typeof value === 'string')

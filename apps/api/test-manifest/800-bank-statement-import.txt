@@ -1,0 +1,2 @@
+# FEAT-IMP-05 Bank statement import
+bun test ./src/bank-statements/bank-statements.unit.spec.ts && bun test ./src/bank-statements/bank-statements.supertest.spec.ts

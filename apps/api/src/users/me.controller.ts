@@ -11,7 +11,7 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { MeService } from './me.service';
-import { UpdateMeDto, UpdatePreferencesDto } from './me.dto';
+import { type UpdateMeDto, type UpdatePreferencesDto } from './me.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';

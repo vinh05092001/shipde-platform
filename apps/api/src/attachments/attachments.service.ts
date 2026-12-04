@@ -1,6 +1,6 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import type { Attachment, Prisma } from '@prisma/client';
 import type { AppConfig } from '@shipde/config';
 import type { FormattedAttachment } from '@shipde/contracts';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,12 +39,19 @@ export class AttachmentsService {
     buffer: Buffer,
     ipAddress: string,
     correlationId: string,
-    key?: string
+    key?: string,
+    // Runs inside the commit transaction, so a caller's linked rows commit or roll back with it.
+    link?: (tx: Prisma.TransactionClient, created: Attachment) => Promise<void>,
+    // exactId: resolve the return by ID only (direct evidence capture); COM-06 callers keep the
+    // ID-or-tracking-code lookup.
+    opts: { exactId?: boolean } = {}
   ): Promise<FormattedAttachment> {
     const scopes = await returnScopes(this.prisma, this.rbacService, actor);
     const identity = requestIdentity(dto, key);
     const cached = await existingReceipt(this.prisma, actor.merchantId, identity);
-    const scope = await resolveReturnScope(this.prisma, actor, dto, scopes);
+    const scope = await resolveReturnScope(this.prisma, actor, dto, scopes, {
+      exactId: opts.exactId === true,
+    });
     const authorizeReplay = (cached: FormattedAttachment) => {
       if (cached.warehouse_id !== scope.warehouse_id || cached.branch_id !== scope.branch_id)
         throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', 'Phạm vi bằng chứng đã thay đổi.');
@@ -122,7 +129,9 @@ export class AttachmentsService {
             storage_bucket: storageBucket,
             entity_type: 'RETURN',
             entity_id: dto.entity_id.trim(),
-            ...scope,
+            // Explicit columns only: the scope result also carries return_id, not an Attachment field.
+            warehouse_id: scope.warehouse_id,
+            branch_id: scope.branch_id,
             uploaded_by: actor.userId || 'system',
             status: 'ACTIVE',
             retention_days: retentionDays,
@@ -140,6 +149,7 @@ export class AttachmentsService {
         });
 
         await writeUploadAudit(tx, actor, created, ipAddress, correlationId);
+        if (link) await link(tx, created);
 
         const finalized = await tx.attachmentOrphanCleanup.updateMany({
           where: { id: intent.id, merchant_id: actor.merchantId, status: 'PENDING' },

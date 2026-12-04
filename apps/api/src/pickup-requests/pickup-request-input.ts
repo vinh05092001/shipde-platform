@@ -119,11 +119,12 @@ export function pickupWindow(pickup_date: string, shift: Shift) {
 
 /**
  * D3: the date lies between today and today + 6 in Vietnam, and the shift has not ended yet. `now`
- * is the database clock. Returns the refused fields, so they join any other field errors.
+ * is the database clock. Returns the refused fields, so they join any other field errors. The date
+ * range needs no shift; the shift window is checked only when the shift is valid (null skips it).
  */
 export function bookableErrors(
   pickup_date: string,
-  shift: Shift,
+  shift: Shift | null,
   now: Date
 ): CanonicalFieldError[] {
   const local = (ms: number) => new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 10);
@@ -133,7 +134,7 @@ export function bookableErrors(
     return [
       { field: 'pickup_date', code: 'OUT_OF_RANGE', message: `Chọn ngày từ ${today} đến ${last}` },
     ];
-  if (pickupWindow(pickup_date, shift).window_end.getTime() <= now.getTime())
+  if (shift && pickupWindow(pickup_date, shift).window_end.getTime() <= now.getTime())
     return [{ field: 'shift', code: 'WINDOW_PASSED', message: 'Ca lấy hàng này đã kết thúc' }];
   return [];
 }
