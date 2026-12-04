@@ -32,6 +32,7 @@ import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard'
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
+import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
@@ -74,9 +75,11 @@ import {
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
  * path guard and reader FEAT-CLM-04 D7 and claim deadline read FEAT-CLM-01), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
- * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
- * undecodable import id), then the global JSON parser.
+ * undecodable import id), manual statement line link/unlink FEAT-MAT-03 with its path id rewrite,
+ * which records a body refusal for its controller to answer after the guards, the return issue
+ * case open (FEAT-RET-06), the body-free usage statement read (FEAT-BIL-02) and the body-free
+ * late-delivery check (FEAT-AUD-06 D10, which also rewrites an undecodable import id), then the
+ * global JSON parser.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
@@ -151,6 +154,7 @@ export function applyBodyParsers(
   // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
   registerWeightCheckGuard(app);
+  registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
   registerLateDeliveryGuard(app);

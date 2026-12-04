@@ -862,8 +862,10 @@ model CarrierStatementImportLine {
 
   import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   weight_finding    WeightFinding?
+  manual_matches    CarrierStatementLineMatch[]
   late_delivery_findings LateDeliveryFinding[]
 
+  @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
@@ -892,6 +894,30 @@ model WeightFinding {
   @@unique([import_id, row_number])
   @@index([merchant_id, outcome])
   @@map("weight_findings")
+}
+
+// FEAT-MAT-03: a manual link of one statement line to one shipment of the same shop and carrier
+// account, with who/when/why for the link and the unlink. History is kept; the migration adds a
+// partial unique index so a line has at most one LINKED row.
+model CarrierStatementLineMatch {
+  id            String                     @id @default(uuid()) @db.Uuid
+  merchant_id   String                     @db.Uuid
+  line_id       String                     @db.Uuid
+  shipment_id   String                     @db.Uuid
+  status        String                     @db.VarChar(16)
+  link_reason   String                     @db.VarChar(500)
+  linked_by     String                     @db.Uuid
+  linked_at     DateTime                   @default(now()) @db.Timestamptz
+  unlink_reason String?                    @db.VarChar(500)
+  unlinked_by   String?                    @db.Uuid
+  unlinked_at   DateTime?                  @db.Timestamptz
+
+  line          CarrierStatementImportLine @relation(fields: [line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment      Shipment                   @relation(fields: [shipment_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, line_id])
+  @@index([merchant_id, shipment_id])
+  @@map("carrier_statement_line_matches")
 }
 
 // FEAT-AUD-06 A1: one late-delivery check result per staged statement line and reference hours.
@@ -1461,8 +1487,10 @@ model Shipment {
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
+  statement_line_matches CarrierStatementLineMatch[]
   label_prints         ShipmentLabelPrint[]
 
+  @@unique([id, merchant_id])
   @@unique([merchant_id, tracking_code])
   @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
