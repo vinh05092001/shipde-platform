@@ -1,0 +1,2 @@
+# Claim deadline calculation (FEAT-CLM-01)
+bun test ./src/claim-deadlines/claim-deadline-golden.spec.ts && bun test ./src/claim-deadlines/claim-deadlines.unit.spec.ts && bun test ./src/claim-deadlines/claim-deadlines.supertest.spec.ts

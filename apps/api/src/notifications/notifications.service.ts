@@ -6,7 +6,7 @@ import {
   NotificationEventType,
   RedeliverNotificationDeliveryRequest,
 } from '@shipde/contracts';
-import { AppConfig } from '@shipde/config';
+import { type AppConfig } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { APP_CONFIG } from '../config.token';
 import { CanonicalApiException } from '../auth/auth.service';

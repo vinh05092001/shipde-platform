@@ -112,7 +112,7 @@ function commitIn(repo, name, content) {
 /**
  * A full run around one work item: the worker commits a non-formattable file
  * (so the format gate stays inert), the fake spawn answers every
- * `pnpm run <script>` gate invocation with `gateResult`, and git plus the
+ * `bun run <script>` gate invocation with `gateResult`, and git plus the
  * whole review lane run for real.
  */
 function setupGateRun(prefix, spec, gateResult) {
@@ -170,7 +170,7 @@ function setupGateRun(prefix, spec, gateResult) {
       return { sha: repaired };
     },
     spawnSync: (cmd, args, spawnOpts) => {
-      if (String(cmd) === 'pnpm' && Array.isArray(args) && args[0] === 'run') {
+      if (String(cmd) === 'bun' && Array.isArray(args) && args[0] === 'run') {
         state.gateSpawns.push({ cmd, args, result: gateResult });
         return gateResult;
       }

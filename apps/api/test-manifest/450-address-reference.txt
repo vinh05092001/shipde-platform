@@ -1,2 +1,2 @@
 # FEAT-ADR-01 Address reference dataset and import
-tsx --tsconfig tsconfig.json --test src/addresses/reference-dataset.unit.spec.ts src/addresses/reference-import.integration.spec.ts
+bun test ./src/addresses/reference-dataset.unit.spec.ts && bun test ./src/addresses/reference-import.integration.spec.ts
