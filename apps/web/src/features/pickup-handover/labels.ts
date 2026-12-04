@@ -58,6 +58,10 @@ export const FAILURE_TEXT: Record<HandoverFailure, [string, string]> = {
     'Có kiện không còn thuộc yêu cầu này',
     'Danh sách kiện đã thay đổi. Không có gì được ghi nhận. Tải lại trang để xem danh sách mới.',
   ],
+  pickup_not_open: [
+    'Yêu cầu lấy hàng đã bị hủy',
+    'Không có gì được ghi nhận. Các kiện đã rời yêu cầu này; hãy tạo yêu cầu lấy hàng mới.',
+  ],
   unavailable: [
     'Chưa nhận được kết quả',
     'Không chắc yêu cầu đã tới Ship Dễ. Bấm Kiểm tra lại: yêu cầu dùng lại cùng mã nên không ghi nhận hai lần.',
