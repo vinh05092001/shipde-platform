@@ -9,16 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 31, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED), FND → CAR. Consumed foundation features and catalog evidence below. |
-| Assigned author | `CODEX` (Slice A1 started by Codex pool profile codex-1; finished by Claude on 2026-12-02 after a quota stop, under the Operator's standing authorization). Slice B (web UI) authored by Claude on 2026-12-02 under the same authorization |
+| Assigned author | `CODEX` (Slice A1 started by Codex pool profile codex-1; finished by Claude on 2026-12-02 after a quota stop, under the Operator's standing authorization). Slice B (web UI) authored by Claude on 2026-12-02 under the same authorization. Slice A2b authored by Claude on 2026-12-04 under the same authorization |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
 | Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
 | Reviewer | Claude reviewed the plan. Slices A1 and B contain Claude-written code, so Codex performs the cross-family exact-head review |
-| Branch | `feat/feat-car-02-b` |
-| Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B not yet opened. |
+| Branch | `feat/feat-car-02-a2b` |
+| Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B merged as #729 (`e79843e0`). Slice A2a is open as #779. Slice A2b not yet opened. |
 
-Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 was authored in `.worktrees/car02-a1` on base `02a81254` and merged as #709. Slice B is authored in `.worktrees/car02-b` on base `6ccd8ad0`. D1–D4 are decided below; Slice B decisions B1–B6 follow D11.
+Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 was authored in `.worktrees/car02-a1` on base `02a81254` and merged as #709. Slice B is authored in `.worktrees/car02-b` on base `6ccd8ad0`. Slice A2b is authored in `.worktrees/car02a2b` on base `1b380748`. D1–D4 are decided below; Slice B decisions B1–B6 follow D11; Slice A2b decisions are D20–D22 (D13–D19 are reserved for Slice A2a, #779).
 
 ## Business outcome
 
@@ -60,7 +60,13 @@ The following are recommendations for **Claude as controller** under standing au
 
 11. **D11 — POST contract compatibility. DECIDED 2026-12-02 by the controller (Claude) under the Operator's standing authorization.** The A1 OpenAPI change adds a required Idempotency-Key and the D3/D4 body fields to the unversioned POST. The repository has no earlier Nest implementation of this POST and no POST caller (only a GET caller), so A1 is the first implementation of the operation, not a breaking change to a live contract. Older or incomplete clients receive 400 VALIDATION_ERROR listing every missing name. No version bump is needed for A1.
 
-12. **Slice B decisions (Claude, 2026-12-02, under the Operator's standing authorization).** Slice B consumes only the API merged in A1 and adds no endpoint.
+12. **D12 — Slice A2 split. DECIDED 2026-12-02 by the controller (Claude).** A2 spans seven ACs across the API contract, a data migration, onboarding and the web prototype. Slice A2a ships the cohesive contract part: AC-06 authorization table and ACTION, AC-07 GHN/GHTK forms, AC-08 codes and partners, and AC-12 legacy-route closure. Slice A2b keeps AC-09 (test consumer contract), AC-10 (legacy migration and the tenant + carrier + alias constraint) and AC-11 (truthful onboarding). AC-11 needs verification evidence that only exists once AC-09 delivers a consumer, so the three stay together.
+
+13. **D20 — The durable test consumer for D1 (Slice A2b). DECIDED 2026-12-04 by the controller (Claude), applying D1 and D6.** FEAT-CAR-04 Slice A2 (#834) merged the consumer D1 waited for: `ConnectQueueConsumer` claims a queued CONNECT request with SKIP LOCKED and a lease, opens exactly the credential version the request names, probes once and records one outcome under the claim. CAR-02 adopts it as its test consumer instead of writing a second one. The policy is: connect is open for an environment only where that consumer can service it (vault key and probe endpoint, `CAN_SERVICE_TEST`); elsewhere POST answers 503 CARRIER_VERIFICATION_UNAVAILABLE and writes nothing. One command identity (tenant + Idempotency-Key) yields one request; a replay returns it and enqueues nothing. A request has exactly one recorded outcome; a consumer that loses its lease is replaced after the lease, and a request claimed more than three times is closed as CARRIER_UNAVAILABLE without a probe. Only a provider answer moves TESTING to ACTIVE; a skipped, failed or unanswered probe never reports success. A2b adds no production code for this AC; it adds the CAR-02 acceptance tests that pin the policy.
+14. **D21 — Legacy rows and the alias constraint (Slice A2b). DECIDED 2026-12-04 by the controller (Claude), applying D5, D7 and D10.** Legacy rows are those without an environment (A1 and later always set one). The migration keeps every ID, relation, label, tier and stored legacy credential. It copies each legacy row's original status into a new nullable `legacy_status` column and sets `status = 'DRAFT'`, once (rows whose `legacy_status` is already set are skipped, so a rerun changes nothing). Lowercase `active` and other legacy values therefore no longer read as verified anywhere, and the original value is kept for recovery. No legacy ciphertext is imported into the vault: a legacy row has no credential version, so neither the consumer nor the connection test can open it; the shop re-enters the credential through connect (D10 re-entry). Clearing the legacy copy waits for an approved cleanup procedure. Uniqueness moves from (merchant, label) to the DBML key (merchant, carrier_code, label): the new unique index is created before the old one is dropped, so there is no window without a constraint, and existing data already satisfies it because the old key is stricter (no dedupe step is needed; the migration fails rather than merging rows if it were ever violated). The connect alias check is scoped to the carrier to match. The default status for direct inserts stays `active` because fixtures in other features depend on it; every product write sets its status explicitly.
+15. **D22 — Truthful onboarding step 4 (Slice A2b). DECIDED 2026-12-04 by the controller (Claude), applying D8.** SCR-ONB-01 step 4 (CARRIER_ACCOUNT) counts only scoped verification evidence: a SUCCEEDED connection test of this shop, checked after the onboarding reset epoch (if any), of an account that is ACTIVE with an environment, where the tested credential version is still the account's current one. A saved, queued, failed or legacy account, a stored `completed_steps` entry and a stale client completion do not count. Automatic evaluation (GET, dismiss, every recomputation) drops a stored CARRIER_ACCOUNT completion that has no evidence, and an explicit POST `/onboarding/steps/CARRIER_ACCOUNT/complete` without evidence answers 400 CARRIER_VERIFICATION_REQUIRED and writes nothing. TEST_ORDER keeps CARRIER_ACCOUNT as a prerequisite, so it stays blocked until the evidence exists. A rotated credential (CAR-05) needs its own successful test before the step counts again.
+
+16. **Slice B decisions (Claude, 2026-12-02, under the Operator's standing authorization).** Slice B consumes only the API merged in A1 and adds no endpoint.
     - **B1 — Connect is offered only for GHN OBSERVE.** A1 rejects every other carrier and profile, so the form fixes carrier and profile and links to the GHN catalog entry. GHTK, partner guidance and ACTION wait for A2.
     - **B2 — Whole-shop scope only.** A1 accepts `warehouse_id`, but no warehouse picker is wired to this screen yet. The form sends the signed-in shop with `warehouse_id: null` and shows that scope in the dialog. A warehouse choice is a follow-up.
     - **B3 — Connect visibility follows D2.** The list is readable only with the connect permission, so the Connect button appears only after a successful list. A 403 list shows the forbidden state with no Connect action.
@@ -116,6 +122,14 @@ Slice A1 implementation:
 - `prisma/schema.prisma:586`, `prisma/migrations/20261202130000_feat_car_02_accounts/migration.sql` — additive columns, credential versions and test requests.
 - `docs/product-spec/contracts/openapi.yaml:2049` — listCarrierAccounts and connectCarrierAccount.
 
+Slice A2b implementation:
+
+- `prisma/migrations/20261205140000_feat_car_02_a2b_legacy_accounts/migration.sql` — D21: legacy status kept in `legacy_status` then set to DRAFT once; unique (merchant, carrier, alias) created before the (merchant, label) key is dropped.
+- `prisma/schema.prisma` CarrierAccount — `legacy_status` and `@@unique([merchant_id, carrier_code, label])`; `infra/docker/seed.ts` upserts on the new key and seeds legacy rows as DRAFT.
+- `apps/api/src/carrier-accounts/carrier-account-store.ts` — the alias check is per carrier (D21).
+- `apps/api/src/carrier-accounts/verified-connection.ts` — D22 evidence query, tenant-scoped, reset-epoch aware and bound to the current credential version.
+- `apps/api/src/onboarding/onboarding.service.ts` — step 4 uses that evidence for automatic evaluation and refuses explicit completion without it.
+
 Slice B implementation:
 
 - `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx` — Accounts tab: loading, empty, list (scope, profile, environment, status, unverified evidence), distinct error/forbidden/expired states, Connect button (B3), queued announcement and refetch.
@@ -135,7 +149,7 @@ Planning anchors:
 
 ## Acceptance matrix
 
-Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:137`–`:252` and `carrier-accounts.service.unit.spec.ts:67`–`:73`; `:101` covers only the D11 missing-field part of AC-07. Slice B covers AC-13–14 with stubbed transport in `apps/web/e2e/carrier-accounts.interactions.spec.ts`, `carrier-accounts-recovery.interactions.spec.ts` and `apps/web/src/tests/carrier-accounts.test.ts`; the real web/API/DB journey and screenshots remain open (Slice B limits L1–L2). AC-06–12 are pending. D1–D4 rows follow the adopted recommendations.
+Each row is one named executable test (parameterized examples share that test). IDs are local to this Work Item. AC-01–05 are implemented by Slice A1 in `apps/api/src/carrier-accounts/carrier-accounts.supertest.spec.ts:137`–`:252` and `carrier-accounts.service.unit.spec.ts:67`–`:73`; `:101` covers only the D11 missing-field part of AC-07. Slice B covers AC-13–14 with stubbed transport in `apps/web/e2e/carrier-accounts.interactions.spec.ts`, `carrier-accounts-recovery.interactions.spec.ts` and `apps/web/src/tests/carrier-accounts.test.ts`; the real web/API/DB journey and screenshots remain open (Slice B limits L1–L2). Slice A2b covers AC-09, AC-10 and AC-11 in `carrier-accounts-a2b.supertest.spec.ts`, `connect-policy.unit.spec.ts`, `legacy-accounts.unit.spec.ts` and `onboarding-carrier-evidence.unit.spec.ts`. AC-06–08 and AC-12 are pending for Slice A2a (#779, D12). D1–D4 rows follow the adopted recommendations.
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
@@ -159,7 +173,7 @@ Each row is one named executable test (parameterized examples share that test). 
 1. **A1 — Owner connects and lists two GHN OBSERVE accounts through HTTP (AC-01–05).** One small end-to-end API path: guarded Nest POST/GET → application service → Prisma account, isolated vault version, safe audit and durable test request → projected list after restart. Use one authorized shop/environment and the existing canonical carrier. Budget **400–600 production lines**: roughly 90 for routes/DTOs, 120 for connect/list and replay, 150 for storage/vault/queue and schema, 90 for scope/audit/contract wiring. Keep new production files at about 300 lines maximum. Limit changes in existing large schema/contract files to focused hunks. Tests and generated contracts are outside the estimate.
    - [x] T01 Write five independently named Supertest cases, one per A1 AC. Run against the base with isolated Postgres and synthetic credentials. Record the first failing assertion for each.
    - [x] T02 Add the minimum additive schema, vault and test-queue boundary needed by those cases. Implement the guarded POST/GET and safe projection, then rerun the same five tests. The test consumer witnesses handoff only. Keep A1 internal until the legacy and UI paths are safe.
-2. **A2 — Complete the account contract and migrate existing consumers (AC-06–12).**
+2. **A2 — Complete the account contract and migrate existing consumers (AC-06–12).** Split by D12: A2a (#779) takes AC-06–08 and AC-12; A2b takes AC-09–11 (D20–D22). A2b budget about 150 production lines: migration and schema 40, seed 10, store 2, evidence query 40, onboarding 30.
    - [ ] T03 [P] Write failing authorization/provider/queue tests and migration, onboarding and legacy-route regressions. Use independent tenants and one same-tenant actor with narrower scopes.
    - [ ] T04 Implement the selected D1–D4 policies, approved input variants, compatibility migration, truthful onboarding and legacy-route closure. Regenerate contracts and run schema/consumer checks. Rehearse forward recovery with existing dependent rows.
 3. **B — Shop workflow on SCR-CAR-01 (AC-13–14).**
@@ -260,4 +274,6 @@ git diff --check
 
 Slice A1: connect accepts GHN OBSERVE only. No CAR-04 consumer exists, so the deployed module answers 503 CARRIER_VERIFICATION_UNAVAILABLE for every environment (D1). Tests override availability for sandbox and read the durable request directly; that proves the enqueue, not a consumer. `CARRIER_VAULT_KEY` (64 hex) must be provisioned before any environment is enabled; until then new requests get CARRIER_VERIFICATION_UNAVAILABLE first, and with availability but no key connect fails closed with 503. Legacy rows (no environment) stay out of the list until A2 migrates them.
 
-The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register row is IN_PROGRESS for Slice A1.
+The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register row is IN_PROGRESS for Slice A2b.
+
+Slice A2b: AC-09 adds tests only, because the consumer is FEAT-CAR-04's (D20); GHTK, ACTION and partner availability stay with A2a. Legacy credentials are not imported into the vault (D21), so a legacy account becomes usable only after the shop re-enters it through connect. The DB-backed A2b Supertest was written but not run locally (no database); CI runs it. Onboarding now needs a real successful connection test, so a shop whose environment has no consumer configured cannot finish step 4 until one is (D1, D22).
