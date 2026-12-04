@@ -258,3 +258,122 @@ test('AC-BNK-02-05/06 denials, foreign and malformed ids, blocked imports and bo
   assert.equal(blocked.status, 'BLOCKED');
   denied(await suggestions(owner, blocked.id), 409, 'IMPORT_NOT_STAGED');
 });
+
+// FEAT-BNK-02 A2: confirm or reject a suggestion.
+const decide = (token: string | null, importId: string, payload: object) => {
+  const req = request(app.getHttpServer())
+    .post(`/api/v1/bank-statements/imports/${importId}/match-suggestions/decisions`)
+    .set('Content-Type', 'application/json');
+  return (token === null ? req : req.set('Authorization', `Bearer ${token}`)).send(
+    JSON.stringify(payload)
+  );
+};
+
+test('AC-BNK-02-07/09 confirming links the line as SUGGESTED once; a replay writes nothing', async () => {
+  const statement = await bankStatement([
+    bankLine(8, '121400', 'CREDIT', 'CK COD', 'GIAO HANG NHANH'),
+  ]);
+  const body = {
+    transaction_id: `FT${run}8`,
+    carrier_account_id: accountA,
+    batch_ref: REF_A,
+    decision: 'CONFIRM',
+  };
+  const before = await audits();
+  const res = await decide(owner, statement.id, body);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  assert.equal(res.body.data.replayed, false);
+  const link = await db.bankReferenceMatch.findFirst({
+    where: { merchant_id: shop, transaction_id: `FT${run}8` },
+  });
+  assert.equal(link?.match_kind, 'SUGGESTED');
+  assert.equal(link?.id, res.body.data.match_id);
+  assert.equal(await audits(), before + 1);
+  const audit = await db.auditLog.findFirst({
+    where: { merchant_id: shop, action: 'bank_reference_match.suggestion_confirmed' },
+  });
+  assert.ok(audit && !JSON.stringify(audit).includes(REF_A), 'audit carries ids only');
+  const again = await decide(owner, statement.id, body);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data.replayed, true);
+  assert.equal(await audits(), before + 1);
+  // The linked line is decided: no longer eligible for suggestions.
+  const read = await suggestions(owner, statement.id);
+  assert.equal(read.body.data.eligible_line_count, 0);
+  denied(
+    await decide(owner, statement.id, { ...body, carrier_account_id: accountB, batch_ref: REF_B }),
+    409,
+    'LINE_ALREADY_LINKED'
+  );
+  // FEAT-BNK-01's list reports the stored kind.
+  const list = await request(app.getHttpServer())
+    .get(`/api/v1/bank-reference-matches?import_id=${statement.id}`)
+    .set('Authorization', `Bearer ${owner}`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.data.items[0].match_kind, 'SUGGESTED');
+});
+
+test('AC-BNK-02-08/09 rejecting hides that candidate only; another reason is 409', async () => {
+  const statement = await bankStatement([bankLine(9, '121400')]);
+  const body = {
+    transaction_id: `FT${run}9`,
+    carrier_account_id: accountB,
+    batch_ref: REF_B,
+    decision: 'REJECT',
+    reason_code: 'WRONG_PAYER',
+  };
+  const res = await decide(owner, statement.id, body);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.reason_code, 'WRONG_PAYER');
+  const read = await suggestions(owner, statement.id);
+  assert.deepEqual(
+    read.body.data.lines[0].candidates.map((c: { batch_ref: string }) => c.batch_ref),
+    [REF_A]
+  );
+  assert.equal((await decide(owner, statement.id, body)).body.data.replayed, true);
+  denied(
+    await decide(owner, statement.id, { ...body, reason_code: 'OTHER' }),
+    409,
+    'SUGGESTION_REJECTED'
+  );
+  denied(
+    await decide(owner, statement.id, { ...body, batch_ref: `${REF_B}-X` }),
+    409,
+    'SUGGESTION_NOT_AVAILABLE'
+  );
+});
+
+test('AC-BNK-02-10/11 denials, foreign shop, out-of-scope account and bodies are refused', async () => {
+  const statement = await bankStatement([bankLine(10, '121400')]);
+  const body = {
+    transaction_id: `FT${run}10`,
+    carrier_account_id: accountA,
+    batch_ref: REF_A,
+    decision: 'CONFIRM',
+  };
+  const before = await audits();
+  denied(await decide(null, statement.id, body), 401, 'UNAUTHENTICATED');
+  denied(await decide(warehouse, statement.id, body), 403, 'FORBIDDEN');
+  denied(await decide(otherOwner, statement.id, body), 404, 'RESOURCE_NOT_FOUND');
+  denied(await decide(scopedAccountant, statement.id, body), 404, 'RESOURCE_NOT_FOUND');
+  denied(await decide(null, '%FF', body), 401, 'UNAUTHENTICATED');
+  denied(await decide(owner, '%FF', body), 404, 'RESOURCE_NOT_FOUND');
+  denied(
+    await decide(owner, statement.id, { ...body, transaction_id: 'FT-UNKNOWN' }),
+    404,
+    'RESOURCE_NOT_FOUND'
+  );
+  const bad = await decide(owner, statement.id, { ...body, reason_code: 'OTHER' });
+  denied(bad, 400, 'VALIDATION_ERROR');
+  assert.equal(bad.body.error.fields[0].field, 'reason_code');
+  const large = await decide(owner, statement.id, { ...body, batch_ref: 'x'.repeat(5000) });
+  denied(large, 413, 'PAYLOAD_TOO_LARGE');
+  assert.equal(await audits(), before);
+  assert.equal(
+    await db.bankReferenceMatch.count({
+      where: { merchant_id: shop, transaction_id: `FT${run}10` },
+    }),
+    0
+  );
+});
