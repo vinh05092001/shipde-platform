@@ -108,6 +108,9 @@ Slice B decisions (Claude, 2026-12-04, same authorization):
 | AC-BAT-03-10 | B. A finance approver reopens a CLOSED period with a reason and note; a blank, control-character or 501-code-point note; an accountant without the grant; the reason changes after a failed attempt. | 200 → OPEN; the note error names the field and nothing is sent; 403 names the finance approver grant; a changed command gets a new key. | web unit |
 | AC-BAT-03-11 | B. The answer is 401, or a 200 for another period or with the wrong status. | 401 ends the session with no lookup code promised; an off-contract 200 is an unknown outcome and the key is kept. | web unit |
 
+Slice B evidence, from `apps/web`: `bun test ./src/tests/settlement-periods-api.test.ts ./src/tests/settlement-periods-screen.test.tsx` (10 pass; also picked up by `scripts/run-unit-tests.mjs`). RED by mutation: without the expected-status check an off-contract 200 for a close passed as success (AC-BAT-03-11); with a new key minted on every send the identical retry changed key (AC-BAT-03-09/10); without the control-character rule the `a
+b` note was accepted (AC-BAT-03-10). Full `oxlint`, `biome lint --diagnostic-level=error .` and `tsgo --noEmit` in `apps/web` pass. Not run in a browser (no local Node).
+
 Deferred from Slice B: the link from SCR-BATCH-01 and the navigation entry (after FEAT-BAT-01 Slice B merges), the transition history (no history endpoint yet) and a two-person reopen (D3).
 
 ## Slice plan and task breakdown
