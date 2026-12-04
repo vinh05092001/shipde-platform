@@ -988,6 +988,8 @@ export interface CreateExportJobResponse {
 
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
+export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
 export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
@@ -1164,6 +1166,7 @@ export const BranchErrorCode = {
 export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorCode];
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
+export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
@@ -1321,6 +1324,11 @@ export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
 export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRunResponse'];
+
+// FEAT-BNK-03: confirmed bank line to carrier batch allocations.
+export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
+export type BankAllocation = components['schemas']['BankAllocation'];
+export type BankAllocationResponse = components['schemas']['BankAllocationResponse'];
 export type SettlementPolicy = components['schemas']['SettlementPolicy'];
 export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
 export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
@@ -1343,9 +1351,14 @@ export type ClaimPolicyEmptyActionInput = components['schemas']['ClaimPolicyEmpt
 export type ClaimPolicyRejectInput = components['schemas']['ClaimPolicyRejectInput'];
 export type ClaimPolicyResponse = components['schemas']['ClaimPolicyResponse'];
 export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResponse'];
+export type ClaimDeadline = components['schemas']['ClaimDeadline'];
+export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
 export type RateVersion = components['schemas']['RateVersion'];
 export type RateVersionInput = components['schemas']['RateVersionInput'];
 export type RateVersionResponse = components['schemas']['RateVersionResponse'];
+export type RateSimulationInput = components['schemas']['RateSimulationInput'];
+export type RateCalculation = components['schemas']['RateCalculation'];
+export type RateSimulationResponse = components['schemas']['RateSimulationResponse'];
 export type RateVersionEmptyActionInput = components['schemas']['RateVersionEmptyActionInput'];
 export type RateVersionRejectInput = components['schemas']['RateVersionRejectInput'];
 export type SettlementThreshold = components['schemas']['SettlementThreshold'];
@@ -1391,6 +1404,9 @@ export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
+export type ShipmentLabelPrintRequest = components['schemas']['ShipmentLabelPrintRequest'];
+export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintItem'];
+export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
