@@ -2721,7 +2721,7 @@ export interface paths {
     };
     /**
      * Compare each fee component a carrier statement charged for one shipment with the expected fee
-     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment. A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE). SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentFeeDiscrepancies'];
     put?: never;
@@ -9993,6 +9993,15 @@ export interface components {
       shipment_status: components['schemas']['ShipmentStatus'];
       /** @constant */
       authoritative: false;
+      /** @description FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is APPLIED. */
+      vat_rule: {
+        /** @enum {string} */
+        status: 'APPLIED' | 'NO_APPROVED_RATE' | 'RATE_VERSION_AMBIGUOUS';
+        vat_rate_bps: number | null;
+        prices_include_vat: boolean | null;
+        /** @enum {string|null} */
+        vat_rounding: 'HALF_UP' | 'UP' | 'DOWN' | null;
+      };
       lines: components['schemas']['FeeDiscrepancyLine'][];
       lines_truncated: boolean;
       counts: {
@@ -10041,7 +10050,14 @@ export interface components {
         /** @enum {string} */
         outcome: 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
         /** @enum {string|null} */
-        reason: 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | null;
+        reason:
+          | 'NOT_REPORTED'
+          | 'EXPECTED_FEE_UNAVAILABLE'
+          | 'NO_RULE'
+          | 'NO_APPROVED_RATE'
+          | 'RATE_VERSION_AMBIGUOUS'
+          | 'VAT_BASE_INCOMPLETE'
+          | null;
       }[];
     };
     FeeDiscrepancyResponse: {

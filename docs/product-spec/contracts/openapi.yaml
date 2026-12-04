@@ -5746,8 +5746,15 @@ paths:
         are returned (lines_truncated) and counts and suspected amounts cover the returned lines.
         Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately.
         FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line
-        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any
-        other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged
+        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment.
+        A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of
+        the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam
+        calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive
+        prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering
+        approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are
+        RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE).
+        SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are
+        UNVERIFIABLE (NO_RULE). difference_vnd is charged
         minus expected (integer VND). Overcharges and undercharges are summed separately, never
         netted. authoritative is always false (BR-RATE-01): findings are suspected only.
         Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets
@@ -20882,6 +20889,7 @@ components:
           tracking_code,
           shipment_status,
           authoritative,
+          vat_rule,
           lines,
           lines_truncated,
           counts,
@@ -20898,6 +20906,22 @@ components:
         authoritative:
           type: boolean
           const: false
+        vat_rule:
+          type: object
+          additionalProperties: false
+          description: >-
+            FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is
+            APPLIED.
+          required: [status, vat_rate_bps, prices_include_vat, vat_rounding]
+          properties:
+            status:
+              type: string
+              enum: [APPLIED, NO_APPROVED_RATE, RATE_VERSION_AMBIGUOUS]
+            vat_rate_bps: { type: [integer, 'null'], minimum: 0, maximum: 10000 }
+            prices_include_vat: { type: [boolean, 'null'] }
+            vat_rounding:
+              type: [string, 'null']
+              enum: [HALF_UP, UP, DOWN, null]
         lines:
           type: array
           maxItems: 50
@@ -20987,7 +21011,16 @@ components:
                 enum: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
               reason:
                 type: [string, 'null']
-                enum: [NOT_REPORTED, EXPECTED_FEE_UNAVAILABLE, NO_RULE, null]
+                enum:
+                  [
+                    NOT_REPORTED,
+                    EXPECTED_FEE_UNAVAILABLE,
+                    NO_RULE,
+                    NO_APPROVED_RATE,
+                    RATE_VERSION_AMBIGUOUS,
+                    VAT_BASE_INCOMPLETE,
+                    null,
+                  ]
     FeeDiscrepancyResponse:
       type: object
       required: [data, meta]

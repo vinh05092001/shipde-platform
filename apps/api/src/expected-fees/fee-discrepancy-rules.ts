@@ -2,6 +2,7 @@ import type { FeeDiscrepancyReport } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { vnd } from './expected-fee-calc';
 import { expectedFeeView, type FeeInputs } from './expected-fee-view';
+import { expectedVat, type VatReason, type VatRule } from './fee-vat-rule';
 
 /**
  * FEAT-AUD-03 A1: each fee component a carrier statement line charged for one shipment, compared
@@ -20,7 +21,7 @@ export const FEE_COMPONENTS = {
 } as const;
 export type FeeComponent = keyof typeof FEE_COMPONENTS;
 export type ComponentOutcome = 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
-export type OutcomeReason = 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE';
+export type OutcomeReason = 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | VatReason;
 type ShipmentStatus = FeeDiscrepancyReport['shipment_status'];
 type FeeColumn = (typeof FEE_COMPONENTS)[FeeComponent];
 type Line = FeeDiscrepancyReport['lines'][number];
@@ -58,14 +59,24 @@ function signedVnd(amount: bigint): number {
   return Number(amount);
 }
 
-/** D4: what Ship Dễ expects for one component, or why it cannot say. */
+/** The five non-VAT columns: the base the line's VAT is charged on (D9). */
+const VAT_BASE = (Object.keys(FEE_COMPONENTS) as FeeComponent[]).filter((c) => c !== 'VAT');
+
+/** D4, D10: what Ship Dễ expects for one component, or why it cannot say. */
 function expectedFor(
   component: FeeComponent,
   freight: number | null,
-  status: ShipmentStatus
+  status: ShipmentStatus,
+  vat: VatRule,
+  line: StatementFeeLine
 ): bigint | OutcomeReason {
   if (component === 'FREIGHT')
     return freight === null ? 'EXPECTED_FEE_UNAVAILABLE' : BigInt(freight);
+  if (component === 'VAT')
+    return expectedVat(
+      vat,
+      VAT_BASE.map((c) => line[FEE_COMPONENTS[c]])
+    );
   // A delivered parcel was not sent back: no return fee is due.
   if (component === 'RETURN' && status === 'DELIVERED') return 0n;
   return 'NO_RULE';
@@ -108,7 +119,8 @@ function lineView(inputs: FeeInputs, line: StatementFeeLine) {
 export function feeDiscrepancyReport(
   inputs: FeeInputs,
   status: ShipmentStatus,
-  rows: readonly StatementFeeLine[]
+  rows: readonly StatementFeeLine[],
+  vat: VatRule
 ): FeeDiscrepancyReport {
   const counts = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<
     ComponentOutcome,
@@ -122,7 +134,7 @@ export function feeDiscrepancyReport(
       const result = compare(
         c,
         line[FEE_COMPONENTS[c]],
-        expectedFor(c, view.expected_total, status)
+        expectedFor(c, view.expected_total, status, vat, line)
       );
       counts[result.outcome] += 1;
       const d = BigInt(result.difference_vnd ?? 0);
@@ -153,6 +165,7 @@ export function feeDiscrepancyReport(
     tracking_code: shipment.tracking_code,
     shipment_status: status,
     authoritative: false,
+    vat_rule: vat,
     lines,
     lines_truncated: rows.length > MAX_LINES,
     counts,
