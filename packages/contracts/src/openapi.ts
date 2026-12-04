@@ -2526,6 +2526,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/adjustments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Waive or reinstate one billed waybill, once per Idempotency-Key
+     * @description FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
+     */
+    post: operations['adjustBillableEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/settlement': {
     parameters: {
       query?: never;
@@ -7981,6 +8001,44 @@ export interface components {
         page_size: number;
         /** @description Ledger lines in the period across all pages */
         total: number;
+      };
+    };
+    BillingAdjustmentRequest: {
+      /** Format: uuid */
+      billable_event_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION';
+    };
+    BillingAdjustment: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      billable_event_id: string;
+      waybill: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {integer} */
+      units: -1 | 1;
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'GOODWILL' | 'CORRECTION';
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * @description The charge's net units after this adjustment
+       * @enum {integer}
+       */
+      charge_net_units: 0 | 1;
+    };
+    BillingAdjustmentResponse: {
+      data: components['schemas']['BillingAdjustment'];
+      meta: {
+        correlation_id: string;
       };
     };
     ShipmentCancelInput: {
@@ -13752,6 +13810,48 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  adjustBillableEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BillingAdjustmentRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the adjustment already made with this key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      /** @description The adjustment was made */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
