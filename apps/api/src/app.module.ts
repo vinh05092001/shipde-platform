@@ -47,6 +47,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
+import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
@@ -113,6 +114,7 @@ import { BillingModule } from './billing/billing.module';
     CodLedgerModule,
     ReturnCustodyModule,
     CodDashboardModule,
+    AuditDashboardModule,
     SupportModule,
     CarrierIsolationModule,
     RateContractsModule,
