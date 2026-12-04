@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A second receipt for one parcel double-counts a return and its later claim; a scan accepted for another shop's or another warehouse's parcel corrupts that shop's returns. No money moves and no carrier is called. |
 | Allowed paths | `apps/api/src/return-scans/**`, A2: `apps/api/test-manifest/868-return-scan-device-time.txt` and `prisma/migrations/20261206280000_feat_ret_02_a2_device_scan_time/**`; A1: one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-02-a2` (Slice A2); A1 merged from `feat/feat-ret-02-a1` (#865) |
+| Branch | `feat/feat-ret-02-a2` |
 | Implementation checkout | A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
-| Pull Request | A1 #865 (merged). A2 pending, proposed title `[FEAT-RET-02] Slice A2: keep the device time of an offline return scan and open one receipt`. |
+| Pull Request | A1 #865 (merged from `feat/feat-ret-02-a1`). A2 pending, proposed title `[FEAT-RET-02] Slice A2: keep the device time of an offline return scan and open one receipt`. |
 
 ## Business outcome
 
@@ -85,6 +85,9 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 - `apps/api/src/return-scans/return-scan-body-parser.ts:67` — route-scoped body reader.
 - `apps/api/src/return-scans/return-scan-error.filter.ts:66` — canonical catch-all filter.
 - `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/migration.sql:1` — columns, CHECK, unique key.
+- `apps/api/src/return-scans/return-scan-device-time.ts:24` — A2 device time parse and window (D9).
+- `apps/api/src/return-scans/return-scans.service.ts` `read` — A2 one receipt by id (D10).
+- `prisma/migrations/20261206280000_feat_ret_02_a2_device_scan_time/migration.sql:1` — A2 column and CHECK (D11).
 
 ## Acceptance matrix
 
@@ -115,7 +118,8 @@ No UI in A1. SCR-RET-01 (scan input, ownership/duplicate banner, offline queue) 
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T04 — Record D9–D11 and the A2 matrix.
-- [ ] T05 — A2: device time, receipt read, migration, contract and tests (unit GREEN; manifest 868 for the gate).
+- [x] T05 — A2: device time, receipt read, migration, contract and tests (unit GREEN; manifest 868 for the gate). About 148 hand-written production lines (module), 9 migration and schema lines, 113 OpenAPI and generated contract lines, 395 test lines.
+- [ ] T06 — Run the A2 HTTP + PostgreSQL rows (in the 840 suite) in the isolated gate.
 
 ## Constitution check
 
@@ -136,6 +140,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-02-04 | `return-scan-http.unit.spec.ts` | RED with the repeated-key check removed: `{"waybill":"A","waybill":"B"}` was accepted. GREEN: pass. |
 | AC-RET-02-05 (merge review m1) | `return-scan-http.unit.spec.ts` | RED at `d34fa92d`: the reader answered a 5000-byte declared body itself (`res.end`) instead of continuing to the guards. GREEN: every oversized, chunked-oversized, non-JSON, malformed, hex-length and repeated-key body continues and raises 413/415/400 only from `throwScanBodyProblem`. Supertest adds anonymous 401 and unpermitted 403 for a malformed, oversized and non-JSON body; the authorized 400/413/415 rows are unchanged. |
 | AC-RET-02-01…05 | both unit files | GREEN: 7 of 7 pass. |
+| AC-RET-02-06 | `return-scan-receipt.unit.spec.ts`, `return-scan-device-time.unit.spec.ts` | RED with the device time dropped from the receipt write: the stored and returned `device_scanned_at` were null. GREEN: pass; an A1 scan keeps its `sha256('{"waybill":…}')` hash. |
+| AC-RET-02-07 | `return-scan-device-time.unit.spec.ts` | GREEN: no offset, impossible dates, hour 24, second 60, non-strings, 5 min + 1 s ahead and 30 days + 1 s behind are `device_scanned_at` INVALID; both window edges pass. |
+| AC-RET-02-08 | `return-scan-receipt.unit.spec.ts` | RED with the path guard limited to `/condition` again: `/returns/scans/%FF` was not rewritten. GREEN: pass. |
+| AC-RET-02-01…08 | five `return-scans` unit files (with FEAT-RET-03) | GREEN: 18 of 18 pass with `bun test` from `apps/api`. |
+| AC-RET-02-06…08 | `return-scans.supertest.spec.ts` | Written and type-checked (`tsgo -p tsconfig.spec.json`), not run locally (no database by rule). |
 | AC-RET-02-01…05 | `return-scans.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/840-return-scan-receipt.txt` for the isolated gate. |
 
 ## Verification commands
