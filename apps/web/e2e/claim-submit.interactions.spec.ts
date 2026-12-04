@@ -109,10 +109,10 @@ async function mount(page: Page, answers: Answer[]) {
 }
 
 async function confirm(page: Page) {
-  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
+  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: TITLE });
   await dialog.getByLabel(/Tôi đã kiểm tra bằng chứng/).check();
-  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click();
   return dialog;
 }
 
@@ -120,18 +120,18 @@ test('AC-CLM-03-08: cancel sends nothing; confirm needs the attestation, then on
   page,
 }) => {
   const requests = await mount(page, [() => submitted()]);
-  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
+  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: TITLE });
   await expect(dialog).toContainText(CLAIM);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Huỷ' }).click();
   await expect(dialog).toBeHidden();
-  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
-  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Hãy xác nhận');
   expect(requests).toHaveLength(0);
   await dialog.getByLabel(/Tôi đã kiểm tra bằng chứng/).check();
-  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true }).click();
   await expect(page.getByTestId('claim-submit-submitted')).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests[0].body).toBe('{"confirm":true}');
@@ -166,7 +166,7 @@ test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says
   await expect(done).toContainText('thủ công');
   await expect(done).toContainText('lần gửi trước');
   await expect(done).toContainText('corr-replay');
-  await expect(page.getByRole('button', { name: 'Gửi khiếu nại' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gửi khiếu nại', exact: true })).toHaveCount(0);
 });
 
 for (const [code, testId, text] of [
