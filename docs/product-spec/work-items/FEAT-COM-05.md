@@ -94,6 +94,7 @@ A4a defers audit-log exports, the other resource and format combinations and que
 - `apps/api/src/exports/export-job.executor.ts:20` claims a job and publishes bytes only while its worker holds the lease.
 - `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows on one snapshot, `:167` redacts inspection and `:188` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
 - `apps/api/src/exports/export-audit.ts:7` builds the two tenant audit records.
+- `apps/api/src/exports/export-history.query.ts` validates the history query and binds the cursor (D-A4-5, D-A4-6). `apps/api/src/exports/export-history.ts` reads one page and projects summaries (D-A4-2 to D-A4-4). `ExportsService.listExportJobs` applies D-A4-1.
 - `prisma/migrations/20261201010000_feat_com_05_user_exports/migration.sql:3` creates the export table. `docs/product-spec/contracts/openapi.yaml:26` defines the public contract.
 
 ## Verify & RED
@@ -124,6 +125,16 @@ Before the A2 source edits, `warehouse-export.unit.spec.ts` and the updated `exp
 ```sh
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.unit.spec.ts
 pnpm exec tsx --tsconfig tsconfig.json --test src/exports/warehouse-export.supertest.spec.ts
+```
+
+### A4a RED and GREEN
+
+From `apps/api`, the two new unit specs pass 7 of 7 and the six export unit specs pass 25 of 25. Two causal REDs were each reverted. Listing every resource regardless of permission failed the AC-COM-05-18 resource test and the AC-COM-05-06 refusal test. Always emitting `download_url` for a completed job failed the summary test. `export-history.supertest.spec.ts` covers PostgreSQL paging, expired-job omission, tenant isolation, the 403 and a foreign cursor; it runs in the isolated DB gate and was not run locally.
+
+```sh
+bun test ./src/exports/export-history-query.unit.spec.ts
+bun test ./src/exports/export-history.unit.spec.ts
+bun test ./src/exports/export-history.supertest.spec.ts
 ```
 
 ## Verification commands

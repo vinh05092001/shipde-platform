@@ -77,6 +77,46 @@ paths:
         '503':
           $ref: '#/components/responses/UserExportError'
           description: SERVICE_UNAVAILABLE (retryable) when a database read fails
+    get:
+      operationId: listExports
+      summary: List the merchant's retained exports for the resources the caller can export
+      description: >-
+        Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs
+        (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource
+        filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry
+        no row results, metadata or error message; filters are masked without pii:unmask.
+        download_url is omitted when download would refuse the caller's PII permission.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: resource
+          in: query
+          required: false
+          schema: { type: string, enum: [users, warehouses] }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending, processing, completed, failed] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 512 }
+          description: next_cursor of the previous page, valid only with the same resource and status.
+      responses:
+        '200':
+          description: One page of export summaries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJobListResponse' }
+        '400': { $ref: '#/components/responses/UserExportError' }
+        '401': { $ref: '#/components/responses/UserExportError' }
+        '403': { $ref: '#/components/responses/UserExportError' }
+        '503':
+          $ref: '#/components/responses/UserExportError'
+          description: SERVICE_UNAVAILABLE (retryable) when a database read fails
   /exports/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -9666,6 +9706,46 @@ components:
                 truncation_note: { type: string }
             created_at: { type: string, format: date-time }
             completed_at: { type: string, format: date-time }
+    ExportJobSummary:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, resource, format, status, total_rows, processed_rows, succeeded_rows, failed_rows, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        resource: { type: string, enum: [users, warehouses] }
+        format: { type: string, enum: [csv] }
+        status: { type: string, enum: [pending, processing, completed, failed] }
+        filters: { $ref: '#/components/schemas/UserExportFilters' }
+        total_rows: { type: integer }
+        processed_rows: { type: integer }
+        succeeded_rows: { type: integer }
+        failed_rows: { type: integer }
+        file_name: { type: string }
+        file_size_bytes: { type: integer }
+        checksum_sha256: { type: string }
+        error_code: { type: string }
+        rule_version: { type: string }
+        download_url: { type: string }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    ExportJobListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [items, next_cursor]
+          properties:
+            items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ExportJobSummary' } }
+            next_cursor: { type: [string, 'null'] }
+        meta:
+          type: object
+          required: [correlation_id, timestamp]
+          properties:
+            correlation_id: { type: string }
+            timestamp: { type: string, format: date-time }
     SupportStatus: { type: string, enum: [OPEN, IN_PROGRESS, WAITING_FOR_SHOP, RESOLVED] }
     SupportContext: { type: string, enum: [NONE, ORDER, SHIPMENT, STATEMENT, CLAIM, DISCREPANCY] }
     FormDraftSave:
