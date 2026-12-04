@@ -2102,6 +2102,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts/{id}/create/reconcile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Settle a create command that waits for manual reconciliation (FEAT-SHP-02 A2)
+     * @description Requires shipment:create_update and write scope over the source order; foreign, missing, out-of-scope and malformed draft ids return the same 404. Only a command whose outcome is unknown and that waits for a person (next_action MANUAL_RECONCILIATION) can be settled, at the attempt the caller saw. outcome CREATED records the carrier's waybill_code and writes the shipment (shipment_id); NOT_CREATED records CREATE_FAILED with failure_code CONFIRMED_NOT_CREATED and frees the order for a new draft. Repeating a settle that already produced the same result returns 200 with the command. The settle is audited with the acting user. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
+     */
+    post: operations['settleShipmentCreate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/update': {
     parameters: {
       query?: never;
@@ -2262,6 +2282,26 @@ export interface paths {
      * @description FEAT-TRK-04 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign, missing, out-of-scope and malformed ids return the same 404. Events are newest first by occurred_at (then received_at, then id), at most 200; raw payloads are never returned. current_status is the canonical status of the event that occurred last, or the stored shipment status when there is no event. Freshness is NO_EVENTS without events, FINAL for DELIVERED, RETURNED, CANCELLED, LOST and DAMAGED, STALE when the last event was received more than 24 hours before meta.evaluated_at, else FRESH. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getTracking'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reports/dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read today's source-order counts for the caller's role dashboard
+     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getRoleDashboard'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2756,6 +2796,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/audit-dashboard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
+    get: operations['getAuditDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/custody': {
     parameters: {
       query?: never;
@@ -2976,6 +3033,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-CLP-01. Records the next DRAFT version for the carrier and claim category with its source, trigger event, deadline and evidence checklist. A draft is never used to compute a claim deadline. Requires reconciliation:author_rate_policy. */
     post: operations['createClaimPolicy'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/claims/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim category whose inclusive effective range holds the local day `on` (default today in Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is 422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated query keys are 400. Read-only. Requires reconciliation:view_contract_rates. */
+    get: operations['getEffectiveClaimPolicy'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5355,6 +5429,14 @@ export interface components {
       /** Format: uuid */
       carrier_account_id: string;
     };
+    ShipmentCreateSettleInput: {
+      /** @description The command attempt being settled; it must be the current one. */
+      attempt: number;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'NOT_CREATED';
+      /** @description The carrier's waybill; required for CREATED, absent or null for NOT_CREATED. */
+      waybill_code?: string | null;
+    };
     ShipmentBulkCreateInput: {
       /** @description Each draft at most once. */
       rows: components['schemas']['ShipmentBulkCreateRowInput'][];
@@ -5440,12 +5522,21 @@ export interface components {
       attempt: number;
       /** @description The carrier waybill; set exactly when status is CREATED. */
       waybill_code: string | null;
-      /** @enum {string|null} */
+      /**
+       * Format: uuid
+       * @description The shipment written when the command became CREATED (A2); null before, and when the shop already had a shipment with that tracking code.
+       */
+      shipment_id?: string | null;
+      /**
+       * @description CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
+       * @enum {string|null}
+       */
       failure_code:
         | 'CARRIER_REJECTED'
         | 'CARRIER_AUTH_REQUIRED'
         | 'CARRIER_UNSUPPORTED'
         | 'CARRIER_UNAVAILABLE'
+        | 'CONFIRMED_NOT_CREATED'
         | null;
       /**
        * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
@@ -6534,6 +6625,62 @@ export interface components {
         page_size: number;
       };
     };
+    /** @enum {string} */
+    AuditDiscrepancyType:
+      | 'D1_WEIGHT'
+      | 'D2_FREIGHT'
+      | 'D3_SURCHARGE'
+      | 'D4_DUPLICATE'
+      | 'D5_COD_MISMATCH'
+      | 'D6_OVERDUE_COD'
+      | 'D7_MISSING';
+    /** @enum {string} */
+    AuditMoneyLevel: 'suspected' | 'verified' | 'carrier_accepted' | 'bank_received';
+    AuditMoneyAmount: {
+      count: number;
+      /** @description Sum of the positive amounts at this level, integer VND. */
+      amount_vnd: number;
+    };
+    AuditDashboard: {
+      /** @description Statement data quality; null for a branch- or warehouse-scoped reader, because statement rows and import lines belong to a carrier account, not to a branch or warehouse. */
+      data_quality: null | {
+        /** @description Statement rows of the shop's carrier statements by match status. */
+        statement_rows: {
+          matched_exact: number;
+          matched_fuzzy: number;
+          unmatched: number;
+          ambiguous: number;
+        };
+        /** @description Stored carrier statement import lines (every revision) by line status. */
+        import_lines: {
+          valid: number;
+          warning: number;
+          error: number;
+        };
+      };
+      /** @description Every shipment status in a fixed order, zero counts included. */
+      shipment_statuses: {
+        status: components['schemas']['ShipmentStatus'];
+        count: number;
+      }[];
+      /** @description Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and CARRIED_FORWARD; closed covers WAIVED and RESOLVED. */
+      findings: {
+        type: components['schemas']['AuditDiscrepancyType'];
+        open_count: number;
+        closed_count: number;
+      }[];
+      /** @description The four money levels, separate and never summed. suspected: OPEN discrepancies; verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted: accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts. */
+      money_levels: {
+        suspected: components['schemas']['AuditMoneyAmount'];
+        verified: components['schemas']['AuditMoneyAmount'];
+        carrier_accepted: components['schemas']['AuditMoneyAmount'];
+        bank_received: components['schemas']['AuditMoneyAmount'];
+      };
+    };
+    AuditDashboardResponse: {
+      data: components['schemas']['AuditDashboard'];
+      meta: components['schemas']['Meta'];
+    };
     ReturnCustodyEvent: {
       seq: number;
       /** @enum {string} */
@@ -6665,6 +6812,14 @@ export interface components {
       data: components['schemas']['CodDashboard'];
       meta: {
         correlation_id: string;
+      };
+    };
+    ClaimPolicyEffectiveResponse: {
+      data: components['schemas']['ClaimPolicy'];
+      meta: {
+        correlation_id: string;
+        /** Format: date */
+        effective_on: string;
       };
     };
     ClaimPolicyListResponse: {
@@ -7254,6 +7409,33 @@ export interface components {
       events: components['schemas']['ShipmentTrackingEvent'][];
       events_total: number;
       events_truncated: boolean;
+    };
+    RoleDashboard: {
+      /**
+       * Format: date
+       * @description The calendar day in time_zone that contains meta.evaluated_at.
+       */
+      business_date: string;
+      /** @enum {string} */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /**
+       * @description SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+       * @enum {string}
+       */
+      scope: 'SHOP' | 'GRANTED';
+      orders: {
+        created_today: number;
+        /** @description Orders created from 00:00 six days before business_date up to meta.evaluated_at. */
+        created_last_7_days: number;
+      };
+    };
+    RoleDashboardResponse: {
+      data: components['schemas']['RoleDashboard'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
     };
     ShipmentTrackingResponse: {
       data: components['schemas']['ShipmentTracking'];
@@ -12698,6 +12880,47 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  settleShipmentCreate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentCreateSettleInput'];
+      };
+    };
+    responses: {
+      /** @description The settled create command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCreateCommandEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description RECONCILIATION_NOT_REQUIRED when the draft has no command or the command does not wait for a person; VERSION_CONFLICT (with current_attempt) when the command is at another attempt */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   updateCreatedShipment: {
     parameters: {
       query?: never;
@@ -12960,6 +13183,31 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRoleDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Today's counts inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoleDashboardResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -13976,6 +14224,64 @@ export interface operations {
       };
     };
   };
+  getAuditDashboard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Audit dashboard of the session shop */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditDashboardResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR with field query for any query parameter; names and values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum exceeds the safe integer range. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE when a dependency fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   getReturnCustody: {
     parameters: {
       query?: {
@@ -14635,6 +14941,38 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getEffectiveClaimPolicy: {
+    parameters: {
+      query: {
+        carrier_code: components['schemas']['ClaimPolicyCarrier'];
+        claim_category: components['schemas']['ClaimPolicyCategory'];
+        /** @description Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh. */
+        on?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The approved version in force on that day */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyEffectiveResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
