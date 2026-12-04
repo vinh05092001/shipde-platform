@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MAT-04` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 97, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-MAT-01` Slice A1 (branch `feat/feat-mat-01-a1-primary-exact-match`, head `841a5faf`, PASSed, not merged): reuses its normalizer, query validation, exact rule, snapshot and body guard. Uses the merged carrier statement imports (`FEAT-IMP-04`), sessions, RBAC, carrier-account and order read scope rules. Slice A1 merged (#887). Slice A2 uses the merged statement match results (`FEAT-MAT-01` A2, `FEAT-MAT-02` A2), manual line links (`FEAT-MAT-03` A1) and the manual queue reader, paging and guard (`FEAT-MAT-03` A2). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-MAT-01` Slice A1 (branch `feat/feat-mat-01-a1-primary-exact-match`, head `841a5faf`, PASSed, not merged): reuses its normalizer, query validation, exact rule, snapshot and body guard. Uses the merged carrier statement imports (`FEAT-IMP-04`), sessions, RBAC, carrier-account and order read scope rules. Slice A1 merged (#887). Slice A2 uses the merged statement match results (`FEAT-MAT-01` A2, `FEAT-MAT-02` A2), manual line links (`FEAT-MAT-03` A1) and the manual queue reader, paging and guard (`FEAT-MAT-03` A2). Slice A2 merged (#1011). Slice B1 is a screen over the merged A2 list only: no API, table or migration change; it reuses the web sign-in, state panels, failure kinds and statement-route conventions of the merged `FEAT-MAT-01` B and `FEAT-AUD-06` B screens. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong status sends a parcel's charge or COD down the wrong audit path (for example a carrier-only line treated as matched). A1 is read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/src/manual-matching/manual-queue.service.ts` (the order-scope check extracted as `readableShipments`, unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/src/manual-matching/manual-queue.service.ts` (the order-scope check extracted as `readableShipments`, unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, B1: `apps/web/src/features/processing-status/**`, `apps/web/src/app/reconciliation/imports/[id]/processing-statuses/page.tsx`, `apps/web/src/tests/processing-status-*.test.ts(x)`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-04-a2` |
-| Implementation checkout | A2: `.worktrees/mat04a2` from `origin/main` `de3507eb2`. A1 (branch `feat/feat-mat-04-a1`, merged #887): `.worktrees/mat04`. |
-| Pull Request | A1: #887 (merged). A2: pending, proposed title `[FEAT-MAT-04] Slice A2: list one processing status per waybill of a carrier statement from its stored match snapshot`. |
+| Branch | `feat/feat-mat-04-b1` |
+| Implementation checkout | B1: `.worktrees/mat04next` from `origin/main` `8bf873a94`. A2 (merged #1011): `.worktrees/mat04a2` from `origin/main` `de3507eb2`. A1 (branch `feat/feat-mat-04-a1`, merged #887): `.worktrees/mat04`. |
+| Pull Request | A1: #887 (merged). A2: #1011 (merged). B1: pending, proposed title `[FEAT-MAT-04] Slice B1: Finance sees one processing status per waybill of a carrier statement on screen`. |
 
 ## Business outcome
 
@@ -59,13 +59,23 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 10. **D10 — Snapshot, permission and scope.** Exactly the `FEAT-MAT-03` A2 read: one RepeatableRead snapshot with ordinary reads; `reconciliation:run_review_audit` re-read with the session, user and role bound to the shop (403 before the query string is read); the import under the carrier account rule (malformed, unknown, foreign and out-of-scope ids are the same 404); every join bound to the line's shop. A MATCHED item names its shipment only when the caller may read it under the order read rule (`matched_shipment.in_scope`), as `FEAT-MAT-03` D12; other items name no shipment.
 11. **D11 — Paging and transport.** Items in the order of each waybill's first row; `limit` 1–100 (default 50) and `cursor` read once each by the `FEAT-IMP-04` A2 strict reader (unknown or repeated keys 400 naming the field). The cursor is the `FEAT-MAT-03` cursor bound to `waybill-processing-statuses`, the shop and the import, carrying the last first-row number. The `FEAT-MAT-03` queue guard also covers this route: an undecodable import id is rewritten to the canonical 404, a body is drained unread and refused 400 `VALIDATION_ERROR` (`body NOT_ALLOWED`) after 401/403 and the path id. No-store, no ETag.
 
+### Slice B1 decisions (2026-12-04)
+
+12. **D12 — B1 unit: one statement's statuses on screen.** `/reconciliation/imports/{id}/processing-statuses` (SCR-IMPORT-01, next to the merged `waybill-matches`, `weight-findings` and `late-delivery` statement screens) reads `listStatementWaybillProcessingStatuses` and shows one row per waybill: the waybill, the status as a Vietnamese label with a one-line meaning, the first row number, the line count and, for MATCHED, whether the shipment is inside the caller's scope (its id is shown only when the server named it). The screen only reads; it never runs the match and computes no status. The status filter and the status column on the other reconciliation screens are B2 (see the slice plan).
+13. **D13 — Strict decode.** Only a closed `StatementWaybillProcessingStatusResponse` for exactly the import requested counts: `normalization_version` 1, at most `limit` items, each item closed with a known status, `first_row_number` strictly increasing (also across pages), no waybill twice, `matched_shipment` set only on MATCHED with `in_scope` true exactly when an id is named; a BLOCKED import lists only DATA_INCOMPLETE and a STAGED import never does; a later page must carry the same import status and carrier account. Anything else is the `unknown` failure with its lookup code; nothing off-contract is rendered.
+14. **D14 — Paging.** The first page loads on mount with `limit=50`; "Tải thêm" sends the `next_cursor` once and appends; a failed next page keeps the loaded rows and offers the same cursor again. No list is shown before an answer arrives; no setState runs synchronously in an effect (the request starts in the effect, state changes only in its callbacks).
+15. **D15 — Failures, fixed text.** 409 `WAYBILL_MATCH_NOT_RUN` → `not_matched`: the statement has not been matched yet, with a link to the `waybill-matches` screen to run it; 403 → the forbidden panel; 404 → not found or outside the caller's account scope; 400, 5xx, no answer and off-contract → `unknown` with Thử lại. The server message is never shown; the lookup code is shown on every failure state except signed-out.
+16. **D16 — Session.** The panel is keyed by the session token. A 401 signs out only when it answered the session still stored (the `FEAT-AUD-06` B rule); AppShell then remounts the page signed out and the sign-in panel is shown without a lookup code. A 401 for an older tab's token keeps the page and shows the fixed `expired` text with the lookup code.
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/waybill-processing-statuses`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
 A2 in scope: `GET /api/v1/carrier-statements/imports/{import_id}/waybill-processing-statuses`; OpenAPI and generated contract types; unit tests.
 
-Out of scope: listing statuses per audit period with SOURCE_ONLY over the period's shipments and persisting them per audit run (A3, needs period runs from `FEAT-AUD-08`), secondary match by source order id (FEAT-MAT-02), manual queue (FEAT-MAT-03), findings (FEAT-AUD-*), any screen.
+B1 in scope: the `/reconciliation/imports/{id}/processing-statuses` screen over the merged A2 list (D12–D16); web unit tests. No API, contract, table or migration change.
+
+Out of scope: listing statuses per audit period with SOURCE_ONLY over the period's shipments and persisting them per audit run (A3, needs period runs from `FEAT-AUD-08`), secondary match by source order id (FEAT-MAT-02), manual queue (FEAT-MAT-03), findings (FEAT-AUD-*); in B1: the status filter (needs a server-side `status` parameter on the A2 list) and the status column on the other reconciliation screens (B2).
 
 ## Business rules and edge cases
 
@@ -93,6 +103,10 @@ A2: new operation `listStatementWaybillProcessingStatuses` with schemas `Stateme
 - `apps/api/src/waybill-matching/statement-status.controller.ts:27` — A2 route, shop check, path id, body refusal (D11).
 - `apps/api/src/manual-matching/manual-queue-guard.ts:10` — the queue guard's route list now includes the A2 list (D11).
 - `apps/api/src/manual-matching/manual-queue.service.ts:41` — shared order-scope check of named shipments (D10).
+- `apps/web/src/features/processing-status/api.ts` — B1 strict decode, request and failure kinds (D13, D15).
+- `apps/web/src/features/processing-status/useStatusList.ts` — B1 paging (D14).
+- `apps/web/src/features/processing-status/ProcessingStatusPanel.tsx` — B1 states and rows (D12, D15).
+- `apps/web/src/features/processing-status/ProcessingStatusPage.tsx` — B1 session handling (D16).
 
 ## Acceptance matrix
 
@@ -107,10 +121,14 @@ A2: new operation `listStatementWaybillProcessingStatuses` with schemas `Stateme
 | AC-MAT-04-07 | A2. Active manual links on a NO_MATCH and on an AMBIGUOUS line; two lines of one waybill naming different shipments; a BLOCKED statement. | MATCHED, MATCHED, AMBIGUOUS; every waybill of the BLOCKED statement DATA_INCOMPLETE. | unit |
 | AC-MAT-04-08 | A2. A STAGED statement not matched yet; an unknown, malformed or out-of-scope import; a role without the permission; a bad limit, an unknown key or a foreign cursor; a body. | 409 WAYBILL_MATCH_NOT_RUN; the same 404; 403 before the query is read; 400 VALIDATION_ERROR naming the field; the queue guard covers the route and the body is refused 400 after 401/403. | unit |
 | AC-MAT-04-09 | A2. A MATCHED waybill whose shipment is outside the caller's order read scope; paging. | The item keeps MATCHED with `matched_shipment` id null and in_scope false; the page query binds the shop and the import; next_cursor continues after the last first row. | unit |
+| AC-MAT-04-10 | B1. A STAGED statement page with MATCHED (in and out of scope), CARRIER_ONLY and AMBIGUOUS waybills; a BLOCKED statement page. | One row per waybill with its Vietnamese status label and meaning, first row, line count; the out-of-scope shipment shows no id; the BLOCKED page explains that every waybill is DATA_INCOMPLETE; an empty page says so. | unit (web) |
+| AC-MAT-04-11 | B1. An off-contract answer: another import, a DATA_INCOMPLETE item on a STAGED page, a shipment on a non-MATCHED item, an id with in_scope false, rows out of order, a repeated waybill, extra keys. | Rejected as `unknown`; nothing rendered from it. | unit (web) |
+| AC-MAT-04-12 | B1. A next page: same import status and account with rows after the last loaded row; a page going back or switching status. | Appended once; the bad page is `unknown` and the loaded rows stay. The request carries `limit=50` and the cursor, no body. | unit (web) |
+| AC-MAT-04-13 | B1. 409 WAYBILL_MATCH_NOT_RUN, 403, 404, 401, 5xx, no answer. | Not matched yet with a link to run the match; forbidden; not found; signed out only when the stored session got the 401, else the fixed expired text; unknown with retry; fixed text and the lookup code, never the server message. | unit (web) |
 
 ## UI states
 
-No UI in A1.
+No UI in A1 or A2. B1 (SCR-IMPORT-01, `/reconciliation/imports/{id}/processing-statuses`): loading; list (one row per waybill, MATCHED shipment in or out of scope); empty; BLOCKED notice; not matched yet with a link to `waybill-matches`; forbidden; not found; unknown with retry; signed out; stale-tab expired; next page loading and failed.
 
 ## Slice plan and task breakdown
 
@@ -119,7 +137,8 @@ No UI in A1.
 | A1 — Status rule as a read (this branch) | Decision, evidence read, contract, AC-01…05. About 150 production lines. |
 | A2 — Per-statement statuses (this branch) | One status per waybill of a carrier statement from its stored match snapshot and manual links (D7–D11), AC-06…09. |
 | A3 — Period statuses | List per audit period with SOURCE_ONLY over the period's shipments; persist per audit run once period runs exist (`FEAT-AUD-08`). |
-| B — Screen | Status column and filters on the reconciliation screens. |
+| B1 — Statement status screen (this branch) | One status per waybill of a carrier statement on screen, paged, with every failure state (D12–D16), AC-10…13. |
+| B2 — Filters and columns | A `status` filter on the A2 list (API + screen) and the status column on the `waybill-matches` screen once `FEAT-MAT-01` C lands. |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -128,6 +147,9 @@ No UI in A1.
 - [x] T05 — Record D7–D11 and the A2 matrix.
 - [x] T06 — Write the A2 unit tests and observe RED.
 - [x] T07 — Implement the A2 route and contract; unit rows GREEN.
+- [x] T08 — Record D12–D16 and the B1 matrix.
+- [ ] T09 — Write the B1 web tests and observe RED.
+- [ ] T10 — Implement the B1 screen; web rows GREEN.
 
 ## Constitution check
 
@@ -179,3 +201,5 @@ git diff --check
 A1 answers one waybill at a time and stores nothing; "per waybill snapshot" is the live state of the account's shipments and statement imports at read time until A2 persists audit-run snapshots. A shipment with no statement line is SOURCE_ONLY regardless of whether its statement is due yet; the missing-statement classification is FEAT-MIS-01. The evidence read uses the existing `(merchant_id, waybill)` line index. The HTTP + PostgreSQL suite was not executed locally. Merges only after FEAT-MAT-01.
 
 A2 lists statuses per statement only: SOURCE_ONLY (shipments of a period no statement billed) and per-audit-run persistence are A3. A2 is proved by unit tests over the query shape and a stand-in transaction; the grouping SQL has no HTTP + PostgreSQL test yet. Lines of a BLOCKED statement without a waybill are not listed.
+
+B1 shows statuses one statement at a time and cannot filter them by status yet (B2); no screen links to it yet, it is opened by its address like the other statement screens. The web rows run render and decode functions; the browser interaction is not exercised by an e2e spec in B1.
