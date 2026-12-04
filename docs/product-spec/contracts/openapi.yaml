@@ -4167,6 +4167,87 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /pickup-requests/{id}/handover:
+    post:
+      tags: [Shipping]
+      operationId: recordPickupHandover
+      summary: Record the parcels handed to the courier for a pickup request (FEAT-PUP-02)
+      description: >-
+        Requires shipment:print_handover, read scope over the request's warehouse and carrier account
+        (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403);
+        tenant-wide search does not grant a write. The body lists the shipments the courier took (0 to
+        100, no repeats); every one must be an open shipment of this request. Each expected shipment is
+        stored as HANDED_OVER or MISSING, and missing shipments leave the request so they can be booked
+        again. A request has one handover, recorded from 00:00 of its pickup date in Vietnam. One
+        Idempotency-Key names one handover of this shop; repeating it with the same request and
+        shipments returns that handover, with another body IDEMPOTENCY_CONFLICT. One 400 lists every
+        invalid field; an unknown property is reported against body without its name. Unexpected
+        failures return 500 INTERNAL_ERROR (retryable). Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PickupHandoverCreateInput'
+      responses:
+        '201':
+          description: Handover recorded or replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupHandoverEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT for a reused key with another body; HANDOVER_ALREADY_RECORDED when the
+            request already has a handover; PICKUP_NOT_DUE before the pickup date; HANDOVER_NOT_ALLOWED
+            with one NOT_IN_REQUEST field per listed shipment that is not an open shipment of the request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Shipping]
+      operationId: getPickupHandover
+      summary: Read the handover of a pickup request, expected against handed-over parcels
+      description: >-
+        Requires shipment:print_handover and read scope over the request's warehouse and carrier
+        account (tenant-wide search widens reads). Foreign, missing, malformed and out-of-scope ids,
+        and a request without a handover, return the same 404. A request body is refused with 400.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Pickup handover
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupHandoverEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/waybill-link:
     post:
       tags: [Shipping]
@@ -5058,11 +5139,17 @@ paths:
         lists at most 20 sources, newest first, and says when more exist. Only ids and times are
         returned, never file names, links or contents. Responses are Cache-Control private,
         no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        FEAT-CLM-02 A2: the shop's APPROVED claim policy version for the shipment's carrier and
+        the claim type, in force on the Asia/Ho_Chi_Minh local day the claim was created, is read
+        in the same snapshot. Each item it lists is marked required and completeness says
+        COMPLETE or INCOMPLETE (with the missing codes) over the evidence this reader may see.
+        When no single approved version applies the checklist is still returned, nothing is
+        required and the verdict is UNKNOWN with a reason.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Evidence checklist with the stored sources per code
+          description: Evidence checklist with the stored sources per code and the policy verdict
           content:
             application/json:
               schema:
@@ -12820,6 +12907,80 @@ components:
         created_at:
           type: string
           format: date-time
+    PickupHandoverCreateInput:
+      type: object
+      additionalProperties: false
+      required: [handed_over_shipment_ids]
+      properties:
+        handed_over_shipment_ids:
+          type: array
+          minItems: 0
+          maxItems: 100
+          uniqueItems: true
+          description: The request's shipments the courier took; an empty list records that none were taken
+          items:
+            type: string
+            format: uuid
+    PickupHandoverEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PickupHandover'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PickupHandover:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, pickup_request_id, status, expected_count, handed_over_count, missing_count, items, recorded_by, recorded_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        pickup_request_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [COMPLETE, PARTIAL]
+          description: COMPLETE when every expected shipment was handed over
+        expected_count:
+          type: integer
+          minimum: 1
+          maximum: 100
+        handed_over_count:
+          type: integer
+          minimum: 0
+          maximum: 100
+        missing_count:
+          type: integer
+          minimum: 0
+          maximum: 100
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Every expected shipment, sorted by id
+          items:
+            $ref: '#/components/schemas/PickupHandoverItem'
+        recorded_by:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    PickupHandoverItem:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, outcome]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [HANDED_OVER, MISSING]
     ShipmentDraftDiscardInput:
       type: object
       additionalProperties: false
@@ -17164,11 +17325,14 @@ components:
     ClaimEvidenceItem:
       type: object
       additionalProperties: false
-      required: [code, available, sources, truncated]
+      required: [code, available, required, sources, truncated]
       properties:
         code:
           $ref: '#/components/schemas/ClaimPolicyEvidence'
         available: { type: boolean }
+        required:
+          type: boolean
+          description: The applied claim policy lists this code; false when no policy applies.
         sources:
           type: array
           maxItems: 20
@@ -17179,7 +17343,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items]
+      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items, completeness]
       properties:
         claim_id: { type: string, format: uuid }
         shipment_id: { type: string, format: uuid }
@@ -17194,6 +17358,43 @@ components:
           maxItems: 7
           items:
             $ref: '#/components/schemas/ClaimEvidenceItem'
+        completeness:
+          $ref: '#/components/schemas/ClaimEvidenceCompleteness'
+    ClaimEvidenceCompleteness:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [verdict, reason, policy_day, policy, required_count, missing]
+      properties:
+        verdict:
+          type: string
+          enum: [COMPLETE, INCOMPLETE, UNKNOWN]
+        reason:
+          type: [string, 'null']
+          enum: [NO_APPROVED_POLICY, POLICY_CONFLICT, UNSUPPORTED_CLAIM_TYPE, UNSUPPORTED_CARRIER, POLICY_UNREADABLE, null]
+          description: Why no policy applies; null unless the verdict is UNKNOWN.
+        policy_day:
+          type: string
+          format: date
+          description: The Asia/Ho_Chi_Minh local day the claim was created, used to pick the policy.
+        policy:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, version, effective_from, effective_to]
+              properties:
+                id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                effective_from: { type: string, format: date }
+                effective_to: { type: [string, 'null'], format: date }
+        required_count: { type: integer, minimum: 0, maximum: 7 }
+        missing:
+          type: array
+          maxItems: 7
+          description: Required codes with no visible source, in checklist order.
+          items:
+            $ref: '#/components/schemas/ClaimPolicyEvidence'
     ClaimEvidenceChecklistResponse:
       type: object
       additionalProperties: false
