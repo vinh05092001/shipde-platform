@@ -131,8 +131,8 @@ export function fixture() {
     { S3_BUCKET: 'test', ATTACHMENT_DEFAULT_RETENTION_DAYS: 90 } as never,
     { getActorPermissions: async () => ['shipment:receive_return'] } as never
   );
-  const upload = (dto: UploadAttachmentDto = body, key?: string) =>
-    service.uploadAttachment(actor, dto, png, '127.0.0.1', UPLOAD_CORRELATION, key);
+  const upload = (dto: UploadAttachmentDto = body, key?: string, bytes: Buffer = png) =>
+    service.uploadAttachment(actor, dto, bytes, '127.0.0.1', UPLOAD_CORRELATION, key);
   const counts = () => [intents.length, objects.size, attachments.length, audits.length];
   return { upload, counts, objects, storage, audits, intents, prisma, actor, createData };
 }
