@@ -173,6 +173,7 @@ model Merchant {
   source_order_imports  SourceOrderImport[]
   bank_reference_matches BankReferenceMatch[]
   bank_reference_unlinks BankReferenceUnlink[]
+  bank_match_suggestion_rejections BankMatchSuggestionRejection[]
   bank_allocations  BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   discrepancies     Discrepancy[]
@@ -870,6 +871,7 @@ model CarrierStatementImport {
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
   bank_reference_unlinks BankReferenceUnlink[]
+  bank_match_suggestion_rejections BankMatchSuggestionRejection[]
   bank_allocations      BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   weight_findings       WeightFinding[]
@@ -1095,6 +1097,7 @@ model CarrierAccount {
   audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
   bank_reference_unlinks BankReferenceUnlink[]
+  bank_match_suggestion_rejections BankMatchSuggestionRejection[]
   bank_allocations     BankAllocation[]
   bank_allocation_reversals BankAllocationReversal[]
   quote_snapshots      QuoteSnapshot[]
@@ -2804,6 +2807,7 @@ model BankStatementImportLine {
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
   reference_unlinks BankReferenceUnlink[]
+  suggestion_rejections BankMatchSuggestionRejection[]
   bank_transaction BankTransaction?
 
   @@unique([id, merchant_id])
@@ -2963,6 +2967,28 @@ model BankReferenceUnlink {
 
   @@index([merchant_id, transaction_id])
   @@map("bank_reference_unlinks")
+}
+
+// FEAT-BNK-02 A2 (D15): a person rejected one suggested batch for one bank line; the suggestion
+// read omits that candidate from then on.
+model BankMatchSuggestionRejection {
+  id                          String   @id @default(uuid()) @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  carrier_account_id          String   @db.Uuid
+  carrier_statement_import_id String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  reason_code                 String   @db.VarChar(32)
+  rejected_by                 String   @db.Uuid
+  created_at                  DateTime @default(now()) @db.Timestamptz
+
+  merchant                 Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line                BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account          CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction, map: "bank_match_suggestion_rejections_account_fkey")
+  carrier_statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, map: "bank_match_suggestion_rejections_statement_fkey")
+
+  @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref], map: "bank_match_suggestion_rejections_candidate_key")
+  @@map("bank_match_suggestion_rejections")
 }
 
 model AuditLog {
