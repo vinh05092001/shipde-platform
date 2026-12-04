@@ -32,6 +32,7 @@ import {
 import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboard-body-drain';
+import { registerMissingStatementBodyDrain } from './missing-statements/missing-statement-body-drain';
 import { registerCodDrillDownGuard } from './cod-drill-down/cod-drill-down-path-guard';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
@@ -135,6 +136,7 @@ import {
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
+ * FEAT-MIS-01 A2 adds the body-free missing statement list drain in the same position.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -170,6 +172,7 @@ export function applyBodyParsers(
   registerCodDrillDownGuard(app);
   registerReturnCustodyHttp(app);
   registerAuditDashboardBodyDrain(app);
+  registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
