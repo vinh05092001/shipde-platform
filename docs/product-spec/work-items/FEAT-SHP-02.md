@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command books a real parcel with COD at a carrier; a blind retry after a timeout creates a duplicate shipment and a duplicate COD collection. |
-| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-create/**`, `apps/api/src/shipment-drafts/shipment-drafts.service.ts`, `apps/api/src/shipment-drafts/shipment-draft-access.ts`, `apps/api/src/shipment-drafts/shipment-draft-body-parser.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/710-shipment-create.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203120000_feat_shp_02_shipment_create/**`, A2: `prisma/migrations/20261205130000_feat_shp_02_a2_shipment_materialise/**`, `apps/api/test-manifest/712-shipment-create-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-02-a1-create-shipment` |
-| Pull Request | Pending. Proposed title `[FEAT-SHP-02] Operators send a shipment draft to the carrier once, reconciling unknown outcomes before retry (Slice A1)`. |
+| Branch | `feat/feat-shp-02-a2` (Slice A2); Slice A1 merged in #789 from `feat/feat-shp-02-a1-create-shipment` |
+| Pull Request | A1 #789 (merged). A2 pending, proposed title `[FEAT-SHP-02] Slice A2: created shipments reach tracking and labels, and unknown creates are reconciled in the background or settled by a person`. |
 
 ## Business outcome
 
@@ -96,19 +96,31 @@ New `createShipmentFromDraft`; `ShipmentDraft.status` gains the create states; `
 | AC-SHP-02-09 | A2. Created shipments appear in `shipments` for tracking and labels; an operator settles a manual reconciliation with an audited outcome; a background job reconciles unknown commands. | Shipment row with waybill; manual settle recorded; unknown commands reconciled without a user request. | integration, HTTP + PostgreSQL |
 | AC-SHP-02-10 | B. SCR-SHIP-01 sends a draft and shows CREATED, failed or unknown with its next action. | The screen freezes the command and key, never resends after unknown without reconciling. | e2e, browser + live API |
 
+## Slice A2 — materialise, settle by hand, reconcile in the background, notify
+
+Status: IN_PROGRESS on `feat/feat-shp-02-a2`. Covers AC-SHP-02-09. Decided by Claude under the Operator's standing authorization; the Operator may override.
+
+- **D11 — Materialise in the settling transaction.** Whenever a command becomes `CREATED` (create answer, reconcile FOUND, background FOUND or a manual settle), the same snapshot that records the outcome inserts a `shipments` row from the booked draft version: order id, code, branch and warehouse as the order stores them, the command's carrier account and code, `tracking_code` = the waybill upper-cased, weight, dimensions and COD, `last_modified_by` the acting user or `system`. The row keeps the default `current_status` (`DRAFT`), exactly as the FEAT-SHP-04 waybill link does, so tracking and labels (which key on `tracking_code`) see it. The command gains nullable `shipment_id` (unique, composite FK to `shipments(merchant_id, id)`). When the shop already has a shipment with that tracking code, nothing is inserted, `shipment_id` stays null and the outcome audit says `materialised: false`; the command is still `CREATED` because the carrier confirmed the waybill.
+- **D12 — Manual settle.** `POST /api/v1/shipment-drafts/{id}/create/reconcile` with `{attempt, outcome, waybill_code?}` settles a command that waits for a person (`CREATE_OUTCOME_UNKNOWN` with `manual_reconciliation`). `outcome` is `CREATED` (requires a well-formed `waybill_code`, materialised per D11) or `NOT_CREATED` (`CREATE_FAILED` with the new failure code `CONFIRMED_NOT_CREATED`, freeing the order for a new draft per D2). Same guards as the create route: session, `shipment:create_update`, order write scope; foreign, missing and malformed drafts are the same 404. `attempt` must equal the command's attempt (a stale screen gets 409 `VERSION_CONFLICT`); a command that does not wait for a person is 409 `RECONCILIATION_NOT_REQUIRED`. Repeating a settle that already produced the same result returns 200 with the command, so a double click is harmless. The write is a conditional update on `(id, attempt, status unknown, manual)`, and the audit row `SHIPMENT_CREATE_MANUAL_SETTLED` holds the outcome and the acting user, never the waybill text. The same body reader as the create route parses the body (no new reader).
+- **D13 — Background reconciler.** `ShipmentCreateReconciler` runs in the API process every 60 s (timer unref'd, no overlap), picks up to 50 commands that need reconciliation (`CREATE_OUTCOME_UNKNOWN` not manual, or `CREATING` past the 60 s lease), oldest first, through a new partial index, and for each runs the lookup step under the command's tenant (`runWithTenant`). It never sends a create: FOUND settles `CREATED` (D11), no lookup support or the attempt cap settles `MANUAL_RECONCILIATION`, an unanswered lookup or NOT_FOUND keeps the command for the next tick or an operator's replay, which alone may claim a retry under that operator's account grant (D4, D5). A stale `CREATING` past the lease is recorded as `CREATE_OUTCOME_UNKNOWN` first. Writes are the A1 conditional updates, so a tick racing a user replay changes the state at most once. One command's failure does not stop the others; only error class names are logged.
+- **D14 — `create_unknown` notification.** The first time an attempt is recorded as `CREATE_OUTCOME_UNKNOWN`, the same transaction writes one EVT-COM-09-05 outbox row (FEAT-COM-09 envelope, validated with `validateNotificationEnvelope`): `shipment_id` = the draft id (the draft carries ST-SHIPMENT until materialised), `create_attempt_id` = `<command id>:<attempt>`, the order's resolved branch and warehouse as source scope (payload `UNASSIGNED` when the order has none). The outbox key is the contract's `buildNotificationOutboxKey`, checked before insert, so a later write for the same attempt (manual flag) does not notify again. Resolution notices on settle are deferred.
+- **Deferred from A2:** resolution notices for EVT-COM-09-05 when the command settles; a carrier create adapter (still none wired, D6); RLS policy on `shipment_create_commands`; SCR-SHIP-01 (Slice B).
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 (this branch) | Create command, reconcile on replay, capability and account gates. AC-01 to AC-08. |
-| A2 | Materialise into `shipments`, manual reconciliation action, background reconciler, `create_unknown` notification. AC-09. |
+| A1 (merged #789) | Create command, reconcile on replay, capability and account gates. AC-01 to AC-08. |
+| A2 (this branch) | Materialise into `shipments`, manual reconciliation action, background reconciler, `create_unknown` notification. AC-09. |
 | B | SCR-SHIP-01 create action. AC-10. |
 | Later | Carrier adapters per carrier with confirmed evidence; routing decision input with FEAT-SEL-01. |
 
 - [x] T01 Plan, decisions D1–D10, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
-- [ ] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review.
+- [x] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review (A1 merged #789).
+- [ ] T05 A2 plan D11–D14, unit tests per rule, implementation, migration and contracts.
+- [ ] T06 A2 HTTP + PostgreSQL supertest in the CI gate, cross-family review.
 
 ## Constitution check
 
