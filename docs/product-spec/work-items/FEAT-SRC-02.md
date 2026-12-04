@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Ingestion writes many orders with recipient PII and COD money in one call, and a duplicate order becomes a duplicate shipment later. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202190500_feat_src_02_order_ingestion/**`, (B) `apps/web/src/app/orders/ingestions/**`, `apps/web/src/features/order-ingestion/**`, `apps/web/src/tests/order-ingestion.test.ts`, (B2) `apps/web/src/tests/order-ingestion-open.test.ts`, `apps/web/e2e/order-ingestion.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-02-b` |
-| Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B pending, proposed title `[FEAT-SRC-02] Slice B: an operator sends an OMS order batch and reviews each row's outcome`. |
+| Branch | `feat/feat-src-02-b2` |
+| Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B #949 (merged, branch `feat/feat-src-02-b`). B2 pending, proposed title `[FEAT-SRC-02] Slice B2: an operator opens a created or replayed order from the ingestion result`. |
 
 ## Business outcome
 
@@ -64,11 +64,17 @@ D16–D19 are left for Slice A2 (revision upsert); A3 uses D11–D15 on its own 
 23. **D23 — Request failure states (B).** 401 signs the session out and offers login; 403 names `order:view_create`; 400 says the batch was refused whole and nothing was stored, with each field's path and code; 409 `INGESTION_CONFLICT` and 413 have their own states; any other status, a network failure or a timeout is "outcome unknown, resend is safe". Every state shows the correlation id from the body or the `x-correlation-id` header.
 24. **D24 — Opening an order (B2).** Moved out of B to keep the slice within size; B shows each created or replayed row's order id. A `CREATED` or `REPLAYED` row has "Xem đơn", which reads `getOrder` and shows the code, source, recipient name, phone and address as the API serves them (masked without `pii:unmask`), province, COD, item count and creation time in place. SCR-ORD-01/02 pages are FEAT-SRC-01 Slice B; until they exist the order opens inline, and 401/403/404/other failures each have a state.
 
+### Slice B2 decisions (2026-12-04)
+
+25. **D25 — Reading the order (B2).** "Xem đơn" sends `GET /api/v1/orders/{id}` with the row's order id; one read per row at a time, and closing the row or leaving the screen aborts it. A 200 is shown only when `data` is an object whose `id` is the requested id and whose shown fields have their contract types (code, source, recipient name and phone, address line, province, optional district and ward, integer COD, the items array, a date-time `created_at`, boolean `pii_masked`); other contract fields are not checked, so a later additive field does not break the view. Anything else is "outcome unknown" with the correlation id and a retry. The values are shown exactly as served: the screen never unmasks, and says "đã che" when `pii_masked` is true. 401 signs the session out as on send (D23); 403 names `order:view`, the permission `getOrder` needs; 404 says the order is not found or outside the reader's scope, since the API answers foreign, missing and out-of-scope ids alike; any other status, a network failure or a timeout is "could not load", with a retry. Every state shows the correlation id; server messages are never shown. The order stays in component memory only.
+
 ## Author boundary and scope
 
 In scope (A1): `POST /api/v1/orders/ingestions`, the `order_ingestions` migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: source revision upsert, Pancake pull/webhook adapter, file upload (FEAT-IMP-01), lineage read API, web screen.
 
 In scope (B, AC-SRC-02-08 and AC-SRC-02-09): the `/orders/ingestions` web screen over the merged `ingestOrders` (D20–D23), unit tests for parsing, decoding and failure mapping, and a Playwright interactions spec with stubbed API answers. No API, contract or migration change. Deferred to B2: opening a created order in place over `getOrder` (D24, AC-SRC-02-10). Deferred to B3: a stored row-outcome read API and a history of batches sent by an automated sync.
+
+In scope (B2, AC-SRC-02-10): "Xem đơn" on each `CREATED` or `REPLAYED` row of the result, reading the merged `getOrder` in place (D24, D25); unit tests for the order decoding and failure mapping; interactions tests with stubbed answers. No API, contract or migration change. The SCR-ORD-01/02 order pages stay with FEAT-SRC-01 Slice B.
 
 ## Business rules and edge cases
 
@@ -90,6 +96,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - `prisma/schema.prisma:893` — `OrderIngestion`; `prisma/migrations/20261202190500_feat_src_02_order_ingestion/migration.sql` — CHECKs and unique key.
 - `docs/product-spec/contracts/openapi.yaml:2737` — `ingestOrders` and `OrderIngestion*` schemas.
 - B: `apps/web/src/features/order-ingestion/ingestion-api.ts` — `parseBatch` (D21), `decodeIngestion` and `fieldIssues` (D22), `ingestFailureOf` and `postIngestion` (D23); `OrderIngestionPanel.tsx` — form, single in-flight send, resend and failure states; `IngestionResult.tsx` — counts and row table; route `apps/web/src/app/orders/ingestions/page.tsx`.
+- B2: `apps/web/src/features/order-ingestion/order-view-api.ts` — `decodeOrderView`, `orderFailureOf` and `getOrderView` (D25); `OrderView.tsx` — the in-place order and its failure states; `IngestionResult.tsx` — "Xem đơn" per created or replayed row.
 
 ## Acceptance matrix
 
@@ -104,7 +111,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 | AC-SRC-02-07 | A3. A promoted FEAT-IMP-01 file is ingested. | Each row's lineage names the source file, revision and row, through the same idempotency. | integration, HTTP + PostgreSQL |
 | AC-SRC-02-08 | B. An operator loads a batch file, picks the source and sends it; the answer has a created, a replayed and a rejected row; then 400, 401, 403, 409 and an off-contract 200 answer. | The screen lists each row's number, external id, outcome, order id or the rejected row's labelled code and fields, the counts, the batch id and the correlation id; each failure has its own state with the correlation id and no server message; nothing PII-bearing is stored in the browser. | e2e, browser + stubbed API (interactions) |
 | AC-SRC-02-09 | B. Unit: batch text that is not JSON, has 0 or 101 rows or non-object rows; answers with a missing row, a wrong count, an order id on a rejected row, extra keys or an unsafe field path; each error status. | Nothing is sent for bad text; off-contract answers decode to null; unsafe paths are dropped; statuses map to D23's states. | unit |
-| AC-SRC-02-10 | B2. An operator opens a created or replayed row's order from the result. | The order shows as `getOrder` serves it (masked without `pii:unmask`); 401, 403, 404 and other failures each have a state. | e2e, browser + stubbed API (interactions) |
+| AC-SRC-02-10 | B2. An operator opens a created or replayed row's order from the result; then 401, 403, 404, 503 and an off-contract 200 answer. | The order shows as `getOrder` serves it (masked without `pii:unmask`, with a masked note); 401, 403, 404 and other failures each have a state with the correlation id and no server message; a rejected row has no "Xem đơn". | unit + e2e, browser + stubbed API (interactions) |
 
 ## Slice plan and task breakdown
 
@@ -114,7 +121,7 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 | A2 | Source revision upsert after FEAT-SRC-01 A3 edit. AC-06. |
 | A3 | File rows from FEAT-IMP-01 through the `IngestBatch` seam. AC-07. |
 | B (`feat/feat-src-02-b`) | `/orders/ingestions` screen: send a batch, review each row's outcome and order id (D20–D23). AC-08, AC-09. |
-| B2 | Open a created order in place over `getOrder` (D24). AC-10. |
+| B2 (`feat/feat-src-02-b2`) | Open a created order in place over `getOrder` (D24, D25). AC-10. |
 | B3 | Stored row outcomes and a read API, so the screen lists past batches from an automated sync. |
 | Later | Pancake pull/webhook adapter after OI-003 partner confirmation. |
 
@@ -125,6 +132,9 @@ New `ingestOrders` at `/orders/ingestions` with `OrderIngestionInput`, `OrderIng
 - [x] T08 B plan: D20–D24, AC-08 detail, AC-09, register and traceability rows; D24 and AC-10 moved to B2.
 - [x] T09 B unit tests (causal RED), screen, interactions spec.
 - [ ] T10 B interactions spec in the CI gate; independent review.
+- [x] T11 B2 plan: D25, AC-10 detail, register and traceability rows.
+- [x] T12 B2 unit tests (causal RED), in-place order view, interactions tests.
+- [ ] T13 B2 interactions tests in the CI gate; independent review.
 
 ## Constitution check
 
@@ -145,6 +155,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-02-02, 03, 04, 05 | `apps/api/src/orders/ingest.unit.spec.ts` | RED (Claude, 2026-12-02): without NFC in the hash, without the stored-origin scope check and without remembering created codes, 1 pass / 3 fail. GREEN: 4 pass / 0 fail. |
 | AC-SRC-02-09 (B) | `apps/web/src/tests/order-ingestion.test.ts` (`bun test ./src/tests/order-ingestion.test.ts` in `apps/web`) | RED (Claude, 2026-12-04): with the count tally check and the safe field-path check removed, 3 fail / 3 pass. GREEN: 6 pass / 0 fail. |
 | AC-SRC-02-08 (B) | `apps/web/e2e/order-ingestion.interactions.spec.ts` | Written and type-checked, not run by the author (no local browser by rule); runs in the CI interactions job. |
+| AC-SRC-02-10 (B2) | `apps/web/src/tests/order-ingestion-open.test.ts` and the B2 tests in `apps/web/e2e/order-ingestion.interactions.spec.ts` | RED (Claude, 2026-12-04): with the requested-id check and the 404 state removed from `order-view-api.ts`, 1 pass / 3 fail. GREEN: 4 pass / 0 fail (`bun test ./src/tests/order-ingestion-open.test.ts` in `apps/web`). Interactions tests written and type-checked, not run by the author (no local browser by rule); they run in the CI interactions job. |
 | AC-SRC-02-01, 02, 04, 05 | `apps/api/src/orders/ingest.supertest.spec.ts` | Written, not run by the author (no local database by rule). Uses `DATABASE_URL`, falls back to the `.env.example` URL only when `GITHUB_ACTIONS=true`, otherwise fails fast. |
 
 ## Verification commands
@@ -164,4 +175,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-The B screen shows the result of a batch it sent; created orders open from it in B2 and past batches are listed in B3. No revision upsert: a changed upstream order is flagged, not applied, until A2. Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.
+The B screen shows the result of a batch it sent and opens each created or replayed order in place (B2); past batches are listed in B3. No revision upsert: a changed upstream order is flagged, not applied, until A2. Lineage keeps the payload hash, not the payload. `order_ingestions` is merchant-scoped in every query but not under the orders RLS policy. A batch holds up to 100 rows in one transaction.

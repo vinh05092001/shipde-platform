@@ -1,4 +1,5 @@
 import type { BatchProblem, IngestFailure, IngestRow, IngestSource } from './ingestion-api';
+import type { OrderFailure } from './order-view-api';
 
 export const SOURCE_LABEL: Record<IngestSource, string> = {
   PANCAKE: 'Pancake',
@@ -63,4 +64,15 @@ export const OUTCOME_TONE: Record<IngestRow['outcome'], keyof typeof TONE_CLASS>
   CREATED: 'ok',
   REPLAYED: 'warn',
   REJECTED: 'risk',
+};
+
+/** D25: the in-place order's failure states; server messages are never shown. */
+export const ORDER_FAILURE_TEXT: Record<OrderFailure, [string, string]> = {
+  expired: ['Phiên đăng nhập đã hết hạn', 'Hãy đăng nhập lại để xem đơn.'],
+  forbidden: [
+    'Bạn không có quyền xem đơn (403)',
+    'Cần quyền xem đơn nguồn (order:view). Liên hệ chủ cửa hàng để được cấp quyền.',
+  ],
+  not_found: ['Không tìm thấy đơn', 'Đơn không tồn tại hoặc nằm ngoài phạm vi kho bạn được xem.'],
+  unavailable: ['Chưa tải được đơn', 'Không nhận được dữ liệu đơn hợp lệ. Hãy thử lại.'],
 };

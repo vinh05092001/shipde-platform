@@ -38,6 +38,7 @@ import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
+import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
@@ -70,6 +71,7 @@ import { SettlementThresholdsModule } from './settlement-thresholds/settlement-t
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
@@ -149,10 +151,12 @@ import { BillingModule } from './billing/billing.module';
     ShipmentDraftsModule,
     PickupRequestsModule,
     SettlementPoliciesModule,
+    MissingStatementListModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
     ShipmentUpdateModule,
     ShippingRecoveryModule,
+    CarrierSwitchModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,

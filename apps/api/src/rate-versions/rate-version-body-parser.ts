@@ -12,10 +12,10 @@ const DECIMAL = /^[0-9]+$/;
 const INTEGER_TOKEN = /^-?(?:0|[1-9][0-9]*)$/;
 /**
  * One version id segment as Express routes it: optional origin, any case, optional review action
- * (FEAT-RATE-03) or `/simulation` sub-resource (FEAT-RATE-05), optional slash.
+ * (FEAT-RATE-03) or `/simulation` or `/examples` sub-resource (FEAT-RATE-05), optional slash.
  */
 const ID_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/(?:submit|approve|reject|simulation))?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/(?:submit|approve|reject|simulation|examples))?\/?(?:[?#].*)?)$/is;
 
 type BodyRequest = IncomingMessage & { body?: unknown };
 type Problem = 'too_large' | 'invalid_json' | 'not_json';
@@ -133,9 +133,12 @@ export function isCreateTarget(req: BodyRequest & { originalUrl?: string }): boo
   return /^\/api\/v1\/rates\/versions\/?$/i.test(postPathname(req) ?? '');
 }
 
-/** FEAT-RATE-03 D6: submit, approve and reject bodies are read with the same strict reader. */
+/**
+ * FEAT-RATE-03 D6: submit, approve and reject bodies are read with the same strict reader, and so
+ * is a FEAT-RATE-05 A2 test example (D10); none of them has a nested contract field path.
+ */
 export function isReviewTarget(req: BodyRequest & { originalUrl?: string }): boolean {
-  return /^\/api\/v1\/rates\/versions\/[^/]+\/(?:submit|approve|reject)\/?$/i.test(
+  return /^\/api\/v1\/rates\/versions\/[^/]+\/(?:submit|approve|reject|examples)\/?$/i.test(
     postPathname(req) ?? ''
   );
 }
