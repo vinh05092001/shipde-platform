@@ -1,7 +1,9 @@
 import React from 'react';
 import type { FindingCase } from '@shipde/contracts';
 import { formatVietnamTime } from '../exceptions/timestamp';
+import { CaseDecisionSection } from './CaseDecisionSection';
 import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL, formatVnd } from './case-labels';
+import type { CaseOutcome } from './finding-case-api';
 
 /**
  * One section of the case panel (D10): a title and a body over the decoded case. Later slices
@@ -10,7 +12,18 @@ import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL, formatVnd } from './case-labe
 export interface CaseSection {
   id: string;
   title: string;
-  Body: (props: { findingCase: FindingCase }) => React.ReactElement;
+  Body: (props: CaseSectionProps) => React.ReactElement;
+}
+
+/**
+ * What a section body gets: the decoded case, and for a section that sends its own request
+ * (FEAT-CAS-03 Slice B, D11) the screen's session token and `onOutcome`, which applies a case
+ * outcome to the whole panel like a read (a new case, a 401, a replaced session).
+ */
+export interface CaseSectionProps {
+  findingCase: FindingCase;
+  token: string;
+  onOutcome: (outcome: CaseOutcome) => void;
 }
 
 /** One row: label, text, optional test id, and whether the text is an id or code (monospace). */
@@ -63,4 +76,5 @@ function MoneyBody({ findingCase }: { findingCase: FindingCase }) {
 export const CASE_SECTIONS: readonly CaseSection[] = [
   { id: 'finding', title: 'Phát hiện', Body: FindingBody },
   { id: 'money', title: 'Số tiền', Body: MoneyBody },
+  { id: 'decision', title: 'Quyết định', Body: CaseDecisionSection },
 ];

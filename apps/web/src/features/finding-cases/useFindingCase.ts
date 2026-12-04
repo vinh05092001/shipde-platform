@@ -72,5 +72,11 @@ export function useFindingCase(
       .finally(() => opening.delete(findingId));
   }, [token, findingId, settle]);
 
-  return { state, read, open };
+  /** A case outcome of a section's own request (FEAT-CAS-03 D11), applied like a read. */
+  const apply = useCallback(
+    (outcome: CaseOutcome) => settle(outcome, () => afterRead(outcome)),
+    [settle]
+  );
+
+  return { state, read, open, apply };
 }

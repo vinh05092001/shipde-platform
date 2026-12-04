@@ -144,6 +144,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-03-05 | `apps/api/src/finding-cases/case-transitions.unit.spec.ts` | RED with the `claim:verify_submit` check removed: an audit-only actor moved the case. GREEN: 403, nothing written. |
 | AC-CAS-03-01…07 | `apps/api/src/finding-cases/case-transitions.unit.spec.ts`, `apps/api/src/finding-cases/case-transition-body.unit.spec.ts` | GREEN: 8 of 8 pass; the FEAT-CAS-01 unit rows (12) still pass. |
 | AC-CAS-03-01, 03…07 | `apps/api/src/finding-cases/case-transitions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1330-finding-case-outcomes.txt` for the isolated gate. |
+| AC-CAS-03-12 | `apps/web/src/tests/finding-case-decision.test.ts` | Slice B. RED with the decided-state check removed from `decisionOutcomeOf`: a 200 carrying a case still in SUBMITTED counted as a recorded decision. GREEN: it is an unknown outcome with "Thử lại". |
+| AC-CAS-03-08…12 | `apps/web/src/tests/finding-case-decision.test.ts` | Slice B GREEN: 5 of 5 pass with `bun test` from `apps/web`; the FEAT-CAS-01 Slice B web rows (22) still pass. |
+| AC-CAS-03-08…10, 12 | `apps/web/e2e/finding-case-decision.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
 
 ## Verification commands
 

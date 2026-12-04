@@ -139,7 +139,7 @@ export function FindingCasePanel({
   findingId: string;
   onSessionInvalid: (correlationId: string) => void;
 }) {
-  const { state, read: reload, open } = useFindingCase(token, findingId, onSessionInvalid);
+  const { state, read: reload, open, apply } = useFindingCase(token, findingId, onSessionInvalid);
   const { read } = state;
   if (read === null) return <LoadingPanel label="Đang tải hồ sơ của phát hiện…" />;
   switch (read.kind) {
@@ -209,7 +209,7 @@ export function FindingCasePanel({
           <h3 id={`case-section-${id}`} className="font-semibold">
             {title}
           </h3>
-          <Body findingCase={findingCase} />
+          <Body findingCase={findingCase} token={token} onOutcome={apply} />
         </section>
       ))}
     </div>
