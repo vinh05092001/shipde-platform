@@ -13,6 +13,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
+import {
+  EXCEPTIONS_PERMISSION,
+  RETURNS_PERMISSION,
+  exceptionsSection,
+  optionalSection,
+  returnsSection,
+} from './dashboard-sections';
 
 /** D3: the orders section needs the matrix "View/create source order" read; no new permission. */
 export const DASHBOARD_PERMISSION = ORDER_VIEW;
@@ -39,7 +46,10 @@ export function businessWindows(now: Date) {
 
 type Window = { gte: Date; lte: Date };
 
-/** FEAT-DASH-01 A1: today's source-order counts inside the caller's order read scope. */
+/**
+ * FEAT-DASH-01 A1 + A2: today's source-order counts inside the caller's order read scope, and the
+ * exception and return sections for callers who also hold those reads (D7).
+ */
 @Injectable()
 export class DashboardService {
   constructor(
@@ -65,11 +75,16 @@ export class DashboardService {
     const scopes = await orderScopes(tx, actor, permissions);
     const created_today = await this.count(tx, actor.merchantId, scopes, windows.today);
     const created_last_7_days = await this.count(tx, actor.merchantId, scopes, windows.week);
+    const input = { tx, merchant_id: actor.merchantId, scopes, now, today: windows.today };
     const view: RoleDashboard = {
       business_date: windows.date,
       time_zone: TIME_ZONE,
       scope: scopes.tenantWide ? 'SHOP' : 'GRANTED',
       orders: { created_today, created_last_7_days },
+      exceptions: await optionalSection(permissions, EXCEPTIONS_PERMISSION, () =>
+        exceptionsSection(input)
+      ),
+      returns: await optionalSection(permissions, RETURNS_PERMISSION, () => returnsSection(input)),
     };
     return { view, evaluated_at: now.toISOString() };
   }
