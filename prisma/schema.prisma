@@ -1135,6 +1135,10 @@ model Order {
   created_by           String?        @db.Uuid
   create_idempotency_key String?      @db.VarChar(128)
   create_request_hash  String?        @db.Char(64)
+  // FEAT-SRC-03 A2: the user who acknowledged the prohibited-goods declaration on create, and when.
+  // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
+  prohibited_goods_ack_by String?     @db.Uuid
+  prohibited_goods_ack_at DateTime?   @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
