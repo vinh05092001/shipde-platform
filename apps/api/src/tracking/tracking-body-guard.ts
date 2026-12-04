@@ -14,7 +14,7 @@ type BodyRequest = IncomingMessage & { path?: string };
  * A request carries a body when it declares any transfer coding or a Content-Length that is not a
  * decimal zero (`0`, `00`, ...). A length that is not all digits is refused as a body too.
  */
-function hasBody(headers: IncomingMessage['headers']) {
+export function hasBody(headers: IncomingMessage['headers']) {
   const length = headers['content-length'];
   if (headers['transfer-encoding'] !== undefined) return true;
   if (length === undefined) return false;

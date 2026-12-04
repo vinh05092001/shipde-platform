@@ -1,0 +1,4 @@
+# FEAT-SHP-02 Slice A2: materialise, manual settle, background reconciler, create_unknown notice
+bun test ./src/shipment-create/shipment-create-a2.unit.spec.ts
+bun test ./src/shipment-create/shipment-create-reconciler.unit.spec.ts
+bun test ./src/shipment-create/shipment-create-a2.supertest.spec.ts
