@@ -80,6 +80,11 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 - `apps/api/src/claim-submissions/claim-submission-input.ts:25` — body and key validation, request hash, decision table.
 - `apps/api/src/claim-submissions/claim-submission-http.ts:35` — path guard and body reader.
 - `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/migration.sql:4` — table, unique keys, CHECK.
+- `apps/web/src/features/claim-submit/submit-claim-api.ts:1` — Slice B request, strict 200 decoding, outcome per answer, lookup code (D10, D12, D13).
+- `apps/web/src/features/claim-submit/submit-view.ts:1` — Slice B key retention and every message and action (D11, D12).
+- `apps/web/src/features/claim-submit/useClaimSubmit.ts:1` — Slice B one key per screen, one request in flight per claim (D11).
+- `apps/web/src/features/claim-submit/ClaimSubmitPanel.tsx:1` — Slice B confirm dialog and states.
+- `apps/web/src/app/claims/cases/[id]/page.tsx:1` — Slice B route; `ClaimCaseScreen.tsx` signs out on a 401 and keeps its lookup code.
 
 ## Acceptance matrix
 
@@ -150,6 +155,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-03-05, D1/D7 (round 2) | `apps/api/src/claim-submissions/claim-submission-http.unit.spec.ts` (production `applyBodyParsers` chain on a real Express app) | RED on the first round-2 reader: it set `req._body`, which body-parser 2.4.0 ignores, and passed on a refused body while the stream was unfinished, so the global JSON parser still answered 415 (`charset=iso-8859-1`), 400 (malformed) or 413 (beyond its limit) before the guards. GREEN: 3 of 3; a refused body clears `req.body` and drops `content-length` / `transfer-encoding` before passing on, so every case reaches the route with the reason recorded. |
 | AC-CLM-03-03, D3 (round 3) | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts` (the stub answers `now()` with the transaction start and `clock_timestamp()` with the time after a 2 s lock wait) | RED on `d890f2f8`: a claim whose deadline fell between BEGIN and the end of the lock wait was submitted (200), because the claim read compared `deadline_at <= now()`. GREEN: 409 `CLAIM_DEADLINE_PASSED` with no submission, audit or status change; an open claim records `submitted_at` from the same post-lock reading. Unit file 9 of 9, HTTP unit 3 of 3. |
 | AC-CLM-03-05, D2 (round 4) | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts` | RED on `115a7c37`: the key `claim submit 1234` (16–128 printable ASCII) was refused `Idempotency-Key:INVALID_VALUE`, because the pattern started at 0x21. GREEN: the pattern is 0x20–0x7E; a spaced key and a 128-character key ending in a space pass, a tab, DEL, non-ASCII or 129-character key is refused. Unit file 9 of 9, HTTP unit 3 of 3. The supertest submits with a spaced key and replays it (CI). |
+| AC-CLM-03-08…15 | `apps/web/src/tests/claim-submit-outcome.test.ts`, `claim-submit-request.test.ts`, `claim-submit-view.test.ts` (`bun test`, auto-discovered by `scripts/run-unit-tests.mjs`) | GREEN: 7, 7 and 6 of 6 pass. Off-contract 200 bodies (extra keys, wrong claim id, wrong enums, impossible date) are the retry state; server text never appears in an outcome. |
+| AC-CLM-03-08…15 | `apps/web/e2e/claim-submit.interactions.spec.ts` (Playwright, stubbed HTTP, axe on the open dialog) | Written and type-checked, not run locally (no Playwright locally by rule); runs in CI's interactions suite. |
 | AC-CLM-03-01…06 | `apps/api/src/claim-submissions/claim-submissions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1180-claim-submission.txt` for the isolated gate. |
 
 ## Verification commands
