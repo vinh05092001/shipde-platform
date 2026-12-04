@@ -85,6 +85,9 @@ New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `Co
 - `apps/api/src/cod-drill-down/cod-drill-down.service.ts:36` — snapshot read: re-authorization, id check, scoped line, grouped sums, rule counts, rows.
 - `apps/api/src/cod-drill-down/cod-drill-down-view.ts:41` — source row with evidence and the rule (pure).
 - `apps/api/src/cod-drill-down/cod-drill-down-path-guard.ts:40` — undecodable id rewrite and GET body drain.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down.controller.ts:43` — route, guards, shop check, path ids, body problem, query rejection, no-store response.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down.service.ts:63` — snapshot read: re-authorization, grants, period, batch, line with source row, promotion.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down-view.ts:62` — summary, rule with fee components, source row and file (pure).
 
 ## Acceptance matrix
 
@@ -118,7 +121,8 @@ No UI in A1. The ledger screen's per-line drill-down panel is Slice B and consum
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9–D14 and AC-06…09.
-- [ ] T06 — A2: tests, module and contract; unit rows GREEN.
+- [x] T06 — A2: tests, module and contract; unit rows GREEN.
+- [ ] T07 — A2: run the HTTP + PostgreSQL suite (manifest 1345) in the isolated gate.
 
 ## Constitution check
 
@@ -136,6 +140,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-REP-01-03 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the id check moved before re-authorization: a caller without the permission got 404 instead of 403. GREEN: pass. |
 | AC-REP-01-01, 04 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | GREEN: pass. |
 | AC-REP-01-05 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | Round 1 fix. RED before the raw-target check: `?` + 1000 `&` + `merchant_id=m2` parsed to `{}` and the controller answered 200 (missing expected rejection). GREEN: 400 VALIDATION_ERROR; 6/6 pass. |
+| AC-REP-01-06…09 | `apps/api/src/batch-drill-down/batch-drill-down.unit.spec.ts` | A2. RED with the batch filter removed from the line read: AC-REP-01-07 "line of another batch" answered 200 instead of 404. GREEN: 4/4 pass (`bun test ./src/batch-drill-down/batch-drill-down.unit.spec.ts`). |
+| AC-REP-01-06…08 | `apps/api/src/batch-drill-down/batch-drill-down.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1345-batch-drill-down.txt` in the isolated gate. |
 | AC-REP-01-01…05 | `apps/api/src/cod-drill-down/cod-drill-down.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1340-cod-drill-down.txt` in the isolated gate. |
 
 ## Verification commands
@@ -162,4 +168,4 @@ git diff --check
 
 ## Residual limitations
 
-Only the COD ledger line drills down in A1. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
+Only the COD ledger line (A1) and the settlement batch line (A2) drill down; missing-statement and bank receipt drill-downs are A3. A2 shows fee components as reported and does not re-add them. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
