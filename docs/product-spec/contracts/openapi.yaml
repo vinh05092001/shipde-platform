@@ -4484,7 +4484,10 @@ paths:
         warehouse (tenant-wide search never grants it); a shipment the caller may read but not write
         is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404.
         Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409
-        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
+        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The shipment's
+        carrier account must hold permission profile ACTION (FEAT-CAR-03); an OBSERVE, legacy or
+        missing account is 409 CARRIER_ACTION_NOT_PERMITTED (next_action GRANT_CARRIER_ACTION) with nothing
+        recorded under the key, nothing sent and one CARRIER_ACTION_DENIED audit row. The carrier CANCEL
         capability decides before any call; when it is not confirmed for the account, or no carrier
         adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
         Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
