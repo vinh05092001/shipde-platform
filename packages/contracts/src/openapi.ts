@@ -2236,7 +2236,7 @@ export interface paths {
     put?: never;
     /**
      * Cancel one shipment after explicit confirmation (FEAT-SHP-06 A1)
-     * @description Requires shipment:cancel_redeliver and the order write rule over the shipment's branch and warehouse (tenant-wide search never grants it); a shipment the caller may read but not write is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404. Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409 SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL capability decides before any call; when it is not confirmed for the account, or no carrier adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged. Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running after 20 s is answered PENDING and is never sent again while it runs (the same key is 409 CANCEL_IN_PROGRESS); its outcome is recorded when it settles. A call aborted at 30 s records OUTCOME_UNKNOWN; repeating the same key reads the carrier's state and never sends the cancel again: cancelled there records CANCELLED, anything else stays OUTCOME_UNKNOWN (retry the same key, or cancel on the carrier portal and retry to record it). One Idempotency-Key names one cancel request of this shop: the same key and body return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most one request in flight (409 CANCEL_IN_PROGRESS). The body is read strictly (duplicate keys, malformed JSON and non-JSON are 400; over 4 KiB is 413). Responses are Cache-Control private, no-store and carry no ETag. Source sync is a later slice.
+     * @description Requires shipment:cancel_redeliver and the order write rule over the shipment's branch and warehouse (tenant-wide search never grants it); a shipment the caller may read but not write is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404. Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409 SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The shipment's carrier account must hold permission profile ACTION (FEAT-CAR-03); an OBSERVE, legacy or missing account is 409 CARRIER_ACTION_NOT_PERMITTED (next_action GRANT_CARRIER_ACTION) with nothing recorded under the key, nothing sent and one CARRIER_ACTION_DENIED audit row. The carrier CANCEL capability decides before any call; when it is not confirmed for the account, or no carrier adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged. Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running after 20 s is answered PENDING and is never sent again while it runs (the same key is 409 CANCEL_IN_PROGRESS); its outcome is recorded when it settles. A call aborted at 30 s records OUTCOME_UNKNOWN; repeating the same key reads the carrier's state and never sends the cancel again: cancelled there records CANCELLED, anything else stays OUTCOME_UNKNOWN (retry the same key, or cancel on the carrier portal and retry to record it). One Idempotency-Key names one cancel request of this shop: the same key and body return the recorded request, another body is 409 IDEMPOTENCY_CONFLICT. A shipment has at most one request in flight (409 CANCEL_IN_PROGRESS). The body is read strictly (duplicate keys, malformed JSON and non-JSON are 400; over 4 KiB is 413). Responses are Cache-Control private, no-store and carry no ETag. Source sync is a later slice.
      */
     post: operations['cancelShipment'];
     delete?: never;
@@ -2924,6 +2924,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the import's carrier account and waybill and measures its tracked transit time, from the first IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives. Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause evidence exists yet, and it carries no money. A shipment that is not DELIVERED is NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored, immutable result per reference; the first request for a reference runs the check (201) and later requests with the same reference return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no other query parameter or body is accepted (400). Responses are Cache-Control private, no-store and carry no ETag. */
     post: operations['checkCarrierStatementLateDelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{id}/cod-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement import with the expected source COD of the shipment matched on the import's carrier account and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementCod'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6479,6 +6496,48 @@ export interface components {
         /** @description Null on the final or empty page. */
         next_cursor: string | null;
       };
+      meta: components['schemas']['Meta'];
+    };
+    CodFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      shipment_status: 'DELIVERED' | 'RETURNED' | 'CANCELLED';
+      /** @enum {string} */
+      outcome: 'COD_SHORT' | 'COD_OVER';
+      carrier_cod_vnd: number;
+      expected_cod_vnd: number;
+      /** @description Carrier COD minus expected COD, integer VND; negative when short. */
+      difference_vnd: number;
+      /** @description The absolute difference, a suspected amount only (not verified or accepted). */
+      suspected_amount_vnd: number;
+    };
+    CodCheckCounts: {
+      MATCHED: number;
+      COD_SHORT: number;
+      COD_OVER: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    CodCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      line_count: number;
+      counts: components['schemas']['CodCheckCounts'];
+      /** @description The first 100 COD_SHORT and COD_OVER results, in row order. */
+      findings: components['schemas']['CodFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    CodCheckResponse: {
+      data: components['schemas']['CodCheck'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -14736,6 +14795,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkCarrierStatementCod: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodCheckResponse'];
         };
       };
       400: components['responses']['Error'];
