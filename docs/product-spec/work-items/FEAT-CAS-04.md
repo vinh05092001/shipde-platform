@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked link exposes another shop's or another warehouse's case; a carry that moves a case back, or changes its status, misstates which period still owes money. No carrier call, no money movement. |
-| Allowed paths | Slice B: `apps/web/src/features/finding-cases/case-periods*`, `apps/web/src/features/finding-cases/CasePeriodsSection.tsx`, `apps/web/src/features/finding-cases/useCasePeriods.ts`, one entry in `apps/web/src/features/finding-cases/case-sections.tsx`, the export of `correlationOf`, `isRecord`, `hasExactly` and `isUuid` in `apps/web/src/features/finding-cases/finding-case-api.ts`, the `PUT` method in `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-periods*.ts`, `apps/web/e2e/finding-case-periods.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/features/finding-cases/case-periods*`, `apps/web/src/features/finding-cases/CasePeriodsSection.tsx`, `apps/web/src/features/finding-cases/useCasePeriods.ts`, one entry in `apps/web/src/features/finding-cases/case-sections.tsx`, the export of `correlationOf`, `isRecord`, `hasExactly` and `isUuid` in `apps/web/src/features/finding-cases/finding-case-api.ts`, the `PUT` method in `apps/web/src/features/claim-policies/session-request.ts`, `apps/web/src/tests/finding-case-periods*.ts`, `apps/web/e2e/finding-case-periods.interactions.spec.ts`, the `PUT` method in `apps/api/src/cors.ts` and its preflight row in `apps/api/src/cors.supertest.spec.ts` (D14), this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/case-period*`, `apps/api/src/finding-cases/case-periods*`, the module registration in `apps/api/src/finding-cases/finding-cases.module.ts`, `visibleFinding` visibility in `apps/api/src/finding-cases/finding-cases.service.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, one new migration, `apps/api/test-manifest/1440-finding-case-carry-forward.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-cas-04-b` |
 | Implementation checkout | Slice B: `.worktrees/cas04b` on `feat/feat-cas-04-b` from origin/main `757982c4` (FEAT-CAS-01 Slice B merged). A1 was `feat/feat-cas-04-a1` (merged #962). A1: `.worktrees/cas04`, stacked on `feat/feat-cas-01-a1-open-read-case` at `1e803acd` (origin/main `138796bc` has no finding cases yet). |
@@ -98,7 +98,7 @@ No UI in A1. Slice B adds the "Kỳ đối soát" section to the case panel: loa
 
 ## Slice B — Carry forward on the case panel
 
-Status: IN_PROGRESS on `feat/feat-cas-04-b` (author Claude, 2026-12-04). Consumes the merged `listFindingCasePeriods` and `carryFindingCaseForward` (A1) unchanged; no API, contract or migration change. Builds on the merged FEAT-CAS-01 Slice B case panel (`/reconciliation/findings/{id}`) through its section list (FEAT-CAS-01 D10); the panel itself is not changed.
+Status: IN_PROGRESS on `feat/feat-cas-04-b` (author Claude, 2026-12-04). Consumes the merged `listFindingCasePeriods` and `carryFindingCaseForward` (A1) unchanged; no contract or migration change, and the only API change is allowing `PUT` in the web CORS policy (D14). Builds on the merged FEAT-CAS-01 Slice B case panel (`/reconciliation/findings/{id}`) through its section list (FEAT-CAS-01 D10); the panel itself is not changed.
 
 Scope: below the case's money the panel shows the section "Kỳ đối soát": the origin period (the Vietnam month the case was opened in), every period the case was carried into, oldest first, with who carried it and when (Vietnam time), and a month picker with "Chuyển sang kỳ này". Carrying never changes the case state shown at the top of the panel (BR-CAS-03).
 
@@ -109,6 +109,7 @@ Decisions (author, 2026-12-04, under the Operator's standing authorization; the 
 11. **D11 — Requests.** Both operations go through the merged owner-bound `sessionRequest` (FEAT-CAS-01 D11), which gains the `PUT` method. The carry is one `PUT /findings/{id}/case/periods/{period}` without body or `Content-Type`; ids and the period are URL-encoded. A 401 for the stored session hands its lookup code to the signed-out screen through the merged `session-handoff` and signs out, exactly like the panel.
 12. **D12 — Decoding.** Only a 200/201 whose body is exactly `FindingCasePeriodsResponse` for the shown case (same case id and finding id) counts: closed objects, `YYYY-MM` periods, UUID actors, valid timestamps, carried periods strictly ascending and each after the origin. Anything else is the error state. Only `error.code` and `error.fields[].code` are read from an error body, never a message.
 13. **D13 — Outcomes.** 201 says the case was carried into the month and the state is unchanged; 200 says it already was and nothing changed; both replace the list with the answer. 400 shows the reason for `NOT_AFTER_ORIGIN`, `TOO_FAR_AHEAD` or `INVALID_FORMAT` and that nothing was written. A press while a carry is in flight sends nothing. 409 `CONFLICT`, 5xx, a network failure or an off-contract answer leave the outcome unknown and "Thử lại" resends the same PUT, safe by D4. 403 and 404 lock the section with their notice; a replaced session shows its notice and never signs out. Server text is never shown, only the lookup code.
+14. **D14 — CORS allows PUT.** The carry is the first browser `PUT` and the web app calls the API cross-origin, so `enableWebCors` (FEAT-COM-09) adds `PUT` to its methods; without it the preflight is refused and no carry can succeed in a real browser (review round 1, P1). Origins, headers and credentials are unchanged.
 
 Deferred: A2 (cases carried into a given period, for the period close screen) and its screen SCR-PERIOD-01; removing a link (not in the API).
 
@@ -155,6 +156,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-04-07…11 | `apps/web/src/tests/finding-case-periods-decode.test.ts` | Slice B. RED with the ascending check removed: an unordered or origin-month list decoded. GREEN: off-contract. |
 | AC-CAS-04-08 | `apps/web/src/tests/finding-case-periods-choices.test.ts` | Slice B. RED with carried months not removed from the offer. GREEN: only months not yet carried. |
 | AC-CAS-04-07…11 | `apps/web/src/tests/finding-case-periods-{decode,choices,requests}.test.ts` | Slice B GREEN: 14 of 14 pass with `bun test` from `apps/web`. |
+| AC-CAS-04-08 | `apps/api/src/cors.supertest.spec.ts` | Slice B (D14). RED without `PUT` in `enableWebCors`: the PUT preflight answer lacked `PUT` (2 of 15 fail). GREEN: 15 of 15 pass with `bun test` from `apps/api` (no database). |
 | AC-CAS-04-07…11 | `apps/web/e2e/finding-case-periods.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
 | AC-CAS-04-01…06 | `apps/api/src/finding-cases/case-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1440-finding-case-carry-forward.txt` for the isolated gate. |
 
@@ -180,7 +182,8 @@ git diff --check
 
 | Round | Head | Verdict | Findings and fixes |
 |---|---|---|---|
-| 1 | pending | pending | — |
+| 1 | `d20a8768` | FAIL (Claude, Tier B) | P1: the carry PUT was refused by the CORS preflight (`enableWebCors` allowed no `PUT`). Fixed: `PUT` added in `apps/api/src/cors.ts` with a PUT preflight row in `apps/api/src/cors.supertest.spec.ts` (D14). Non-blocking: the e2e spec gained the page-error / foreign-request check of the FEAT-CAS-01 harness; the PR body names the `case-sections.tsx` overlap with FEAT-CAS-03 Slice B. |
+| 2 | pending | pending | — |
 
 ## Residual limitations
 

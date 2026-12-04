@@ -64,6 +64,8 @@ const failure = (status: number, code: string, field?: string) => ({
 });
 
 let script: string;
+/** Page errors and requests to any other origin, per test; each test must end with none. */
+const problems = new WeakMap<Page, string[]>();
 
 test.beforeAll(async () => {
   const require = createRequire(resolve('package.json'));
@@ -93,6 +95,12 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  const list: string[] = [];
+  problems.set(page, list);
+  page.on('pageerror', (e) => list.push(`pageerror: ${e.message}`));
+  page.on('request', (r) => {
+    if (new URL(r.url()).origin !== ORIGIN) list.push(`foreign: ${r.url()}`);
+  });
   await page.clock.setFixedTime(new Date('2026-12-04T03:00:00Z'));
   await page.route(`${ORIGIN}/`, (route) =>
     route.fulfill({
@@ -106,6 +114,10 @@ test.beforeEach(async ({ page }) => {
     localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
     localStorage.setItem('shipde_token', 'session-token');
   });
+});
+
+test.afterEach(async ({ page }) => {
+  expect(problems.get(page)).toEqual([]);
 });
 
 type Answer = (route: Route) => unknown;
