@@ -1,8 +1,8 @@
 import type { StatementWaybillMatch } from '@shipde/contracts';
 import { isDateTime } from '../shipment-drafts/date-time';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-const CLIENT_TIMEOUT_MS = 60_000;
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+export const CLIENT_TIMEOUT_MS = 60_000;
 
 export type MatchStatus = keyof StatementWaybillMatch['counts'];
 export const MATCH_STATUSES: readonly MatchStatus[] = ['MATCHED', 'NO_MATCH', 'AMBIGUOUS'];
@@ -49,11 +49,11 @@ const MATCH_KEYS = [
   'matched_by',
   'matched_at',
 ];
-const isRecord = (v: unknown): v is Json =>
+export const isRecord = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
+export const hasExactly = (v: unknown, keys: readonly string[]): v is Json =>
   isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
-const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 const isCount = (v: unknown, min: number): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min;
 
@@ -79,7 +79,8 @@ export function decodeMatch(body: unknown, importId: string): StatementWaybillMa
   return valid ? (d as unknown as StatementWaybillMatch) : null;
 }
 
-function correlationOf(body: unknown, res: Response): string | null {
+/** The lookup code: body `meta.correlation_id`, else the `x-correlation-id` header (D18). */
+export function correlationOf(body: unknown, res: Response): string | null {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
   if (typeof meta === 'string' && SAFE_ID.test(meta)) return meta;
   const header = res.headers.get('x-correlation-id');

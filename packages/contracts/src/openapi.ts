@@ -3838,7 +3838,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-MAT-01 C1. The stored waybill match results (matchCarrierStatementWaybills) of one STAGED statement import, one per line in row order, one page at a time. Each item carries the normalized waybill, the rule, the status, the reason and the matched shipment id; the shipment id is null with shipment_in_scope false when the matched shipment is outside the caller's order read scope. An import not matched yet is an empty page. Nothing is decided or written. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope. The request takes no body (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementWaybillMatches'];
     put?: never;
     /** @description FEAT-MAT-01 A2. Applies the primary exact waybill rule (normalization version 1, the same rule as matchWaybill) to every line of a STAGED statement import, against the shipments of the import's own carrier account in the session shop. Each line gets one stored, immutable result: MATCHED with one shipment, NO_MATCH (reason NO_CANDIDATE) or AMBIGUOUS (reason AMBIGUOUS_CANDIDATES, two or more shipments or more than 20 candidates), with rule PRIMARY_EXACT and the normalization version. The first request runs the match (201) and later requests return the stored counts (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise, nothing stored). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED; a lost concurrent first run is retried, then 409 CONFLICT. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
     post: operations['matchCarrierStatementWaybills'];
@@ -8674,6 +8675,39 @@ export interface components {
     };
     StatementWaybillMatchResponse: {
       data: components['schemas']['StatementWaybillMatch'];
+      meta: components['schemas']['Meta'];
+    };
+    StatementWaybillMatchLine: {
+      row_number: number;
+      /** @description The normalized waybill of the line (normalization version of the run). */
+      waybill: string;
+      /** @enum {string} */
+      rule: 'PRIMARY_EXACT' | 'SECONDARY_EXACT';
+      /** @enum {string} */
+      status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+      /**
+       * @description Null when MATCHED.
+       * @enum {string|null}
+       */
+      reason: 'NO_CANDIDATE' | 'NO_SOURCE_ORDER_ID' | 'AMBIGUOUS_CANDIDATES' | null;
+      /**
+       * Format: uuid
+       * @description The matched shipment; null when the line is not MATCHED or the shipment is outside the caller's order read scope.
+       */
+      shipment_id: string | null;
+      /** @description False only when a matched shipment is withheld as outside the caller's scope. */
+      shipment_in_scope: boolean;
+    };
+    StatementWaybillMatchLinePage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      items: components['schemas']['StatementWaybillMatchLine'][];
+      next_cursor: string | null;
+    };
+    StatementWaybillMatchLineResponse: {
+      data: components['schemas']['StatementWaybillMatchLinePage'];
       meta: components['schemas']['Meta'];
     };
     ClaimPolicy: {
@@ -19909,6 +19943,39 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierStatementWaybillMatches: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the stored per-line results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatementWaybillMatchLineResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

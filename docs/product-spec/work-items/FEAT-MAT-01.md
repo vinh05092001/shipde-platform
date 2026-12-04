@@ -118,6 +118,12 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 - `apps/web/src/features/waybill-matching/api.ts:61` — strict decode for the sent import (D16); `:90` failure kinds (D18); `:104` body-free POST, status line before body (D15, D18).
 - `apps/web/src/features/waybill-matching/StatementMatchPanel.tsx:24` — result, stored/just-run, partial and none-matched notes (D17); `:90` one request per click, safe resend (D15); `:114` forbidden state (D18).
 - `apps/web/src/features/waybill-matching/WaybillMatchPage.tsx:14` — 401 signs out only the stored session (D18).
+- `apps/api/src/waybill-matching/statement-match-lines.ts:38` — query and cursor binding (D20); `:51` item with the withheld out-of-scope shipment (D21).
+- `apps/api/src/waybill-matching/statement-match-lines.service.ts:38` — snapshot read: actor, permission, query, import under the account rule, page (D20, D21); `:97` order read scope of the page's shipments (D21).
+- `apps/api/src/waybill-matching/statement-match.controller.ts:39` — GET route, shop check, path id, refused body, no-store (D20, D21).
+- `apps/api/src/waybill-matching/statement-match-guard.ts:63` — GET body answered after the guards; `:85` drained unread before the global parser (D21).
+- `apps/web/src/features/waybill-matching/lines-api.ts:34` — closed item rules (D9, D22); `:51` strict page decode with row order across pages (D22); `:78` body-free GET, status line before body (D23).
+- `apps/web/src/features/waybill-matching/MatchLines.tsx:21` — per-line table, one request per click, retry keeps rows (D22, D23).
 
 ## Acceptance matrix
 
@@ -167,7 +173,7 @@ No UI in A1 or A2. Slice B (`/reconciliation/imports/{id}/waybill-matches`) cove
 - [x] T08 — Record D14–D18 and the Slice B rows AC-12…15.
 - [x] T09 — Implement the Slice B screen with unit decode tests GREEN; stubbed browser tests run in CI (`test:interactions`).
 - [x] T10 — Record D19–D23 and the Slice C1 rows AC-16…19.
-- [ ] T11 — Implement Slice C1 (read, contract, table) with unit rows GREEN; HTTP suite and browser journeys run in CI.
+- [x] T11 — Implement Slice C1 (read, contract, table) with unit rows GREEN; HTTP suite and browser journeys run in CI.
 
 ## Constitution check
 
@@ -197,6 +203,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-11 (A2) | same file | RED with one code point of `TRIM_SQL_LITERAL` changed: the migration no longer spells the query expression. GREEN after restore. |
 | AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1740-statement-waybill-matching.txt` for CI. |
 | AC-MAT-01-12…15 (B) | `apps/web/src/tests/waybill-matching-decode.test.ts` | `bun test ./src/tests/waybill-matching-decode.test.ts` from `apps/web`: GREEN 6 of 6. RED with the `sum === d.line_count` check removed: counts that do not add up decoded as success (AC-13 failed). |
+| AC-MAT-01-16…17 (C1) | `apps/api/src/waybill-matching/statement-match-lines.unit.spec.ts` | `bun test ./src/waybill-matching/statement-match-lines.unit.spec.ts` from `apps/api`: GREEN 6 of 6 (all waybill-matching unit files 43 of 43). RED with the `visible.has` check in `lineItem` removed: the out-of-grant shipment id was listed (AC-17 failed). |
+| AC-MAT-01-16…17 (C1) | `apps/api/src/waybill-matching/statement-match-lines.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1741-statement-match-lines.txt` for CI. |
+| AC-MAT-01-18…19 (C1) | `apps/web/src/tests/waybill-matching-lines.test.ts` | `bun test ./src/tests/waybill-matching-lines.test.ts` from `apps/web`: GREEN 4 of 4. RED with the row-order check in `decodeLines` removed: an unsorted page decoded (AC-19 failed). |
+| AC-MAT-01-18…19 (C1) | `apps/web/e2e/waybill-matching-lines.interactions.spec.ts` | Stubbed Chromium journeys; every stub body was checked against `openapi.yaml` with the harness's `contractErrors` under Bun. Type-checked locally; run in CI (no Playwright locally by rule). |
 | AC-MAT-01-12…15 (B) | `apps/web/e2e/waybill-matching.interactions.spec.ts` | Stubbed Chromium journeys with every stub checked against `openapi.yaml`; each action waits for the previous answer to render. Type-checked and bundled locally; run in CI (no Playwright locally by rule). |
 
 ## Verification commands
