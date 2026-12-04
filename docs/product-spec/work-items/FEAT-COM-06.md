@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 25 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
-| Assigned author | `CODEX` (Slice A1). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). |
+| Assigned author | `CODEX` (Slice A1). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO |
 | Risk | HIGH |
 | Risk domains | `tenant isolation`, `rbac`, `FEAT-RBAC-02 scopes`, `s3 private storage`, `tamper-proof sha256`, `access audit`, `retention lifecycle`, `malware/mime validation` |
 | Allowed paths | `docs/product-spec/work-items/FEAT-COM-06.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/config/src/*`, `packages/contracts/src/*`, `packages/testkit/src/*`, `prisma/schema.prisma`, `prisma/migrations/20261202000000_feat_com_06_return_upload/*`, `prisma/migrations/20261029010000_feat_com_06_attachments/*` and `prisma/migrations/20261030120000_feat_com_06_orphan_cleanup/*` (remove old migrations), `docs/product-spec/contracts/openapi.yaml`, `apps/api/package.json`, `apps/api/src/attachments/*`, `apps/api/src/app.module.ts`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/main.ts` (raises the JSON body limit so a base64 file up to `MAX_ATTACHMENT_SIZE_BYTES` reaches the upload size check) Slice B1: `apps/web/src/features/return-evidence/**`; `apps/web/src/app/page.tsx` (mounting on the returns view only); `apps/web/e2e/return-evidence*.ts`; `apps/web/playwright.interactions.config.ts` (test match only); `docs/product-spec/docs/00-control/TRACEABILITY.md` (this feature's row). |
 | Reviewer | Claude — independent exact-head review |
-| Branch | `feat/feat-com-06-b1-return-evidence` |
+| Branch | `feat/feat-com-06-a2` (Slice A2a). B1 shipped from `feat/feat-com-06-b1-return-evidence`. |
 | Starting head | `09b679eb9f026edb574bc4e4af13452394248c93` |
 | Integration base | `origin/main` started at `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` and advanced to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75` during verification. Branch merge base is `86c881cdeb7a1e7ff6728d11620693253b5497e2`. |
 
@@ -25,7 +25,9 @@
 | PR | Scope | Acceptance IDs |
 | --- | --- | --- |
 | A1, this checkout | Upload one PNG to a return identified by UUID or tracking code. Validate content, resolve the merchant and both location scopes, store private bytes, then commit the attachment, retention deadline and masked audit together. | AC-COM-06-01 through 06, upload case of 24, 25, BR-IDEM-02 replay and conflict |
-| A2 | Extend upload to the other entity types and formats, including archive inspection. | Additional format/entity cases of 01 through 06, 24 and 25 |
+| A2a, on `feat/feat-com-06-a2` from `origin/main` `da0a90b4a8e0f47f98c8cf5b7813f2903c469321` | Return evidence upload also accepts JPEG, WebP and PDF, with a content gate per format and PDF active-content inspection. | JPEG, WebP and PDF cases of AC-COM-06-01, 02, 04, 05 and 06 |
+| A2b | CSV and XLSX for statement evidence, including XLSX archive inspection. | Spreadsheet cases of 01 through 06, 24 and 25 |
+| A2c | The other entity types (claims, statements, discrepancies, shop), each with its own permission and scope rule. | Entity cases of 01 through 06, 24 and 25 |
 | A3 | List, metadata and download with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
 | A4 | Confirmed single/bulk delete, retention purge, quarantine and orphan reconciliation. | 15 through 21, remaining cases of 22 through 25 |
 
@@ -34,6 +36,19 @@ Controller decision of 2026-12-02 under operator authority (BR-IDEM-02). The opt
 A storage failure keeps the durable cleanup intent. A concurrent retry can return retryable 503 `UPLOAD_PENDING` while the original upload is incomplete. A key whose upload failed replays its original error with `retryable: false` and a `next_action` to upload again with a new `Idempotency-Key`. An ambiguous commit reply never deletes the object of a committed attachment, with or without a key. Recovery of abandoned intents belongs to A4.
 
 Other entities and formats fail input validation. Deferred routes return 404. The web management interface is tracked in Slice B on the existing UI branch.
+
+### Slice A2a decisions
+
+Authored by Claude on 2026-12-04 under the Operator's standing delivery authorization; the Operator may override. The entity stays `RETURN` and every A1 rule (scope, idempotency, storage, rollback, audit) is unchanged.
+
+- **A2a.1 Formats.** `mime_type` accepts `image/png`, `image/jpeg`, `image/webp` and `application/pdf` (BR-COM06-03), compared after trimming and lower-casing. The stored `mime_type` and the object `Content-Type` are that canonical value; A1 stored the untrimmed value. Any other type stays 400 `INVALID_FILE_TYPE`.
+- **A2a.2 Name matches type.** A file name with an extension must use one that belongs to the declared type (`.png`; `.jpg` or `.jpeg`; `.webp`; `.pdf`), otherwise 400 `INVALID_FILE_TYPE` with field code `EXTENSION_MISMATCH`. A name without an extension is still accepted, as in A1. The blocked-extension list is checked first.
+- **A2a.3 Content gate per format.** The bytes must start with the declared format's signature: PNG as in A1; JPEG `FF D8 FF`; WebP a `RIFF` header whose size field equals the remaining length, the `WEBP` tag and a `VP8 `, `VP8L` or `VP8X` first chunk; PDF a `%PDF-1.x` or `%PDF-2.0` header and an `%%EOF` marker. The A1 embedded-script and PE scan runs on every format. A mismatch is 400 `INVALID_FILE_TYPE`.
+- **A2a.4 PDF active content.** A PDF is rejected with 400 `INVALID_FILE_TYPE` (field code `PDF_ACTIVE_CONTENT`) when any name, after `#xx` escapes are decoded, is `/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile`, `/EmbeddedFiles`, `/RichMedia`, `/XFA`, `/OpenAction`, `/AA`, `/SubmitForm`, `/ImportData` or `/GoToR`. The scan covers the raw bytes and every `FlateDecode` stream, inflated with an output cap of eight times the upload size limit. An encrypted PDF (`/Encrypt`), an object stream (`/ObjStm`) or a stream with another filter that cannot be inflated is rejected as `PDF_UNINSPECTABLE`, because the gate cannot see inside it. This is a heuristic gate; trusted antivirus clearance remains A4, and `scan_status` stays `HEURISTIC_PASSED`.
+- **A2a.5 Callers.** FEAT-RET-04 direct evidence keeps its own PNG-only check before the shared validator, so it is unchanged. The SCR-RET-01 form (B1) still sends PNG only; widening it is a later web slice.
+- **A2a.6 No schema change.** `attachments.mime_type` is `VARCHAR(128)` without a CHECK, so no migration is needed. OpenAPI lists the four types on `UploadAttachmentRequest.mime_type`.
+
+Deferred from A2: spreadsheets and archive inspection (A2b), other entity types (A2c), and web support for the new formats.
 
 ## Slice B1 (web) — return evidence upload on SCR-RET-01
 
