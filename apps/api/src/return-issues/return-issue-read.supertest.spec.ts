@@ -73,7 +73,9 @@ test('AC-RET-06-09/10/11 lists and shows a return issue case over HTTP and Postg
 
       const shown = await get(`${returnId}/issue-cases/${missing.id}`).expect(200);
       assert.deepEqual(shown.body.data, list.body.data[1]);
-      for (const id of ['invalid', randomUUID(), '%FF'])
+      // The fixture app skips applyBodyParsers, so an undecodable id (%FF) never reaches the
+      // route reader here; its rewrite to the canonical 404 is covered by AC-RET-06-13.
+      for (const id of ['invalid', randomUUID()])
         assert.equal(
           (await get(`${returnId}/issue-cases/${id}`).expect(404)).body.error.code,
           'ISSUE_CASE_NOT_FOUND'
@@ -81,7 +83,7 @@ test('AC-RET-06-09/10/11 lists and shows a return issue case over HTTP and Postg
       for (const path of [
         `${returnId}/issue-cases`,
         `${randomUUID()}/issue-cases`,
-        '%FF/issue-cases',
+        'invalid/issue-cases',
       ])
         assert.equal(
           (await get(path, secondToken).expect(404)).body.error.code,
