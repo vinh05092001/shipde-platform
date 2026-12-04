@@ -32,7 +32,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Body `meta.correlation_id`, else the `x-correlation-id` header, else the client's own (D16). */
-function correlationOf(answer: SessionAnswer, fallback: string): string {
+export function correlationOf(answer: SessionAnswer, fallback: string): string {
   const meta = isRecord(answer.body) && isRecord(answer.body.meta) ? answer.body.meta : null;
   const id = meta?.correlation_id;
   if (typeof id === 'string' && id.trim() !== '') return id;

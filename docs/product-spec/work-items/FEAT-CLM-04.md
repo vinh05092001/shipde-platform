@@ -97,6 +97,9 @@ A2: new read operation `getClaimTracking` and schemas `ClaimTracking`, `ClaimTra
 - `apps/web/src/features/claim-tracking/tracking-api.ts:1` — B1 request and outcome per answer (D14, D16).
 - `apps/web/src/features/claim-tracking/tracking-view.ts:1` — B1 labels, amounts and aging lines (D17).
 - `apps/web/src/features/claim-tracking/ClaimTrackingPanel.tsx:1` — B1 section and its states, mounted by `claim-submit/ClaimCaseScreen.tsx`.
+- `apps/web/src/features/claim-tracking/record-step-api.ts:1` — B2 request, strict decoding of the recorded step and outcome per answer (D18, D20).
+- `apps/web/src/features/claim-tracking/record-view.ts:1` — B2 offered steps, input checks, key retention and messages (D18–D20).
+- `apps/web/src/features/claim-tracking/useRecordStep.ts:1` and `RecordStepForms.tsx:1` — B2 key per command, in-flight guard and confirm dialogs (D19).
 
 ## Acceptance matrix
 
@@ -168,7 +171,7 @@ Slice B2 (D18–D20) adds the record actions inside the loaded section:
 - [x] T08 — Record D14–D17 and the B1 matrix (AC-13…16).
 - [x] T09 — B1 section with unit rows GREEN.
 - [x] T10 — Record D18–D20 and the B2 matrix (AC-17…20).
-- [ ] T11 — B2 record actions with unit rows GREEN.
+- [x] T11 — B2 record actions with unit rows GREEN.
 
 ## Constitution check
 
@@ -192,6 +195,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-04-08…12 | `claim-tracking-aging.unit.spec.ts`, `claim-tracking-read.unit.spec.ts`, `claim-unpaid-alerts.unit.spec.ts` | A2. GREEN: 11 of 11 pass with `bun test` from `apps/api`; the A1 unit rows still pass (7 of 7). |
 | AC-CLM-04-08, 10, 11, 12 | `apps/api/src/claim-tracking/claim-tracking-timeline.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1311-claim-tracking-timeline.txt` for the isolated gate. |
 | AC-CLM-04-13…16 | `apps/web/src/tests/claim-tracking-decode.test.ts`, `claim-tracking-outcome.test.ts`, `claim-tracking-view.test.ts` | B1. GREEN with `bun test` from `apps/web`. |
+| AC-CLM-04-18 | `apps/web/src/tests/claim-tracking-record-outcome.test.ts` | B2. RED with the command match removed from the 200 decoding: a 200 carrying a carrier response was shown as the recorded reference. GREEN: unknown with retry. |
+| AC-CLM-04-19, 20 | `apps/web/src/tests/claim-tracking-record-view.test.ts` | B2. RED with the key kept after every answer: a settled refusal still held the key and locked the forms. GREEN: only unknown keeps the key and command. |
+| AC-CLM-04-17…20 | `claim-tracking-record-view.test.ts`, `claim-tracking-record-outcome.test.ts` | B2. GREEN: 8 of 8 with `bun test` from `apps/web`; the B1 rows still pass. |
 | AC-CLM-04-01…07 | `apps/api/src/claim-tracking/claim-tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1310-claim-tracking.txt` for the isolated gate. |
 
 ## Verification commands
