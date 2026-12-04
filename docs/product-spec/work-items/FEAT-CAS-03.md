@@ -174,6 +174,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-03-12 | `apps/web/src/tests/finding-case-decision.test.ts` | Slice B. RED with the decided-state check removed from `decisionOutcomeOf`: a 200 carrying a case still in SUBMITTED counted as a recorded decision. GREEN: it is an unknown outcome with "Thử lại". |
 | AC-CAS-03-08…12 | `apps/web/src/tests/finding-case-decision.test.ts` | Slice B GREEN: 6 of 6 pass with `bun test` from `apps/web`; the FEAT-CAS-01 Slice B web rows (22) still pass. |
 | AC-CAS-03-08…10, 12 | `apps/web/e2e/finding-case-decision.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
+| AC-CAS-03-15 | `apps/api/src/finding-cases/case-recoveries.unit.spec.ts` | Slice A2. RED with the line budget check removed from `nextRecovery`: an installment overspent a bank line already allocated. RED with the installment sum removed from the FEAT-BNK-03 line total: an allocation ignored installments. GREEN: 409 LINE_AMOUNT_EXCEEDED, and the line total counts installments. |
+| AC-CAS-03-18 | `apps/api/src/finding-cases/case-recovery-close.unit.spec.ts` | Slice A2. RED with the totals check removed from the close edge: a RECOVERED_FULL case with nothing received closed. GREEN: 409 TRANSITION_NOT_ALLOWED. |
+| AC-CAS-03-13…19 | `apps/api/src/finding-cases/case-recoveries.unit.spec.ts`, `case-recovery-close.unit.spec.ts`, `case-recovery-body.unit.spec.ts` | Slice A2 GREEN: 10 of 10 pass with `bun test` from `apps/api` (manifest `apps/api/test-manifest/1335-finding-case-recoveries.txt`); the FEAT-CAS-01/02/03/04 and FEAT-BNK-03 unit rows still pass. No HTTP + PostgreSQL suite in A2: the migration and the Read Committed locks run only in CI. |
 
 ## Verification commands
 

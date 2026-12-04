@@ -2911,7 +2911,7 @@ export interface paths {
     put?: never;
     /**
      * Move the case of a finding along one decided edge of the discrepancy-case machine
-     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409 TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED; and (FEAT-CAS-03 A2) RECOVERED_FULL to CLOSED_RECOVERED, only while received_vnd equals accepted_vnd. Any other pair returns 409 TRANSITION_NOT_ALLOWED: the edges into PARTIALLY_RECOVERED and RECOVERED_FULL follow recorded recovery installments (recordFindingCaseRecovery). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['transitionFindingCase'];
     delete?: never;
@@ -2935,9 +2935,33 @@ export interface paths {
     head?: never;
     /**
      * Record the verified or accepted amount of a case
-     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED; changing accepted_vnd once a recovery installment is recorded returns 409 RECOVERY_STARTED (FEAT-CAS-03 A2). The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
      */
     patch: operations['updateFindingCaseMoney'];
+    trace?: never;
+  };
+  '/findings/{id}/case/recoveries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the recovery installments of a finding case
+     * @description FEAT-CAS-03 A2, read-only. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read with ordinary reads in one RepeatableRead snapshot, and the finding must be visible under the order read rule. Returns the case and every recovery installment, oldest received first. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listFindingCaseRecoveries'];
+    put?: never;
+    /**
+     * Record one recovery installment of an accepted case from an inbound bank line
+     * @description FEAT-CAS-03 A2. Requires reconciliation:run_review_audit, claim:verify_submit and reconciliation:allocate_bank_receipt, re-read live after the actor rows are locked; the finding must be in the caller's branch and warehouse write scope (search:tenant_wide does not widen it). The installment is proven by a bank statement line of the session shop (BR-BNK-04): a line of a STAGED import, CREDIT, not ERROR and not a duplicate (else 409 LINE_NOT_ELIGIBLE); a foreign or missing line returns 404 RESOURCE_NOT_FOUND with field bank_line_id. The line's allocations plus every installment on it may not exceed its amount (409 LINE_AMOUNT_EXCEEDED). The case must be ACCEPTED_UNPAID or PARTIALLY_RECOVERED (409 CASE_NOT_RECOVERABLE) with accepted_vnd above zero (409 ACCEPTED_AMOUNT_MISSING), and the installments may not total more than accepted_vnd (409 RECOVERY_EXCEEDS_ACCEPTED). The case becomes PARTIALLY_RECOVERED below the accepted amount and RECOVERED_FULL at it, and received_vnd becomes the total; the installment's received_at is the line's posted time. The first record returns 201; the same line and amount again returns 200 and writes nothing; the same line with another amount returns 409 RECOVERY_EXISTS. Foreign, missing, out-of-scope and malformed finding ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys and with integer literals (else 400 VALIDATION_ERROR, 413 when larger). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['recordFindingCaseRecovery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/billing/carrier-statements/{id}/billable-events': {
@@ -10658,6 +10682,41 @@ export interface components {
       verified_vnd?: number;
       accepted_vnd?: number;
     };
+    FindingCaseRecoveryRequest: {
+      /**
+       * Format: uuid
+       * @description The inbound bank statement line that proves the installment.
+       */
+      bank_line_id: string;
+      amount_vnd: number;
+    };
+    FindingCaseRecovery: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      amount_vnd: number;
+      /**
+       * Format: date-time
+       * @description The bank line's posted time.
+       */
+      received_at: string;
+      /** Format: uuid */
+      recorded_by: string;
+      /** Format: date-time */
+      recorded_at: string;
+    };
+    FindingCaseRecoveries: {
+      case: components['schemas']['FindingCase'];
+      /** @description Every recovery installment of the case, oldest received first. */
+      recoveries: components['schemas']['FindingCaseRecovery'][];
+    };
+    FindingCaseRecoveriesResponse: {
+      data: components['schemas']['FindingCaseRecoveries'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     FindingCaseResponse: {
       data: components['schemas']['FindingCase'];
       meta: {
@@ -17772,6 +17831,77 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listFindingCaseRecoveries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The case and its recovery installments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordFindingCaseRecovery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseRecoveryRequest'];
+      };
+    };
+    responses: {
+      /** @description The installment was already recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
+        };
+      };
+      /** @description The installment was recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
         };
       };
       400: components['responses']['Error'];

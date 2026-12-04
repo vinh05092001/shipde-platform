@@ -6274,8 +6274,10 @@ paths:
         READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL,
         CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID;
         CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to
-        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409
-        TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice).
+        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED; and (FEAT-CAS-03 A2)
+        RECOVERED_FULL to CLOSED_RECOVERED, only while received_vnd equals accepted_vnd. Any other
+        pair returns 409 TRANSITION_NOT_ALLOWED: the edges into PARTIALLY_RECOVERED and
+        RECOVERED_FULL follow recorded recovery installments (recordFindingCaseRecovery).
         A case already in the decided state returns 200 and writes nothing; a case no longer in
         from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing,
         out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404
@@ -6330,7 +6332,8 @@ paths:
         naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
         does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
         RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
-        CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
+        CLOSED case returns 409 CASE_CLOSED; changing accepted_vnd once a recovery installment is
+        recorded returns 409 RECOVERY_STARTED (FEAT-CAS-03 A2). The body must be application/json (UTF-8) of at most
         1024 bytes without repeated keys, and every amount an integer literal; otherwise 400
         VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing.
         Responses are Cache-Control private, no-store and carry no ETag.
@@ -6349,6 +6352,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /findings/{id}/case/recoveries:
+    get:
+      tags: [Reconciliation]
+      operationId: listFindingCaseRecoveries
+      summary: List the recovery installments of a finding case
+      description: >-
+        FEAT-CAS-03 A2, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot, and
+        the finding must be visible under the order read rule. Returns the case and every recovery
+        installment, oldest received first. Foreign, missing, out-of-scope and malformed ids return
+        404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The
+        request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The case and its recovery installments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: recordFindingCaseRecovery
+      summary: Record one recovery installment of an accepted case from an inbound bank line
+      description: >-
+        FEAT-CAS-03 A2. Requires reconciliation:run_review_audit, claim:verify_submit and
+        reconciliation:allocate_bank_receipt, re-read live after the actor rows are locked; the
+        finding must be in the caller's branch and warehouse write scope (search:tenant_wide does
+        not widen it). The installment is proven by a bank statement line of the session shop
+        (BR-BNK-04): a line of a STAGED import, CREDIT, not ERROR and not a duplicate (else 409
+        LINE_NOT_ELIGIBLE); a foreign or missing line returns 404 RESOURCE_NOT_FOUND with field
+        bank_line_id. The line's allocations plus every installment on it may not exceed its amount
+        (409 LINE_AMOUNT_EXCEEDED). The case must be ACCEPTED_UNPAID or PARTIALLY_RECOVERED (409
+        CASE_NOT_RECOVERABLE) with accepted_vnd above zero (409 ACCEPTED_AMOUNT_MISSING), and the
+        installments may not total more than accepted_vnd (409 RECOVERY_EXCEEDS_ACCEPTED). The
+        case becomes PARTIALLY_RECOVERED below the accepted amount and RECOVERED_FULL at it, and
+        received_vnd becomes the total; the installment's received_at is the line's posted time.
+        The first record returns 201; the same line and amount again returns 200 and writes
+        nothing; the same line with another amount returns 409 RECOVERY_EXISTS. Foreign, missing,
+        out-of-scope and malformed finding ids return 404 RESOURCE_NOT_FOUND; a finding without a
+        case returns 404 CASE_NOT_OPENED. The body must be application/json (UTF-8) of at most 1024
+        bytes without repeated keys and with integer literals (else 400 VALIDATION_ERROR, 413 when
+        larger). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseRecoveryRequest'
+      responses:
+        '200':
+          description: The installment was already recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
+        '201':
+          description: The installment was recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -22096,6 +22193,69 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+    FindingCaseRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, amount_vnd]
+      properties:
+        bank_line_id:
+          type: string
+          format: uuid
+          description: The inbound bank statement line that proves the installment.
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+    FindingCaseRecovery:
+      type: object
+      additionalProperties: false
+      required: [id, bank_line_id, amount_vnd, received_at, recorded_by, recorded_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_line_id:
+          type: string
+          format: uuid
+        amount_vnd:
+          type: integer
+          minimum: 1
+        received_at:
+          type: string
+          format: date-time
+          description: The bank line's posted time.
+        recorded_by:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    FindingCaseRecoveries:
+      type: object
+      additionalProperties: false
+      required: [case, recoveries]
+      properties:
+        case:
+          $ref: '#/components/schemas/FindingCase'
+        recoveries:
+          type: array
+          description: Every recovery installment of the case, oldest received first.
+          items:
+            $ref: '#/components/schemas/FindingCaseRecovery'
+    FindingCaseRecoveriesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCaseRecoveries'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     FindingCaseResponse:
       type: object
       additionalProperties: false
