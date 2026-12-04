@@ -1,0 +1,3 @@
+# FEAT-SUP-01 A3 Support ticket reopen
+bun test ./src/support/support.status.unit.spec.ts
+bun test ./src/support/support.status.supertest.spec.ts

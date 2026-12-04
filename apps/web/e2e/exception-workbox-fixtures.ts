@@ -27,6 +27,7 @@ export const item = (n: number, over: Partial<ExceptionWorkItem> = {}): Exceptio
   priority_score: 0,
   deadline_at: '2026-12-03T02:00:00.000Z',
   due_state: 'OVERDUE',
+  failed_attempts: 0,
   created_at: '2026-12-01T01:30:00.000Z',
   ...over,
 });

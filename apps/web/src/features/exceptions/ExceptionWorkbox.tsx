@@ -55,6 +55,7 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
       </td>
       <td className="tabular-nums">{formatAge(item.created_at, evaluatedAt)}</td>
       <td className="text-right tabular-nums">{formatCod(item.cod_amount)}</td>
+      <td className="text-right tabular-nums">{item.failed_attempts}</td>
       <td>
         {item.assigned_to ? (
           <span className="font-mono text-xs break-all">{item.assigned_to}</span>
@@ -235,6 +236,9 @@ export function ExceptionWorkbox({
                 <th scope="col">Tuổi</th>
                 <th scope="col" className="text-right">
                   COD
+                </th>
+                <th scope="col" className="text-right">
+                  Giao thất bại
                 </th>
                 <th scope="col">Người xử lý</th>
               </tr>
