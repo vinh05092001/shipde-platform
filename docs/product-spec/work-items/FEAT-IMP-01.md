@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank and carrier statements are Restricted data. A cross-tenant read, a silently replaced file or an audit row with an account number breaks financial lineage or privacy. |
-| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration and (A2) one path guard registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), test manifests `apps/api/test-manifest/530-raw-imports.txt` and `1690-raw-import-download.txt`, its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
+| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration and (A2) one path guard registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), test manifests `apps/api/test-manifest/530-raw-imports.txt` and `1690-raw-import-download.txt`, its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, (B1) `apps/web/src/features/raw-imports/**`, `apps/web/src/app/reconciliation/data-sources/**`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/raw-imports-*.test.ts` and `apps/web/e2e/raw-imports*`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-imp-01-a2-download-rehash` |
-| Pull Request | A1 #748 (merged, branch `feat/feat-imp-01-a1`). A2 pending, proposed title `[FEAT-IMP-01] Slice A2: download a raw statement file only after it re-hashes to its recorded checksum`. |
+| Branch | `feat/feat-imp-01-b` |
+| Pull Request | A1 #748 (merged, branch `feat/feat-imp-01-a1`). A2 #838 (merged). A3 #933 (open, branch `feat/feat-imp-01-a3`). B1 pending, proposed title `[FEAT-IMP-01] Slice B1: upload a carrier or bank statement from the data sources screen and see every held raw file with its checksum`. |
 
 ## Business outcome
 
@@ -59,22 +59,30 @@ No `[NEEDS CLARIFICATION]` marker remains. The decisions below were made by the 
 12. **D12 — Response shape.** Exact stored bytes with the stored `Content-Type`, `Content-Length`, RFC 6266 `Content-Disposition: attachment` (ASCII fallback plus RFC 8187 UTF-8 name, encoded byte by byte so it never throws), `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, RFC 9530 `Repr-Digest` and hex `X-Raw-Import-SHA256`. Written with `res.end`, so Express adds no ETag and no 304 is reachable. The filter now writes every error with `res.end` too, rebuilds `fields` from string `field/code/message` only, forces `next_action: LOGIN` on 401 `SESSION_INVALID`, and logs unknown errors with `formatStructuredLog` (class name only, correlation id only when it is a UUID).
 13. **D13 — Path and body guard.** `registerRawImportPathGuard` (in `applyBodyParsers`) rewrites an undecodable id segment (`%FF`) on `/raw-imports/{id}` and `/raw-imports/{id}/content` to a fixed unknown value, so 401/403 still come first and then the canonical 404 instead of Express's 400. A body sent with GET/HEAD on the list, record or content read is drained unread and the global JSON parser skips it.
 
+D14 to D18 and AC-IMP-01-13 to 17 are reserved for Slice A3 (#933, revisions, supersede and lineage); Slice B1 starts at D19 and AC-IMP-01-18 so the two slices never collide.
+
+19. **D19 — Screen and route (B1).** SCR-IMPORT-01 "Data sources" is `/reconciliation/data-sources`, linked from the shell navigation group "Đối soát" for users holding `reconciliation:import_settlement_bank` (the API still decides). B1 builds only the raw-file part of the screen: the upload card and the held raw file list. Mapping preview, validation counts and promote history belong to FEAT-IMP-02..05; revision and supersede history to Slice B3 after A3.
+20. **D20 — Upload card (B1).** The user picks a source type (carrier statement or bank statement) and one file (`accept` hints `.csv,.xlsx`; the server alone validates extension, signature, emptiness and size, so no limit is hard-coded in the client). The exact file bytes go to `POST /raw-imports` as `application/octet-stream` with `source_type` and `file_name` from the chosen file. The command is frozen at submit and the button is disabled while it runs. 201: "stored" with size and SHA-256. 200 `duplicate: true`: a notice that this exact file is already held, naming the held record's original name, upload time and checksum (the held name is kept, D6). 400: the field codes (`INVALID_FILE_TYPE`, `EMPTY_FILE`, `file_name` `REQUIRED`/`TOO_LONG`, `INVALID_ENUM`) map to fixed Vietnamese text; 413: file too large; 415: format refused; 503 or a network failure: nothing stored, "Thử lại" resends the same frozen file (safe: the checksum is the idempotency key, D6). A 2xx whose body is off-contract claims no success: it says the file may have been stored and reloads the list. Server text is never shown; every failure shows its correlation id.
+21. **D21 — Raw file list (B1).** `GET /raw-imports` with `limit` 25, `offset` paging driven by `has_more`, and an optional source type filter. Every item is decoded strictly (closed key set, UUIDs, 64-hex lowercase SHA-256, positive integer size, RFC 3339 time on a real calendar day); one off-contract item fails the whole answer, never a partial page. Columns: file name, source type, size, full SHA-256, uploaded at (Asia/Ho_Chi_Minh). A stored or duplicate upload reloads the list from the first page. Loading, empty (with and without filter), error with retry and 400 (clear filter) states.
+22. **D22 — Access and session (B1).** Both routes share one permission, so a 403 from either answer replaces the whole screen with the dedicated forbidden state. A 401 signs the tab out only when its token is still the stored session; a stale tab whose session another tab replaced shows a reload notice instead and signs nobody out. The 401 correlation id is kept in module memory (bound to that token) so it survives the AppShell remount after sign-out, and the next sign-in clears it.
+
 ## Author boundary
 
-Claude authors API, persistence, contract and tests within the allowed paths. Codex reviews. Product owner may override D1–D10.
+Claude authors API, persistence, contract and tests within the allowed paths. Codex reviews. Product owner may override D1–D13 and D19–D22.
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B (SCR-IMPORT-01 upload card and raw file list) follows; none of A1, A2 or B declares the feature complete.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 600 production lines of web code); B2 adds the download action over the A2 route; B3 adds revision and supersede history once A3 is on main. None of A1, A2, A3 or B1 declares the feature complete.
 
 ## In scope
 
 - A1: upload, duplicate detection, list and detail of raw file metadata; DB-level immutability; tenant scope; RBAC; masked audit; OpenAPI and generated types.
 - A2: authorized, audited download of the exact stored bytes after a SHA-256 and size re-check; canonical path and body guard for the record routes.
+- B1: the SCR-IMPORT-01 data sources screen with the upload card and the raw file list (D19 to D22).
 
 ## Out of scope
 
-- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A3); UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
+- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A3); download action in the UI (B2); revision and supersede history in the UI (B3); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
 
 ## Business rules and edge cases
 
@@ -95,7 +103,7 @@ Plan + Slice A1 is the API vertical (route → validation → private storage �
 
 ## UI states
 
-No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/415 messages, duplicate notice linking the existing record, storage retry.
+No UI in A1 to A3. Slice B1: loading, empty list (with and without a filter), off-contract answer, list error with retry, filter 400, upload validation error per field code, 413/415 messages, duplicate notice naming the held record, storage or network retry of the same file, 403 for the whole screen, 401 sign-in with its correlation id and a stale-tab reload notice.
 
 ## API, event and data impact
 
@@ -121,6 +129,10 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 | AC-IMP-01-10 | The stored object was changed, truncated or removed; or storage is unreachable. | 500 `RAW_IMPORT_INTEGRITY_FAILED`, not retryable, no byte sent, one `RAW_IMPORT_INTEGRITY_FAILED` audit row with expected and observed checksum; an outage (including `NoSuchBucket`, `AccessDenied` or a bare 404) is a retryable 503 `STORAGE_UNAVAILABLE` with no audit; if the integrity audit row cannot be written, retryable 503 `SERVICE_UNAVAILABLE` instead of the 500. | unit + integration |
 | AC-IMP-01-11 | Another tenant, a random, malformed or undecodable (`%FF`) id. | The same canonical 404 `RAW_IMPORT_NOT_FOUND` with `meta.correlation_id`; nothing audited as downloaded. | unit + integration |
 | AC-IMP-01-12 | No session, a role without the permission (also with a `%FF` id), a GET with a malformed JSON body; filter helpers. | 401 and 403 before the id check; the body is drained and ignored; 401 `SESSION_INVALID` says LOGIN; error `fields` never echo values. | unit + integration |
+| AC-IMP-01-18 | A finance-capable user uploads a new carrier statement, then the same bytes again, from SCR-IMPORT-01 (B1). | The exact bytes go out as `application/octet-stream` with the chosen source type and file name; the first answer shows "stored" with size and SHA-256, the second the duplicate notice with the held record's original name; the list reloads from the first page and shows the record. | unit + stubbed interaction (Chromium) |
+| AC-IMP-01-19 | The upload is refused (400 per field code, 413, 415), storage or the network fails, or a 2xx body is off-contract (B1). | Fixed Vietnamese text per case with the correlation id and no server text; a retryable failure resends the same file; an off-contract 2xx claims no success and reloads the list. | unit + stubbed interaction |
+| AC-IMP-01-20 | The raw file list loads, is empty, is filtered by source type, pages with `has_more`, fails, or returns an off-contract item (B1). | Newest-first rows with name, type, size, full SHA-256 and local time; empty and filtered-empty states; next page asks `offset=25`; error with retry; one bad item fails the whole page. | unit + stubbed interaction |
+| AC-IMP-01-21 | A role without the permission, an expired session, and a stale tab open the screen (B1). | 403: the dedicated forbidden state replaces the screen; 401: signed out with the sign-in panel and the 401 correlation id; a stale tab is not signed out and shows a reload notice. | unit + stubbed interaction |
 | AC-IMP-01-08 | Pure helpers: name sanitizer, audit masking, parser on exact route and filter on a non-HTTP error. | Names reduce to the final safe segment; digits and e-mails are masked; other routes pass through; the filter returns 500 `INTERNAL_ERROR` with `meta.correlation_id`. | unit |
 
 ## Task breakdown
@@ -130,7 +142,9 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
 - [x] `T04` Update OpenAPI, regenerate contracts, run verification.
 - [x] `T05` Slice A2: download with re-hash (D11 to D13, AC-09..12).
-- [ ] `T06` Slice A3 revisions/supersede and lineage; Slice B UI (successors).
+- [ ] `T06` Slice A3 revisions/supersede and lineage (#933).
+- [ ] `T07` Slice B1 upload card and raw file list (D19 to D22, AC-18..21).
+- [ ] `T08` Slice B2 download action; Slice B3 revision and supersede history after A3 (successors).
 
 ## Author checklist
 
@@ -201,5 +215,5 @@ A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
 
 - Revisions/supersede and lineage links: Slice A3, owner Claude, next action after A2 merge (new revision table; the D8 trigger keeps stored rows immutable).
 - A2 buffers the stored object in memory to re-hash it; uploads are capped at `MAX_IMPORT_FILE_SIZE_BYTES`, but an object enlarged out of band is read whole before the size check fails. A ranged or streaming read with a length pre-check is a later hardening.
-- Upload screen: Slice B.
+- Upload screen and raw file list: Slice B1 on `feat/feat-imp-01-b`. Download action in the UI: Slice B2. Revision and supersede history in the UI: Slice B3 after A3 merges; owner Claude.
 - Orphaned objects after a failed commit are not swept yet (D7); owner product/ops, retention slice.
