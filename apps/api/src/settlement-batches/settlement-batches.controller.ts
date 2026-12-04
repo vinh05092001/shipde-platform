@@ -129,10 +129,11 @@ export class SettlementBatchesController {
     periodBody(req);
     const q = listInput((query ?? {}) as Record<string, unknown>);
     const correlation_id = req.correlationId || normalizeCorrelationId();
-    const data = await this.batches.list(actor, period, q);
+    const { data, totals } = await this.batches.list(actor, period, q);
     const out: SettlementBatchListResponse = {
       data,
       meta: { correlation_id, page: q.page, page_size: q.page_size },
+      totals,
     };
     sendJson(res, 200, out);
   }
