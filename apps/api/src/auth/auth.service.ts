@@ -30,7 +30,7 @@ import { hashPassword, verifyPassword } from './password.util';
 import { resolveAccessTokenSecret, signAccessToken } from './token.util';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
-import { formatStructuredLog, AppConfig } from '@shipde/config';
+import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';

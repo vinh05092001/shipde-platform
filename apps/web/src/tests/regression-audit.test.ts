@@ -914,8 +914,10 @@ async function runRegressionSuite() {
       'Root package.json must expose verify:inventory and test:audit scripts'
     );
     assert(
-      rootPkg.scripts?.['db:generate'] === 'prisma generate --schema=prisma/schema.prisma' &&
-        rootPkg.scripts?.['build'] === 'pnpm db:generate && turbo build --cache-dir=.turbo/cache',
+      rootPkg.scripts?.['db:generate'] ===
+        'bun --bun prisma generate --schema=prisma/schema.prisma' &&
+        rootPkg.scripts?.['build'] ===
+          'bun run db:generate && turbo build --cache-dir=.turbo/cache',
       'Root package.json must expose canonical db:generate and run it explicitly before Turbo build'
     );
     assert(
@@ -967,7 +969,7 @@ async function runRegressionSuite() {
     }
 
     // 6c-3. Clean production-only install regression gate:
-    // The workflow executes pnpm install --prod on a clean checkout. These assertions prevent
+    // The workflow executes bun install --production on a clean checkout. These assertions prevent
     // repository lifecycle hooks from invoking the dev-only Prisma CLI during that install.
     {
       const installLifecycleHooks = ['preinstall', 'install', 'postinstall', 'prepare'];
@@ -987,12 +989,12 @@ async function runRegressionSuite() {
         'utf-8'
       );
       const productionInstallIndex = applicationWorkflow.indexOf(
-        'run: pnpm install --prod --frozen-lockfile'
+        'run: bun install --production --frozen-lockfile'
       );
       const developmentInstallIndex = applicationWorkflow.indexOf(
-        'run: pnpm install --frozen-lockfile'
+        'run: bun install --frozen-lockfile'
       );
-      const prismaGenerateIndex = applicationWorkflow.indexOf('run: pnpm db:generate');
+      const prismaGenerateIndex = applicationWorkflow.indexOf('run: bun run db:generate');
       assert(
         productionInstallIndex >= 0 &&
           developmentInstallIndex > productionInstallIndex &&
@@ -1024,10 +1026,18 @@ async function runRegressionSuite() {
       );
     }
 
-    // 6e. Lifecycle scripts approval policy in pnpm-workspace.yaml
-    const pnpmWorkspacePath = path.join(rootDir, 'pnpm-workspace.yaml');
-    assert(fs.existsSync(pnpmWorkspacePath), 'pnpm-workspace.yaml must exist');
-    const pnpmWorkspaceContent = fs.readFileSync(pnpmWorkspacePath, 'utf-8');
+    // 6e. Lifecycle scripts approval policy: Bun runs install scripts only for
+    // packages listed in package.json trustedDependencies.
+    assert(
+      Array.isArray(rootPkg.trustedDependencies),
+      'Root package.json must declare trustedDependencies so Bun denies every other install script'
+    );
+    for (const manifest of [webPkg]) {
+      assert(
+        manifest.trustedDependencies === undefined,
+        'Only the root package.json may approve install scripts (trustedDependencies)'
+      );
+    }
     const justifiedPackages = new Set([
       '@prisma/client',
       '@prisma/engines',
@@ -1035,14 +1045,10 @@ async function runRegressionSuite() {
       'prisma',
       'sharp',
     ]);
-    const allowBuildsMatches = [
-      ...pnpmWorkspaceContent.matchAll(/^\s*(?:'([^']+)'|([a-zA-Z0-9@/_-]+)):\s*true/gm),
-    ];
-    for (const match of allowBuildsMatches) {
-      const pkg = match[1] || match[2];
+    for (const pkg of rootPkg.trustedDependencies) {
       assert(
         justifiedPackages.has(pkg),
-        `pnpm-workspace.yaml allowBuilds must only contain reviewed and justified packages (unexpected: "${pkg}")`
+        `package.json trustedDependencies must only contain reviewed and justified packages (unexpected: "${pkg}")`
       );
     }
   }
@@ -1640,8 +1646,7 @@ async function runRegressionSuite() {
       }
 
       // 6. Dependency setup inside ephemeral linked worktree
-      const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-      cp.execSync(`${pnpmCmd} install --frozen-lockfile`, {
+      cp.execSync('bun install --frozen-lockfile', {
         cwd: ephemeralWtPath,
         stdio: ['pipe', 'pipe', 'pipe'],
       });

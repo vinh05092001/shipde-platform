@@ -96,17 +96,24 @@ function slaDays(value: unknown): SlaDays | null | undefined {
   }
 }
 
-/** Untrusted adapter output: an option that is not a whole, bounded VND fee is a provider error. */
-function validOption(o: CarrierQuoteOption): boolean {
-  return (
-    typeof o?.service_code === 'string' &&
-    slaDays(o.sla_days) !== undefined &&
-    CODE.test(o.service_code) &&
-    Number.isSafeInteger(o.total_fee_vnd) &&
-    o.total_fee_vnd >= 0 &&
-    o.total_fee_vnd <= MAX_FEE_VND &&
-    (o.expires_at === null || dateTime(o.expires_at))
-  );
+/**
+ * Untrusted adapter output: reads every field exactly once (a getter cannot pass validation and
+ * then hand back something else) and returns the copy that was checked. An option that is not a
+ * known code, a whole bounded VND fee, a strict expiry and a valid SLA is undefined.
+ */
+function readOption(o: CarrierQuoteOption): QuotedOption | undefined {
+  if (typeof o !== 'object' || o === null) return undefined;
+  const { service_code, total_fee_vnd, expires_at } = o;
+  const sla_days = slaDays(o.sla_days);
+  const ok =
+    typeof service_code === 'string' &&
+    CODE.test(service_code) &&
+    Number.isSafeInteger(total_fee_vnd) &&
+    total_fee_vnd >= 0 &&
+    total_fee_vnd <= MAX_FEE_VND &&
+    (expires_at === null || dateTime(expires_at)) &&
+    sla_days !== undefined;
+  return ok ? { service_code, total_fee_vnd, expires_at, sla_days } : undefined;
 }
 
 /** Any malformed field makes the whole account INVALID_RESPONSE; nothing is passed through. */
@@ -116,24 +123,37 @@ const invalid = (): Settled => ({
   options: [],
 });
 
-function classify(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
-  if (outcome?.kind === 'UNSUPPORTED' || outcome?.kind === 'ACCOUNT_ACTION_REQUIRED') {
-    if (!reasonCode(outcome.reason_code)) return invalid();
-    return { availability: outcome.kind, reason_code: outcome.reason_code, options: [] };
+function classifyOnce(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
+  if (typeof outcome !== 'object' || outcome === null) return invalid();
+  const kind = outcome.kind;
+  if (kind === 'UNSUPPORTED' || kind === 'ACCOUNT_ACTION_REQUIRED') {
+    const reason = outcome.reason_code;
+    return reasonCode(reason)
+      ? { availability: kind, reason_code: reason, options: [] }
+      : invalid();
   }
-  if (outcome?.kind !== 'QUOTED' || !Array.isArray(outcome.options)) return invalid();
-  if (!outcome.options.every(validOption)) return invalid();
-  const options = outcome.options
-    .filter((o) => !services || services.includes(o.service_code))
-    .map((o) => ({
-      service_code: o.service_code,
-      total_fee_vnd: o.total_fee_vnd,
-      expires_at: o.expires_at,
-      sla_days: slaDays(o.sla_days) ?? null,
-    }));
+  if (kind !== 'QUOTED') return invalid();
+  const raw: unknown = outcome.options;
+  if (!Array.isArray(raw)) return invalid();
+  const read: QuotedOption[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const option = readOption(raw[i] as CarrierQuoteOption);
+    if (!option) return invalid();
+    read.push(option);
+  }
+  const options = read.filter((o) => !services || services.includes(o.service_code));
   if (!options.length)
     return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };
   return { availability: 'AVAILABLE', reason_code: null, options };
+}
+
+/** D6 error boundary: whatever the adapter's answer does when read, only its own account fails. */
+function classify(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
+  try {
+    return classifyOnce(outcome, services);
+  } catch {
+    return invalid();
+  }
 }
 
 /**
@@ -166,6 +186,14 @@ async function quoteOne(
               availability: 'UNKNOWN_ERROR',
               reason_code:
                 err instanceof AdapterUnavailableError ? 'ADAPTER_UNAVAILABLE' : 'PROVIDER_ERROR',
+              options: [],
+            })
+          )
+          // Isolation even if the error mapping itself throws (a hostile `instanceof`).
+          .catch(
+            (): Settled => ({
+              availability: 'UNKNOWN_ERROR',
+              reason_code: 'PROVIDER_ERROR',
               options: [],
             })
           )

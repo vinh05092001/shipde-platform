@@ -1,2 +1,3 @@
 # FEAT-SEL-03 Routing decision
-tsx --tsconfig tsconfig.json --test src/quotes/routing-decision.unit.spec.ts src/quotes/routing-decision.supertest.spec.ts
+bun test ./src/quotes/routing-decision.unit.spec.ts
+bun test ./src/quotes/routing-decision.supertest.spec.ts
