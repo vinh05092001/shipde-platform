@@ -59,7 +59,12 @@ export class LiveQuotesController {
     if (!actor?.merchantId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const data = await this.quotes.quote(actor, input, receivedAt, correlation_id);
-    return { data, meta: { correlation_id } };
+    const { results, truncated } = await this.quotes.quote(
+      actor,
+      input,
+      receivedAt,
+      correlation_id
+    );
+    return { data: { results, truncated }, meta: { correlation_id } };
   }
 }
