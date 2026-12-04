@@ -15,7 +15,7 @@
 | Risk | MEDIUM. A leaked timeline exposes another shop's or another warehouse's parcels; a wrong current state or a stale timeline shown as fresh makes staff act on old news. Read-only: no write except the denial audit row, no carrier call. |
 | Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `apps/api/test-manifest/960-tracking-waybill-paging.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-04-b` |
+| Branch | `feat/feat-trk-04-b-flaky` |
 | Implementation checkout | `.worktrees/trk04b` from main `3a5a3a11` (B). A1 was authored in `.worktrees/trk04-a1` from main `c2b8da3d`; A2 in `.worktrees/trk04a2` from main `ac11a2e6`. |
 | Pull Request | A1 merged as #761; A2 merged as #853. Slice B pending, proposed title `[FEAT-TRK-04] Slice B: staff see a shipment's journey, current state and freshness on SCR-TRACK-01`. |
 
