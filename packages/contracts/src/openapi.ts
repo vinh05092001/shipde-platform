@@ -2526,6 +2526,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/adjustments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Waive or reinstate one billed waybill, once per Idempotency-Key
+     * @description FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
+     */
+    post: operations['adjustBillableEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/settlement': {
     parameters: {
       query?: never;
@@ -3356,13 +3376,37 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List a return's issue cases (FEAT-RET-06)
+     * @description The return's issue cases, oldest first, each with its R1_RETURN_GOODS discrepancy and the metadata of its evidence snapshot. Evidence is limited to the attachments inside the caller's warehouse and branch scope (BR-COM06-05), so a case's evidence list may be empty. At most three cases (one per issue type), so no pagination. Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    get: operations['listReturnIssueCases'];
     put?: never;
     /**
      * Open a return issue case (FEAT-RET-06)
      * @description Records missing, wrong or damaged goods found on a received return. The case opens one discrepancy (type R1_RETURN_GOODS, amount 0) and snapshots the ids of the return's stored evidence attachments; the server fixes the waybill, actor, time and evidence. One case per return and issue type: a repeat returns the stored case with 200, showing only the evidence ids inside the caller's scope (possibly none). Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND. 409 codes are RETURN_NOT_RECEIVED, WAYBILL_MISSING, EVIDENCE_REQUIRED and ISSUE_CASE_CONFLICT.
      */
     post: operations['openReturnIssueCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/{return_id}/issue-cases/{case_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Show one return issue case (FEAT-RET-06)
+     * @description One issue case of the return with its discrepancy and in-scope evidence metadata, as in listReturnIssueCases. Same permission and scope checks. A malformed or unknown case id, or one of another return or shop, gives 404 ISSUE_CASE_NOT_FOUND.
+     */
+    get: operations['getReturnIssueCase'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -7965,6 +8009,44 @@ export interface components {
         total: number;
       };
     };
+    BillingAdjustmentRequest: {
+      /** Format: uuid */
+      billable_event_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION';
+    };
+    BillingAdjustment: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      billable_event_id: string;
+      waybill: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      kind: 'WAIVER' | 'REINSTATEMENT';
+      /** @enum {integer} */
+      units: -1 | 1;
+      /** @enum {string} */
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'GOODWILL' | 'CORRECTION';
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * @description The charge's net units after this adjustment
+       * @enum {integer}
+       */
+      charge_net_units: 0 | 1;
+    };
+    BillingAdjustmentResponse: {
+      data: components['schemas']['BillingAdjustment'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     ShipmentCancelInput: {
       /**
        * @description Explicit confirmation by the operator; anything but true is refused.
@@ -8947,6 +9029,63 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseReplay'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueCaseDiscrepancy: {
+      /** Format: uuid */
+      id: string;
+      /** @description R1_RETURN_GOODS for every return issue case */
+      type: string;
+      /** @enum {string} */
+      status: 'OPEN' | 'CONFIRMED' | 'DISPUTED' | 'WAIVED' | 'CARRIED_FORWARD' | 'RESOLVED';
+      /** @description Discrepancy amount in VND; 0 until valued */
+      amount: number;
+      /** Format: date-time */
+      resolved_at: string | null;
+    };
+    ReturnIssueCaseEvidence: {
+      /** Format: uuid */
+      id: string;
+      mime_type: string;
+      file_size: number;
+      /** @description Server SHA-256 of the stored bytes (FEAT-COM-06) */
+      checksum_sha256: string;
+      /** @description The attachment's current status (ACTIVE */
+      status: string;
+      /** Format: date-time */
+      uploaded_at: string;
+    };
+    ReturnIssueCaseDetail: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      return_id: string;
+      /** @enum {string} */
+      issue_type: 'MISSING_ITEM' | 'WRONG_ITEM' | 'DAMAGED';
+      /** @description The return's tracking code when the case opened */
+      waybill: string;
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+      discrepancy: components['schemas']['ReturnIssueCaseDiscrepancy'];
+      /** @description The case's evidence snapshot, in stored order, limited to the attachments inside the caller's warehouse and branch scope (BR-COM06-05); empty when none is */
+      evidence: components['schemas']['ReturnIssueCaseEvidence'][];
+    };
+    ReturnIssueCaseListResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueCaseDetailResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueCaseDetail'];
       meta: {
         correlation_id: string;
       };
@@ -13737,6 +13876,48 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  adjustBillableEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BillingAdjustmentRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the adjustment already made with this key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      /** @description The adjustment was made */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BillingAdjustmentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listSettlementPolicies: {
     parameters: {
       query?: {
@@ -15786,6 +15967,34 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listReturnIssueCases: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return's issue cases, possibly none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueCaseListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   openReturnIssueCase: {
     parameters: {
       query?: never;
@@ -15825,6 +16034,35 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getReturnIssueCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+        case_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The issue case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueCaseDetailResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
