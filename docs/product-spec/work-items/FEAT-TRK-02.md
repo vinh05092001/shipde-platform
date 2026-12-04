@@ -159,7 +159,7 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 | A1 — Poll engine (this branch) | Scheduler, claim/lease, isolation, idempotent ingestion, schedule table, AC-01…07. About 600 production lines including the migration. |
 | A2 — GHN adapter (branch `feat/feat-trk-02-a2`) | GHN `trackShipment` with vault credentials and capability check, AC-08…10 (D9-D12). About 300 production lines. |
 | A2b — Reconciliation trigger (branch `feat/feat-trk-02-a2b`) | An audited platform-operator command that reconciles one shop through `run({ merchantId })`, AC-11…13 (D14-D17). About 250 production lines. |
-| A3 — Versioned mapping and unmapped queue (branch `feat/feat-trk-02-a3`) | Polled scans mapped through the FEAT-TRK-03 version in force at each scan, unknown raw statuses queued per carrier, FINAL at a final status (D18-D23), AC-14…17. About 250 production lines including the migration. |
+| A3 — Versioned mapping and unmapped queue (branch `feat/feat-trk-02-a3`) | Polled scans mapped through the FEAT-TRK-03 version in force at each scan, unknown raw statuses queued per carrier, FINAL at a final status (D18-D23), AC-14…17. Measured: 226 production lines added and 89 removed (`version-mapping.ts` 118, `unmapped-queue.ts` 30, a 25-line migration, 15 schema lines; the GHN D11 table and the adapter-status checks removed); `tracking-poller.ts` 302 lines. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write unit and PostgreSQL tests; observe RED on unit rows.
@@ -167,7 +167,7 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 - [ ] T04 — Run the PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9-D13 and AC-08…10; write the GHN adapter unit spec, implement the adapter, observe RED by mutation.
 - [x] T06 — A2b: record D14-D17 and AC-11…13; write the reconcile unit spec, implement the command, observe RED by mutation.
-- [ ] T07 — A3: record D18-D23 and AC-14…17; write the version-mapping and queue unit specs, implement, observe RED by mutation.
+- [x] T07 — A3: record D18-D23 and AC-14…17; write the version-mapping and queue unit specs, implement, observe RED by mutation.
 
 ## Verify & RED
 
@@ -196,6 +196,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-02-12 | `apps/api/src/tracking-poll/reconcile.unit.spec.ts`, `reconcile-http.unit.spec.ts` | A2b: RED with the shop id checked before `authorizePlatformAdmin` (a shop user learned 404 instead of 403) and with the path rewrite removed (`%FF` reached Express). GREEN: pass. |
 | AC-TRK-02-11…13 | `reconcile.unit.spec.ts` (3) and `reconcile-http.unit.spec.ts` (2) | GREEN: 5 of 5 pass with `bun test`; listed in `apps/api/test-manifest/1645-tracking-reconcile.txt`. The A1 and A2 unit specs still pass (23 of 23). |
 | AC-TRK-02-01…07 | `apps/api/src/tracking-poll/tracking-poll.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/740-tracking-poll.txt` for the isolated gate. |
+| AC-TRK-02-14 | `apps/api/src/tracking-poll/version-mapping.unit.spec.ts` | A3 (2026-12-04, Claude): RED with the mapping instant mutated to the poll time (`at: new Date()`): the `picked` scan before the later version's start was stored as PICKING instead of IN_TRANSIT. GREEN: pass. |
+| AC-TRK-02-16 | `apps/api/src/tracking-poll/version-mapping.unit.spec.ts` | A3: RED with the mapping and queue upsert moved before the lease check: the lost-lease run read the mapping and queued its raw status (all four A3 tests failed). GREEN: pass. |
+| AC-TRK-02-17 | `apps/api/src/tracking-poll/version-mapping.unit.spec.ts` | A3: RED with the A1 condition restored (FINAL only when no scan is unmapped): the delivered shipment stayed SUCCEEDED. GREEN: FINAL, `last_unmapped` 1. |
+| AC-TRK-02-14…17 | `version-mapping.unit.spec.ts` (4); converted A1/A2 rows in `tracking-poll.unit.spec.ts`, `tracking-poll-guards.unit.spec.ts`, `ghn-tracking-answer.unit.spec.ts`, `ghn-tracking-source.unit.spec.ts` | GREEN with `bun test`: 39 of 39 tracking-poll and FEAT-TRK-03 mapper unit tests pass; listed in `apps/api/test-manifest/1648-tracking-version-mapping.txt`. |
+| AC-TRK-02-15 | `apps/api/src/tracking-poll/tracking-poll.supertest.spec.ts` | A3: one PostgreSQL case (queue row, `seen_count` 2 after two answers, no tenant column, never an event). Written and type-checked, not run locally. |
 
 ## Verification commands
 
@@ -208,6 +213,7 @@ pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/tracking-poll.unit.spec.ts src/tracking-poll/tracking-poll-guards.unit.spec.ts src/tracking-poll/tracking-poll.supertest.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts
 (cd apps/api && bun test ./src/tracking-poll/reconcile.unit.spec.ts ./src/tracking-poll/reconcile-http.unit.spec.ts)
+(cd apps/api && bun test ./src/tracking-poll/version-mapping.unit.spec.ts ./src/tracking-poll/tracking-poll.unit.spec.ts ./src/tracking-poll/tracking-poll-guards.unit.spec.ts)
 pnpm ai:check
 git diff --check
 ```
@@ -222,7 +228,8 @@ git diff --check
 - A2 review round 3 (Codex, `27506425`): CHANGES_REQUIRED, one P1 finding, fixed: the scan-time pattern required uppercase `T` and `Z`, so a valid `2026-12-01t01:02:03z` scan made the whole GHN answer INVALID_RESPONSE. The hand-rolled pattern is replaced by `rfc3339.ts`, which implements the full RFC 3339 §5.6 `date-time` grammar (case-insensitive T/Z, leap-second rule per §5.7, D10) with a table-driven spec over every branch.
 - A2 review round 4 (Codex, `b00b4bac`): CHANGES_REQUIRED, one P1 finding, fixed: `rfc3339.ts` accepted `23:59:60` UTC on dates without a real leap second (`2026-12-01T23:59:60Z` was clamped and could be stored). Decision recorded in D10: every `:60` is refused (INVALID_RESPONSE); the clamp is removed.
 - A2 review round 5: PASS; merged as #835.
-- A2b review round 1: pending.
+- A2b review round 1: PASS; merged as #896.
+- A3 review round 1: pending (independent Claude subagent review).
 
 ## Residual limitations
 

@@ -1912,6 +1912,21 @@ model TrackingPollState {
   @@map("tracking_poll_states")
 }
 
+// FEAT-TRK-02 A3: raw carrier statuses no FEAT-TRK-03 version maps, one row per carrier and raw
+// status (D20). Platform data: no merchant, shipment, tracking code or payload. CHECKs in the migration.
+model TrackingUnmappedStatus {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  carrier_code  CarrierCodeEnum
+  raw_status    String          @db.VarChar(128)
+  first_seen_at DateTime        @default(now()) @db.Timestamptz
+  last_seen_at  DateTime        @default(now()) @db.Timestamptz
+  seen_count    Int             @default(1)
+  last_reason   String          @db.VarChar(32)
+
+  @@unique([carrier_code, raw_status])
+  @@map("tracking_unmapped_statuses")
+}
+
 // FEAT-LBL-02: one row per label printed; print_number counts per shipment (1 = first print).
 model ShipmentLabelPrint {
   id                String   @id @default(uuid()) @db.Uuid
