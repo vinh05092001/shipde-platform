@@ -1,3 +1,2 @@
-# FEAT-COM-06 Slice A2a: JPEG, WebP and PDF return evidence
+# FEAT-COM-06 Slice A2a: JPEG and WebP return evidence
 bun test ./src/attachments/evidence-formats.unit.spec.ts
-bun test ./src/attachments/pdf-content.unit.spec.ts

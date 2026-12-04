@@ -1,11 +1,10 @@
 import { hasPngSignature } from './png-content';
-import { inspectPdf } from './pdf-content';
 
-/** One accepted evidence format: its file name extensions and its content gate (A2a.1–A2a.4). */
+/** One accepted evidence format: its file name extensions and its content gate (A2a.1–A2a.3). */
 interface EvidenceFormat {
   extensions: readonly string[];
-  /** Returns a field error code when the bytes are not this format or carry blocked content. */
-  check(bytes: Buffer, maxBytes: number): string | undefined;
+  /** Returns a field error code when the bytes are not this format. */
+  check(bytes: Buffer): string | undefined;
 }
 
 const signature = (ok: boolean) => (ok ? undefined : 'CORRUPTED_OR_INVALID_CONTENT');
@@ -27,7 +26,6 @@ const FORMATS: Readonly<Record<string, EvidenceFormat>> = {
   'image/png': { extensions: ['.png'], check: (b) => signature(hasPngSignature(b)) },
   'image/jpeg': { extensions: ['.jpg', '.jpeg'], check: (b) => signature(isJpeg(b)) },
   'image/webp': { extensions: ['.webp'], check: (b) => signature(isWebp(b)) },
-  'application/pdf': { extensions: ['.pdf'], check: (b, max) => inspectPdf(b, max) },
 };
 
 /** The accepted media types, in the order the API documents them. */
@@ -45,10 +43,6 @@ export function extensionMatches(mime: string, extension: string): boolean {
 }
 
 /** Runs the canonical media type's content gate; undefined means the bytes passed. */
-export function checkEvidenceContent(
-  mime: string,
-  bytes: Buffer,
-  maxBytes: number
-): string | undefined {
-  return FORMATS[mime].check(bytes, maxBytes);
+export function checkEvidenceContent(mime: string, bytes: Buffer): string | undefined {
+  return FORMATS[mime].check(bytes);
 }

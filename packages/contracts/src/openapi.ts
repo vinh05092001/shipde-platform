@@ -3601,7 +3601,7 @@ export interface paths {
     put?: never;
     /**
      * Upload attachment (FEAT-COM-06)
-     * @description Upload one PNG, JPEG, WebP or PDF file as evidence for a return in the current merchant and actor scope. The file name extension must match the media type and the content must pass that format's gate; a PDF with active content, encryption or an object stream the gate cannot inflate is rejected with INVALID_FILE_TYPE.
+     * @description Upload one PNG, JPEG or WebP image as evidence for a return in the current merchant and actor scope. The file name extension must match the media type and the content must pass that format's signature gate; any other media type, including PDF, is rejected with INVALID_FILE_TYPE.
      */
     post: operations['uploadAttachment'];
     delete?: never;
@@ -9835,7 +9835,7 @@ export interface components {
        * @description Compared after trimming and lower-casing; stored in canonical form.
        * @enum {string}
        */
-      mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf';
+      mime_type: 'image/png' | 'image/jpeg' | 'image/webp';
       content_base64: string;
       checksum_sha256?: string;
       /** @enum {string} */

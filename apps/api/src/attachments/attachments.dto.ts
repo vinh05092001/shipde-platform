@@ -96,7 +96,7 @@ export function validateUploadAttachmentDto(
     if (!mime) {
       return rejected(
         'INVALID_FILE_TYPE',
-        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG, JPEG, WebP hoặc tệp PDF.`,
+        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.`,
         'mime_type',
         'INVALID_MIME_TYPE',
         `MIME type '${body.mime_type}' is not allowed.`
@@ -168,11 +168,11 @@ export function validateUploadAttachmentDto(
   }
 
   // A missing media type was recorded above; only a known type has a content gate.
-  const contentError = mime ? checkEvidenceContent(mime, buffer, maxSizeBytes) : undefined;
+  const contentError = mime ? checkEvidenceContent(mime, buffer) : undefined;
   if (contentError) {
     return rejected(
       'INVALID_FILE_TYPE',
-      `Nội dung tệp không hợp lệ hoặc không an toàn đối với định dạng '${mime}'.`,
+      `Nội dung tệp không hợp lệ đối với định dạng '${mime}'.`,
       'content_base64',
       contentError,
       `File content failed the '${mime}' content gate.`
