@@ -13,6 +13,8 @@ const INTEGER_TOKEN = /^-?(?:0|[1-9][0-9]*)$/;
 /**
  * One version id segment as Express routes it: optional origin, any case, optional review action
  * (FEAT-RATE-03) or `/simulation` or `/examples` sub-resource (FEAT-RATE-05), optional slash.
+ * The literal `effective` segment (FEAT-RATE-04) also matches, but always decodes, so it is never
+ * rewritten.
  */
 const ID_TARGET =
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/rates\/versions\/)([^/?#]+)((?:\/(?:submit|approve|reject|simulation|examples))?\/?(?:[?#].*)?)$/is;

@@ -21,7 +21,11 @@ export interface ReviewAccess {
 }
 
 /** Which actions a row offers (D16). `selfNote` explains a hidden review for its own maker. */
-export function actionsFor(policy: SettlementPolicy, access: ReviewAccess, userId: string | null) {
+export function actionsFor(
+  policy: Pick<SettlementPolicy, 'status' | 'created_by' | 'submitted_by'>,
+  access: ReviewAccess,
+  userId: string | null
+) {
   const submit = policy.status === 'DRAFT' && access.author;
   if (policy.status !== 'PENDING_REVIEW' || !access.approve)
     return { submit, review: false, selfNote: null };

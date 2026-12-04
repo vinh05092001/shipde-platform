@@ -3809,6 +3809,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/rates/versions/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-04 A1. The APPROVED rate version of a carrier account and service that covers one calendar date (effective_from and effective_to inclusive, a null effective_to open-ended). Give exactly one date basis: `date`, the calendar date itself, or `at`, an RFC 3339 instant whose calendar date in Vietnam (UTC+07:00) is used. Drafts, pending and rejected versions are never effective; approved versions of one account and service never overlap, so at most one covers a date. No covering version is 200 with coverage UNCOVERED and version null (data-incomplete, BR-RATE-02), not an error. Requires reconciliation:view_contract_rates; an unknown parameter is reported on `query`; a carrier account outside the session shop or the caller's carrier account grants is 404. A body sent with the read is drained, never parsed. */
+    get: operations['getEffectiveRateVersion'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/rates/versions/{id}': {
     parameters: {
       query?: never;
@@ -4008,7 +4025,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. Automatic submission is not offered. */
+    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. A2: the claim's evidence checklist (getClaimEvidence) must then be COMPLETE for the submitter: verdict UNKNOWN gives 409 CLAIM_POLICY_NOT_APPROVED with field policy (the completeness reason) and INCOMPLETE gives 409 CLAIM_EVIDENCE_INCOMPLETE with one field evidence per missing code. A replay is never re-checked. Automatic submission is not offered. */
     post: operations['submitClaim'];
     delete?: never;
     options?: never;
@@ -8837,6 +8854,35 @@ export interface components {
     RateVersionRejectInput: {
       /** @description Why the version is rejected. The server normalizes it to NFC and then requires 1 to 500 code points, no control characters and not only whitespace (VALIDATION_ERROR, field reason); it is stored untrimmed as review_note. maxLength 2000 is only the wire bound. */
       reason: string;
+    };
+    RateEffectiveVersion: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      /**
+       * Format: date
+       * @description The calendar date coverage was decided on (the Vietnam date of `at`).
+       */
+      date: string;
+      /** @enum {string} */
+      basis: 'DATE' | 'INSTANT_VN';
+      /** @enum {string} */
+      coverage: 'COVERED' | 'UNCOVERED';
+      /** @description The covering approved version; null exactly when coverage is UNCOVERED. */
+      version: components['schemas']['RateEffectiveVersionRef'] | null;
+    };
+    RateEffectiveVersionRef: {
+      /** Format: uuid */
+      id: string;
+      version: number;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+    };
+    RateEffectiveVersionResponse: {
+      data: components['schemas']['RateEffectiveVersion'];
+      meta: components['schemas']['Meta'];
     };
     RateVersionResponse: {
       data: components['schemas']['RateVersion'];
@@ -19174,6 +19220,39 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getEffectiveRateVersion: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        service_code: string;
+        date?: string;
+        at?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Coverage of the date by an approved version */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateEffectiveVersionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
