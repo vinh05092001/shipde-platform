@@ -1,2 +1,4 @@
 # Finding case carry-forward periods (FEAT-CAS-04)
-tsx --tsconfig tsconfig.json --test src/finding-cases/case-periods.unit.spec.ts src/finding-cases/case-period-guard.unit.spec.ts src/finding-cases/case-periods.supertest.spec.ts
+bun test ./src/finding-cases/case-periods.unit.spec.ts
+bun test ./src/finding-cases/case-period-guard.unit.spec.ts
+bun test ./src/finding-cases/case-periods.supertest.spec.ts

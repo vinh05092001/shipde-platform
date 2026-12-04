@@ -1,3 +1,3 @@
 # Bulk user actions
-tsx --tsconfig tsconfig.json --test src/bulk/bulk-dto.unit.spec.ts src/bulk/bulk-batch.unit.spec.ts src/bulk/bulk-users.unit.spec.ts src/bulk/bulk-errors.unit.spec.ts src/users/users.suspend-lock.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/bulk/bulk-owner-races.supertest.spec.ts src/bulk/bulk-requests.supertest.spec.ts src/bulk/bulk-users.supertest.spec.ts src/bulk/bulk-batches.supertest.spec.ts
+bun test ./src/bulk/bulk-dto.unit.spec.ts && bun test ./src/bulk/bulk-batch.unit.spec.ts && bun test ./src/bulk/bulk-users.unit.spec.ts && bun test ./src/bulk/bulk-errors.unit.spec.ts && bun test ./src/users/users.suspend-lock.unit.spec.ts
+bun test ./src/bulk/bulk-owner-races.supertest.spec.ts && bun test ./src/bulk/bulk-requests.supertest.spec.ts && bun test ./src/bulk/bulk-users.supertest.spec.ts && bun test ./src/bulk/bulk-batches.supertest.spec.ts

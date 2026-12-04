@@ -2,7 +2,7 @@ import { Injectable, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@ne
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  AppConfig,
+  type AppConfig,
   formatStructuredLog,
   normalizeCorrelationId,
   redactSensitiveData,
