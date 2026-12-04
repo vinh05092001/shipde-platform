@@ -19,6 +19,7 @@ import {
 import { WarehousesService } from '../warehouses/warehouses.service';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { hasVerifiedConnection } from '../carrier-accounts/verified-connection';
 
 export const SENSITIVE_ONBOARDING_FIELDS = new Set([
   'phone',
@@ -61,6 +62,8 @@ export class OnboardingService {
     return new WarehousesService({
       user: tx.user,
       warehouse: tx.warehouse,
+      // FEAT-ADR-01 A2: the reference version is held and read on `tx` itself, after the
+      // onboarding and merchant warehouse locks (warehouseCodesOnCreate/OnUpdate get `tx`).
       $transaction: async <T>(fn: (client: Prisma.TransactionClient) => Promise<T>) => fn(tx),
     } as unknown as PrismaService);
   }
@@ -143,13 +146,14 @@ export class OnboardingService {
     db: Prisma.TransactionClient = this.prisma
   ): Promise<Set<string>> {
     const satisfied = new Set<string>(state?.completed_steps || []);
+    // FEAT-CAR-02 D22: a stored or client completion of step 4 proves nothing on its own.
+    satisfied.delete(OnboardingStepId.CARRIER_ACCOUNT);
     const skippedSet = new Set<string>(state?.skipped_steps || []);
 
     const sinceReset = state.reset_at ? { created_at: { gt: state.reset_at } } : {};
     const merchant = await db.merchant.findUnique({
       where: { id: merchantId },
       include: {
-        carrier_accounts: { where: sinceReset, select: { id: true }, take: 1 },
         warehouses: { where: sinceReset, select: { id: true }, take: 1 },
         users: { where: sinceReset, select: { id: true }, take: 2 },
         invitations: { where: sinceReset, select: { id: true }, take: 1 },
@@ -181,8 +185,8 @@ export class OnboardingService {
         }
       }
 
-      // Step 4: CARRIER_ACCOUNT is satisfied if at least 1 carrier account is connected
-      if (merchant.carrier_accounts.length > 0) {
+      // Step 4: CARRIER_ACCOUNT needs a passed connection test since the reset epoch (CAR-02 D22).
+      if (await hasVerifiedConnection(db, merchantId, state.reset_at ?? null)) {
         satisfied.add(OnboardingStepId.CARRIER_ACCOUNT);
       }
 
@@ -439,6 +443,27 @@ export class OnboardingService {
             ]
           );
         }
+      }
+
+      // FEAT-CAR-02 D22: explicit completion of step 4 needs the same verification evidence.
+      if (
+        stepDef.id === OnboardingStepId.CARRIER_ACCOUNT &&
+        !liveSatisfiedPre.has(OnboardingStepId.CARRIER_ACCOUNT)
+      ) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'CARRIER_VERIFICATION_REQUIRED',
+          'Chưa có tài khoản hãng vận chuyển nào kiểm tra kết nối thành công',
+          false,
+          'Kết nối tài khoản hãng và chờ kiểm tra kết nối thành công trước khi hoàn thành bước này',
+          [
+            {
+              field: 'stepId',
+              code: 'CARRIER_VERIFICATION_REQUIRED',
+              message: 'Cần một lần kiểm tra kết nối thành công',
+            },
+          ]
+        );
       }
 
       let persistedData = normalizedData;

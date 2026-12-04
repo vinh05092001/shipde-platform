@@ -6,7 +6,13 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { isUuid, type ListInput, type PolicyInput } from './claim-policy-input';
+import { resolveEffectiveClaimPolicy } from './claim-policy-effective';
+import {
+  isUuid,
+  type EffectiveInput,
+  type ListInput,
+  type PolicyInput,
+} from './claim-policy-input';
 import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
 
 /** D5: viewing uses the contract-rate grant; authoring a draft uses the rate/policy author grant. */
@@ -141,6 +147,11 @@ export class ClaimPoliciesService {
       take: q.page_size,
     });
     return rows.map(toPolicy);
+  }
+
+  /** A3 (D23/D24): the approved version in force on the local day, read-only. */
+  async effective(merchantId: string, key: EffectiveInput) {
+    return toPolicy(await resolveEffectiveClaimPolicy(this.db, merchantId, key));
   }
 
   /** A foreign, missing or malformed id is the same 404. */

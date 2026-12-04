@@ -159,6 +159,7 @@ function productionChain() {
   applyBodyParsers(
     {
       use: (...args: unknown[]) => adapter.use(...args),
+      set: (setting: string, value: unknown) => adapter.set(setting, value),
       useBodyParser: (type: string, options: unknown) =>
         adapter.useBodyParser(type as 'json', false, options as never),
     } as never,

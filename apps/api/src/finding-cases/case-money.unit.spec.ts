@@ -173,7 +173,7 @@ test('AC-CAS-02-04 the body is strict JSON with integer literals and no repeated
     accepted_vnd: 9007199254740991n,
   });
   for (const text of ['', '{"verified_vnd":1,"verified_vnd":2}', '{"verified_vnd":', '[1'])
-    assert.throws(() => parse(text), undefined, `body ${JSON.stringify(text)}`);
+    assert.throws(() => parse(text), Error, `body ${JSON.stringify(text)}`);
   assert.throws(() => parse('{"verified_vnd":1}', 'text/plain'));
   assert.throws(() => parseCaseMoneyBody(undefined, Buffer.from('{"verified_vnd":1}')));
   assert.throws(() => parseCaseMoneyBody(JSON_TYPE, Buffer.from([0x7b, 0xff, 0x7d])));
