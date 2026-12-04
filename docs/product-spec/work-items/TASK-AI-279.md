@@ -93,3 +93,5 @@ cd apps/api && bun x tsgo -p tsconfig.spec.json
 ```
 
 RED: on main with `tsconfig.spec.json` added, 90 errors in 28 files (27 test files and `infra/docker/seed.ts`, which a supertest imports). GREEN: 0 errors, and `bun run typecheck` runs it.
+
+Hotfix after #921 merged (branch `task/fix-api-spec-typecheck`): main had 6 new spec errors from PRs merged meanwhile, `waybill-status.unit.spec.ts` TS2741 x4 (`MatchQuery.sourceOrderId`, #888) and `credential-lifecycle.supertest.spec.ts` TS18047 x2 (nullable `idempotency_key`, #915). The fix passes `sourceOrderId: null` and asserts the key is not null before the existing assertions; `tsgo -p tsconfig.spec.json` is back to 0 errors.
