@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 90, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged carrier statement staging of `FEAT-IMP-04` A1 (tables `carrier_statement_imports` and `carrier_statement_import_lines`, its error filter and permission), sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A staged statement is the input of COD and fee audits; a line that vanished or an error shown as a warning would let a wrong statement be promoted, and another shop's import is confidential. |
-| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1: `apps/web/src/features/carrier-statements/{validation-api,validation-decode,validation-labels,useStatementValidation}.ts`, `apps/web/src/features/carrier-statements/{ValidationPanel,CarrierStatementCard}.tsx`, `apps/web/src/tests/carrier-statement-validation*.test.ts*`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-02-a1` |
-| Implementation checkout | `.worktrees/imp02` from main `7f3f7a28` |
-| Pull Request | pending, proposed title `[FEAT-IMP-02] Slice A1: read a carrier statement's validation report with blocking and non-blocking issues apart and every line accounted for` |
+| Branch | `feat/feat-imp-02-b` |
+| Implementation checkout | A1 `.worktrees/imp02` from main `7f3f7a28`; B1 `.worktrees/imp02b` from main `61b5d187` |
+| Pull Request | A1 #847 (merged); B1 pending, proposed title `[FEAT-IMP-02] Slice B1: see on the statement card whether a carrier statement can go forward, with its blocking and non-blocking issues` |
 
 ## Business outcome
 
@@ -132,7 +132,8 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 |---|---|
 | A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 625 production lines (round 7: about 790, with the derivation module 137, checks 39 and the shape and sum queries; round 8: about 1 210, with the replay 280, lost lines and aggregate pins 136 and the line read; round 9: about 1 300, with the lost-row anchors 87; round 10: about 1 340, anchors 122; round 11: about 1 355, anchors 132) (report 101, stored-value checks 244, service 156, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
 | A2 — Issue lines | Page the issues of one import by severity, field and code with their row numbers (no values). |
-| B — SCR-IMPORT-01 validation panel | Blocking and non-blocking groups, line accounting and the promotable state on the statement card. |
+| B1 — SCR-IMPORT-01 validation panel (`feat/feat-imp-02-b`) | Blocking and non-blocking groups, line accounting and the promotable state on the statement card, AC-09…12, D13–D17. Web only, about 400 production lines. |
+| B2 — Issue lines on the panel | Page the issue lines by severity, field and code on the panel once A2 is on main. |
 
 ## In scope
 
@@ -159,7 +160,19 @@ Promotion and supersede (FEAT-IMP-04 A3), listing imports or lines, source order
 
 ## UI states
 
-No UI in A1. Slice B covers loading, STAGED promotable, STAGED with warnings, BLOCKED with reasons, unaccounted lines, not found, forbidden, session expired and retryable errors.
+No UI in A1. Slice B covers loading, STAGED promotable, STAGED with warnings, BLOCKED with reasons, unaccounted lines, not found, forbidden, session expired and retryable errors. B1 covers all of them for the A1 report; B2 adds the paged issue lines.
+
+## Slice B1 — Validation panel (2026-12-04)
+
+After a carrier statement upload, the accountant sees on the same SCR-IMPORT-01 card whether the statement can go forward and why not: the blocking reasons, the blocking and non-blocking issue groups with their counts and first rows, the line accounting and the batch control counts, all from the A1 report. It covers AC-IMP-02-09 to AC-IMP-02-12. Web only; no API, contract or migration change.
+
+13. **D13 — B1 is the A1 report on the upload card.** When the card shows an upload answer (a new revision or the stored one of the same file, FEAT-IMP-04 D32), it reads `GET /api/v1/carrier-statements/imports/{id}/validation` for that import id and shows the panel under the result. The panel is keyed by the import id, so a new upload starts it empty. No new route or navigation entry. Paging the issue lines (`GET .../validation/issues`, A2, PR #991) is not on main yet, so it is Slice B2.
+14. **D14 — Session-bound read.** The read goes through the shared `sessionRequest` (`claim-policies/session-request.ts`, FEAT-CLP-01 D22, reused as FEAT-CLM-04 B1 does): it is sent only for the stored token and shop, once on mount and again on "Tải lại"; a newer read or leaving the card aborts the older one, whose answer is never shown. An answer for a session another tab replaced is never shown and never signs out. A 401 for the stored session shows "session expired" with the FEAT-IMP-04 D33 sign-in action that clears the session; the page's `key={token}` remount then starts the card empty for the next sign-in, so nothing from the old session survives.
+15. **D15 — Strict report.** Only a 200 whose body is exactly `{data, meta}` with a closed `CarrierStatementValidation` is shown: exact keys at every level, `import_id` equal to the requested id, UUIDs, closed enums, safe integers at their schema minimum, each issue group closed with 1 to 5 ascending first rows. The report must also be coherent: reasons unique; `promotable` exactly when STAGED with no reason; `LINES_UNACCOUNTED` exactly when `accounted` is false; the three status counts add up to `stored`; the batch counts add up to `total`; every BLOCKING group before every WARNING group; each group's first rows no more than its line count, and its line count no more than its tally's. Anything else is "unknown", never a partial panel.
+16. **D16 — What the panel says.** The headline is one of: ready for reconciliation (STAGED, promotable; it says the statement is not promoted yet), ready with warnings (promotable with non-blocking issues, which affect only the checks that need the missing data, BR-AUD-02), or not usable with each blocking reason as a fixed sentence. Unaccounted lines are a separate risk alert. Then the line accounting (declared, stored, valid, warning, error, blank records skipped), the batch control counts, and the blocking and then the non-blocking groups: column, issue text (the FEAT-IMP-04 B1 labels), issue and line counts, the first rows and "and N more lines" when the group has more lines than rows shown. No stored value is shown (A1 returns none).
+17. **D17 — Failure states.** 403 names the missing grant and locks the panel; 404 says the import is not in the user's scope and locks it; 400, 409, 5xx, a network failure and an off-contract 200 are "unknown" with "Tải lại" (a read changes nothing); a replaced session asks to reload the page. Each shows the lookup code (body `meta.correlation_id`, else the `x-correlation-id` header, else the client's own id). Server text is never shown.
+
+Deferred to B2: the paged issue lines by severity, field and code (needs A2 on main). Also deferred: opening an earlier import by id or from the import list, and promotion (FEAT-IMP-04 A3) from the card.
 
 ## API, event and data impact
 
@@ -174,6 +187,10 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 | AC-IMP-02-03 | A1. Stored lines are missing from a writer output (D3, round 8: lost lines only). | lines.accounted false, LINES_UNACCOUNTED, not promotable even when STAGED. | unit + integration |
 | AC-IMP-02-04 | A1. Stored data has an unknown status, control status, severity or count, or a value the writer cannot derive, e.g. an ERROR line carrying no blocking issue (D6, round 7). | Fails closed (500 INTERNAL_ERROR through the filter), never guessed. | unit |
 | AC-IMP-02-05 | A1. No session, a role without the grant, another shop's owner, an unknown, malformed or undecodable id, a GET with a body. | 401, 403, the same canonical 404 for foreign, unknown and malformed ids (401 first without a session), 400 for a body; a decimal-zero length is no body (unit). | unit + integration, HTTP + PostgreSQL |
+| AC-IMP-02-09 | B1. The report of a STAGED statement with only warnings, of a BLOCKED one with line errors, a batch mismatch and warnings, and of one with unaccounted lines. | Ready, ready with warnings, or not usable with each reason as a fixed sentence; the unaccounted-lines alert; line accounting and batch counts; blocking groups then non-blocking groups with counts, first rows and the remaining line count. | unit (web) |
+| AC-IMP-02-10 | B1. A 200 that is off-contract or incoherent: an extra or missing key, another import id, an unknown enum, an unsafe or negative count, more than 5 or unsorted first rows, promotable on a BLOCKED import, `accounted` disagreeing with `LINES_UNACCOUNTED`, counts that do not add up, a warning group before a blocking one. | Refused: "unknown" with reload, never a partial panel. | unit (web) |
+| AC-IMP-02-11 | B1. 401 for the stored session, 403, 404, 400, 409, 5xx, a network failure, a replaced session. | Session expired with the sign-in action; forbidden and not found lock the panel; the rest are reloadable "unknown", a replaced session asks to reload the page; each shows its lookup code and never server text. | unit (web) |
+| AC-IMP-02-12 | B1. The read itself. | One GET to `/api/v1/carrier-statements/imports/{id}/validation` with the id encoded, the bearer token, no body, `cache: no-store`; nothing is sent for a replaced session. | unit (web) |
 
 ## Task breakdown
 
@@ -181,6 +198,8 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement the report, service, route, guard and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T07 — B1: record D13–D17 and AC-IMP-02-09…12.
+- [x] T08 — B1: validation panel on the carrier statement card and web unit tests (`bun test` from `apps/web`).
 
 ## Author checklist
 
