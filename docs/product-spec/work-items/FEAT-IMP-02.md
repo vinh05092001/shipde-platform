@@ -197,7 +197,7 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 - [x] T03 — Implement the report, service, route, guard and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D8–D12 and AC-IMP-02-06…08.
-- [ ] T06 — A2: implement the issue-line page, contract and tests.
+- [x] T06 — A2: implement the issue-line page, contract and tests.
 
 ## Author checklist
 
@@ -268,6 +268,17 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-IMP-02-03 (round 8) | `apps/api/src/carrier-statements/statement-validation.unit.spec.ts`, `statement-validation-replay.unit.spec.ts` | A stored reference without its batch record, a per-batch count other than the stored lines and a record without lines are now 500 (no loss of lines explains them), not `LINES_UNACCOUNTED`. Losing row 1, 2 or 3 of a three-line file is D3. More lines stored than declared, a declared line no lost status explains and a stored sum above its batch total are 500. |
 | AC-IMP-02-04 (round 8 supertest) | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written, type-checked with a temporary tsconfig, run in CI: the round 7 repro in the database (a blank waybill, the stored record's declared COD total set to null) → 500, and `batches: []` with a stored line now 500. The line read's SQL (`to_char`, `isfinite`, `::text`) runs only there. |
 | AC-IMP-02-01, 02, 03, 05 | `apps/api/src/carrier-statements/statement-validation.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. Round 3 adds both reported cases (a line status set to `BOGUS`, header `line_count: -1`) → 500 INTERNAL_ERROR. Round 5 replaces the round 3 and 4 cases the database CHECK constraints refuse (see the round 5 supertest row). |
+
+### Slice A2 evidence
+
+Unit rows, from `apps/api`: `bun test ./src/carrier-statements/statement-validation-issues.unit.spec.ts ./src/carrier-statements/statement-validation-issues-service.unit.spec.ts` — 10 pass. The A1 rows still pass after the shared scope moved to `validationScope` (`statement-validation.unit.spec.ts` 11, `-stored` 9, `-domain` 8). Manifest `apps/api/test-manifest/1155-statement-validation-issues.txt`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-02-06 | `statement-validation-issues.unit.spec.ts`, `statement-validation-issues-service.unit.spec.ts` | GREEN: lines in row order with only the matching issues and exactly `row_number`, `status`, `issues`; a two-page walk (limit 2) reads from row 0, then after the last row shown, `limit + 1` lines each time, and ends with a null cursor; the containment pattern carries exactly the given filters (`[]` without one). |
+| AC-IMP-02-07 | same | GREEN: unknown, repeated and out-of-set parameters, limits 0 and 101, a bad encoding and a bad cursor are 400 naming the parameter; a cursor of another import, shop or filter set is 400 `INVALID_CURSOR` before any line is read; no grant is 403 before the import is read; malformed, unknown and platform-admin reads are the same 404. RED with `(?:\/issues)?` removed from the A1 guard: `%FF` on the issue lines is not rewritten and a body is not refused. |
+| AC-IMP-02-08 | `statement-validation-issues.unit.spec.ts` | GREEN: 17 malformed stored shapes (not an array, `[]`, SQL NULL on ERROR, JSONB null, an extra key, an unknown code, a pair the writer never emits, the other severity, a repeated issue, ERROR without and WARNING with a blocking issue, an unknown status, a VALID line, rows 0 and 2^31, a text row, a non-literal number) are 500, and one broken line fails the whole page. RED with the writer-pair check removed: the unknown-pair cases read. Every writer pair still reads (no false 500). |
+| AC-IMP-02-06/07/08 | `statement-validation-issues.supertest.spec.ts` | Written and type-checked (`tsconfig.spec.json`); not run locally (no database by rule). Run in CI: a real BLOCKED upload paged with and without filters over two pages, the canonical errors, and three stored-line corruptions (an extra key, a non-array line under a filter it cannot match, a wrong pair) each 500. |
 
 ## Codex review record
 

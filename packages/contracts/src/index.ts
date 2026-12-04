@@ -1473,6 +1473,10 @@ export type CarrierStatementImportResponse =
 export type CarrierStatementValidation = components['schemas']['CarrierStatementValidation'];
 export type CarrierStatementValidationResponse =
   components['schemas']['CarrierStatementValidationResponse'];
+export type CarrierStatementValidationIssueLine =
+  components['schemas']['CarrierStatementValidationIssueLine'];
+export type CarrierStatementValidationIssueListResponse =
+  components['schemas']['CarrierStatementValidationIssueListResponse'];
 export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
 export type CarrierStatementImportListResponse =
   components['schemas']['CarrierStatementImportListResponse'];

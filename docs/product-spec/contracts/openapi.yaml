@@ -8754,6 +8754,97 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/validation/issues:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementValidationIssues
+      summary: Page the issue lines of one carrier statement import's validation report
+      description: >-
+        FEAT-IMP-02 A2, read-only. The stored lines that carry at least one issue, in row order,
+        each with its row number, status and only the issues that match every given filter
+        (severity, field and code combine with AND on the same issue). No stored value or raw cell
+        is returned. Every query parameter may appear at most once; an unknown or repeated
+        parameter or a value outside its set is 400. Requires reconciliation:import_settlement_bank;
+        the session, grant and carrier account scope are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. A line on the page whose stored issues
+        are not what the import writes is 500, never a partial page. Responses are Cache-Control
+        private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [BLOCKING, WARNING]
+        - name: field
+          in: query
+          description: A field the import validation reports issues on.
+          schema:
+            type: string
+            enum:
+              - row_structure
+              - waybill
+              - source_order_id
+              - batch_ref
+              - reported_on
+              - cod_vnd
+              - fee_base_vnd
+              - fee_surcharge_vnd
+              - fee_cod_vnd
+              - fee_insurance_vnd
+              - fee_return_vnd
+              - fee_vat_vnd
+              - charged_weight_g
+              - batch_total_cod_vnd
+              - batch_total_fee_vnd
+        - name: code
+          in: query
+          schema:
+            type: string
+            enum:
+              - REQUIRED
+              - INVALID_FORMAT
+              - INVALID_DATE
+              - INVALID_AMOUNT
+              - INVALID_WEIGHT
+              - EXTRA_COLUMNS
+              - BATCH_TOTAL_INCONSISTENT
+              - DATA_INCOMPLETE
+              - DUPLICATE_WAYBILL
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing (same import and filters); any
+            other value is 400 INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of issue lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/weight-findings:
     post:
       tags: [Reconciliation]
@@ -17742,6 +17833,45 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementValidation'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementValidationIssueLine:
+      type: object
+      additionalProperties: false
+      required: [row_number, status, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [WARNING, ERROR]
+        issues:
+          type: array
+          description: The line's issues that match every filter, in stored order.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementValidationIssueListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
     WeightFinding:
