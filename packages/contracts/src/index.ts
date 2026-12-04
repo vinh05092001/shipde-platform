@@ -1494,6 +1494,10 @@ export type CarrierStatementImportResponse =
 export type CarrierStatementValidation = components['schemas']['CarrierStatementValidation'];
 export type CarrierStatementValidationResponse =
   components['schemas']['CarrierStatementValidationResponse'];
+export type CarrierStatementValidationIssueLine =
+  components['schemas']['CarrierStatementValidationIssueLine'];
+export type CarrierStatementValidationIssueListResponse =
+  components['schemas']['CarrierStatementValidationIssueListResponse'];
 export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
 export type CarrierStatementImportListResponse =
   components['schemas']['CarrierStatementImportListResponse'];
@@ -1511,6 +1515,10 @@ export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
 export type StatementWaybillMatchResponse = components['schemas']['StatementWaybillMatchResponse'];
+export type StatementWaybillMatchLine = components['schemas']['StatementWaybillMatchLine'];
+export type StatementWaybillMatchLinePage = components['schemas']['StatementWaybillMatchLinePage'];
+export type StatementWaybillMatchLineResponse =
+  components['schemas']['StatementWaybillMatchLineResponse'];
 export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
 export type CarrierStatementLineUnlinkInput =
   components['schemas']['CarrierStatementLineUnlinkInput'];
@@ -1628,6 +1636,12 @@ export type CodDrillDownEvidence = components['schemas']['CodDrillDownEvidence']
 export type CodDrillDownSourceRow = components['schemas']['CodDrillDownSourceRow'];
 export type CodDrillDown = components['schemas']['CodDrillDown'];
 export type CodDrillDownResponse = components['schemas']['CodDrillDownResponse'];
+export type SettlementLineDrillDownRule = components['schemas']['SettlementLineDrillDownRule'];
+export type SettlementLineDrillDownSource = components['schemas']['SettlementLineDrillDownSource'];
+export type SettlementLineDrillDownFile = components['schemas']['SettlementLineDrillDownFile'];
+export type SettlementLineDrillDown = components['schemas']['SettlementLineDrillDown'];
+export type SettlementLineDrillDownResponse =
+  components['schemas']['SettlementLineDrillDownResponse'];
 export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
