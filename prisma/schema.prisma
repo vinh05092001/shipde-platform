@@ -1071,6 +1071,10 @@ model CarrierCredentialVersion {
   // Rotation replay receipt: SHA-256 of the Idempotency-Key and keyed HMAC of the request.
   key_hash    String?   @db.Char(64)
   fingerprint String?   @db.Char(64)
+  // FEAT-CAR-05 A2: owner-declared expiry and the one EVT-COM-09-02 incident it opens.
+  expires_at         DateTime? @db.Timestamptz
+  expiry_incident_id String?   @unique @db.Uuid
+  expiry_resolved_at DateTime? @db.Timestamptz
 
   account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
   requests CarrierTestRequest[]
@@ -1374,6 +1378,7 @@ model PickupRequest {
   carrier_account CarrierAccount      @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   warehouse       Warehouse           @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   items           PickupRequestItem[]
+  handovers       PickupHandover[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, idempotency_key])
@@ -1396,6 +1401,43 @@ model PickupRequestItem {
   @@unique([pickup_request_id, shipment_id])
   @@index([merchant_id, shipment_id])
   @@map("pickup_request_items")
+}
+
+/// FEAT-PUP-02: the one handover of a pickup request: the parcels the courier took against the
+/// shipments the request expected. Missing shipments are released from the request.
+model PickupHandover {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  pickup_request_id String   @unique @db.Uuid
+  status            String   @db.VarChar(16)
+  expected_count    Int
+  handed_over_count Int
+  idempotency_key   String   @db.VarChar(128)
+  request_hash      String   @db.Char(64)
+  recorded_by       String   @db.Uuid
+  recorded_at       DateTime @default(now()) @db.Timestamptz
+
+  request PickupRequest        @relation(fields: [pickup_request_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  items   PickupHandoverItem[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, idempotency_key])
+  @@map("pickup_handovers")
+}
+
+/// One expected shipment of a handover and whether the courier took it.
+model PickupHandoverItem {
+  id          String @id @default(uuid()) @db.Uuid
+  merchant_id String @db.Uuid
+  handover_id String @db.Uuid
+  shipment_id String @db.Uuid
+  outcome     String @db.VarChar(16)
+
+  handover PickupHandover @relation(fields: [handover_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment Shipment       @relation(fields: [shipment_id], references: [id], onDelete: NoAction)
+
+  @@unique([handover_id, shipment_id])
+  @@map("pickup_handover_items")
 }
 
 // FEAT-QTE-03: immutable snapshot of the chosen carrier quote, its exact request and response
@@ -1594,6 +1636,7 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   pickup_items         PickupRequestItem[]
+  handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
   audit_runs           AuditRun[]
   missing_statement_evaluations MissingStatementEvaluation[]
@@ -1764,6 +1807,7 @@ model ExceptionCase {
   shipment             Shipment                @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   assignee             User?                   @relation("CaseAssignee", fields: [assigned_to], references: [id])
   contact_logs         ExceptionContactLog[]
+  redelivery_requests  ExceptionRedeliveryRequest[]
 
   @@unique([shipment_id, exception_type]) // Ràng buộc duy nhất 1 hồ sơ mở cho mỗi cặp (BR-31)
   @@index([merchant_id, status, deadline_at])
@@ -1786,6 +1830,30 @@ model ExceptionContactLog {
   @@map("exception_contact_logs")
 }
 
+// FEAT-EXC-04 A1: one confirmed redelivery request of a delivery exception case. The path is the
+// carrier command (recorded, dispatched by a later slice) or the manual checklist. At most one open
+// request per case (partial unique index in the migration). The idempotency key is stored hashed.
+model ExceptionRedeliveryRequest {
+  id                   String        @id @default(uuid()) @db.Uuid
+  merchant_id          String        @db.Uuid
+  case_id              String        @db.Uuid
+  shipment_id          String        @db.Uuid
+  carrier_account_id   String        @db.Uuid
+  idempotency_key_hash String        @db.Char(64)
+  request_hash         String        @db.Char(64)
+  path                 String        @db.VarChar(24)
+  status               String        @db.VarChar(24)
+  capability_outcome   String?       @db.VarChar(40)
+  requested_by         String        @db.Uuid
+  created_at           DateTime      @default(now()) @db.Timestamptz
+
+  exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, case_id, idempotency_key_hash], map: "exception_redelivery_requests_key_hash_key")
+  @@index([merchant_id, created_at])
+  @@map("exception_redelivery_requests")
+}
+
 // ----------------------------------------------------------------------------
 // 5. Return Management & Scanning (BR-35, BR-36, BR-40)
 // ----------------------------------------------------------------------------
@@ -1804,12 +1872,16 @@ model ReturnRecord {
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
   received_by          String?           @db.VarChar(255)
+  // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
+  receipt_idempotency_key String?        @db.VarChar(128)
+  receipt_request_hash String?           @db.Char(64)
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
 
   @@unique([merchant_id, id]) // FEAT-RET-05: target of the custody events' composite key
+  @@unique([merchant_id, receipt_idempotency_key], map: "return_records_merchant_id_receipt_idempotency_key_key")
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
 }
