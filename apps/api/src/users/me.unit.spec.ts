@@ -225,11 +225,16 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
 
     assert.strictEqual(res.data.language, 'en');
     assert.strictEqual(res.data.timezone, 'Asia/Bangkok');
-    assert.strictEqual(res.data.notification_preferences.channels.push, true);
-    assert.strictEqual(res.data.notification_preferences.digest_window_minutes, 30);
-    assert.strictEqual(res.data.notification_preferences.subscriptions.delivery_fail, false);
+    const prefs = res.data.notification_preferences as {
+      channels: { push: boolean };
+      digest_window_minutes: number;
+      subscriptions: Record<string, boolean>;
+    };
+    assert.strictEqual(prefs.channels.push, true);
+    assert.strictEqual(prefs.digest_window_minutes, 30);
+    assert.strictEqual(prefs.subscriptions.delivery_fail, false);
     // Critical alert remains true
-    assert.strictEqual(res.data.notification_preferences.subscriptions.security_alerts, true);
+    assert.strictEqual(prefs.subscriptions.security_alerts, true);
 
     // Verify audit log
     const log = mockPrisma.auditLogs.find((l) => l.action === 'PREFERENCES_UPDATED');
