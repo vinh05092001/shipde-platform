@@ -152,7 +152,7 @@ No UI in A1 or A2. B1 (`/reconciliation/rates/claims`, SCR-RATE-01 claim policy 
 - [ ] T08 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 - [x] T09 — B1: interaction specs, screen, causal RED per key behaviour.
 - [x] T10 — Record D22–D24 and the A3 matrix (AC-CLP-01-16…18).
-- [ ] T11 — A3 resolver, route, contract, unit specs and HTTP + PostgreSQL supertest.
+- [x] T11 — A3 resolver, route, contract, unit specs and HTTP + PostgreSQL supertest.
 
 ## Constitution check
 
@@ -182,6 +182,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLP-01-12…15 (audit) | `apps/api/src/claim-policies/claim-policy-review-tx.unit.spec.ts:97` | Review round 1. RED before the fix: submit with correlation `0912345678` wrote `actual: '0912345678', expected: null` in `new_value.correlation_id`. GREEN: submit, approve and reject keep `null` (and `reason` null) for a non-UUID id and the UUID for a UUID id. |
 | AC-CLP-01-11 (wire bound) | `apps/api/src/claim-policies/claim-policy-review-tx.unit.spec.ts:117` | Review round 1. RED before the fix: OpenAPI reject `maxLength` `actual: 500, expected: 2000`. GREEN: wire bound 2000 with the 500-after-NFC rule described; 1500 code points of conjoining Hangul jamo pass `rejectInput` as 500 NFC code points. |
 | AC-CLP-01-10…15 | `apps/api/src/claim-policies/claim-policy-review.supertest.spec.ts` | Written, type-checked and registered in `apps/api/test-manifest/620-claim-policy-review.txt`; not run locally (no database by rule). Run in isolated gate with injected DATABASE_URL. |
+| AC-CLP-01-16…18 (unit) | `apps/api/src/claim-policies/claim-policy-effective.unit.spec.ts` | `bun test ./src/claim-policies/claim-policy-effective.unit.spec.ts` from `apps/api`. RED with the in-code re-check reduced to `coversDay` only: the drafts/pending/rejected/foreign test fails (`expected a canonical error`). RED with `on` defaulting to the UTC day: the strict-query test fails (2026-12-03T17:00Z must be local 2026-12-04). GREEN: 5 pass. |
+| AC-CLP-01-16…18 (HTTP) | `apps/api/src/claim-policies/claim-policy-effective.supertest.spec.ts` | Written and type-checked, registered in `apps/api/test-manifest/625-claim-policy-effective.txt`; not run locally (no database by rule). Run in the isolated gate with an injected DATABASE_URL. |
 
 ## Verification commands
 
