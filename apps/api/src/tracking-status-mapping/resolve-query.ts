@@ -29,7 +29,7 @@ const MAX_INSTANT = Date.parse('9999-12-31T23:59:59.999Z');
  * Rejects impossible calendar values (2026-02-30, 24:00) instead of letting Date roll them over.
  * The round trip sets the year with setUTCFullYear, because Date.UTC reads years 0–99 as 1900–1999.
  */
-function validInstant(value: string): boolean {
+export function validInstant(value: string): boolean {
   const m = INSTANT.exec(value);
   if (!m) return false;
   const [y, mo, d, h, mi, s, oh, om] = m.slice(1).map(Number);
@@ -56,7 +56,7 @@ function carrierCode(value: string): CarrierCode | null {
 }
 
 /** A raw status is any well-formed, non-blank text of 1–100 code points without controls. */
-function validRawStatus(value: string): boolean {
+export function validRawStatus(value: string): boolean {
   const length = [...value].length;
   return (
     length > 0 &&
