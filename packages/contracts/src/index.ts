@@ -1382,6 +1382,11 @@ export type BankMatchSuggestionLine = components['schemas']['BankMatchSuggestion
 export type BankMatchSuggestionList = components['schemas']['BankMatchSuggestionList'];
 export type BankMatchSuggestionListResponse =
   components['schemas']['BankMatchSuggestionListResponse'];
+export type BankMatchSuggestionDecisionRequest =
+  components['schemas']['BankMatchSuggestionDecisionRequest'];
+export type BankMatchSuggestionDecision = components['schemas']['BankMatchSuggestionDecision'];
+export type BankMatchSuggestionDecisionResponse =
+  components['schemas']['BankMatchSuggestionDecisionResponse'];
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
