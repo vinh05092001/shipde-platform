@@ -1398,6 +1398,9 @@ export type CarrierStatementLineUnlinkInput =
 export type CarrierStatementLineMatch = components['schemas']['CarrierStatementLineMatch'];
 export type CarrierStatementLineMatchResponse =
   components['schemas']['CarrierStatementLineMatchResponse'];
+export type CodFinding = components['schemas']['CodFinding'];
+export type CodCheck = components['schemas']['CodCheck'];
+export type CodCheckResponse = components['schemas']['CodCheckResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
 export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
