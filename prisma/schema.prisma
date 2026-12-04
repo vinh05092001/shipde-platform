@@ -184,6 +184,7 @@ model Merchant {
   warehouses        Warehouse[]
   imports           Import[]
   attachments       Attachment[]
+  return_direct_evidence ReturnDirectEvidence[]
   return_issue_cases ReturnIssueCase[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
@@ -1557,6 +1558,7 @@ model ReturnRecord {
   expected_return_at   DateTime?         @db.Timestamptz
   received_at          DateTime?         @db.Timestamptz
   condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  direct_evidence      ReturnDirectEvidence[]
   issue_cases          ReturnIssueCase[]
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
@@ -1923,9 +1925,32 @@ model Attachment {
   updated_at           DateTime          @default(now()) @updatedAt @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  direct_evidence      ReturnDirectEvidence?
 
   @@index([merchant_id, entity_type, entity_id])
   @@map("attachments")
+}
+
+// FEAT-RET-04: direct evidence for a return; append-only (an UPDATE trigger refuses changes).
+// Deletes follow the merchant or return only; the attachment FK is NO ACTION.
+model ReturnDirectEvidence {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id        String       @db.Uuid
+  return_record_id   String       @db.Uuid
+  attachment_id      String       @unique @db.Uuid
+  waybill            String       @db.VarChar(128)
+  actor_user_id      String       @db.Uuid
+  server_captured_at DateTime     @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  checksum_sha256    String       @db.Char(64)
+  file_size          BigInt
+  mime_type          String       @db.VarChar(32) // image/png
+
+  merchant           Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record      ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  attachment         Attachment   @relation(fields: [attachment_id], references: [id], onDelete: NoAction)
+
+  @@index([merchant_id, return_record_id])
+  @@map("return_direct_evidence")
 }
 
 // Persisted before S3 writes. Ambiguous outcomes retain the object key for cleanup.
