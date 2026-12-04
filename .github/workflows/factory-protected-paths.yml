@@ -13,10 +13,10 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
-# Cancel a superseded run on the same pull request; pushes to main and merge-queue runs are
-# never cancelled (TASK-AI-278).
+# Cancel a superseded run on the same pull request. Every push and merge-queue run gets its own
+# group (run_id), so it is never held or cancelled (TASK-AI-278).
 concurrency:
-  group: factory-protected-paths-${{ github.event.pull_request.number || github.ref }}
+  group: factory-protected-paths-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 permissions:

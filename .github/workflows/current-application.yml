@@ -7,10 +7,10 @@ on:
     branches: [main]
   merge_group:
 
-# Cancel a superseded run on the same pull request; pushes to main and merge-queue runs are
-# never cancelled (TASK-AI-278).
+# Cancel a superseded run on the same pull request. Every push and merge-queue run gets its own
+# group (run_id), so it is never held or cancelled (TASK-AI-278).
 concurrency:
-  group: current-application-${{ github.event.pull_request.number || github.ref }}
+  group: current-application-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -258,7 +258,9 @@ jobs:
 
   application-gate:
     needs: [detect-application-scope, current-application]
-    if: always()
+    # !cancelled(): a superseded PR run reports cancelled, not a red gate; a failed or skipped
+    # dependency still fails the step below (TASK-AI-278).
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Enforce scoped application result
