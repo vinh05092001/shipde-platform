@@ -1445,6 +1445,8 @@ export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
 export type RateVersionInput = components['schemas']['RateVersionInput'];
 export type RateVersionResponse = components['schemas']['RateVersionResponse'];
+export type RateEffectiveVersion = components['schemas']['RateEffectiveVersion'];
+export type RateEffectiveVersionResponse = components['schemas']['RateEffectiveVersionResponse'];
 export type RateSimulationInput = components['schemas']['RateSimulationInput'];
 export type RateCalculation = components['schemas']['RateCalculation'];
 export type RateSimulationResponse = components['schemas']['RateSimulationResponse'];
@@ -1515,6 +1517,8 @@ export type SettlementBatchWaybillListResponse =
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ExpectedReturn = components['schemas']['ExpectedReturn'];
+export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnListResponse'];
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
 export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
@@ -1527,6 +1531,9 @@ export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyRespon
 // FEAT-AUD-08: immutable audit runs.
 export type AuditRun = components['schemas']['AuditRun'];
 export type AuditRunResponse = components['schemas']['AuditRunResponse'];
+export type RecommendationWeights = components['schemas']['RecommendationWeights'];
+export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
+export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
