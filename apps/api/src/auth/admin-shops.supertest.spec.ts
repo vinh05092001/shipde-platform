@@ -117,7 +117,7 @@ async function runAdminShopsSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Admin Shops Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Admin Shops Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Admin Shops Supertest suite skipped offline safely!');

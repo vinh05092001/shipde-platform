@@ -1436,7 +1436,8 @@ test('launcher clones the worker root without hardlinks so the worker cannot mut
   // The flag is asserted on the production launcher.
   assert.match(
     launcherSrc,
-    /'clone', '--no-checkout', '--no-hardlinks'/,
+    // Bun's transpiler prints string literals with double quotes in Function#toString.
+    /['"]clone['"],\s*['"]--no-checkout['"],\s*['"]--no-hardlinks['"]/,
     'the launcher must clone with --no-hardlinks'
   );
 

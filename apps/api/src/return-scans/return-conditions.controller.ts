@@ -18,7 +18,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { RETURN_SCAN_PERMISSION } from './return-scan-access';
-import { nonIntegerFieldOf } from './return-scan-body-parser';
+import { nonIntegerFieldOf, throwScanBodyProblem } from './return-scan-body-parser';
 import { ReturnScanErrorFilter } from './return-scan-error.filter';
 import { ReturnConditionsService } from './return-conditions.service';
 
@@ -59,6 +59,8 @@ export class ReturnConditionsController {
       actor.role === 'PLATFORM_ADMIN'
     )
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    // Only now, after the guards and the shop check, is a malformed body answered (FEAT-RET-02 D4).
+    throwScanBodyProblem(req);
     const cid = correlationOf(req, res);
     const nonInteger = nonIntegerFieldOf(req);
     sendJson(res, 201, await this.conditions.record(actor, receiptId, body, key, cid, nonInteger));

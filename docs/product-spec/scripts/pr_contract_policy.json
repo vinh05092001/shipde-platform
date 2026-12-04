@@ -49,6 +49,8 @@
     "scripts/ai/hardcode-allowlist.json",
     "lefthook.yml",
     "pnpm-workspace.yaml",
+    "bunfig.toml",
+    "**/bunfig.toml",
     "**/.env*"
   ],
   "protected_paths": [
@@ -81,6 +83,9 @@
     "**/package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
+    "bun.lock",
+    "bunfig.toml",
+    "**/bunfig.toml",
     "**/.env*"
   ],
   "work_item_dir": "docs/product-spec/work-items/",

@@ -65,3 +65,33 @@ test('AC-COM-06-25 resolves a tenant warehouse code without a UUID predicate', a
   const f = fixture();
   assert.equal((await f.upload({ ...body, warehouse_id: 'WH-HN' })).warehouse_id, 'warehouse');
 });
+test('AC-COM-06-01 writes only Attachment columns: the matched return ID never reaches Prisma', async () => {
+  const f = fixture();
+  const result = await f.upload();
+  assert.deepEqual(f.counts(), [1, 1, 1, 1]);
+  assert.deepEqual(
+    Object.keys(f.createData[0]).sort(),
+    [
+      'checksum_sha256',
+      'entity_id',
+      'entity_type',
+      'expires_at',
+      'file_name',
+      'file_size',
+      'id',
+      'merchant_id',
+      'metadata',
+      'mime_type',
+      'retention_days',
+      'status',
+      'storage_bucket',
+      'storage_key',
+      'uploaded_by',
+      'warehouse_id',
+      'branch_id',
+    ].sort()
+  );
+  assert.equal(f.createData[0].warehouse_id, 'warehouse');
+  assert.equal(f.createData[0].branch_id, 'branch');
+  assert.equal(result.entity_id, body.entity_id);
+});
