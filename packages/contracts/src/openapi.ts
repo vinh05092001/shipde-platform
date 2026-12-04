@@ -2112,6 +2112,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/waybill-matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
+     * @description FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session, permission, account grants and branch/warehouse grants are re-read in one snapshot. The waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased) and compared with the shipments of the given carrier account only, never another account or shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A foreign, missing or out-of-scope account, and a match on a shipment outside the caller's branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
+     */
+    get: operations['matchWaybill'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking/events': {
     parameters: {
       query?: never;
@@ -6161,6 +6181,37 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         evaluated_at: string;
+      };
+    };
+    WaybillMatch: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      normalized_waybill: string;
+      /** @enum {integer} */
+      normalization_version: 1;
+      /** @enum {string} */
+      rule: 'PRIMARY_EXACT';
+      /**
+       * @description Only MATCHED carries a shipment.
+       * @enum {string}
+       */
+      status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+      shipment: null | {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        order_id: string;
+        order_code: string;
+        carrier_code: components['schemas']['CarrierCode'];
+        /** @description The code as stored on the shipment. */
+        tracking_code: string;
+        current_status: components['schemas']['ShipmentStatus'];
+      };
+    };
+    WaybillMatchResponse: {
+      data: components['schemas']['WaybillMatch'];
+      meta: {
+        correlation_id: string;
       };
     };
     ShipmentTrackingEventPage: {
@@ -11223,6 +11274,36 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShipmentTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  matchWaybill: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming surrounding whitespace. The 64-character limit applies to the trimmed value, so the schema sets no maxLength on the submitted value. */
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Match decision for the waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WaybillMatchResponse'];
         };
       };
       400: components['responses']['Error'];

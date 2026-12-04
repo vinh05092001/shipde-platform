@@ -38,31 +38,31 @@ Invoke-ShipDeGit -Path $paths.Main -Arguments @("merge", "--ff-only", "origin/ma
 & git -C $paths.Main config --unset core.hooksPath 2>$null | Out-Null
 
 # Installation is explicit. Repository supply-chain policy forbids install
-# lifecycle scripts (AI-36-R02), so `pnpm install` never registers a hook on
+# lifecycle scripts (AI-36-R02), so `bun install` never registers a hook on
 # its own, and a bare `npx lefthook install` is forbidden under AI-TOOL-11
 # because it would run whatever version the registry serves today.
 $lefthookPackage = Join-Path $paths.Main "node_modules\lefthook"
 if (Test-Path -LiteralPath $lefthookPackage) {
     # Requires a prior frozen install: the binary must come from the pinned
     # workspace dependency, never from a network fetch.
-    & pnpm --dir $paths.Main exec lefthook install
+    & bun --cwd $paths.Main run lefthook install
     if ($LASTEXITCODE -ne 0) {
         throw "Lefthook hook installation failed for $($paths.Main)"
     }
-    Write-Host "Installed Lefthook git hooks for $($paths.Main) (pnpm lefthook install)"
+    Write-Host "Installed Lefthook git hooks for $($paths.Main) (bun run lefthook install)"
 } else {
     # Pinned fallback only. Run from the repository root so the pinned
     # package resolves against this checkout.
     Push-Location $paths.Main
     try {
-        & npx --yes lefthook@1.11.3 install
+        & bunx lefthook@1.11.3 install
         if ($LASTEXITCODE -ne 0) {
             throw "Pinned Lefthook fallback installation failed for $($paths.Main)"
         }
     } finally {
         Pop-Location
     }
-    Write-Host "Installed Lefthook git hooks for $($paths.Main) via pinned npx lefthook@1.11.3"
+    Write-Host "Installed Lefthook git hooks for $($paths.Main) via pinned bunx lefthook@1.11.3"
 }
 
 $worktrees = @(

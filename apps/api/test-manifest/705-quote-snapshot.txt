@@ -1,2 +1,2 @@
 # FEAT-QTE-03 Quote snapshot (Slice A1)
-tsx --tsconfig tsconfig.json --test src/quote-snapshots/quote-snapshot.unit.spec.ts src/quote-snapshots/quote-snapshots.supertest.spec.ts
+bun test ./src/quote-snapshots/quote-snapshot.unit.spec.ts && bun test ./src/quote-snapshots/quote-snapshots.supertest.spec.ts
