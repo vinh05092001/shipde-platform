@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import type { WorkboxFilters } from './exceptions-api';
 import {
   RANGE_LIMITS,
@@ -30,10 +30,14 @@ function Select(props: {
   options: Item[];
   onChange: (value: string) => void;
 }) {
+  // The label sits beside the select, not around it: a wrapping label's text would also carry every
+  // option, so "Người xử lý" would name the status select through its "Đã giao người xử lý" option.
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-sm font-semibold">
-      {props.label}
+    <div className="flex flex-col gap-1 text-sm font-semibold">
+      <label htmlFor={id}>{props.label}</label>
       <select
+        id={id}
         className="modern-input"
         value={props.value}
         onChange={(event) => props.onChange(event.target.value)}
@@ -45,7 +49,7 @@ function Select(props: {
           </option>
         ))}
       </select>
-    </label>
+    </div>
   );
 }
 
