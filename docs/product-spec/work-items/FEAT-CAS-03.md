@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-CAS-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 117, S10, Settlement, bank, cases and claims |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` A1 (the `finding_cases` table, open and read, merged #793) and, for Slice B, on the `FEAT-CAS-01` Slice B case panel (merged #1001). Uses merged sessions, RBAC and the order scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` A1 (the `finding_cases` table, open and read, merged #793) and, for Slice B, on the `FEAT-CAS-01` Slice B case panel (merged #1001). Slice A2 builds on the `FEAT-CAS-02` A1 money levels (merged #957) and the `FEAT-BNK-03` bank lines and allocations (merged). Uses merged sessions, RBAC and the order scope rule (`FEAT-SRC-01`). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B and Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or concurrent decision misstates whether a carrier owes the shop money; a leaked transition changes another shop's or warehouse's case. No carrier call, no money movement. |
-| Allowed paths | Slice B: `apps/web/src/features/finding-cases/**` (the decision section, its request and the in-tab outcome hand-off in new files; one entry and its import in `case-sections.tsx`; one subscription in `useFindingCase.ts`; `codeOf` exported from `finding-case-api.ts`), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
+| Allowed paths | Slice A2: `apps/api/src/finding-cases/**`, the line total in `apps/api/src/bank-allocations/bank-allocations.service.ts`, `prisma/schema.prisma` (the new model and its two back relations), `prisma/migrations/20261206310000_feat_cas_03_a2_case_recoveries/**`, `apps/api/test-manifest/1335-finding-case-recoveries.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/finding-cases/**` (the decision section, its request and the in-tab outcome hand-off in new files; one entry and its import in `case-sections.tsx`; one subscription in `useFindingCase.ts`; `codeOf` exported from `finding-case-api.ts`), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-03-b` (A1 was `feat/feat-cas-03-a1`) |
-| Implementation checkout | A1 in `.worktrees/cas03` (merged #959); Slice B in `.worktrees/cas03b` from main `757982c4`. |
-| Pull Request | A1 merged as #959. Slice B pending, proposed title `[FEAT-CAS-03] Slice B: finance staff record the carrier's decision on the case panel of a finding`. |
+| Branch | `feat/feat-cas-03-a2` |
+| Implementation checkout | A1 (`feat/feat-cas-03-a1`) in `.worktrees/cas03` (merged #959); Slice B (`feat/feat-cas-03-b`) in `.worktrees/cas03b` (merged #1014); Slice A2 in `.worktrees/cas03a2` from main `6171b3e3`. |
+| Pull Request | A1 merged as #959. Slice B merged as #1014. Slice A2 pending, proposed title `[FEAT-CAS-03] Slice A2: finance staff record the carrier's recovery installments on a case from bank lines`. |
 
 ## Business outcome
 
@@ -113,12 +113,39 @@ Deferred to Slice B2: recovery installment entry (needs the A2 operations, not o
 | AC-CAS-03-11 | B. 403, 404, 400, 401, a replaced session. | Inline forbidden, not-found and rejected notices with the case kept; 401 signs out with the lookup code; replaced shows the panel's replaced state. Server text never shown. | web unit |
 | AC-CAS-03-12 | B. 5xx, network failure, an off-contract body or a case in another state. | Unknown outcome with "Thử lại" that resends the same body. | web unit + e2e |
 
+## Slice A2 — Recovery installments
+
+Status: IN_PROGRESS on `feat/feat-cas-03-a2` (author Claude, 2026-12-04). An accepted-but-unpaid case is paid back in one or more installments. Each installment is proven by an inbound bank line (BR-BNK-04), and the recorded totals, never a bare click, move the case to PARTIALLY_RECOVERED, RECOVERED_FULL and, once full, allow CLOSED_RECOVERED.
+
+Decisions (author, 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any):
+
+14. **D14 — Operations.** `POST /api/v1/findings/{id}/case/recoveries` with `{ "bank_line_id", "amount_vnd" }` records one installment and answers 201 with the case and every installment (`FindingCaseRecoveriesResponse`); a replay answers 200. `GET` on the same path returns the same body. No-store, no ETag, errors through the merged `/orders` filter.
+15. **D15 — Bank evidence.** The installment names a bank statement line of the session shop (FEAT-BNK-03 `bank_statement_import_lines`) of a STAGED import, CREDIT, not ERROR, not a duplicate, with an amount and a posted time; otherwise 409 `LINE_NOT_ELIGIBLE`. A foreign or missing line is 404 `RESOURCE_NOT_FOUND` with field `bank_line_id`. The installment's `received_at` is the line's posted time, not client input. One bank line holds a single budget: its FEAT-BNK-03 allocations plus every case installment on it never exceed its amount (409 `LINE_AMOUNT_EXCEEDED`), and the FEAT-BNK-03 allocation write counts case installments in its line total.
+16. **D16 — Totals decide the state.** Allowed only on ACCEPTED_UNPAID or PARTIALLY_RECOVERED (else 409 `CASE_NOT_RECOVERABLE`) with `accepted_vnd` above zero (else 409 `ACCEPTED_AMOUNT_MISSING`). The new total is every installment plus this one: above `accepted_vnd` is 409 `RECOVERY_EXCEEDS_ACCEPTED`; below it the case becomes PARTIALLY_RECOVERED; equal, RECOVERED_FULL. `received_vnd` is set to the total: installments are its only writer (FEAT-CAS-02 D9 kept it unwritable for lack of evidence). Once `received_vnd` is set, `accepted_vnd` can no longer change (FEAT-CAS-02 money update: 409 `RECOVERY_STARTED`), so a recorded state never disagrees with its totals.
+17. **D17 — Closing.** The transition operation (D2) accepts RECOVERED_FULL to CLOSED_RECOVERED only when `received_vnd` equals `accepted_vnd`; otherwise 409 `TRANSITION_NOT_ALLOWED`. The edges into PARTIALLY_RECOVERED and RECOVERED_FULL stay refused there: only an installment takes them.
+18. **D18 — Permission and scope.** Recording needs `reconciliation:run_review_audit`, `claim:verify_submit` and `reconciliation:allocate_bank_receipt` (RBAC "Allocate bank receipt": Owner and Finance), re-read live after the actor row locks, with the open's write rule (D4). Reading needs `reconciliation:run_review_audit` and the read rule. Foreign, out-of-scope, missing and malformed finding ids are 404; a finding without a case 404 `CASE_NOT_OPENED`.
+19. **D19 — Idempotency and concurrency.** One installment per case and bank line (unique). The same line and amount again answers 200 and writes nothing; another amount is 409 `RECOVERY_EXISTS`. The write runs in Read Committed: actor locks, then the bank line row lock (the FEAT-BNK-03 allocation write takes the same lock), then the case row lock, and every total is read after them, so concurrent installments and allocations never overspend a line or a case.
+20. **D20 — Body.** Exactly `bank_line_id` (a UUID) and `amount_vnd` (an integer literal of VND, 1..MAX_SAFE_INTEGER); missing, unknown or invalid fields are 400 `VALIDATION_ERROR` with field codes, never echoing values. The FEAT-CAS-02 strict reader (1 KiB, UTF-8 JSON, no repeated keys, integer literals) reads it, and a malformed or oversized body is raised after the guards (400/413). The GET takes no body (400).
+21. **D21 — Audit.** One `finding_case.recovery_recorded` row per installment: finding, line and installment ids, amount, total and the old and new state. No transaction id, reference or counterparty.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-CAS-03-13 | A2. Two installments are recorded on an ACCEPTED_UNPAID case. | 201; the first moves it to PARTIALLY_RECOVERED, the one reaching `accepted_vnd` to RECOVERED_FULL; `received_vnd` is the total; one audit row each. | unit + integration |
+| AC-CAS-03-14 | A2. The same installment is sent again, or the same line with another amount. | 200 with nothing written; 409 RECOVERY_EXISTS. | unit + integration |
+| AC-CAS-03-15 | A2. Wrong state, no accepted amount, a total above accepted, an ineligible, foreign or overspent line, and a FEAT-BNK-03 allocation on a line spent by installments. | 409 CASE_NOT_RECOVERABLE, ACCEPTED_AMOUNT_MISSING, RECOVERY_EXCEEDS_ACCEPTED, LINE_NOT_ELIGIBLE, 404, LINE_AMOUNT_EXCEEDED; the allocation counts installments; nothing written. | unit + integration |
+| AC-CAS-03-16 | A2. Missing allocate permission, out-of-scope finding, unopened case. | 403, 404 RESOURCE_NOT_FOUND, 404 CASE_NOT_OPENED; nothing written. | unit + integration |
+| AC-CAS-03-17 | A2. Missing, unknown or invalid fields; a GET with a body. | 400 VALIDATION_ERROR with field codes, values never echoed. | unit |
+| AC-CAS-03-18 | A2. Closing and the frozen accepted amount. | RECOVERED_FULL to CLOSED_RECOVERED is 200 when totals match and 409 otherwise; an accepted amount change after an installment is 409 RECOVERY_STARTED. | unit |
+| AC-CAS-03-19 | A2. The installments are read. | 200 with the case and its installments, oldest first. | unit + integration |
+
+Deferred: installment entry on the case panel (Slice B2), a correction or reversal of a recorded installment, and the FEAT-BNK-03 line list display of installments (its write already counts them).
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Decided transitions (this branch) | Transition operation, body reader, contract, AC-01…07. About 300 production lines incl. contract. |
-| A2 — Recovery installments | Recovery receipts (amount, date, bank proof) on an ACCEPTED_UNPAID case, moving it to PARTIALLY_RECOVERED, RECOVERED_FULL and CLOSED_RECOVERED from the recorded totals. |
+| A2 — Recovery installments (`feat/feat-cas-03-a2`) | D14–D21, AC-13…19. Recovery receipts (amount, date, bank proof) on an ACCEPTED_UNPAID case, moving it to PARTIALLY_RECOVERED, RECOVERED_FULL and CLOSED_RECOVERED from the recorded totals. |
 | B — Decisions on the panel (`feat/feat-cas-03-b`) | "Quyết định" section of the case panel: D9–D13, AC-08…12. |
 | B2 — Installment entry | Recovery installment entry on the case panel, after A2. |
 
