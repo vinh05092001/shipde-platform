@@ -168,6 +168,7 @@ model Merchant {
   bank_statement_imports BankStatementImport[]
   bank_reference_matches BankReferenceMatch[]
   bank_allocations  BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
@@ -852,6 +853,7 @@ model CarrierStatementImport {
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
   bank_allocations      BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   weight_findings       WeightFinding[]
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
@@ -1040,6 +1042,7 @@ model CarrierAccount {
   audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
   bank_allocations     BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
@@ -2219,6 +2222,7 @@ model BankStatementImportLine {
 
   import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   allocations     BankAllocation[]
+  allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
 
   @@unique([id, merchant_id])
@@ -2251,6 +2255,33 @@ model BankAllocation {
   @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref])
   @@index([merchant_id, carrier_account_id, batch_ref])
   @@map("bank_allocations")
+}
+
+/// FEAT-BNK-03 A2 (D13): a confirmed link a Finance approver reversed, every field kept, keyed by
+/// the link id. The live link is deleted in the same transaction, which frees its amount.
+model BankAllocationReversal {
+  allocation_id               String   @id @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  carrier_account_id          String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  carrier_statement_import_id String   @db.Uuid
+  amount_vnd                  BigInt
+  allocated_by                String   @db.Uuid
+  allocated_at                DateTime @db.Timestamptz
+  reversed_by                 String   @db.Uuid
+  reason_code                 String   @db.VarChar(32)
+  note                        String   @db.VarChar(500)
+  reversed_at                 DateTime @default(now()) @db.Timestamptz
+
+  merchant         Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line        BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account  CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, bank_line_id])
+  @@index([merchant_id, carrier_account_id, batch_ref])
+  @@map("bank_allocation_reversals")
 }
 
 // FEAT-BNK-01: an inbound bank transaction linked to the one carrier settlement batch whose
