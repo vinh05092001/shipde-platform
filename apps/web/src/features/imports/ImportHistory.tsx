@@ -9,7 +9,7 @@ import {
   loadImportAccess,
 } from './history-api';
 import { IMPORT_STATUS_META, type ImportRequestError } from './import-state';
-import { Notice } from './ImportFeedback';
+import { FOCUS_RING, Notice } from './ImportFeedback';
 import { lockForOwner, useUploadSnapshot } from './upload-store';
 
 type HistoryView =
@@ -42,7 +42,7 @@ async function loadHistory(token: string): Promise<Loaded> {
 }
 
 /** AC-COM-04-10a: the pre-gate, then the latest branch imports (D-B1b-1 to D-B1b-4). */
-export function ImportHistory() {
+export function ImportHistory({ onOpen }: { onOpen: (id: string) => void }) {
   const { owner, outcome } = useUploadSnapshot();
   const [view, setView] = useState<HistoryView>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -98,12 +98,20 @@ export function ImportHistory() {
           </p>
         </div>
       )}
-      {view.kind === 'ready' && view.items.length > 0 && <HistoryTable items={view.items} />}
+      {view.kind === 'ready' && view.items.length > 0 && (
+        <HistoryTable items={view.items} onOpen={onOpen} />
+      )}
     </section>
   );
 }
 
-function HistoryTable({ items }: { items: readonly ImportHistoryItem[] }) {
+function HistoryTable({
+  items,
+  onOpen,
+}: {
+  items: readonly ImportHistoryItem[];
+  onOpen: (id: string) => void;
+}) {
   const headers = [
     'Tệp',
     'Phiên bản',
@@ -113,6 +121,7 @@ function HistoryTable({ items }: { items: readonly ImportHistoryItem[] }) {
     'Lỗi chặn',
     'Cảnh báo',
     'Tạo lúc',
+    'Chi tiết',
   ];
   return (
     <div className="overflow-x-auto">
@@ -148,6 +157,17 @@ function HistoryTable({ items }: { items: readonly ImportHistoryItem[] }) {
                 ))}
                 <td className="py-2 pr-3 tabular-nums">
                   {CREATED_AT.format(new Date(item.created_at))}
+                </td>
+                <td className="py-2 pr-3">
+                  {/* D-B1c-1: opens this import's detail and row results. */}
+                  <button
+                    type="button"
+                    data-testid="import-history-open"
+                    className={`btn-secondary ${FOCUS_RING}`}
+                    onClick={() => onOpen(item.id)}
+                  >
+                    Xem chi tiết
+                  </button>
                 </td>
               </tr>
             );
