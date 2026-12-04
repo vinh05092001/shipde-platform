@@ -130,5 +130,6 @@
 | FEAT-AUD-02  | —          | BR-AUD-02, BR-AUD-03, D1–D8 (FEAT-AUD-02.md) | SCR-AUD-01 (Slice B) | POST /carrier-statements/imports/{id}/cod-findings | ENT-FINDING (cod_findings) | — | AC-AUD-02-01…05 (Slice A1) | EPIC-AUDIT |
 | FEAT-EXC-04  | UC-EXC-01  | BR-EXC-02, DEC-005, D1–D8 (FEAT-EXC-04.md) | SCR-EXC-01 request redelivery (Slice B) | POST /exceptions/{id}/redelivery | ENT-EXCEPTION, ENT-EXCEPTION-REDELIVERY-REQUEST | ST-EXCEPTION | AC-EXC-04-01…05 (Slice A1) | EPIC-TRACK |
 | FEAT-PUP-02  | UC-SHIP-04 | BR-IDEM-01, D1–D7 (FEAT-PUP-02.md) | Pickup handover screen (Slice B) | POST /pickup-requests/{id}/handover, GET /pickup-requests/{id}/handover | ENT-PICKUP-REQUEST, ENT-SHIPMENT | ST-SHIPMENT | AC-PUP-02-01…07 (Slice A1) | EPIC-SHIP |
+| FEAT-RET-03  | UC-RET-01  | BR-IDEM-01, D1–D8 (FEAT-RET-03.md) | SCR-RET-01 (Slice B) | POST /returns/scans/{receipt_id}/condition | ENT-RETURN-RECEIPT | ST-RETURN | AC-RET-03-01…05 (Slice A1) | EPIC-RETURN |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.

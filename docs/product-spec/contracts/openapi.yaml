@@ -3852,6 +3852,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}/condition:
+    post:
+      tags: [Tracking]
+      operationId: recordReturnCondition
+      summary: Record the condition checklist of a scanned return (FEAT-RET-03)
+      description: >-
+        Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's
+        shipment; tenant-wide search does not grant it. The receipt must be a scanned return record of
+        the session shop; foreign, unknown, unscanned or malformed ids return the same 404. A receipt
+        has one checklist: a later one returns 409 CONDITION_ALREADY_RECORDED with the check_id. The
+        same Idempotency-Key and answers return the same checklist (201); the key with other answers
+        or another receipt returns 409 IDEMPOTENCY_CONFLICT. The expected quantity is the order's item
+        count when the order shipped as one parcel, otherwise null (result UNVERIFIED). An empty
+        parcel must count 0 and a count of 0 must be EMPTY. A malformed or duplicate-key JSON body or a
+        number with a fraction or exponent is 400, a body over 4 KiB 413 and a body that is not
+        uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable).
+        Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnConditionInput'
+      responses:
+        '201':
+          description: Checklist recorded, or the checklist this key already recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionChecklistEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist;
+            IDEMPOTENCY_CONFLICT for a reused key with other answers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipping-options/comparison:
     post:
       tags: [Shipping]
@@ -12633,6 +12690,113 @@ components:
               type: object
               properties:
                 receipt_id:
+                  type: string
+                  format: uuid
+    ReturnConditionInput:
+      type: object
+      additionalProperties: false
+      required: [package, seal, item, received_quantity, damage]
+      properties:
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+          description: Outer packaging.
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+          description: Seal or tamper tape; NONE when the parcel carries no seal.
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+          description: Whether the goods inside are the goods shipped.
+        received_quantity:
+          type: integer
+          minimum: 0
+          maximum: 99999
+          description: Units counted in the parcel; 0 exactly when item is EMPTY.
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+          description: Damage to the goods themselves.
+    ReturnConditionChecklist:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, receipt_id, shipment_id, waybill, package, seal, item, damage, quantity, outcome, issues, checked_at, checked_by]
+      properties:
+        id:
+          type: string
+          format: uuid
+        receipt_id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        waybill:
+          type: string
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+        quantity:
+          type: object
+          additionalProperties: false
+          required: [received, expected, result]
+          properties:
+            received:
+              type: integer
+            expected:
+              type: [integer, 'null']
+              description: Order item count when the order shipped as one parcel; null when unknown.
+            result:
+              type: string
+              enum: [MATCH, SHORT, OVER, UNVERIFIED]
+        outcome:
+          type: string
+          enum: [OK, ISSUE]
+        issues:
+          type: array
+          items:
+            type: string
+            # prettier-ignore
+            enum: [PACKAGE_DAMAGED, SEAL_BROKEN, WRONG_ITEM, EMPTY_PARCEL, QUANTITY_SHORT, QUANTITY_OVER, GOODS_DAMAGED]
+        checked_at:
+          type: string
+          format: date-time
+          description: Server time the checklist was recorded.
+        checked_by:
+          type: string
+          format: uuid
+          description: User who recorded the checklist.
+    ReturnConditionChecklistEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnConditionChecklist'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ReturnConditionConflictError:
+      description: 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                check_id:
                   type: string
                   format: uuid
     ShipmentDraftExistsError:

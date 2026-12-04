@@ -1940,6 +1940,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/scans/{receipt_id}/condition': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record the condition checklist of a scanned return (FEAT-RET-03)
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's shipment; tenant-wide search does not grant it. The receipt must be a scanned return record of the session shop; foreign, unknown, unscanned or malformed ids return the same 404. A receipt has one checklist: a later one returns 409 CONDITION_ALREADY_RECORDED with the check_id. The same Idempotency-Key and answers return the same checklist (201); the key with other answers or another receipt returns 409 IDEMPOTENCY_CONFLICT. The expected quantity is the order's item count when the order shipped as one parcel, otherwise null (result UNVERIFIED). An empty parcel must count 0 and a count of 0 must be EMPTY. A malformed or duplicate-key JSON body or a number with a fraction or exponent is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     */
+    post: operations['recordReturnCondition'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/comparison': {
     parameters: {
       query?: never;
@@ -5765,6 +5785,86 @@ export interface components {
       error: {
         /** Format: uuid */
         receipt_id?: string;
+      };
+    };
+    ReturnConditionInput: {
+      /**
+       * @description Outer packaging.
+       * @enum {string}
+       */
+      package: 'INTACT' | 'DAMAGED';
+      /**
+       * @description Seal or tamper tape; NONE when the parcel carries no seal.
+       * @enum {string}
+       */
+      seal: 'INTACT' | 'BROKEN' | 'NONE';
+      /**
+       * @description Whether the goods inside are the goods shipped.
+       * @enum {string}
+       */
+      item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+      /** @description Units counted in the parcel; 0 exactly when item is EMPTY. */
+      received_quantity: number;
+      /**
+       * @description Damage to the goods themselves.
+       * @enum {string}
+       */
+      damage: 'NONE' | 'MINOR' | 'MAJOR';
+    };
+    ReturnConditionChecklist: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      receipt_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      waybill: string;
+      /** @enum {string} */
+      package: 'INTACT' | 'DAMAGED';
+      /** @enum {string} */
+      seal: 'INTACT' | 'BROKEN' | 'NONE';
+      /** @enum {string} */
+      item: 'MATCHES' | 'WRONG_ITEM' | 'EMPTY';
+      /** @enum {string} */
+      damage: 'NONE' | 'MINOR' | 'MAJOR';
+      quantity: {
+        received: number;
+        /** @description Order item count when the order shipped as one parcel; null when unknown. */
+        expected: number | null;
+        /** @enum {string} */
+        result: 'MATCH' | 'SHORT' | 'OVER' | 'UNVERIFIED';
+      };
+      /** @enum {string} */
+      outcome: 'OK' | 'ISSUE';
+      issues: (
+        | 'PACKAGE_DAMAGED'
+        | 'SEAL_BROKEN'
+        | 'WRONG_ITEM'
+        | 'EMPTY_PARCEL'
+        | 'QUANTITY_SHORT'
+        | 'QUANTITY_OVER'
+        | 'GOODS_DAMAGED'
+      )[];
+      /**
+       * Format: date-time
+       * @description Server time the checklist was recorded.
+       */
+      checked_at: string;
+      /**
+       * Format: uuid
+       * @description User who recorded the checklist.
+       */
+      checked_by: string;
+    };
+    ReturnConditionChecklistEnvelope: {
+      data: components['schemas']['ReturnConditionChecklist'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id. */
+    ReturnConditionConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        check_id?: string;
       };
     };
     /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
@@ -13574,6 +13674,51 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ReturnScanConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordReturnCondition: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReturnConditionInput'];
+      };
+    };
+    responses: {
+      /** @description Checklist recorded, or the checklist this key already recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionChecklistEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist; IDEMPOTENCY_CONFLICT for a reused key with other answers */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnConditionConflictError'];
         };
       };
       413: components['responses']['Error'];
