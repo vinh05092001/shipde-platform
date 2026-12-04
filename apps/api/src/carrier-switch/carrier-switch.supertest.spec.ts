@@ -182,7 +182,7 @@ test('FEAT-SHP-07 carrier switch plan over HTTP + PostgreSQL', async (t) => {
         ...{ merchant_id, pickup_request_id: req.id, expected_count: 1, handed_over_count: handed },
         ...{ status: handed ? 'COMPLETE' : 'PARTIAL', recorded_by: randomUUID() },
         ...{ idempotency_key: `fixture-${randomUUID()}`, request_hash: digest() },
-        items: { create: [{ merchant_id, shipment_id, outcome }] },
+        items: { create: [{ shipment_id, outcome }] },
       },
     });
   }
