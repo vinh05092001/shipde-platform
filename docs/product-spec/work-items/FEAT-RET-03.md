@@ -88,6 +88,10 @@ New operation `recordReturnCondition` with schemas `ReturnConditionInput`, `Retu
 - `apps/api/src/return-scans/return-scan-body-parser.ts:54` — non-integer number literals refused.
 - `apps/api/src/return-scans/return-condition-path-guard.ts:26` — undecodable receipt id.
 - `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/migration.sql:1` — table, CHECKs, unique keys.
+- `apps/api/src/return-scans/return-condition-corrections.service.ts` — A2 read (D9) and correction snapshot: key, stale revision, second person, no change, history, update, audit (D10–D13).
+- `apps/api/src/return-scans/return-condition-correction-input.ts` — A2 body, key hash and history view.
+- `apps/api/src/return-scans/return-condition-receipt.ts` — the scanned-receipt lookup shared by A1 and A2 (D5, D9).
+- `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/migration.sql:1` — revision columns, append-only corrections table.
 
 ## Acceptance matrix
 
@@ -119,7 +123,8 @@ No UI in A1. SCR-RET-01 consumes this operation later: 201 shows the verdict and
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T04 — Record D9–D13 and the A2 matrix (AC-RET-03-06…09).
-- [ ] T05 — Write the A2 tests; implement read, correction, migration and contract.
+- [x] T05 — Write the A2 tests; implement read, correction, migration and contract; unit rows GREEN with causal RED.
+- [ ] T06 — Run the A2 HTTP + PostgreSQL suite (`1041-return-condition-corrections.txt`) in the isolated gate.
 
 ## Constitution check
 
@@ -143,6 +148,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-03-05 (round 2 fix) | `return-scan-http.unit.spec.ts`, `return-conditions.unit.spec.ts` | RED with the round-1 reader: RET-02 `{"waybill":1.5}` was answered 400 `waybill` `NOT_INTEGER` by the reader (before any guard) instead of continuing; the checklist controller never reached its shop check. GREEN: the reader passes the body on; a shop-less session gets 403 before the fraction; an authorized checklist gets 400 `received_quantity` `NOT_INTEGER`; an authorized RET-02 scan gets 400 `waybill` `INVALID`. Supertests add no-session 401 for both fraction bodies. |
 | AC-RET-03-05 (round 3 fix) | `return-scan-http.unit.spec.ts` | RED with the truthiness check on the noted field: a checklist with an extra top-level `"":1.5` lost the note (`nonIntegerFieldOf` gave `null`) and got `UNKNOWN_FIELD` for `""`. GREEN: the note is kept on presence (`!== undefined`) and the authorized checklist gets 400 `""` `NOT_INTEGER`. |
 | AC-RET-03-01…05 | `return-conditions.unit.spec.ts` with the RET-02 unit files | GREEN: 13 of 13 pass (5 RET-03, 8 RET-02 incl. the RET-03 D2 wiring case). |
+| AC-RET-03-08 (A2) | `return-condition-corrections.unit.spec.ts` | RED with the last-writer check removed: the checker corrected their own checklist (no 403 SECOND_PERSON_REQUIRED). GREEN: pass. |
+| AC-RET-03-09 (A2) | `return-condition-corrections.unit.spec.ts` | RED with the key replay removed: the resent correction got 403 SECOND_PERSON_REQUIRED instead of the current checklist. GREEN: pass. |
+| AC-RET-03-06…09 (A2) | `return-condition-corrections.unit.spec.ts` with the return-scans unit files | GREEN: `bun test ./src/return-scans/*.unit.spec.ts` 18 of 18 pass (5 A2). |
+| AC-RET-03-06…09 (A2) | `return-condition-corrections.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1041-return-condition-corrections.txt`. |
 | AC-RET-03-01…05 | `return-conditions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1040-return-condition-checklist.txt` for the isolated gate. |
 
 ## Verification commands
