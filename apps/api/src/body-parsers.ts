@@ -30,6 +30,7 @@ import {
 import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboard-body-drain';
+import { registerCodDrillDownGuard } from './cod-drill-down/cod-drill-down-path-guard';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
@@ -105,6 +106,7 @@ import {
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -149,6 +151,7 @@ export function applyBodyParsers(
   registerCredentialBodyParser(app);
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);
+  registerCodDrillDownGuard(app);
   registerReturnCustodyHttp(app);
   registerAuditDashboardBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
