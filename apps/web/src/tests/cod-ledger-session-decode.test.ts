@@ -4,6 +4,7 @@ import type { CodLedgerEntry } from '@shipde/contracts';
 import { emitAuthTokenChange } from '@/context/auth-events';
 import {
   CodLedgerApiError,
+  decodeLedger,
   fetchCodLedger,
   isLedgerEntry,
 } from '@/features/cod-ledger/cod-ledger-api';
@@ -251,4 +252,27 @@ test('D13: a 2xx other than 200 (206 Partial Content) is off-contract, never a p
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// FEAT-COD-01 A2 (D20, AC-COD-01-14): the bank leg and the summary are top-level keys beside
+// `data`, so the merged screen decodes an A2 answer unchanged.
+test('an A2 answer with bank_legs and a summary still decodes its lines', () => {
+  const line = multiple([
+    { statement_id: A, carrier_reported_cod_vnd: 250000 },
+    { statement_id: B, carrier_reported_cod_vnd: 120000 },
+  ]);
+  const body = {
+    data: [line],
+    bank_legs: [
+      {
+        shipment_id: line.shipment_id,
+        bank_status: 'NOT_IN_BATCH',
+        bank_received_cod_vnd: null,
+        bank_batch: null,
+      },
+    ],
+    summary: null,
+    meta: { correlation_id: 'corr-a2', page: 1, page_size: 50 },
+  };
+  assert.deepEqual(decodeLedger(body, 1), [line]);
 });
