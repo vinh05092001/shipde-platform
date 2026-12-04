@@ -229,6 +229,7 @@ test('AC-RET-05-10 D8 the filter keeps canonical errors and never leaks others',
 async function throughChain(method: string, headers: Record<string, string>, body?: string) {
   const adapter = new ExpressAdapter();
   const app = {
+    set: (setting: string, value: unknown) => adapter.set(setting, value),
     use: (...args: unknown[]) => adapter.use(...args),
     useBodyParser: (type: string, options: object) => adapter.useBodyParser(type, false, options),
   };

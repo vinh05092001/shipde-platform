@@ -22,7 +22,13 @@ let otherOwner: string;
 let period: string;
 let nextPeriod: string;
 
-async function session(merchant: string, role: RoleEnum) {
+/** A session; non-owners act inside `carrierAccounts` and `warehouses` (D10), all by default. */
+async function session(
+  merchant: string,
+  role: RoleEnum,
+  carrierAccounts = ['*'],
+  warehouses = ['*']
+) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
@@ -32,8 +38,8 @@ async function session(merchant: string, role: RoleEnum) {
       status: 'active',
       // FEAT-BAT-01 D13: the batch list applies account and warehouse grants; all accounts here.
       store_scopes: ['*'],
-      warehouse_scopes: ['*'],
-      carrier_account_scopes: ['*'],
+      warehouse_scopes: warehouses,
+      carrier_account_scopes: carrierAccounts,
     },
   });
   const sid = randomUUID();
@@ -272,4 +278,35 @@ test('AC-BAT-02-05 sessions, grants and tenants are enforced on every route', as
   assert.equal(await count(other), 0);
   const after = (await get(owner, base(period))).body.data[0] as SettlementBatch;
   assert.deepEqual(status(after), status(b));
+});
+
+test('AC-BAT-02-07 writes outside the actor carrier-account or warehouse grants are the unknown-period 404', async () => {
+  const { carrier_account_id } = await db.auditPeriod.findUniqueOrThrow({
+    where: { merchant_id_id: { merchant_id: shop, id: period } },
+  });
+  const elsewhere = await db.carrierAccount.create({
+    data: {
+      merchant_id: shop,
+      carrier_code: 'GHTK',
+      label: `GHTK ${randomUUID()}`,
+      encrypted_credentials: 'fixture',
+    },
+  });
+  const otherAccount = (await session(shop, 'ACCOUNTANT', [elsewhere.id])).token;
+  // The period's account has no warehouse, so a warehouse-scoped accountant is outside it too.
+  const otherWarehouse = (await session(shop, 'ACCOUNTANT', ['*'], ['WH-NOT-THIS'])).token;
+  const b = (await get(owner, base(period))).body.data[0] as SettlementBatch;
+  const audits = () => db.auditLog.count({ where: { merchant_id: shop } });
+  const before = [await count(shop), await audits()];
+  for (const token of [otherAccount, otherWarehouse]) {
+    denied(await register(token, period, 'GHN-B7'), 404, 'NOT_FOUND');
+    denied(await transfer(token, period, b.id, '2026-11-09'), 404, 'NOT_FOUND');
+    denied(await bank(token, period, b.id, 7), 404, 'NOT_FOUND');
+  }
+  assert.deepEqual([await count(shop), await audits()], before);
+  const after = (await get(owner, base(period))).body.data[0] as SettlementBatch;
+  assert.deepEqual(after, b);
+  // An accountant granted exactly the period's account still writes.
+  const granted = (await session(shop, 'ACCOUNTANT', [carrier_account_id])).token;
+  assert.equal((await register(granted, period, 'GHN-B7')).status, 201);
 });
