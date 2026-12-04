@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 122, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the foundation `claims` table (`carrier_ticket`, `requested_amount`, `accepted_amount`, `ClaimStatusEnum`), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the actor lock (`lockAndAuthorizeActor`), the order scope rule (`FEAT-SRC-01`), the UUID-only audit correlation (`TASK-AI-268`) and the strict JSON reading of `FEAT-IMP-04`. It does not import `FEAT-CLM-03` (submission): it starts from a claim in `SUBMITTED`, whoever moved it there. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong outcome misstates what the carrier owes the shop: an accepted amount erased by a later rejection, a claim marked accepted without a carrier reference, or a step recorded twice by a retry. A1 never calls a carrier. |
-| Allowed paths | A2: `apps/api/src/claim-tracking/**`, `prisma/schema.prisma` (`ClaimUnpaidAlert` and its two back-relations), `prisma/migrations/20261205130000_feat_clm_04_claim_unpaid_alerts/**`, `apps/api/test-manifest/1311-claim-tracking-timeline.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts` (type exports), this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/claim-tracking/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimTrackingEvent` and its two back-relations), `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/**`, `apps/api/test-manifest/1310-claim-tracking.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | B1: `apps/web/src/features/claim-tracking/**`, `apps/web/src/features/claim-submit/ClaimCaseScreen.tsx` (mount the section), the `ClaimTrackingEvent` type export in `packages/contracts/src/index.ts`, `apps/web/src/tests/claim-tracking-*.test.ts`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/src/claim-tracking/**`, `prisma/schema.prisma` (`ClaimUnpaidAlert` and its two back-relations), `prisma/migrations/20261205130000_feat_clm_04_claim_unpaid_alerts/**`, `apps/api/test-manifest/1311-claim-tracking-timeline.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts` (type exports), this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/claim-tracking/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimTrackingEvent` and its two back-relations), `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/**`, `apps/api/test-manifest/1310-claim-tracking.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A2 `feat/feat-clm-04-a2` (A1 `feat/feat-clm-04-a1`, merged in #860) |
-| Implementation checkout | A2 `.worktrees/clm04a2` from main `69a06880` |
-| Pull Request | A1 #860 (merged). A2 pending, proposed title `[FEAT-CLM-04] Slice A2: follow a claim's timeline, aging and accepted-but-unpaid alerts`. |
+| Branch | `feat/feat-clm-04-b` |
+| Implementation checkout | B1 `.worktrees/clm04b` from main `b37d62dc` |
+| Pull Request | A1 #860 (`feat/feat-clm-04-a1`) and A2 #900 (`feat/feat-clm-04-a2`), merged. B1 pending, proposed title `[FEAT-CLM-04] Slice B1: see where a claim stands with the carrier on the claim screen`. |
 
 ## Business outcome
 
@@ -55,6 +55,10 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 11. **D11 — Accepted but unpaid.** A claim is accepted-but-unpaid while it is `ACCEPTED` and its received amount is below the carrier-accepted total (`recovered_amount` is written only when money arrives, so no bank receipt covers the total). `accepted_at` is the latest `CARRIER_RESPONSE` step that moved it to `ACCEPTED`; the read returns `accepted_unpaid { accepted_at, days, aging_tier }` or null. `aging_tier` comes from the FEAT-COM-09 governed age-escalation configuration (`NOTIFICATION_ESCALATION_HOURS`, default 4, 12 and 24 hours) through the shared `evaluateRecipientSchedule`; it is null before the first tier. No new constant.
 12. **D12 — EVT-COM-09-14 producer.** FEAT-COM-09 makes this Work Item the producer that decides when to emit. A maintenance timer in the API process (every 5 minutes, unref'd, a pass still running skips the next tick, like FEAT-CAR-07) emits, for each accepted-but-unpaid claim whose current tier has no alert yet, one `claim_unpaid_alerts` row and one `NOTIFICATION_EVENT` outbox row in the same transaction: payload `claim_id`, `carrier_account_id` (the shipment's), `accepted_amount_vnd` (the carrier-accepted total, never netted against money received) and `aging_tier`; source `claim` with null branch and warehouse (the event is scoped by carrier account). `UNIQUE(claim_id, aging_tier)` and the outbox key make it at-most-once per claim and tier; tiers skipped while the timer was down are not back-filled. When a claim with open alerts is no longer accepted-but-unpaid (a supplement, money received, or closed), the timer marks each open alert resolved and emits its resolution (`target_group_key` `claim_id:aging_tier`, `resolution_id` the alert id). A pass handles at most 200 claims and 200 alerts, in tenant order, and logs only error classes. A claim accepted again after a resolution does not alert the same tier again (the D6 fingerprint is `claim_id:aging_tier`).
 13. **D13 — Money on output.** All amounts leave through D6's fail-closed `vndOut`; the timer does not emit a claim whose accepted total is outside the safe range: that claim fails its own transaction, is counted in the pass's skipped-claims log line and is retried on the next tick.
+14. **D14 — Slice B1 is the read part of the SCR-CASE-01 tracking section.** The claim screen `/claims/cases/{id}` (FEAT-CLM-03 Slice B) gets a "Theo dõi với hãng" section below the submission section. It reads `GET /api/v1/claims/{id}/tracking-events` once on mount and on the user's reload action, through the merged claim-policy `sessionRequest` (no body, no query, `Authorization` bound to the stored session and shop), so nothing is sent for, and no answer is used from, a session another tab replaced. Leaving the screen aborts the read. Recording a reference, a response or a supplement from the screen is Slice B2.
+15. **D15 — Strict decoding.** A 200 is used only when it matches `ClaimTrackingResponse` exactly: closed `data` and `meta` objects; `data.claim_id` equal to the requested id; status and kinds from the published enums; the three amounts safe non-negative integers; every time through the merged strict RFC 3339 parser; `days_*` non-negative integers that are null exactly when their time is null; `accepted_unpaid` null or closed with a positive tier or null; at most 200 events, each closed, for the same claim, with a step-consistent shape (a reference step carries a reference and no outcome or amount; a response step carries an outcome and an amount; a supplement carries neither). Anything else is an off-contract answer.
+16. **D16 — Outcomes.** 200 on contract shows the section. 403 is "forbidden" and 404 "not found": the section is locked with no reload. A 401 for the still-stored session signs out through the screen's existing handler, which keeps the 401's lookup code. A replaced session shows "reload the page". Every other answer (400, 413, 5xx, 409, any other status, a network error, an off-contract 200) is "could not load, try again": the read is safe to repeat, so the reload action sends the same GET. Server `error.message` text is never shown; the lookup code is the body's `meta.correlation_id`, else the `x-correlation-id` header, else a client UUID.
+17. **D17 — What the section shows.** The claim status in Vietnamese, the carrier reference (or "not recorded yet"), and the requested, carrier-accepted and received amounts as three separately labelled integer VND figures, never summed or netted (BR-CAS-02). Days since submission and since the last carrier response, each with its time in Vietnam time, or "not yet". When `accepted_unpaid` is set, a warning with the acceptance time, its days and the escalation tier (or "before the first tier"); none otherwise. The recorded steps oldest first, as the API orders them, each with its time in Vietnam time, kind, reference or outcome with the accepted total, and the claim status after it; an empty timeline says no step is recorded yet; `events_truncated` says only the first 200 steps are shown. `as_of` is shown as the time the figures were read.
 
 ## Author boundary and scope
 
@@ -62,7 +66,11 @@ In scope (A1): the write operation with D1–D8, the `claim_tracking_events` tab
 
 In scope (A2): the timeline and aging read (D9–D11), the `EVT-COM-09-14` producer and its resolution (D12), the `claim_unpaid_alerts` table, the OpenAPI read operation and schemas with generated types, unit specs and an HTTP + PostgreSQL spec.
 
-Out of scope: closing a claim and linking recovery to bank evidence (`FEAT-CAS-03`), carrier claim adapters, and the SCR-CASE-01 section (Slice B).
+In scope (B1): the read part of the SCR-CASE-01 tracking section (D14–D17): current status, carrier reference, the three amounts, aging, accepted-but-unpaid warning and the recorded steps, with loading, forbidden, not-found, session-expired, replaced-session and retryable-error states; unit specs.
+
+Later (B2): recording a carrier reference, a carrier response and a supplement from the section (confirm forms, one idempotency key per form until a settled answer, every 409 code of D3–D5 as its own state).
+
+Out of scope: closing a claim and linking recovery to bank evidence (`FEAT-CAS-03`) and carrier claim adapters.
 
 ## Business rules and edge cases
 
@@ -82,6 +90,10 @@ A2: new read operation `getClaimTracking` and schemas `ClaimTracking`, `ClaimTra
 - `apps/api/src/claim-tracking/claim-tracking-input.ts:66` — closed bodies, key and request hash.
 - `apps/api/src/claim-tracking/claim-tracking-http.ts:54` — integer literals, path guard and body reader.
 - `prisma/migrations/20261204210100_feat_clm_04_claim_tracking_events/migration.sql:4` — table, unique key, CHECK.
+- `apps/web/src/features/claim-tracking/tracking-decode.ts:1` — B1 strict decoding of `ClaimTrackingResponse` (D15).
+- `apps/web/src/features/claim-tracking/tracking-api.ts:1` — B1 request and outcome per answer (D14, D16).
+- `apps/web/src/features/claim-tracking/tracking-view.ts:1` — B1 labels, amounts and aging lines (D17).
+- `apps/web/src/features/claim-tracking/ClaimTrackingPanel.tsx:1` — B1 section and its states, mounted by `claim-submit/ClaimCaseScreen.tsx`.
 
 ## Acceptance matrix
 
@@ -99,10 +111,26 @@ A2: new read operation `getClaimTracking` and schemas `ClaimTracking`, `ClaimTra
 | AC-CLM-04-10 | A2. An ACCEPTED claim with nothing received, one fully received, a REJECTED claim. | `accepted_unpaid` with acceptance time, days and the configured tier (null before the first tier); null for the other two. | unit + integration |
 | AC-CLM-04-11 | A2. Out-of-scope, foreign, unknown, malformed and undecodable ids; no session; a role without `claim:verify_submit`; a malformed body on the read. | The same 404; 401; 403; 400 canonical envelope. | unit + integration |
 | AC-CLM-04-12 | A2. The timer passes an accepted-but-unpaid claim past a tier twice; a claim that is not unpaid; a claim with an open alert that was supplemented. | One alert row and one valid EVT-COM-09-14 outbox row with the frozen payload; nothing; the alert resolved with one resolution row. | unit + integration |
+| AC-CLM-04-13 | B1. The section reads a claim with a reference, a partial acceptance and a supplement; a claim with no step. | Status, reference, requested, carrier-accepted and received amounts shown separately, days since submission and since the last response, the steps oldest first in Vietnam time; "no step yet" and "not yet" for the empty claim; the truncation notice when `events_truncated`. | unit |
+| AC-CLM-04-14 | B1. An accepted-but-unpaid claim, one before the first tier, one not unpaid. | A warning with the acceptance time, days and tier; "before the first tier"; no warning. | unit |
+| AC-CLM-04-15 | B1. An off-contract 200 (extra key, another claim id, unsafe amount, invalid time, a step of the wrong shape, more than 200 steps), 400, 413, 500, a network error. | "Could not load, try again" with the lookup code; the reload sends the same GET; server text never shown. | unit |
+| AC-CLM-04-16 | B1. 403, 404, a 401 for the stored session, a session another tab replaced. | Forbidden and not-found lock the section without reload; 401 signs out with its lookup code; replaced asks to reload the page. | unit |
 
 ## UI states
 
-No UI in A1. Slice B adds the tracking section of SCR-CASE-01 (reference, response, supplement, accepted total, aging, forbidden, session expired, retryable error).
+No UI in A1 or A2. Slice B1 (D14–D17) adds the read part of the SCR-CASE-01 tracking section at `/claims/cases/{id}`:
+
+| State | Shown | Actions |
+|---|---|---|
+| Loading | Skeleton with an accessible label | None |
+| Loaded | Status, reference, three separate amounts, aging, accepted-but-unpaid warning, steps oldest first, read time | Reload |
+| Empty timeline | "No step recorded yet"; times "not yet" | Reload |
+| Forbidden (403) / not found (404) | Locked message with the lookup code | None |
+| Session expired (401) | The screen's sign-in panel with the lookup code | Sign in |
+| Replaced session | "Reload the page" with the lookup code | None |
+| Could not load | Message with the lookup code; server text hidden | Try again (same GET) |
+
+Slice B2 adds the record forms (reference, response, supplement).
 
 ## Slice plan and task breakdown
 
@@ -110,7 +138,8 @@ No UI in A1. Slice B adds the tracking section of SCR-CASE-01 (reference, respon
 |---|---|
 | A1 — Record steps (merged, #860) | Write API, table, contract, AC-01…07. About 660 TypeScript production lines (module, strict route reader, transitions), 72 schema and migration lines, and the generated contract. |
 | A2 — Timeline and aging (this branch) | `GET` of a claim's steps with the current state, days since submission, since the last carrier response and accepted-but-unpaid aging (D9–D11); the `EVT-COM-09-14` producer and its resolution (D12); AC-08…12. About 400 TypeScript production lines, about 30 schema and migration lines, the contract. |
-| B — Screen | SCR-CASE-01 tracking section. |
+| B1 — Screen, read (this branch) | SCR-CASE-01 tracking section read part, D14–D17, AC-13…16. About 450 production lines in `apps/web/src/features/claim-tracking/`. |
+| B2 — Screen, record | Record forms for reference, response and supplement in the same section. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -119,6 +148,9 @@ No UI in A1. Slice B adds the tracking section of SCR-CASE-01 (reference, respon
 - [x] T05 — Record D9–D13 and the A2 matrix (AC-08…12).
 - [x] T06 — A2 read, aging and producer with unit rows GREEN; HTTP + PostgreSQL spec written for the gate.
 - [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
+- [x] T08 — Record D14–D17 and the B1 matrix (AC-13…16).
+- [x] T09 — B1 section with unit rows GREEN.
+- [ ] T10 — B2 record forms.
 
 ## Constitution check
 
@@ -141,6 +173,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-04-11 | `apps/api/src/claim-tracking/claim-tracking-read.unit.spec.ts` | A2. RED with the read's scope check removed: an HN-01 user read an HCM-01 claim. GREEN: 404. |
 | AC-CLM-04-08…12 | `claim-tracking-aging.unit.spec.ts`, `claim-tracking-read.unit.spec.ts`, `claim-unpaid-alerts.unit.spec.ts` | A2. GREEN: 11 of 11 pass with `bun test` from `apps/api`; the A1 unit rows still pass (7 of 7). |
 | AC-CLM-04-08, 10, 11, 12 | `apps/api/src/claim-tracking/claim-tracking-timeline.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1311-claim-tracking-timeline.txt` for the isolated gate. |
+| AC-CLM-04-13…16 | `apps/web/src/tests/claim-tracking-decode.test.ts`, `claim-tracking-outcome.test.ts`, `claim-tracking-view.test.ts` | B1. GREEN with `bun test` from `apps/web`. |
 | AC-CLM-04-01…07 | `apps/api/src/claim-tracking/claim-tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1310-claim-tracking.txt` for the isolated gate. |
 
 ## Verification commands
@@ -171,4 +204,4 @@ git diff --check
 
 ## Residual limitations
 
-A2 does not back-fill tiers skipped while the timer was down, and a claim accepted again after a resolution does not alert the same tier again (D12). Closing a claim and recovery receipts belong to `FEAT-CAS-03`. A supplement is not checked against a deadline (D3). Steps are entered by a person; no carrier response is fetched. The HTTP + PostgreSQL suite was not executed locally.
+A2 does not back-fill tiers skipped while the timer was down, and a claim accepted again after a resolution does not alert the same tier again (D12). Closing a claim and recovery receipts belong to `FEAT-CAS-03`. A supplement is not checked against a deadline (D3). Steps are entered by a person; no carrier response is fetched. The HTTP + PostgreSQL suite was not executed locally. B1 only reads: steps are still recorded through the API until B2 adds the forms; the B1 section has unit evidence only (no browser run locally).
