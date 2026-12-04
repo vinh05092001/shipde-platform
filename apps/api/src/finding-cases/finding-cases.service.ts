@@ -15,6 +15,7 @@ import {
   type MoneyLevels,
   RECORDABLE_LEVELS,
 } from './case-money';
+import { TRANSITION_PERMISSION, isManualEdge, type CaseState } from './case-transitions';
 import { CASE_SELECT, FINDING_SELECT, caseView, vnd, type FindingRow } from './case-view';
 
 type Tx = Prisma.TransactionClient;
@@ -64,6 +65,59 @@ export class FindingCasesService {
       if (!row)
         throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
       return caseView(row, finding);
+    });
+  }
+
+  /**
+   * FEAT-CAS-03 A1: move a case along one decided edge of the discrepancy-case machine (D2). Under
+   * the write rule and actor row locks of the open, plus `claim:verify_submit` (D4). The case
+   * already in `to` answers 200 and writes nothing (D5); a case no longer in `from` is 409
+   * CASE_STATE_CHANGED; an edge outside the manual graph is 409 TRANSITION_NOT_ALLOWED. The update
+   * is conditional on the read state, and a concurrent update aborts the RepeatableRead snapshot,
+   * which inScopeSnapshot retries on fresh data, so two decisions never both apply (D6).
+   */
+  async transition(actor: ActorContext, findingId: string, from: CaseState, to: CaseState) {
+    return inScopeSnapshot(this.db, async (tx) => {
+      const live = await authorizeCaseActor(tx, this.rbac, actor, true);
+      if (!live.permissions.has(TRANSITION_PERMISSION))
+        throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền quyết định hồ sơ');
+      const { merchantId, userId } = live.actor;
+      const finding = await this.visibleFinding(tx, live, findingId, true);
+      const row = await tx.findingCase.findFirst({
+        where: { discrepancy_id: finding.id, merchant_id: merchantId },
+        select: CASE_SELECT,
+      });
+      if (!row)
+        throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
+      if (!isManualEdge(from, to))
+        throw new CanonicalApiException(
+          409,
+          'TRANSITION_NOT_ALLOWED',
+          'Không thể chuyển hồ sơ giữa hai trạng thái này'
+        );
+      if (row.status === to) return caseView(row, finding);
+      const claimed =
+        row.status === from &&
+        (await tx.findingCase.updateMany({
+          where: { id: row.id, merchant_id: merchantId, status: from },
+          data: { status: to },
+        }));
+      if (!claimed || claimed.count !== 1)
+        throw new CanonicalApiException(409, 'CASE_STATE_CHANGED', 'Hồ sơ đã đổi trạng thái');
+      // D8: ids and state names only; never client text or a correlation id.
+      await tx.auditLog.create({
+        data: {
+          merchant_id: merchantId,
+          user_id: userId,
+          actor: userId,
+          action: 'finding_case.transitioned',
+          entity_type: 'finding_case',
+          entity_id: row.id,
+          old_value: { finding_id: finding.id, status: from },
+          new_value: { finding_id: finding.id, status: to },
+        },
+      });
+      return caseView({ ...row, status: to }, finding);
     });
   }
 

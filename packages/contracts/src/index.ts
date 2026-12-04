@@ -1242,6 +1242,11 @@ export type ReturnConditionConflictError = components['schemas']['ReturnConditio
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderIngestionBatchSummary = components['schemas']['OrderIngestionBatchSummary'];
+export type OrderIngestionBatch = components['schemas']['OrderIngestionBatch'];
+export type OrderIngestionBatchListResponse =
+  components['schemas']['OrderIngestionBatchListResponse'];
+export type OrderIngestionStoredRow = components['schemas']['OrderIngestionStoredRow'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
@@ -1373,6 +1378,10 @@ export type BankMatchSuggestionListResponse =
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
+// FEAT-IMP-05 A3: promote a STAGED bank statement import into bank transactions.
+export type BankStatementPromotion = components['schemas']['BankStatementPromotion'];
+export type BankStatementPromotionResponse =
+  components['schemas']['BankStatementPromotionResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
 export type BankStatementImportSummary = components['schemas']['BankStatementImportSummary'];
 export type BankStatementImportListResponse =
@@ -1514,6 +1523,9 @@ export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
 export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyResponse'];
+// FEAT-AUD-08: immutable audit runs.
+export type AuditRun = components['schemas']['AuditRun'];
+export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
@@ -1572,6 +1584,7 @@ export type CodDashboardStateCount = components['schemas']['CodDashboardStateCou
 export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
+export type FindingCaseTransitionRequest = components['schemas']['FindingCaseTransitionRequest'];
 export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];

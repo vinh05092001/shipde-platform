@@ -1894,13 +1894,37 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List the shop's stored ingestion batches, newest first (FEAT-SRC-02 B3)
+     * @description Requires order:view. A reader whose scope covers the whole shop (the system Owner, a tenant-wide reader, or wildcard warehouse and branch grants) lists every batch; any other reader lists only the batches they sent. Every batch ingestOrders processed is stored with its counts; a request refused whole (400, 409 INGESTION_CONFLICT) stores nothing. Ordered by ingested_at, then id; page numbers are offsets into the current result. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no ETag.
+     */
+    get: operations['listOrderIngestions'];
     put?: never;
     /**
      * Ingest a batch of OMS/POS orders with lineage (FEAT-SRC-02)
      * @description Requires order:view_create; each row needs a warehouse (and optional branch) grant over its sender warehouse, as for createOrder. Each row is idempotent per shop, source system and external_order_id: the same payload returns the order it created (REPLAYED), another payload is rejected with IDEMPOTENCY_CONFLICT (409). Rows succeed or fail on their own and the response lists every row's outcome; a malformed envelope rejects the request with 400. Permission, scope and every row are decided in one snapshot. 409 INGESTION_CONFLICT (retryable) means a concurrent batch kept colliding; resend the batch. An oversized body returns 413 and an unsupported charset 415, both in the canonical envelope; any unexpected failure returns 500 INTERNAL_ERROR.
      */
     post: operations['ingestOrders'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/ingestions/{batch_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one stored ingestion batch with every row's outcome (FEAT-SRC-02 B3)
+     * @description Requires order:view and the same reader rule as listOrderIngestions. Rows are in row order with the outcome, the order id of a CREATED or REPLAYED row, and the status, code and field codes of a REJECTED row; server messages are not stored. A batch of another shop, outside the reader rule or missing returns the same 404 RESOURCE_NOT_FOUND. Order ids are references: opening one goes through getOrder and its scope. Sent with Cache-Control private, no-store and no ETag.
+     */
+    get: operations['getOrderIngestion'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2594,6 +2618,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/audit-runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run an immutable audit of one shipment's expected fee
+     * @description FEAT-AUD-08 A1. The run stores the inputs (shipment weights, dimensions, origin and destination provinces, route) and rules (rule set and version, rate date, rate cards and tiers) it read, and the expected-fee result calculated from that snapshot alone; the stored run is never rewritten. Every run with a new Idempotency-Key is a new run: run_number is the shipment's next number and previous_run_id links the latest earlier run. The request is checked in this order: 1. a request with a body is 400 VALIDATION_ERROR, unread (D9); 2. the session and both reconciliation:run_review_audit and reconciliation:view_contract_rates are re-read under the actor locks with every session rule in one snapshot (401 / 403); 3. the shipment in this request is resolved by the order read rule (as getShipmentExpectedFee): a foreign, missing, out-of-scope or malformed id is the same audited 404 RESOURCE_NOT_FOUND whatever the Idempotency-Key, absent or invalid included; 4. the Idempotency-Key is validated (400 VALIDATION_ERROR); 5. a key already used replays its run with 200 when it names this shipment, and is 409 IDEMPOTENCY_CONFLICT when it names a different shipment; 6. otherwise a new run is created with 201, and losing a concurrent run twice is 409 AUDIT_RUN_CONFLICT (retryable). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['createShipmentAuditRun'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-runs/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one stored audit run exactly as it ran
+     * @description FEAT-AUD-08 A1, read-only. Same permissions as createShipmentAuditRun, re-read with the session and grants in one snapshot; the run is visible only while its shipment is in the actor's order read scope. Foreign, missing, out-of-scope and malformed ids return the same 404. A request with a body gets 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['getAuditRun'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/fee-discrepancies': {
     parameters: {
       query?: never;
@@ -2732,6 +2796,26 @@ export interface paths {
      * @description FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open returns 200 with the existing case. The finding must be in the caller's branch and warehouse scope; search:tenant_wide does not widen this write. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable). An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['openFindingCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/findings/{id}/case/transitions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move the case of a finding along one decided edge of the discrepancy-case machine
+     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409 TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['transitionFindingCase'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3218,6 +3302,23 @@ export interface paths {
      */
     put: operations['carryFindingCaseForward'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-statements/imports/{import_id}/promotion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-05 A3. Promotes a STAGED bank statement import of the session shop into bank transactions: one per line without a blocking issue that is not a duplicate, inbound and outbound alike, with the transaction id, posting instant, integer VND amount, direction, transfer reference as staged, masked inbound counterparty and lineage to the staged line. A transaction id is promoted once per shop; if one is already held the request is 409 TRANSACTION_ALREADY_PROMOTED and nothing is written. A BLOCKED import is 409 IMPORT_NOT_STAGED. The promotion records actor, time, counts and the FEAT-IMP-01 raw source file of the same checksum when held; a replay returns it with 200 and writes nothing. The import stays STAGED. Malformed, unknown and other shops' ids are the same 404. The command takes no body. Requires reconciliation:import_settlement_bank. */
+    post: operations['promoteBankStatementImport'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6821,6 +6922,61 @@ export interface components {
         message: string;
       }[];
     };
+    OrderIngestionBatchSummary: {
+      /** Format: uuid */
+      batch_id: string;
+      source_system: components['schemas']['IngestSourceSystem'];
+      /** @enum {string} */
+      channel: 'API' | 'FILE';
+      /** Format: date-time */
+      ingested_at: string;
+      /**
+       * Format: uuid
+       * @description The user who sent the batch.
+       */
+      ingested_by: string;
+      row_count: number;
+      created: number;
+      replayed: number;
+      rejected: number;
+    };
+    OrderIngestionBatchListResponse: {
+      data: components['schemas']['OrderIngestionBatchSummary'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description True when a later page holds at least one more batch. */
+        has_more: boolean;
+      };
+    };
+    OrderIngestionBatch: components['schemas']['OrderIngestionBatchSummary'] & {
+      rows: components['schemas']['OrderIngestionStoredRow'][];
+    };
+    OrderIngestionBatchEnvelope: {
+      data: components['schemas']['OrderIngestionBatch'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    OrderIngestionStoredRow: {
+      row_no: number;
+      external_order_id: string | null;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'REPLAYED' | 'REJECTED';
+      /** Format: uuid */
+      order_id: string | null;
+      error: components['schemas']['OrderIngestionStoredRowError'] | null;
+    };
+    /** @description A rejected row's error as stored, without server messages. */
+    OrderIngestionStoredRowError: {
+      code: string;
+      status: number;
+      fields: {
+        field: string;
+        code: string;
+      }[];
+    };
     AuditPeriodInput: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -7155,6 +7311,30 @@ export interface components {
         /** @description Null on the final or empty page. */
         next_cursor: string | null;
       };
+      meta: components['schemas']['Meta'];
+    };
+    BankStatementPromotion: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      /**
+       * Format: uuid
+       * @description The FEAT-IMP-01 raw bank statement file of the same SHA-256, when held.
+       */
+      raw_source_file_id: string | null;
+      /** @description Bank transactions promoted, inbound plus outbound. */
+      transaction_count: number;
+      credit_transaction_count: number;
+      debit_transaction_count: number;
+      /** @description Duplicate lines left out; their transaction is the earlier line's. */
+      duplicate_line_count: number;
+      /** Format: uuid */
+      promoted_by: string;
+      /** Format: date-time */
+      promoted_at: string;
+    };
+    BankStatementPromotionResponse: {
+      data: components['schemas']['BankStatementPromotion'];
       meta: components['schemas']['Meta'];
     };
     BankExactMatchBatch: {
@@ -9179,6 +9359,86 @@ export interface components {
         evaluated_at: string;
       };
     };
+    AuditRun: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      run_number: number;
+      /** Format: uuid */
+      previous_run_id: string | null;
+      /** @enum {string} */
+      rule_set: 'EXPECTED_BASE_FREIGHT';
+      /** @enum {integer} */
+      rule_version: 1;
+      input_snapshot_hash: string;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      inputs: {
+        shipment: {
+          /** Format: uuid */
+          id: string;
+          tracking_code: string;
+          carrier_code: components['schemas']['CarrierCode'];
+          /** Format: uuid */
+          carrier_account_id: string;
+          /** Format: date-time */
+          created_at: string;
+          declared_weight_g: number;
+          charged_weight_g: number | null;
+          dimensions: null | {
+            length: number | null;
+            width: number | null;
+            height: number | null;
+          };
+        };
+        origin: {
+          warehouse_id: string | null;
+          province: string | null;
+        };
+        destination: {
+          /** Format: uuid */
+          order_id: string;
+          province: string | null;
+        };
+        /** @enum {string|null} */
+        route_type: 'INTRA_PROVINCE' | 'INTER_PROVINCE' | null;
+      };
+      rules: {
+        /** @enum {string} */
+        rule_set: 'EXPECTED_BASE_FREIGHT';
+        /** @enum {integer} */
+        rule_version: 1;
+        /** Format: date */
+        rate_date: string;
+        rate_cards: {
+          /** Format: uuid */
+          id: string;
+          version: number;
+          /** Format: date */
+          effective_from: string;
+          /** Format: date */
+          effective_to: string | null;
+          volumetric_divisor: number;
+        }[];
+        tiers: {
+          weight_from_g: number;
+          weight_to_g: number;
+          base_fee: number;
+          step_fee: number;
+          step_weight_g: number;
+        }[];
+      };
+      result: components['schemas']['ShipmentExpectedFee'];
+    };
+    AuditRunResponse: {
+      data: components['schemas']['AuditRun'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     FeeDiscrepancyReport: {
       /** Format: uuid */
       shipment_id: string;
@@ -9463,6 +9723,48 @@ export interface components {
         /** Format: uuid */
         shipment_id: string;
       };
+    };
+    FindingCaseTransitionRequest: {
+      /**
+       * @description The case state the caller saw; a case no longer in it is not moved.
+       * @enum {string}
+       */
+      from:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+      /**
+       * @description The decided state.
+       * @enum {string}
+       */
+      to:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
     };
     /** @description FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED. */
     FindingCaseMoneyUpdate: {
@@ -14441,6 +14743,39 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listOrderIngestions: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        /** @description Batches per page, at most 50. */
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of stored batches, without their rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionBatchListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   ingestOrders: {
     parameters: {
       query?: never;
@@ -14467,6 +14802,36 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getOrderIngestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        batch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The stored batch and its rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionBatchEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
@@ -15817,6 +16182,90 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  createShipmentAuditRun: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The run this Idempotency-Key already created */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
+        };
+      };
+      /** @description A new run */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND (step 3) when the shipment id in this request is foreign, missing, out-of-scope or malformed, whatever the Idempotency-Key (absent, invalid or already used); the denial is audited */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT (step 5) when the key was used for a different shipment; reached only after the shipment in this request resolved in scope (step 3) and the key is valid (step 4); AUDIT_RUN_CONFLICT (retryable) after losing a concurrent run twice */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getAuditRun: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The stored run */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditRunResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getShipmentFeeDiscrepancies: {
     parameters: {
       query?: never;
@@ -16058,6 +16507,41 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  transitionFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseTransitionRequest'];
+      };
+    };
+    responses: {
+      /** @description The case in the decided state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -17112,6 +17596,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingCasePeriodsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  promoteBankStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import was already promoted; the stored promotion, nothing written */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
+        };
+      };
+      /** @description Import promoted into bank transactions */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
         };
       };
       400: components['responses']['Error'];
