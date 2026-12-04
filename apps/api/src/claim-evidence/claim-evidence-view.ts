@@ -1,4 +1,4 @@
-import type { ClaimEvidenceChecklist } from '@shipde/contracts';
+import type { ClaimEvidenceChecklist, ClaimEvidenceItem } from '@shipde/contracts';
 import { EVIDENCE } from '../claim-policies/claim-policy-input';
 
 /** At most this many sources per checklist item; `truncated` says more exist (D5). */
@@ -10,6 +10,11 @@ export type SourceKind =
   | 'RETURN_RECORD'
   | 'TRACKING_EVENT'
   | 'CARRIER_STATEMENT_ROW';
+
+/** The A1 checklist before the A2 policy overlay adds `required` and `completeness`. */
+export type AvailableChecklist = Omit<ClaimEvidenceChecklist, 'items' | 'completeness'> & {
+  items: Omit<ClaimEvidenceItem, 'required'>[];
+};
 
 /** One piece of stored evidence, already tenant- and scope-checked by the service. */
 export type EvidenceSource = { kind: SourceKind; ref_id: string; recorded_at: Date };
@@ -74,7 +79,7 @@ function newestFirst(a: EvidenceSource, b: EvidenceSource) {
 }
 
 /** The checklist in the fixed claim policy code order, every code present exactly once. */
-export function checklistView(claim: ClaimRow, rows: EvidenceRows): ClaimEvidenceChecklist {
+export function checklistView(claim: ClaimRow, rows: EvidenceRows): AvailableChecklist {
   const found = sourcesByCode(rows);
   const items = EVIDENCE.map((code) => {
     const all = [...found[code]].sort(newestFirst);
