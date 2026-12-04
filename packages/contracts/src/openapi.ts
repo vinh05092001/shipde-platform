@@ -1916,6 +1916,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/scans': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record the receipt of a returned parcel by scanning its waybill (FEAT-RET-02)
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the shipment; tenant-wide search does not grant a receipt, and a shipment naming neither warehouse nor branch needs every grant. The waybill must belong to a shipment of the session shop whose canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline queue's scan id: the same key and waybill return the same receipt (201), the key with another waybill returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     */
+    post: operations['scanReturn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/comparison': {
     parameters: {
       query?: never;
@@ -5590,6 +5610,46 @@ export interface components {
             note: string | null;
           }
       );
+    ReturnScanInput: {
+      /** @description Waybill as scanned; visible ASCII without spaces, matched upper-case. */
+      waybill: string;
+    };
+    ReturnScanReceipt: {
+      /**
+       * Format: uuid
+       * @description The return record that holds the receipt.
+       */
+      id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      waybill: string;
+      carrier_code: string;
+      /** @enum {string} */
+      status: 'SCANNED';
+      /**
+       * Format: date-time
+       * @description Server time of the scan that created the receipt.
+       */
+      received_at: string;
+      /**
+       * Format: uuid
+       * @description User who scanned the parcel.
+       */
+      received_by: string;
+    };
+    ReturnScanReceiptEnvelope: {
+      data: components['schemas']['ReturnScanReceipt'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 on scan. RETURN_ALREADY_RECEIVED carries the receipt_id of the existing receipt. */
+    ReturnScanConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        /** Format: uuid */
+        receipt_id?: string;
+      };
+    };
     /** @description 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known. */
     ShipmentDraftExistsError: components['schemas']['ErrorResponse'] & {
       error: {
@@ -13089,6 +13149,48 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  scanReturn: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReturnScanInput'];
+      };
+    };
+    responses: {
+      /** @description Receipt recorded, or the receipt this scan key already recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnScanReceiptEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description RETURN_ALREADY_RECEIVED (with receipt_id) when the parcel already has a receipt; RETURN_NOT_EXPECTED when the shipment is not returning; IDEMPOTENCY_CONFLICT for a reused key with another waybill */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnScanConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   compareQuotes: {
