@@ -101,6 +101,7 @@ New read `GET /api/v1/shipment-drafts/{id}/recovery` returning `ShipmentRecovery
 - `apps/api/src/shipping-recovery/shipping-recovery.controller.ts:31` — guarded route.
 - `apps/api/src/shipping-recovery/recovery-path-guard.ts:25` — undecodable id rewrite.
 - `docs/product-spec/contracts/openapi.yaml:3352` — `getShipmentDraftRecovery`; `openapi.yaml:6614` the `ShipmentRecovery*` schemas.
+- `apps/api/src/shipping-recovery/live-read.ts:22` — A2 snapshot reads (draft version, warehouse codes, catalog services); `live-reasons.ts:58` the live input, `live-reasons.ts:80` the merge, `live-reasons.ts:107` the carrier calls; `shipping-recovery.service.ts:145` where the read decides to ask.
 - `apps/web/src/features/shipment-recovery/api.ts` — closed decoding and the status-line hook; `ShipmentRecoveryPanel.tsx` the states, 403 lock and 401 rule; `RecoveryPlanView.tsx` the reasons and actions.
 
 ## Acceptance matrix
@@ -152,6 +153,8 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-AVL-02-03 | `shipping-recovery.unit.spec.ts` | RED with KEEP_DRAFT never offered: 1 failed. GREEN: pass. |
 | AC-AVL-02-05 | `shipping-recovery.unit.spec.ts` | RED with the path guard disabled: 1 failed. GREEN: pass. |
 | AC-AVL-02-04–06 | `shipping-recovery.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The controller runs it in the isolated gate. |
+| AC-AVL-02-07 | `apps/api/src/shipping-recovery/live-reasons.unit.spec.ts` (A2, `bun test` from `apps/api`) | RED with the merge taking a refusal when only some services refused: 5 passed, 1 failed (timeout and refusal mixed). GREEN: 6 passed. |
+| AC-AVL-02-07 | `apps/web/src/tests/shipment-recovery.test.ts` (A2) | GREEN: 4 passed; the decoder accepts UNSUPPORTED and INPUT_REQUIRED with their reasons and still rejects unknown outcomes and EDIT_INPUT after MANUAL_CARRIER. |
 | AC-AVL-02-08 | `apps/web/src/tests/shipment-recovery.test.ts` | RED with duplicate actions accepted: pass 2, fail 1. GREEN: pass 3. |
 | AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` | RED with unsupported wording on an outage and with a 401 signing out a newer token: 6 passed, 2 failed. GREEN: 8 passed, 0 failed, 0 skipped; axe clean. |
 | AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` (round 1) | RED on `ed48ef88` with MANUAL_CARRIER linking to the capabilities screen, a code-less loading state and a 403 whose body stalls: 6 passed, 4 failed. GREEN: 10 passed, 0 failed, 0 skipped. |
