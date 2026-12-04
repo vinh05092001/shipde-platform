@@ -2,14 +2,14 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { uuid } from '../carrier-accounts/carrier-account-input';
 
 export const MAX_ACCOUNTS = 25;
-const CODE = /^[A-Za-z0-9_-]{1,32}$/;
+export const CODE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_VND = 1_000_000_000_000;
 const ADDRESS = ['province_code', 'district_code', 'ward_code'] as const;
 const PARCEL = ['weight_gram', 'length_cm', 'width_cm', 'height_cm', 'declared_value_vnd'];
 const BODY = ['origin', 'destination', 'parcel', 'cod_amount_vnd', 'service_codes', 'account_ids'];
 
 /** Field names only: submitted values never enter the error. */
-function invalid(field: string, code = 'INVALID_VALUE'): never {
+export function invalid(field: string, code = 'INVALID_VALUE'): never {
   throw new CanonicalApiException(
     400,
     'VALIDATION_ERROR',
