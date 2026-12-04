@@ -102,7 +102,7 @@ No UI in A1. Slice B (`/shipments/{id}/findings`, `ShipmentFindingsScreen`) show
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D7–D10 and AC-04…06 for Slice B.
-- [ ] T06 — Implement the panel, decoder and states; web unit rows GREEN; interactions spec in CI.
+- [x] T06 — Implement the panel, decoder and states; web unit rows GREEN; interactions spec in CI.
 
 ## Constitution check
 
@@ -120,6 +120,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/a
 | AC-AUD-07-02 | `apps/api/src/audit-findings/findings.unit.spec.ts` | RED with the statement tenant check removed from `citedRow`: another shop's row was shown as evidence. GREEN: pass. |
 | AC-AUD-07-02 | `apps/api/src/audit-findings/findings.unit.spec.ts` "cited rows are read only through a statement of the session shop" | Round 1 fix. RED on `770b625f` (service restored from that head): no statement-row read pinned to the shop (cited rows came through the unfiltered nested select). GREEN: one `statementRow.findMany` with `statement: { merchant_id }`. |
 | D3 | `apps/api/src/audit-findings/findings.unit.spec.ts` "every rule takes observed from the eligible cited row, else from the shipment" | Round 1 fix. RED on `770b625f`: D6 with a cited row (COD 0) gave 240000 `SHIPMENT`; D4 without an eligible row gave `observed: null`. GREEN: 11 of 11 pass. |
+| AC-AUD-07-04…06 | `apps/web/src/tests/audit-findings.test.ts` (`bun test` from `apps/web`) | Slice B. RED with the `observed_source`/`observed` pairing check removed from the decoder: the off-contract row fails. GREEN: 5 of 5 pass. |
+| AC-AUD-07-04/05 | `apps/web/e2e/shipment-findings.interactions.spec.ts` | Slice B. Type-checked, not run locally (no Playwright by rule); runs in CI. |
 | AC-AUD-07-01…03 | `apps/api/src/audit-findings/findings.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1390-audit-findings.txt` in the isolated gate. |
 
 ## Verification commands
