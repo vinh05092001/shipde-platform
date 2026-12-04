@@ -2098,6 +2098,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipment-drafts/{id}/create/reconcile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Settle a create command that waits for manual reconciliation (FEAT-SHP-02 A2)
+     * @description Requires shipment:create_update and write scope over the source order; foreign, missing, out-of-scope and malformed draft ids return the same 404. Only a command whose outcome is unknown and that waits for a person (next_action MANUAL_RECONCILIATION) can be settled, at the attempt the caller saw. outcome CREATED records the carrier's waybill_code and writes the shipment (shipment_id); NOT_CREATED records CREATE_FAILED with failure_code CONFIRMED_NOT_CREATED and frees the order for a new draft. Repeating a settle that already produced the same result returns 200 with the command. The settle is audited with the acting user. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
+     */
+    post: operations['settleShipmentCreate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts/{id}/update': {
     parameters: {
       query?: never;
@@ -2978,6 +2998,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/claims/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim category whose inclusive effective range holds the local day `on` (default today in Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is 422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated query keys are 400. Read-only. Requires reconciliation:view_contract_rates. */
+    get: operations['getEffectiveClaimPolicy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims/{id}': {
     parameters: {
       query?: never;
@@ -3479,6 +3516,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-ADM-02 A2. Marks a dead-lettered outbox event DISCARDED; no dispatcher or worker picks it up again and it leaves the dead-letter count. Only an active PLATFORM_ADMIN user without a shop. The event must still be FAILED at expected_version; otherwise 409 STALE_OUTBOX_EVENT, so a repeated command, or one made before any later change to the event, changes nothing. One audit row per command. The body is exactly {"expected_version": integer} and is validated after authorization; an id that is not a known event gets 404. Responses carry Cache-Control private, no-store. */
     post: operations['discardAdminOutboxEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/tracking-reconciliation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store. */
+    post: operations['reconcileShopTracking'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5324,6 +5378,14 @@ export interface components {
       /** Format: uuid */
       carrier_account_id: string;
     };
+    ShipmentCreateSettleInput: {
+      /** @description The command attempt being settled; it must be the current one. */
+      attempt: number;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'NOT_CREATED';
+      /** @description The carrier's waybill; required for CREATED, absent or null for NOT_CREATED. */
+      waybill_code?: string | null;
+    };
     ShipmentBulkCreateInput: {
       /** @description Each draft at most once. */
       rows: components['schemas']['ShipmentBulkCreateRowInput'][];
@@ -5409,12 +5471,21 @@ export interface components {
       attempt: number;
       /** @description The carrier waybill; set exactly when status is CREATED. */
       waybill_code: string | null;
-      /** @enum {string|null} */
+      /**
+       * Format: uuid
+       * @description The shipment written when the command became CREATED (A2); null before, and when the shop already had a shipment with that tracking code.
+       */
+      shipment_id?: string | null;
+      /**
+       * @description CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
+       * @enum {string|null}
+       */
       failure_code:
         | 'CARRIER_REJECTED'
         | 'CARRIER_AUTH_REQUIRED'
         | 'CARRIER_UNSUPPORTED'
         | 'CARRIER_UNAVAILABLE'
+        | 'CONFIRMED_NOT_CREATED'
         | null;
       /**
        * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
@@ -6636,6 +6707,14 @@ export interface components {
         correlation_id: string;
       };
     };
+    ClaimPolicyEffectiveResponse: {
+      data: components['schemas']['ClaimPolicy'];
+      meta: {
+        correlation_id: string;
+        /** Format: date */
+        effective_on: string;
+      };
+    };
     ClaimPolicyListResponse: {
       data: components['schemas']['ClaimPolicy'][];
       meta: {
@@ -7131,6 +7210,42 @@ export interface components {
         version: number;
         /** Format: date-time */
         scheduled_at: string;
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
+    TrackingReconciliationResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        /** Format: uuid */
+        run_id: string;
+        /** @description Waiting shipments made due now by this command. */
+        expedited: number;
+        /** @description Moving shipments scheduled for the first time (history backfill). */
+        seeded: number;
+        /** @description Shipments this run polled or skipped, at most 50. */
+        claimed: number;
+        /** @description New tracking events stored; a scan already stored is not counted. */
+        stored: number;
+        /** @description Scans with a carrier status not yet mapped, counted and not stored. */
+        unmapped: number;
+        /** @description Shipments whose lease another run took over; nothing of theirs was written. */
+        lost: number;
+        /** @description Shipments per poll outcome in this run. */
+        outcomes: {
+          SUCCEEDED?: number;
+          FINAL?: number;
+          SKIPPED?: number;
+          NOT_FOUND?: number;
+          REJECTED?: number;
+          RATE_LIMITED?: number;
+          UNAVAILABLE?: number;
+          INVALID_RESPONSE?: number;
+          TIMEOUT?: number;
+          DEFERRED?: number;
+        };
       };
       meta: {
         correlation_id: string;
@@ -12645,6 +12760,47 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  settleShipmentCreate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentCreateSettleInput'];
+      };
+    };
+    responses: {
+      /** @description The settled create command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentCreateCommandEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description RECONCILIATION_NOT_REQUIRED when the draft has no command or the command does not wait for a person; VERSION_CONFLICT (with current_attempt) when the command is at another attempt */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   updateCreatedShipment: {
     parameters: {
       query?: never;
@@ -14586,6 +14742,38 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getEffectiveClaimPolicy: {
+    parameters: {
+      query: {
+        carrier_code: components['schemas']['ClaimPolicyCarrier'];
+        claim_category: components['schemas']['ClaimPolicyCategory'];
+        /** @description Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh. */
+        on?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The approved version in force on that day */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimPolicyEffectiveResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getClaimPolicy: {
     parameters: {
       query?: never;
@@ -15668,6 +15856,33 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  reconcileShopTracking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The reconciliation run's outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingReconciliationResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
