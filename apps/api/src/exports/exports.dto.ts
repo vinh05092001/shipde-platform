@@ -1,6 +1,7 @@
 import { ExportFormat, ExportResource } from '@shipde/contracts';
 import { RoleEnum } from '@prisma/client';
 import { CanonicalFieldError } from '../auth/auth.service';
+import { AUDIT_EXPORT_FILTERS, auditExportFilterErrors } from './audit-log-export.rows';
 
 /** The validated POST /exports body; filters keys are already checked against the resource. */
 export interface CreateExportJobDto {
@@ -15,6 +16,7 @@ const BODY_FIELDS = new Set(['resource', 'format', 'filters', 'sync']);
 const FILTERS: Record<string, Set<string>> = {
   [ExportResource.USERS]: new Set(['status', 'role', 'clamp']),
   [ExportResource.WAREHOUSES]: new Set(['status', 'clamp']),
+  [ExportResource.AUDIT_LOGS]: new Set(AUDIT_EXPORT_FILTERS),
 };
 const USER_ROLES = new Set<string>(Object.values(RoleEnum));
 
@@ -71,7 +73,7 @@ export function validateCreateExportJobDto(body: unknown): {
     errors.push({
       field: 'resource',
       code: 'UNSUPPORTED_RESOURCE',
-      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users, warehouses)`,
+      message: `Tài nguyên '${raw.resource}' không được hỗ trợ để xuất dữ liệu (chỉ hỗ trợ: users, warehouses, audit_logs)`,
     });
   }
 
@@ -146,6 +148,8 @@ export function validateCreateExportJobDto(body: unknown): {
         }
       }
 
+      if (resourceStr === ExportResource.AUDIT_LOGS)
+        errors.push(...auditExportFilterErrors(filtersObj));
       parsedFilters = filtersObj;
     }
   }

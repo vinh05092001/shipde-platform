@@ -1,0 +1,2 @@
+# FEAT-REP-01 A2 settlement batch line drill-down
+bun test ./src/batch-drill-down/batch-drill-down.unit.spec.ts && bun test ./src/batch-drill-down/batch-drill-down.supertest.spec.ts

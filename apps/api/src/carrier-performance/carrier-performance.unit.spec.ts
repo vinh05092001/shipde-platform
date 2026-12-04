@@ -262,7 +262,14 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 
 test('AC-DASH-02-05 a body on the report GET is refused; a zero length is not a body', () => {
   const chain: unknown[][] = [];
-  applyBodyParsers({ use: (...a: unknown[]) => chain.push(a), useBodyParser: () => 0 } as never, 1);
+  applyBodyParsers(
+    {
+      use: (...a: unknown[]) => chain.push(a),
+      set: () => undefined,
+      useBodyParser: () => 0,
+    } as never,
+    1
+  );
   const guard = chain.find((a) => (a[0] as Middleware).name === 'performanceBodyGuard');
   assert.ok(guard, 'registered in the production parser order');
   const run = (headers: Record<string, string>, path = '/api/v1/reports/carrier-performance') => {

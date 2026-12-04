@@ -17,6 +17,7 @@ test('AC-CAR-05-05 rotation input names invalid fields without echoing values', 
     account: id,
     key: KEY,
     token: SECRET,
+    expires_at: null,
   });
   for (const [target, body, key, fields] of [
     [id, {}, undefined, ['Idempotency-Key', 'credential']],

@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CodDashboard } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { accountGrants, type Granted } from '../cod-ledger/cod-bank-grants';
+import { type BatchHit, bankLeg, batchHits } from '../cod-ledger/cod-bank-leg';
 import { COD_LEDGER_PERMISSION } from '../cod-ledger/cod-ledger.service';
 import type { StatementCod } from '../cod-ledger/cod-ledger-view';
 import { readActor, shipmentScope } from '../cod-ledger/cod-scope';
@@ -23,8 +25,9 @@ export class CodDashboardService {
 
   /**
    * One RepeatableRead snapshot (D6): the session, permission and scope re-check, the window's
-   * shipments, their exact statement amounts and the statements are read together with ordinary
-   * reads, so a revocation or a statement landing mid-request cannot mix two states.
+   * shipments, their exact statement amounts, their bank legs (D9, D10) and the statements are read
+   * together with ordinary reads, so a revocation, a statement or an allocation landing mid-request
+   * cannot mix two states.
    */
   async read(actor: ActorContext, query: DashboardQuery): Promise<CodDashboard> {
     return this.db.$transaction(
@@ -34,7 +37,14 @@ export class CodDashboardService {
           throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem bảng COD');
         }
         const scope = await shipmentScope(tx, fresh, permSet);
-        const { shipments, reports } = await this.collect(tx, actor.merchantId, scope, query);
+        const granted = await accountGrants(tx, actor);
+        const { shipments, reports } = await this.collect(
+          tx,
+          actor.merchantId,
+          scope,
+          query,
+          granted
+        );
         const statements = await this.statements(tx, actor.merchantId, reports);
         return codDashboard(query, shipments, reports, statements);
       },
@@ -46,7 +56,8 @@ export class CodDashboardService {
     tx: Prisma.TransactionClient,
     merchant_id: string,
     scope: Prisma.ShipmentWhereInput,
-    query: DashboardQuery
+    query: DashboardQuery,
+    granted: Granted
   ) {
     const shipments: DashboardShipment[] = [];
     const reports: StatementCod[] = [];
@@ -65,9 +76,14 @@ export class CodDashboardService {
         },
         orderBy: { id: 'asc' },
         take: CHUNK,
-        select: { id: true, carrier_code: true, cod_amount: true },
+        select: {
+          id: true,
+          tracking_code: true,
+          carrier_code: true,
+          carrier_account_id: true,
+          cod_amount: true,
+        },
       });
-      shipments.push(...page);
       if (page.length > 0) {
         // FEAT-COD-01 D4: exact matches only, on statements of this shop.
         const groups = await tx.statementRow.groupBy({
@@ -85,6 +101,23 @@ export class CodDashboardService {
             statement_id: g.statement_id,
             cod_vnd: g._sum.cod_collected ?? 0n,
           });
+        // D9, D10: the FEAT-COD-01 bank leg of each shipment, granted accounts only, this chunk.
+        const inScope = await granted(page.map((s) => s.carrier_account_id));
+        const own = page.filter((s) => inScope.has(s.carrier_account_id));
+        const hits = new Map<string, BatchHit[]>();
+        for (const h of await batchHits(tx, merchant_id, own))
+          hits.set(h.shipment_id, [...(hits.get(h.shipment_id) ?? []), h]);
+        for (const s of page) {
+          const mine = hits.get(s.id) ?? [];
+          const { leg, received } = bankLeg(s.id, inScope.has(s.carrier_account_id), mine);
+          shipments.push({
+            id: s.id,
+            carrier_code: s.carrier_code,
+            cod_amount: s.cod_amount,
+            bank_status: leg.bank_status,
+            received,
+          });
+        }
       }
       if (page.length < CHUNK) return { shipments, reports };
       after = page[page.length - 1].id;

@@ -3,6 +3,10 @@ import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { formatStructuredLog } from '@shipde/config';
+import {
+  CARRIER_ADDRESS_READER,
+  type CarrierAddressReader,
+} from '../carrier-address-mapping/carrier-address-gate';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -11,6 +15,7 @@ import {
   type CarrierQuoteClient,
   type QuoteAccount,
 } from './carrier-quote-client';
+import { quoteAddresses } from './quote-address';
 import { fanOutQuotes, type FanoutLimits } from './quote-fanout';
 import { MAX_ACCOUNTS, type LiveQuoteRequest } from './quote-input';
 import { className, logCorrelationId } from './quotes-error.filter';
@@ -59,7 +64,8 @@ export class LiveQuotesService {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CARRIER_QUOTE_CLIENT) private readonly client: CarrierQuoteClient,
-    @Inject(FANOUT_LIMITS) private readonly limits: FanoutLimits
+    @Inject(FANOUT_LIMITS) private readonly limits: FanoutLimits,
+    @Inject(CARRIER_ADDRESS_READER) private readonly addressReader: CarrierAddressReader
   ) {}
 
   /**
@@ -95,11 +101,14 @@ export class LiveQuotesService {
    * answer is 503 QUOTE_BUDGET_EXHAUSTED and no carrier is asked. Budget spent after the read gives
    * TIMEOUT per account.
    */
-  async quote(
+  async quote<T = undefined>(
     actor: ActorContext,
     request: LiveQuoteRequest,
     receivedAt: number,
-    correlationId?: string
+    correlationId?: string,
+    // FEAT-SEL-03 D9: an extra read in the same snapshot, after the permission check and before any
+    // carrier is asked; a 4xx it throws is answered as is.
+    snapshot: (tx: Prisma.TransactionClient) => Promise<T> = async () => undefined as T
   ) {
     const left = this.remaining(receivedAt);
     if (left < 2) {
@@ -117,13 +126,24 @@ export class LiveQuotesService {
     // cannot expire before now + timeout, which is also no later than the receipt deadline.
     const expiresAt = Date.now() + timeout;
     // D5: permissions, grants and rows come from one snapshot; the transaction closes before any
-    // carrier is asked, so slow carriers never hold a database connection.
-    const rows = await this.db
-      .$transaction((tx) => this.eligible(tx, actor, request), {
-        isolationLevel: 'RepeatableRead',
-        maxWait,
-        timeout,
-      })
+    // carrier is asked, so slow carriers never hold a database connection. FEAT-ADR-02 D10: the
+    // same snapshot resolves both ends per carrier at the receipt instant, before any carrier call.
+    const { rows, addresses, extra } = await this.db
+      .$transaction(
+        async (tx) => {
+          const rows = await this.eligible(tx, actor, request);
+          const extra = await snapshot(tx);
+          const at = new Date(receivedAt);
+          const read = this.addressReader;
+          const accounts = rows.slice(0, MAX_ACCOUNTS);
+          return { rows, extra, addresses: await quoteAddresses(read, tx, accounts, request, at) };
+        },
+        {
+          isolationLevel: 'RepeatableRead',
+          maxWait,
+          timeout,
+        }
+      )
       .catch((err: unknown) => {
         if (this.expired(err, expiresAt)) throw budgetSpent();
         if (err instanceof HttpException) throw err;
@@ -141,8 +161,9 @@ export class LiveQuotesService {
         throw unavailable();
       });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
-    const results = await fanOutQuotes(this.client, accounts, request, this.limits, receivedAt);
-    return { results, truncated: rows.length > MAX_ACCOUNTS };
+    const { client, limits } = this;
+    const results = await fanOutQuotes(client, accounts, request, limits, receivedAt, addresses);
+    return { results, truncated: rows.length > MAX_ACCOUNTS, snapshot: extra };
   }
 
   private async eligible(

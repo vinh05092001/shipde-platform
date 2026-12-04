@@ -1,0 +1,1 @@
+export { WeightFindingsPage } from './WeightFindingsPage';

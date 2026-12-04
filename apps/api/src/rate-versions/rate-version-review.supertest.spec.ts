@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import type { RateVersion, RateVersionResponse } from '@shipde/contracts';
+import { SEED_CARRIER_SERVICES, SEED_CARRIERS } from '@shipde/testkit';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -26,7 +27,7 @@ let accountant: Actor, otherOwner: Actor;
 /** GOLD-1 shape; the source text carries a phone-like marker that must stay out of audit. */
 const body = {
   carrier_account_id: accountA,
-  service_code: 'STANDARD',
+  service_code: 'GHN_STANDARD',
   effective_from: '2027-01-01',
   effective_to: null,
   source_reference: 'Phu luc 2, muc 2.1 - lien he 0901234567',
@@ -143,6 +144,37 @@ before(async () => {
   await app.init();
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();
+  // D9: approval needs the GHN services in the live catalog; idempotent with the platform seed.
+  const ghn = SEED_CARRIERS.filter((c) => c.code === 'GHN');
+  await db.carrier.createMany({
+    skipDuplicates: true,
+    data: ghn.map((c) => ({
+      id: c.id,
+      catalogRevision: c.catalog_revision,
+      code: c.code,
+      name: c.name,
+      logoUrl: c.logo_url,
+      isActive: c.is_active,
+      evidenceLevel: c.evidence_level,
+      description: c.description,
+    })),
+  });
+  await db.carrierService.createMany({
+    skipDuplicates: true,
+    data: SEED_CARRIER_SERVICES.filter((s) => s.carrier_code === 'GHN').map((s) => ({
+      id: s.id,
+      carrierId: s.carrier_id,
+      catalogRevision: s.catalog_revision,
+      carrierCode: s.carrier_code,
+      code: s.code,
+      name: s.name,
+      serviceType: s.service_type,
+      description: s.description,
+      isActive: s.is_active,
+      evidenceLevel: s.evidence_level,
+      sourceRevision: s.source_revision,
+    })),
+  });
   await db.merchant.createMany({
     data: [shop, other].map((id) => ({ id, code: id, name: `RATE-03 shop ${runKey}` })),
   });
@@ -206,7 +238,10 @@ test('AC-RATE-03-01 the author submits and a different reviewer approves, with m
 });
 
 test('AC-RATE-03-02 the author or submitter cannot approve or reject their own version', async () => {
-  const own = await pending();
+  // A catalog service (D9) on a bounded range that ends before 2027-01-01: AC-RATE-03-01 already
+  // approved GHN_STANDARD on accountA from 2027-01-01 with no end, AC-RATE-03-06 approves GHN_FAST
+  // there, and FEAT-RATE-04 D4 forbids two overlapping APPROVED versions of one service.
+  const own = await pending(ownerA, { effective_from: '2026-06-01', effective_to: '2026-12-31' });
   denied(await act(ownerA.token, own.id, 'approve'), 403, 'SELF_REVIEW_FORBIDDEN');
   denied(
     await act(ownerA.token, own.id, 'reject', { reason: 'Tu tu choi' }),
@@ -214,7 +249,7 @@ test('AC-RATE-03-02 the author or submitter cannot approve or reject their own v
     'SELF_REVIEW_FORBIDDEN'
   );
   // ownerB did not author it but submitted it, so ownerB is a maker too.
-  const submittedByB = await pending(ownerB, { service_code: 'EXPRESS' });
+  const submittedByB = await pending(ownerB, { service_code: 'GHN_FAST' });
   denied(await act(ownerB.token, submittedByB.id, 'approve'), 403, 'SELF_REVIEW_FORBIDDEN');
   assert.equal(await statusOf(own.id), 'PENDING_REVIEW');
   assert.equal(await statusOf(submittedByB.id), 'PENDING_REVIEW');
@@ -263,4 +298,20 @@ test('AC-RATE-03-04 other shops, other account grants and bad ids see the same 4
   assert.equal(await statusOf(version.id), 'PENDING_REVIEW');
   const onB = await pending(ownerA, { carrier_account_id: accountB });
   assert.equal((await act(scopedApprover.token, onB.id, 'approve')).status, 200);
+});
+
+test('AC-RATE-03-06 approval refuses a service missing from the carrier catalog (D9)', async () => {
+  for (const service_code of ['STANDARD', 'GHTK_STANDARD']) {
+    const version = await pending(ownerA, { service_code });
+    denied(await act(approver.token, version.id, 'approve'), 409, 'SERVICE_NOT_IN_CATALOG');
+    assert.equal(await statusOf(version.id), 'PENDING_REVIEW');
+    const approvals = await db.auditLog.count({
+      where: { merchant_id: shop, entity_id: version.id, action: 'rate_version.approved' },
+    });
+    assert.equal(approvals, 0);
+    const closed = await act(approver.token, version.id, 'reject', { reason: 'Sai ma dich vu' });
+    assert.equal(closed.status, 200, 'reject never checks the catalog');
+  }
+  const listed = await pending(ownerA, { service_code: 'GHN_FAST' });
+  assert.equal((await act(approver.token, listed.id, 'approve')).status, 200);
 });

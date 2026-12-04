@@ -22,6 +22,8 @@ const accounts: Record<string, string> = {};
 const scans = new Map<string, PolledEvent[]>();
 const calls: string[] = [];
 const ago = (minutes: number) => new Date(Date.now() - minutes * MIN);
+/** A3: a raw status no GHN version maps, unique per run so the platform queue row is ours. */
+const unknownRaw = `unmapped-${randomUUID()}`;
 
 /** A deterministic carrier: account `down` is unavailable, other waybills answer their history. */
 const source: TrackingSource = {
@@ -129,13 +131,13 @@ before(async () => {
   await shipment(shop, 'misowned', 'foreign', 'IN_TRANSIT');
   const picked = ago(120);
   scans.set(codes.history, [
-    { raw_status: 'ready_to_pick', status: 'PICKING', occurred_at: picked },
-    { raw_status: 'transporting', status: 'IN_TRANSIT', occurred_at: ago(60) },
-    { raw_status: 'brand_new_code', status: null, occurred_at: ago(30) },
+    { raw_status: 'ready_to_pick', occurred_at: picked },
+    { raw_status: 'transporting', occurred_at: ago(60) },
+    { raw_status: unknownRaw, occurred_at: ago(30) },
   ]);
-  scans.set(codes.webhooked, [{ raw_status: 'picked', status: 'PICKING', occurred_at: picked }]);
-  scans.set(codes.done, [{ raw_status: 'delivered', status: 'DELIVERED', occurred_at: ago(10) }]);
-  scans.set(codes.foreign, [{ raw_status: 'picked', status: 'PICKING', occurred_at: picked }]);
+  scans.set(codes.webhooked, [{ raw_status: 'picked', occurred_at: picked }]);
+  scans.set(codes.done, [{ raw_status: 'delivered', occurred_at: ago(10) }]);
+  scans.set(codes.foreign, [{ raw_status: 'picked', occurred_at: picked }]);
   await db.shipmentEvent.create({
     data: {
       shipment_id: ids.webhooked,
@@ -149,7 +151,10 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) {
+      await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+      await db.trackingUnmappedStatus.deleteMany({ where: { raw_status: unknownRaw } });
+    }
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
@@ -184,13 +189,40 @@ test('AC-TRK-02-02 a scan already stored by webhook or an earlier poll is never 
     webhooked.map((e) => e.source),
     ['WEBHOOK']
   );
-  scans
-    .get(codes.history)!
-    .push({ raw_status: 'delivering', status: 'OUT_FOR_DELIVERY', occurred_at: ago(5) });
+  scans.get(codes.history)!.push({ raw_status: 'delivering', occurred_at: ago(5) });
   await makeDue('history');
   const out = await poller.run({ merchantId: shop });
   assert.equal(out.stored, 1);
   assert.equal((await eventsOf('history')).length, 3);
+});
+
+test('AC-TRK-02-15 an unmapped raw status is queued once per carrier, counted per answer, with no tenant data', async () => {
+  // The history shipment answered twice (AC-01, AC-02), both times with the unmapped scan.
+  const rows = await db.trackingUnmappedStatus.findMany({ where: { raw_status: unknownRaw } });
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.carrier_code, 'GHN');
+  assert.equal(row.seen_count, 2);
+  assert.equal(row.last_reason, 'RAW_STATUS_NOT_MAPPED');
+  assert.ok(row.last_seen_at.getTime() >= row.first_seen_at.getTime());
+  assert.deepEqual(
+    Object.keys(row).sort(),
+    [
+      'carrier_code',
+      'first_seen_at',
+      'id',
+      'last_reason',
+      'last_seen_at',
+      'raw_status',
+      'seen_count',
+    ],
+    'no shop, shipment or tracking column'
+  );
+  assert.equal(
+    (await eventsOf('history')).filter((e) => e.raw_status === unknownRaw).length,
+    0,
+    'never stored as an event'
+  );
 });
 
 test('AC-TRK-02-03 one account outage backs off that account only', async () => {
