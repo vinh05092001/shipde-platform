@@ -80,7 +80,9 @@ New operation `getShipmentFeeDiscrepancies` with schemas `FeeDiscrepancyReport`,
 - `apps/api/src/expected-fees/expected-fee.controller.ts:47` — route, guards and no-ETag response.
 - `apps/api/src/expected-fees/expected-fee.service.ts:80` — shared snapshot, `readShipment` and the audited 404 (D1).
 - `apps/api/src/expected-fees/fee-discrepancy.service.ts:37` — account grant and statement lines (D1, D3).
-- `apps/api/src/expected-fees/fee-discrepancy-rules.ts:62` — expectations, outcomes and money (D2, D4–D6).
+- `apps/api/src/expected-fees/fee-discrepancy-rules.ts:66` — expectations, outcomes and money (D2, D4–D6, D10).
+- `apps/api/src/expected-fees/fee-vat-rule.ts:32` — A2 VAT terms and expected VAT (D8, D9).
+- `apps/api/src/expected-fees/fee-discrepancy.service.ts:88` — A2 approved-version query (D8).
 
 ## Acceptance matrix
 
@@ -113,7 +115,8 @@ No UI in A1. SCR-AUD-01 shows the comparison in a later slice.
 - [x] T03 — Implement the route and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D8–D11 and AC-06…08.
-- [ ] T06 — A2: implement the VAT rule and contract; unit rows GREEN.
+- [x] T06 — A2: implement the VAT rule and contract; unit rows GREEN; causal RED recorded.
+- [ ] T07 — A2: run the HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -134,6 +137,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-03-04 | same | RED with the carrier account check disabled: an actor without the account grant got 200. GREEN: audited 404. |
 | AC-AUD-03-04 | same (through `ExpectedFeeController.readDiscrepancies`) | Round 1 fix. RED with the route forwarding the client `X-Correlation-ID` UUID `123e4567-…` to the shared denial handler: the audit row held it in `new_value.correlation_id`, test failed. GREEN: `{ correlation_id: null }` and the UUID nowhere in the row. |
 | AC-AUD-03-01…05 | same, plus `expected-fee.unit.spec.ts`, `expected-fee-edge.unit.spec.ts`, `src/tracking/tracking.unit.spec.ts` | GREEN: 29 of 29 pass. |
+| AC-AUD-03-06 | `apps/api/src/expected-fees/fee-vat-rule.unit.spec.ts` | A2. RED with the COD fee left out of the VAT base: expected 2,400 instead of 2,800, test failed. GREEN: pass. |
+| AC-AUD-03-08 | `apps/api/src/expected-fees/fee-discrepancy.unit.spec.ts` | A2. RED with the APPROVED filter removed from the version query: query assertion failed. GREEN: pass. |
+| AC-AUD-03-06…08 | `fee-vat-rule.unit.spec.ts`, `fee-discrepancy.unit.spec.ts` (bun test) | A2 GREEN: 9 of 9 pass; also `expected-fee*`, `audit-runs` and `rate-effective` unit specs, 40 of 40. Listed in `apps/api/test-manifest/1135-fee-discrepancy-vat.txt`. |
+| AC-AUD-03-06/07 | `apps/api/src/expected-fees/fee-discrepancy.supertest.spec.ts` | A2. Draft ignored, one approved version applied (UNDERCHARGED −1,520), a second disagreeing service ambiguous. Written, not run locally (no database by rule). |
 | AC-AUD-03-01…05 | `apps/api/src/expected-fees/fee-discrepancy.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1130-fee-discrepancy.txt` for the isolated gate. |
 
 ## Verification commands
