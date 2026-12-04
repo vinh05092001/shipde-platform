@@ -104,3 +104,23 @@ export async function claimedShipments(
       unmapped: byId.get(row.id)?.last_unmapped ?? 0,
     }));
 }
+
+/** D15: a shipment polled this recently is not pulled forward again by a reconciliation. */
+export const EXPEDITE_COOLDOWN_MS = 5 * 60_000;
+
+/**
+ * D15: make one shop's waiting shipments due now. Only rows whose last answer succeeded (or that
+ * were never polled), with no lease and not polled within the cooldown, so a reconciliation never
+ * bypasses a failure backoff, a circuit deferral or a FINAL/SKIPPED row. PostgreSQL re-checks the
+ * condition on a row a concurrent save locked, so a row that save just polled is left alone.
+ */
+export function expediteShop(db: Prisma.TransactionClient, merchantId: string): Promise<number> {
+  return db.$executeRaw`
+    UPDATE tracking_poll_states AS t SET next_poll_at = now()
+    FROM shipments s
+    WHERE s.id = t.shipment_id AND s.merchant_id = ${merchantId}::uuid
+      AND (t.last_outcome IS NULL OR t.last_outcome = 'SUCCEEDED')
+      AND t.claim_token IS NULL AND t.next_poll_at > now()
+      AND (t.last_polled_at IS NULL
+        OR t.last_polled_at <= now() - ${EXPEDITE_COOLDOWN_MS}::int * interval '1 millisecond')`;
+}
