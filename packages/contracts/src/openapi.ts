@@ -5269,7 +5269,7 @@ export interface components {
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
       /** @enum {string} */
       availability: 'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
-      /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise. */
+      /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE or ADDRESS_MAPPING_UNAVAILABLE (no carrier address mapping version is effective) for UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED, DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason. */
       reason_code: string | null;
       latency_ms: number;
       options: components['schemas']['LiveQuoteOption'][];
@@ -14136,7 +14136,7 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
-      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable. Nothing was sent and the draft is unchanged. */
+      /** @description CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily unavailable, CARRIER_ADDRESS_NOT_MAPPED (FEAT-ADR-02 D10) when the order's confirmed recipient address has no identifier for the account's carrier: one field, recipient_address.province, .district or .ward with NOT_MAPPED, or recipient_address with NO_EFFECTIVE_VERSION or NOT_CONFIRMED (next_action CONFIRM_ADDRESS). Nothing was sent and the draft is unchanged. */
       422: {
         headers: {
           [name: string]: unknown;
