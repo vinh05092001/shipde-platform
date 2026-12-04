@@ -7,17 +7,17 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CLAUDE` (A2, A4a). A1 was authored by Codex and repaired by Claude. |
-| Reviewer | Independent exact-head review of A4a by a separate Claude reviewer; no Codex review. L4 requires human sign-off. |
+| Assigned author | `CLAUDE` (A2, A4a, A4b). A1 was authored by Codex and repaired by Claude. |
+| Reviewer | Independent exact-head review of A4b by a separate Claude reviewer; no Codex review. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com-05-a4` |
-| Checkout | `.worktrees/com05next`, starting head and `origin/main` `bc0f6b2b2` |
+| Branch | `feat/feat-com-05-a4b` |
+| Checkout | `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856` |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. No schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a is pending. The warehouse export dialog is B1 (#771, open). |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. No schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b is pending. The warehouse export dialog is B1 (#771, open). |
 
 ## Slice A (API)
 
@@ -58,7 +58,7 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 - **The public request type is the generated one (second review fix).** `CreateExportJobRequest` in `@shipde/contracts` is the generated POST body, so it rejects a warehouse `role` filter like the API does. The API keeps its own normalized `CreateExportJobDto`. The DTO rejects unknown top-level fields with `UNSUPPORTED_FIELD`, because a misplaced `status` would otherwise broaden the export. The filter passes a payload through only when `code`, `message` and `retryable` have the canonical types. All three operations declare 503. The row-limit check runs right after the tenant count, inside the snapshot, before any warehouse row is loaded.
 - **Third review fix: failures keep their declared status.** A non-HTTP failure during generation, such as a database read, is rethrown after the job is marked failed, so the filter answers 503 `SERVICE_UNAVAILABLE` with `retryable: true` instead of an undeclared 500. A lost lease answers the now-declared 408 `PROCESSING_TIMEOUT`, and a completed job with no stored file answers 410 `EXPORT_EXPIRED`. Explicit `filters: null` and `sync: null` return 400 `INVALID_TYPE`, because the request schema declares neither as nullable. `applyBodyParsers` registers the import-upload, draft and address readers before global JSON, so HTTP specs that use the helper get the production order.
 
-### A4a — export history (`IN_PROGRESS`)
+### A4a — export history (`MERGED`, #963)
 
 `GET /api/v1/exports` (also `/exports`) lists the session merchant's retained export jobs, newest first, so a user can find and reopen an earlier export. It accepts optional `resource`, `status`, `limit` and `cursor` query parameters and returns `{ data: { items, next_cursor }, meta }`. This slice covers **AC-COM-05-18** and **AC-COM-05-19**, and the shared AC-COM-05-06, 07, 10 and 11 for the list. The history page that consumes it stays in B2.
 
@@ -74,6 +74,21 @@ Users with `iam:shop_config` can create, inspect and download `{ "resource": "wa
 
 A4a defers audit-log exports, the other resource and format combinations and queued generation under ADR-004 to A4b and A4c.
 
+### A4b — audit-log CSV exports (`IN_PROGRESS`)
+
+An audit reader can create, inspect, list and download `{ "resource": "audit_logs", "format": "csv" }` through the A1 routes, job, keyed replay, audit, history and download machinery. The request accepts `entity_type`, `action`, `from_date`, `to_date` and `clamp` filters. The file holds the shop's audit trail, newest first, in the same masked projection as `GET /api/v1/audit-logs` (FEAT-ADM-03). This slice covers the shared **AC-COM-05-01, 06, 07, 08, 10, 11 and 12** for the audit-log resource.
+
+#### A4b decisions (Claude, 2026-12-04)
+
+- **D-A4b-1 The audit reader rule gates audit exports.** Create, inspect, download and history call `authorizeAuditReader` from FEAT-ADM-03 in a `RepeatableRead` transaction: an active session, an active user of the session merchant, live `audit:view`, no `PLATFORM_ADMIN`, and the `*` store scope for anyone but the Owner. Rationale: an export must not reveal more of the log than the list route, and the shop-wide log covers every branch and warehouse. A failed check answers the reader's own 401 `SESSION_INVALID` or 403 `FORBIDDEN`. History lists `audit_logs` jobs only while the same check passes (D-A4-1).
+- **D-A4b-2 Rows are the list projection.** Each row is `projectAuditRow`: id, `occurred_at` with microseconds, action, entity type, the entity and actor ids only when they are UUIDs, the allowlisted `before` and `after` values as JSON and `protected_changes`. Reasons, IP addresses, actor labels and every withheld field are never read into the file. The rule check, the row count and the rows share one snapshot.
+- **D-A4b-3 Filters follow the list route.** `entity_type` and `action` use the list route's shapes (`INVALID_FORMAT`). `from_date` (inclusive) and `to_date` (exclusive) are RFC 3339 instants with at most microseconds (`INVALID_DATE_TIME`), and `to_date` must be after `from_date` (`INVALID_RANGE`). They are named `from_date` and `to_date` so the masked filter metadata keeps their dates, like other date filters. Unknown filters answer `UNSUPPORTED_FILTER`.
+- **D-A4b-4 An audit file holds no PII.** The projection discloses only ids, state names, flags and the shop's UUID scopes, so the file is the same for every reader and is stored as masked. Any reader who passes D-A4b-1 may download it without `pii:unmask`.
+- **D-A4b-5 The row ceiling is the A1 rule.** The count of matching rows runs before any row is read. Above `EXPORT_MAX_ROWS` (at most 10,000) the request fails with `EXPORT_LIMIT_EXCEEDED` unless `clamp` is true, which keeps the newest rows and records the truncation note (BR-COM05-09).
+- **D-A4b-6 The export sees its own request.** `EXPORT_REQUESTED` commits with the job before generation, so a file without filters that exclude it lists its own request event. This is the truthful state of the log at generation time.
+
+A4b ships only the audit-log CSV. XLSX for any resource waits for X1 (dependency approval). PDF for users, warehouses and audit logs needs the PDF generator that A3 brings, and moves to A4d. Queued generation stays in A4c.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
@@ -81,8 +96,9 @@ A4a defers audit-log exports, the other resource and format combinations and que
 | A2 (`MERGED`, #732) | Warehouse CSV with warehouse row scopes and authorized download | AC-COM-05-05 and shared 01, 06, 07, 10, 12 |
 | X1 (blocked on dependency approval) | XLSX for users and warehouses with Data and Metadata sheets | AC-COM-05-03 and shared 01, 08, 13 |
 | A3 | Ledger PDF with financial scopes and reconciliation data | AC-COM-05-04 and shared 01, 06–12 |
-| A4a (`IN_PROGRESS`) | Export history list with permission-filtered summaries and keyset paging | AC-COM-05-18, 19 and shared 06, 07, 10, 11 |
-| A4b | Audit-log exports and the remaining resource/format combinations | Shared AC-COM-05-01, 06–12 |
+| A4a (`MERGED`, #963) | Export history list with permission-filtered summaries and keyset paging | AC-COM-05-18, 19 and shared 06, 07, 10, 11 |
+| A4b (`IN_PROGRESS`) | Audit-log CSV exports for audit readers, in the list route's masked projection | Shared AC-COM-05-01, 06, 07, 08, 10, 11, 12 |
+| A4d (after A3 and X1) | PDF for users, warehouses and audit logs with A3's generator; XLSX for audit logs with X1's writer | Shared AC-COM-05-01, 08, 13 |
 | A4c | Queued generation under ADR-004 | Shared AC-COM-05-01, 08, 09 |
 | B | Export modal and export history page | AC-COM-05-14, 15 |
 
@@ -95,6 +111,7 @@ A4a defers audit-log exports, the other resource and format combinations and que
 - `apps/api/src/exports/user-export.rows.ts:27` scopes the query and builds the masked or unmasked rows. `apps/api/src/exports/warehouse-export.rows.ts:51` builds the scoped warehouse query, `:63` reads and rechecks the rows on one snapshot, `:167` redacts inspection and `:188` guards download. `apps/api/src/exports/generators/csv.generator.ts:51` serializes them.
 - `apps/api/src/exports/export-audit.ts:7` builds the two tenant audit records.
 - `apps/api/src/exports/export-history.query.ts` validates the history query and binds the cursor (D-A4-5, D-A4-6). `apps/api/src/exports/export-history.ts` reads one page and projects summaries (D-A4-2 to D-A4-4). `ExportsService.listExportJobs` applies D-A4-1.
+- `apps/api/src/exports/audit-log-export.rows.ts` validates the audit filters (D-A4b-3), applies the reader rule (D-A4b-1) and reads the projected rows (D-A4b-2, D-A4b-5). `apps/api/src/audit-log/audit-log.service.ts` `countRows` shares the list route's filter clause.
 - `prisma/migrations/20261201010000_feat_com_05_user_exports/migration.sql:3` creates the export table. `docs/product-spec/contracts/openapi.yaml:26` defines the public contract.
 
 ## Verify & RED
@@ -151,7 +168,7 @@ git diff --check
 
 ## Business outcome
 
-Authorized operators can download a file of their tenant's users, or of the warehouses in their scope, with generation metadata, truthful row results and role-based masking, and can find their tenant's earlier exports in a history list.
+Authorized operators can download a file of their tenant's users, of the warehouses in their scope, or of the shop's masked audit trail, with generation metadata, truthful row results and role-based masking, and can find their tenant's earlier exports in a history list.
 
 ## Source references
 
