@@ -1344,6 +1344,8 @@ export type CarrierCatalogRevisionListResponse =
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
+export type TrackingReconciliationResponse =
+  components['schemas']['TrackingReconciliationResponse'];
 export type ClaimPolicy = components['schemas']['ClaimPolicy'];
 export type ClaimPolicyStatus = components['schemas']['ClaimPolicyStatus'];
 export type ClaimPolicyInput = components['schemas']['ClaimPolicyInput'];

@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A runaway poller hammers carriers or blocks healthy ones; a duplicate or malformed scan corrupts the timeline staff act on. A2b adds one platform-operator route that polls one shop now. No money, no recipient data stored. |
-| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts` and `rfc3339*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the vault readiness getter (`ready`, shared with FEAT-CAR-04 A2) in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. Slice A2b adds `apps/api/src/tracking-poll/reconcile*.ts`, the `expediteShop` step in `poll-store.ts`, the `polling` getter in `tracking-poller.ts`, the controller in `tracking-poll.module.ts`, one registration and one doc-comment sentence in `apps/api/src/body-parsers.ts`, the path and schemas in `docs/product-spec/contracts/openapi.yaml`, the regenerated `packages/contracts/src/openapi.ts`, two type exports in `packages/contracts/src/index.ts` and `apps/api/test-manifest/1640-tracking-reconcile.txt`. |
+| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts` and `rfc3339*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the vault readiness getter (`ready`, shared with FEAT-CAR-04 A2) in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. Slice A2b adds `apps/api/src/tracking-poll/reconcile*.ts`, the `expediteShop` step in `poll-store.ts`, the `polling` getter in `tracking-poller.ts`, the controller in `tracking-poll.module.ts`, one registration and one doc-comment sentence in `apps/api/src/body-parsers.ts`, the path and schemas in `docs/product-spec/contracts/openapi.yaml`, the regenerated `packages/contracts/src/openapi.ts`, two type exports in `packages/contracts/src/index.ts` and `apps/api/test-manifest/1645-tracking-reconcile.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-trk-02-a2b` |
 | Implementation checkout | A1: `.worktrees/trk02` from main `5ef8dff3`. A2: `.worktrees/trk02a2` from main `7279d0f3`. A2b: `.worktrees/trk02a2b` from main `69a06880`. |
@@ -113,6 +113,9 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 - `apps/api/src/tracking-poll/tracking-poller.ts:245` — idempotent insert, FINAL detection and leased schedule write.
 - `apps/api/src/tracking-poll/poll-policy.ts:91` — untrusted answer checks (D7) and schedule (D6).
 - `apps/api/src/tracking-poll/tracking-source.ts:29` — adapter port (D3).
+- `apps/api/src/tracking-poll/reconcile.service.ts` — A2b: authorize, shop check, pull-forward and audit in one transaction, then `run({ merchantId })` (D14-D17).
+- `apps/api/src/tracking-poll/poll-store.ts` `expediteShop` — which waiting rows a reconciliation makes due (D15).
+- `apps/api/src/tracking-poll/reconcile-http.ts` — body-free route guard and undecodable shop id rewrite (D14).
 
 ## Acceptance matrix
 
@@ -146,7 +149,7 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 - [x] T03 — Implement the poller, port, policy and migration; unit rows GREEN.
 - [ ] T04 — Run the PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9-D13 and AC-08…10; write the GHN adapter unit spec, implement the adapter, observe RED by mutation.
-- [ ] T06 — A2b: record D14-D17 and AC-11…13; write the reconcile unit spec, implement the command, observe RED by mutation.
+- [x] T06 — A2b: record D14-D17 and AC-11…13; write the reconcile unit spec, implement the command, observe RED by mutation.
 
 ## Verify & RED
 
@@ -171,6 +174,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/t
 | AC-TRK-02-10 | `apps/api/src/tracking-poll/ghn-tracking-answer.unit.spec.ts`, `rfc3339.unit.spec.ts` | Review round 3: RED with the uppercase-only pattern: the repro `2026-12-01t01:02:03z` on a `delivered` scan made `ghnAnswer` INVALID_RESPONSE and the poller stored nothing; `2026-12-01t01:02:03Z` parsed to null. GREEN: the §5.6 parser in `rfc3339.ts`; the repro is one DELIVERED scan at `2026-12-01T01:02:03.000Z`, the poller reports `{ SUCCEEDED: 1 }` with one insert. The table covers every §5.6 branch: 32 valid forms (case of T/Z, each offset form incl. ±23:59 and -00:00, 1-22 fraction digits, hour/minute/second bounds, leap second at 23:59:60 UTC directly and via -08:00, month lengths, leap days incl. 0000-02-29, years 0000-9999) and 55 invalid ones (separators, offset forms, empty or comma fractions, out-of-range or short fields, `:60` not at 23:59 UTC, impossible dates, 5-digit or signed years, non-ASCII digits, surrounding whitespace). RED by mutation: the leap-second 23:59 UTC check removed accepted `2026-12-01T00:00:60Z`. |
 | AC-TRK-02-10 | `apps/api/src/tracking-poll/rfc3339.unit.spec.ts` | Review round 4: RED with the 23:59:60 UTC clamp: the repro `2026-12-01T23:59:60Z` (no leap second that day) parsed to `2026-12-01T23:59:59.999Z` instead of null, so the scan could be stored. GREEN: `time-second` capped at 59, the clamp removed; every `:60` form is null (12 rows: 23:59:60 UTC directly, via -08:00 and with a fraction on 2026-12-01, 1990-12-31 and 2016-12-31 incl. the real 2016 leap second, plus `:60` at other times); the table is now 28 valid and 64 invalid forms. |
 | AC-TRK-02-08…10 | `ghn-tracking-source.unit.spec.ts` (6), `ghn-tracking-answer.unit.spec.ts` (3) and `rfc3339.unit.spec.ts` (2) | GREEN: 11 of 11 pass; all three listed in `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. The A1 unit specs still pass (12 of 12). |
+| AC-TRK-02-13 | `apps/api/src/tracking-poll/reconcile.unit.spec.ts` | A2b: RED with the `last_outcome` condition removed from `expediteShop` (a backing-off row would be pulled forward) and with the `polling` check removed (no 409, a write with no source). GREEN: pass. |
+| AC-TRK-02-12 | `apps/api/src/tracking-poll/reconcile.unit.spec.ts`, `reconcile-http.unit.spec.ts` | A2b: RED with the shop id checked before `authorizePlatformAdmin` (a shop user learned 404 instead of 403) and with the path rewrite removed (`%FF` reached Express). GREEN: pass. |
+| AC-TRK-02-11…13 | `reconcile.unit.spec.ts` (3) and `reconcile-http.unit.spec.ts` (2) | GREEN: 5 of 5 pass with `bun test`; listed in `apps/api/test-manifest/1645-tracking-reconcile.txt`. The A1 and A2 unit specs still pass (23 of 23). |
 | AC-TRK-02-01…07 | `apps/api/src/tracking-poll/tracking-poll.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/740-tracking-poll.txt` for the isolated gate. |
 
 ## Verification commands
@@ -183,6 +189,7 @@ pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/tracking-poll.unit.spec.ts src/tracking-poll/tracking-poll-guards.unit.spec.ts src/tracking-poll/tracking-poll.supertest.spec.ts
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/tracking-poll/ghn-tracking-source.unit.spec.ts
+(cd apps/api && bun test ./src/tracking-poll/reconcile.unit.spec.ts ./src/tracking-poll/reconcile-http.unit.spec.ts)
 pnpm ai:check
 git diff --check
 ```
