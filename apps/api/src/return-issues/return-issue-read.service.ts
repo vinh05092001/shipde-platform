@@ -4,6 +4,7 @@ import type {
   ReturnIssueCaseDetail,
   ReturnIssueCaseDiscrepancy,
   ReturnIssueCaseEvidence,
+  ReturnIssueLookup,
 } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
@@ -13,6 +14,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { authorizeReturn } from './return-issue-access';
 import { evidenceScopeWhere } from './return-issue-evidence';
 import type { ReturnIssueType } from './return-issue-input';
+import { lookupReturnForIssue } from './return-issue-lookup';
 
 const caseInclude = {
   discrepancy: {
@@ -57,6 +59,11 @@ export class ReturnIssueReadService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
+
+  /** B2 (D18): the return of one waybill, so the issue step can load its cases. */
+  lookup(actor: ActorContext, query: unknown): Promise<ReturnIssueLookup> {
+    return lookupReturnForIssue(this.prisma, this.rbac, actor, query);
+  }
 
   async list(actor: ActorContext, returnId: string): Promise<ReturnIssueCaseDetail[]> {
     const access = await authorizeReturn(this.prisma, this.rbac, actor, returnId);

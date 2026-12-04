@@ -55,11 +55,11 @@ export interface IssueOpened {
   correlationId: string;
 }
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 const isRecord = (v: unknown): v is Json =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 /** The schemas are closed (additionalProperties: false): exactly these keys. */
-const hasKeys = (v: unknown, keys: readonly string[]): v is Json =>
+export const hasKeys = (v: unknown, keys: readonly string[]): v is Json =>
   isRecord(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const oneOf = (list: readonly string[], v: unknown): v is string =>
   typeof v === 'string' && list.includes(v);
@@ -112,7 +112,7 @@ function isDetail(v: unknown, returnId: string): v is ReturnIssueCaseDetail {
   );
 }
 
-function metaOf(body: Json): string | null {
+export function metaOf(body: Json): string | null {
   const meta = body.meta;
   if (!hasKeys(meta, ['correlation_id']) || typeof meta.correlation_id !== 'string') return null;
   return meta.correlation_id === '' ? null : meta.correlation_id;
@@ -181,7 +181,7 @@ function correlationOf(body: unknown, response: Response): string | null {
  * One request. A status without a body this panel reads (anything but 200, 201 and 409) fails on
  * the status line alone, before the body, so a 401/403/404 holds even if the body never arrives.
  */
-async function call(
+export async function call(
   token: string,
   path: string,
   signal: AbortSignal,
