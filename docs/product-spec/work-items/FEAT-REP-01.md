@@ -1,0 +1,145 @@
+# FEAT-REP-01 — Drill-down reports: from a summary to its source row, rule and evidence
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-REP-01` |
+| Feature ID | `FEAT-REP-01` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 127, S11, Reporting, billing and administration |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged COD ledger (`FEAT-COD-01`: `apps/api/src/cod-ledger/**`), the `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L3` |
+| Reuse Decision | `IN_REPO` |
+| Risk | HIGH. A drill-down that disagrees with its summary misleads a money decision; a leaked row exposes another shop's statement lines. |
+| Allowed paths | `apps/api/src/cod-drill-down/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1340-cod-drill-down.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-rep-01-a1` |
+| Implementation checkout | `.worktrees/rep01` from main `68f2e76d`. |
+| Pull Request | Pending. Proposed title `[FEAT-REP-01] Drill down from a COD ledger line to its statement rows, rule and file evidence`. |
+
+## Business outcome
+
+Every report summary must lead to the records, calculation and source lineage behind it. A1 delivers that path for the first money summary on main, the COD ledger line: finance opens a SHORT or MULTIPLE_STATEMENTS line and sees which carrier statement rows produced it, which rule counted them, which rows were left out and in which imported file (by SHA-256 and line number) each row sits. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [Reports](../docs/02-business/NOTIFICATIONS-REPORTS.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-REP-01: summary to source row/rule/evidence. |
+| [Reports](../docs/02-business/NOTIFICATIONS-REPORTS.md) | Every summary supports drill-down to underlying records, calculation and source lineage; REP-COD-01 is the COD ledger. |
+| [FEAT-COD-01](FEAT-COD-01.md) | The ledger line, its state rule (D4, D5), scope (D7) and error handling (D8) this drill-down reuses. |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | Run/review audit: Owner A, Ops manager V, Finance A. Scope includes branch and warehouse. |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md) | Session-derived tenant, canonical errors. |
+
+## Preconditions and dependencies
+
+`GET /api/v1/cod-ledger` (FEAT-COD-01 A1) is on main with its pure line builder (`ledgerEntry`), the non-locking actor re-read and the shipment scope filter (`cod-scope.ts`) and its catch-all filter. Statement rows carry `line_number`, `match_status` and `matched_shipment_id`; their statement carries the file checksum. A1 writes nothing.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them.
+
+1. **D1 — One concrete path, read-only.** `GET /api/v1/cod-ledger/{shipment_id}/drill-down` (`getCodLedgerDrillDown`). The COD ledger is the only money summary on main with stored source rows; other reports (missing settlement, batches, cases) get their own drill-down when their summaries exist. No write, event, job or migration.
+2. **D2 — Same lines, same gate.** Permission `reconciliation:run_review_audit`, platform sessions denied, and exactly the shipments `listCodLedger` lists (session shop, DELIVERED, COD above zero, FEAT-COD-01 D7 scope). Any other id, malformed, unknown, foreign, out of scope or not a ledger line, gives the same 404 NOT_FOUND, so existence never leaks. A malformed id is checked only after authorization.
+3. **D3 — Source rows.** Every statement row whose statement belongs to the session shop and that matching linked to the shipment (`matched_shipment_id`), whatever its match status. Another shop's row naming this shipment never appears. Rows only sharing a tracking code but not linked by matching are out of A1.
+4. **D4 — Rule.** `rule.rule_id` names the rule that produced `summary.state` (`FEAT-COD-01/D5`), `counted_match_status` is `MATCHED_EXACT`, and `counted_row_count` / `excluded_row_count` cover every linked row. Each source row says whether it was `counted`.
+5. **D5 — Summary equals the ledger.** `summary` is built by the same `ledgerEntry` from the same grouped exact sums, so it is byte-for-byte the line the list shows. At most 200 source rows are returned (oldest statement first, then line number); `source_rows_truncated` says when more exist, and summary and counts still cover all.
+6. **D6 — Evidence, not payload.** Each row carries its statement id, line number, carrier account, period, statement status, import time and the SHA-256 of the imported file. The raw carrier payload (`raw_data`, may hold recipient names and phones) and the storage key are never returned.
+7. **D7 — One snapshot.** The FEAT-COD-01 D6 non-locking re-authorization, the ledger line, the rule counts and the rows are read in one RepeatableRead transaction, so the summary always equals the counted rows shown even while a statement lands.
+8. **D8 — Errors and caching.** The FEAT-COD-01 catch-all filter (canonical pass-through, 5xx to 503, non-HTTP to 500 with one class-name log). Any query parameter is 400 VALIDATION_ERROR on `query` without echo, decided from the raw request target as well as the parsed query (node:querystring keeps only the first 1000 `&` pieces, so a parameter after 1000 separators parses to `{}`); an empty query (`?`, `?&&`) sends no parameter. Responses are `Cache-Control: private, no-store` via `res.end` (no ETag, never 304). A route-scoped guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id, so guards answer 401/403 first and the service the canonical 404, and drains any body unread.
+
+## Author boundary and scope
+
+In scope: the drill-down operation, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+Out of scope: drill-downs for other reports; the bank leg (FEAT-COD-01 A2); exports with filters and rule version; the screen (Slice B); any write or carrier call.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; statement rows are read only through statements of the session shop.
+- Fuzzy, ambiguous and unmatched linked rows are shown as evidence but never counted.
+- Validation errors name the field and never echo submitted values.
+
+## API, event and data impact
+
+New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `CodDrillDownRule`, `CodDrillDownEvidence`, `CodDrillDownSourceRow`, `CodDrillDown`, `CodDrillDownResponse` (reusing `CodLedgerEntry`); generated types exported from `@shipde/contracts`. No migration, event, job or change to an existing operation.
+
+## WHERE (key files)
+
+- `apps/api/src/cod-drill-down/cod-drill-down.controller.ts:34` — route, guards, permission, session tenant, query rejection, no-store response.
+- `apps/api/src/cod-drill-down/cod-drill-down.service.ts:36` — snapshot read: re-authorization, id check, scoped line, grouped sums, rule counts, rows.
+- `apps/api/src/cod-drill-down/cod-drill-down-view.ts:41` — source row with evidence and the rule (pure).
+- `apps/api/src/cod-drill-down/cod-drill-down-path-guard.ts:40` — undecodable id rewrite and GET body drain.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-REP-01-01 | A1. A SHORT line with one exact and one fuzzy linked row. | Summary equals the listCodLedger line; rule FEAT-COD-01/D5 with 1 counted and 1 excluded; both rows with line number, amount, counted flag and file SHA-256; no raw payload. | unit + integration, HTTP + PostgreSQL |
+| AC-REP-01-02 | A1. Another shop's statement links a row to this shop's shipment; each shop drills the other's line. | The foreign row never appears; each shop gets 404 for the other's line. | unit + integration |
+| AC-REP-01-03 | A1. No session, a role without the permission, a malformed id without permission, an unknown and a non-ledger shipment, a query parameter. | 401 / 403 canonical (403 before the id check); 404 NOT_FOUND; 400 on `query` without echo. | unit + integration |
+| AC-REP-01-04 | A1. `%FF` and non-UUID ids; a warehouse-scoped reader. | Canonical 404; the scoped reader drills its warehouse line and gets 404 for a line without branch or warehouse. | unit + integration |
+| AC-REP-01-05 | A1. A GET with a malformed body; a revoked session. | Body ignored (200); 401 SESSION_INVALID with LOGIN; all `private, no-store`, no ETag. | integration |
+
+## UI states
+
+No UI in A1. The ledger screen's per-line drill-down panel is Slice B and consumes this operation.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — COD ledger line drill-down (this branch) | Read API, contract, AC-01…05. About 330 production lines. |
+| A2 — Further summaries | Drill-down for the next report summaries as they land (missing settlement, batches), and filter/rule version on export. |
+| B — Screen | Drill-down panel on the ledger screen. |
+
+- [x] T01 — Record D1–D8 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on the unit rows.
+- [x] T03 — Implement the module and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id` (statement rows through their statement); the client cannot supply a tenant.
+- [x] Session, RBAC and permission guards on the route, re-checked in the read snapshot; cross-tenant negative test.
+- [x] Money is integer VND, never rounded; no external calls or writes.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/cod-drill-down/cod-drill-down.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-REP-01-01, 02 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the statement `merchant_id` filter removed from the linked-row query: the row query no longer names the shop. GREEN: pass. |
+| AC-REP-01-03 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the id check moved before re-authorization: a caller without the permission got 404 instead of 403. GREEN: pass. |
+| AC-REP-01-01, 04 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | GREEN: pass. |
+| AC-REP-01-05 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | Round 1 fix. RED before the raw-target check: `?` + 1000 `&` + `merchant_id=m2` parsed to `{}` and the controller answered 200 (missing expected rejection). GREEN: 400 VALIDATION_ERROR; 6/6 pass. |
+| AC-REP-01-01…05 | `apps/api/src/cod-drill-down/cod-drill-down.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1340-cod-drill-down.txt` in the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-REP-01 --file docs/product-spec/work-items/FEAT-REP-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:generate
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/cod-drill-down/cod-drill-down.unit.spec.ts src/cod-drill-down/cod-drill-down.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+- Round 1 (Codex, `b9be6b29`): CHANGES_REQUIRED, one P1: query rejection relied on the parsed query, which drops keys past node:querystring's 1000-piece limit. Fixed: the controller also checks the raw request target (`sendsQueryParameter`), RED/GREEN above. Round 2: pending.
+
+## Residual limitations
+
+Only the COD ledger line drills down in A1. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
