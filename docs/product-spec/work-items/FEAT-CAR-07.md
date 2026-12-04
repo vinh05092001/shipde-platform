@@ -187,6 +187,8 @@ git diff --check
 - `apps/api/src/carrier-health/outage-incidents.ts:26` — D8 transition; sweep at `:47`, per-tenant lock at `:87`, one-open insert at `:118`, opening-first resolution at `:124`.
 - `apps/api/src/carrier-health/call-retention.ts:16` — D10 bounded purge.
 - `apps/api/src/carrier-health/carrier-health-maintenance.ts:19` — D9 timer.
+- `apps/web/src/features/carriers/accounts/health.ts` — B read, labels (D12), status source (D11) and failure guidance (D13).
+- `apps/web/src/features/carriers/accounts/AccountHealth.tsx` — B hook, health cell and read notice; mounted in `CarrierAccountsPanel.tsx`.
 - `prisma/migrations/20261202183000_feat_car_07_outage_retention/migration.sql:20` — one open incident per account; model at `prisma/schema.prisma:819`.
 
 ## Verify & RED
@@ -199,6 +201,10 @@ Unit, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/carrie
 A2 unit (same command): RED (2026-12-02, `outageAction` resolving on any status other than DOWN): pass 2, fail 1. AC-07 `falls silent: actual 'RESOLVE', expected null`. GREEN: pass 3, fail 0.
 
 A2 Supertest: `src/carrier-health/carrier-health.a2.supertest.spec.ts` (AC-06 list equals view, AC-07 incident lifecycle through the outbox, AC-08 bounded purge with unchanged health). Not run by the author. Expected RED on the A1 base: AC-06 list health `UNKNOWN` where the view says `DOWN`; AC-07 and AC-08 fail to import `outage-incidents` and `call-retention`.
+
+B unit, from `apps/web`: `bun src/tests/carrier-health.test.ts` (AC-09 labels, status source and business time; AC-10 loading, failed, 401/403/503 and malformed reads). RED (2026-12-04, `cellOf` using only the list status): `actual 'HEALTHY', expected 'DOWN'`. GREEN: all assertions passed.
+
+B browser: `e2e/carrier-health.interactions.spec.ts` (AC-09 five statuses with chip text and last success; AC-10 empty, loading, 503 with retry, 403, 401). Stubbed transport; runs in CI (no Playwright in the writer environment).
 
 Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-health.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every GET where 200 is expected, and `carrierCallEvent` undefined for AC-05.
 

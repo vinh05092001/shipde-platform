@@ -1,0 +1,142 @@
+import { test, expect, type Page } from '@playwright/test';
+import {
+  SHOP,
+  err,
+  expectSignedOut,
+  installApi,
+  mount,
+  type Api,
+  type Reply,
+} from './carrier-accounts-fixtures';
+
+// FEAT-CAR-07 Slice B (AC-CAR-07-09/10): the SCR-CAR-01 health column on stubbed A1/A2 transport.
+const STATUSES = ['HEALTHY', 'DEGRADED', 'DOWN', 'STALE', 'UNKNOWN'] as const;
+const id = (n: number) => `7c9e6679-7425-40de-944b-00000000000${n}`;
+const account = (n: number) => ({
+  id: id(n),
+  carrier_code: 'GHN',
+  alias: `GHN Kho ${n}`,
+  environment: 'sandbox',
+  permission_profile: 'OBSERVE',
+  scope: { shop_id: SHOP, warehouse_id: null },
+  ...{ status: 'ACTIVE', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
+});
+const health = (n: number) => ({
+  carrier_account_id: id(n),
+  carrier_code: 'GHN',
+  alias: `GHN Kho ${n}`,
+  environment: 'sandbox',
+  status: STATUSES[n],
+  calls: n === 4 ? 0 : 6,
+  failures: 0,
+  error_rate: n === 4 ? null : 0,
+  latency_p50_ms: n === 4 ? null : 500,
+  latency_p95_ms: n === 4 ? null : 1000,
+  last_success_at: n === 4 ? null : '2026-12-04T01:30:00.000Z',
+  last_failure_at: null,
+  data_freshness_seconds: n === 4 ? null : 60,
+});
+const listMeta = { correlation_id: 'corr-list', page: 1, page_size: 50 };
+const healthMeta = { ...listMeta, correlation_id: 'corr-health', page_size: 200 };
+const accounts: Reply = {
+  status: 200,
+  body: { data: [0, 1, 2, 3, 4].map(account), meta: listMeta },
+};
+
+const apis = new WeakMap<Page, { api: Api; health: Reply[]; gets: number }>();
+test.beforeEach(async ({ page }) => {
+  const api = await installApi(page);
+  const state = { api, health: [] as Reply[], gets: 0 };
+  await page.route('**/api/v1/carrier-health**', (route) => {
+    state.gets += 1;
+    const reply = state.health.shift() ?? {
+      status: 200,
+      body: { data: [0, 1, 2, 3, 4].map(health), meta: healthMeta },
+    };
+    return route.fulfill({ status: reply.status, json: reply.body });
+  });
+  apis.set(page, state);
+});
+test.afterEach(async ({ page }) => {
+  expect(apis.get(page)!.api.problems).toEqual([]);
+});
+
+const cell = (page: Page, n: number) =>
+  page.getByTestId(`carrier-account-${id(n)}`).getByTestId('account-health');
+
+test('AC-CAR-07-09 each status has a Vietnamese chip and last successful call', async ({
+  page,
+}) => {
+  const s = apis.get(page)!;
+  s.api.list.push(accounts);
+  await mount(page);
+  const labels = [
+    'Hoạt động tốt',
+    'Chậm hoặc lỗi một phần',
+    'Gián đoạn',
+    'Lâu chưa gọi thành công',
+    'Chưa có dữ liệu',
+  ];
+  for (const [n, label] of labels.entries()) {
+    await expect(cell(page, n)).toContainText('Sức khỏe kết nối');
+    await expect(cell(page, n).locator(`[data-health="${STATUSES[n]}"]`)).toHaveText(label);
+  }
+  // The health row wins over the list's UNKNOWN; 01:30 UTC is shown in business time.
+  await expect(cell(page, 2)).toContainText('Gọi thành công gần nhất:');
+  await expect(cell(page, 2)).toContainText('08:30:00');
+  await expect(cell(page, 2)).toContainText('giờ Việt Nam');
+  await expect(cell(page, 4)).toContainText('Chưa có lần gọi thành công trong 7 ngày qua.');
+  await expect(page.getByTestId('health-error')).toHaveCount(0);
+  expect(s.gets).toBe(1);
+});
+
+test('AC-CAR-07-10 loading, empty, forbidden, expired and 503 states', async ({ page }) => {
+  const s = apis.get(page)!;
+  // Empty: the list's own empty state, and no health read.
+  await expect(page.getByTestId('accounts-empty')).toBeVisible();
+  expect(s.gets).toBe(0);
+
+  // Loading: the column says it is loading while the read is held.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/v1/carrier-health**', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  s.api.list.push(accounts);
+  await mount(page);
+  await expect(page.getByTestId('health-loading')).toContainText('Đang tải sức khỏe kết nối');
+  await expect(cell(page, 0)).toContainText('Đang tải thời điểm gọi thành công');
+  release();
+  await expect(page.getByTestId('health-loading')).toHaveCount(0);
+  await page.unroute('**/api/v1/carrier-health**');
+
+  // 503: the list stays, the notice gives the correlation ID and a retry that recovers.
+  s.health.push(err(503, 'SERVICE_UNAVAILABLE'));
+  s.api.list.push(accounts);
+  await mount(page);
+  const notice = page.getByTestId('health-error');
+  await expect(notice).toContainText('Chưa tải được sức khỏe kết nối');
+  await expect(notice).toContainText('corr-car02-b');
+  await expect(notice).not.toContainText('server text');
+  await expect(cell(page, 2)).toContainText('Chưa tải được thời điểm gọi thành công.');
+  await expect(page.getByTestId('accounts-list')).toContainText('GHN · GHN Kho 2');
+  await notice.getByRole('button', { name: 'Tải lại sức khỏe kết nối' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(cell(page, 2)).toContainText('Gọi thành công gần nhất:');
+
+  // Forbidden: no retry, guidance instead.
+  s.health.push(err(403, 'FORBIDDEN'));
+  s.api.list.push(accounts);
+  await mount(page);
+  await expect(notice).toContainText('không có quyền xem sức khỏe kết nối');
+  await expect(notice.getByRole('button')).toHaveCount(0);
+
+  // Expired: a sign-in link that clears the local session.
+  s.health.push(err(401, 'UNAUTHORIZED'));
+  s.api.list.push(accounts);
+  await mount(page);
+  await expect(notice).toContainText('Phiên đăng nhập đã hết hạn');
+  await notice.getByRole('link', { name: 'Đăng nhập lại' }).click();
+  await expectSignedOut(page);
+});
