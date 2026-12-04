@@ -32,12 +32,15 @@ paths:
   /exports:
     post:
       operationId: createUserCsvExport
-      summary: Generate a CSV of users or scoped warehouses in the authenticated merchant
+      summary: Generate a CSV of users, scoped warehouses or the audit trail of the authenticated merchant
       description: >-
         users requires iam:manage_users. warehouses requires iam:shop_config and exports only the
         warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty
         list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row
-        result without an entity_id.
+        result without an entity_id. audit_logs requires the audit reader rule of listAuditLogs (an
+        active session, live audit:view, no platform operator, and the '*' store scope for anyone
+        but the owner) on create, inspect, list and download; the file holds the same masked
+        projection as listAuditLogs, newest first, and no PII.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: Idempotency-Key
@@ -53,11 +56,13 @@ paths:
               oneOf:
                 - $ref: '#/components/schemas/UserCsvExportRequest'
                 - $ref: '#/components/schemas/WarehouseCsvExportRequest'
+                - $ref: '#/components/schemas/AuditLogCsvExportRequest'
               discriminator:
                 propertyName: resource
                 mapping:
                   users: '#/components/schemas/UserCsvExportRequest'
                   warehouses: '#/components/schemas/WarehouseCsvExportRequest'
+                  audit_logs: '#/components/schemas/AuditLogCsvExportRequest'
       responses:
         '201':
           description: Created export or the stored job in its current state on replay
@@ -81,8 +86,8 @@ paths:
       operationId: listExports
       summary: List the merchant's retained exports for the resources the caller can export
       description: >-
-        Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs
-        (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource
+        Newest first by created_at, then id. Only users jobs (iam:manage_users), warehouses jobs
+        (iam:shop_config) and audit_logs jobs (the audit reader rule) the caller can export now are listed; a caller with neither, or a resource
         filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry
         no row results, metadata or error message; filters are masked without pii:unmask.
         download_url is omitted when download would refuse the caller's PII permission.
@@ -91,7 +96,7 @@ paths:
         - name: resource
           in: query
           required: false
-          schema: { type: string, enum: [users, warehouses] }
+          schema: { type: string, enum: [users, warehouses, audit_logs] }
         - name: status
           in: query
           required: false
@@ -10472,10 +10477,14 @@ components:
     UserExportFilters:
       type: object
       additionalProperties: false
-      description: Filters stored on a job. A warehouse job never has role.
+      description: Filters stored on a job. A warehouse job never has role; only an audit_logs job has entity_type, action, from_date or to_date.
       properties:
         role: { type: [string, 'null'], description: users only }
         status: { type: [string, 'null'] }
+        entity_type: { type: [string, 'null'], description: audit_logs only }
+        action: { type: [string, 'null'], description: audit_logs only }
+        from_date: { type: [string, 'null'], description: audit_logs only }
+        to_date: { type: [string, 'null'], description: audit_logs only }
         clamp: { type: boolean }
     UserCsvExportRequest:
       type: object
@@ -10507,6 +10516,24 @@ components:
           properties:
             status: { type: [string, 'null'] }
             clamp: { type: boolean }
+    AuditLogCsvExportRequest:
+      type: object
+      additionalProperties: false
+      required: [resource, format]
+      properties:
+        resource: { type: string, enum: [audit_logs] }
+        format: { type: string, enum: [csv] }
+        sync: { type: boolean, enum: [true], description: Defaults to true. }
+        filters:
+          type: object
+          additionalProperties: false
+          description: The listAuditLogs filters. from_date is inclusive and to_date exclusive; to_date must be after from_date.
+          properties:
+            entity_type: { type: [string, 'null'], maxLength: 64, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)*$' }
+            action: { type: [string, 'null'], maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+            from_date: { type: [string, 'null'], format: date-time }
+            to_date: { type: [string, 'null'], format: date-time }
+            clamp: { type: boolean }
     UserExportResponse:
       type: object
       required: [data, meta]
@@ -10524,7 +10551,7 @@ components:
             id: { type: string, format: uuid }
             merchant_id: { type: string, format: uuid }
             user_id: { type: string, format: uuid }
-            resource: { type: string, enum: [users, warehouses] }
+            resource: { type: string, enum: [users, warehouses, audit_logs] }
             format: { type: string, enum: [csv] }
             status: { type: string, enum: [pending, processing, completed, failed] }
             filters: { $ref: '#/components/schemas/UserExportFilters' }
@@ -10559,7 +10586,7 @@ components:
                 merchant_id: { type: string, format: uuid }
                 requested_by: { type: string, format: uuid }
                 user_role: { type: string }
-                resource: { type: string, enum: [users, warehouses] }
+                resource: { type: string, enum: [users, warehouses, audit_logs] }
                 format: { type: string, enum: [csv] }
                 filters: { $ref: '#/components/schemas/UserExportFilters' }
                 rule_version: { type: string }
@@ -10577,7 +10604,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         user_id: { type: string, format: uuid }
-        resource: { type: string, enum: [users, warehouses] }
+        resource: { type: string, enum: [users, warehouses, audit_logs] }
         format: { type: string, enum: [csv] }
         status: { type: string, enum: [pending, processing, completed, failed] }
         filters: { $ref: '#/components/schemas/UserExportFilters' }

@@ -8,13 +8,13 @@ export interface paths {
     };
     /**
      * List the merchant's retained exports for the resources the caller can export
-     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
+     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users), warehouses jobs (iam:shop_config) and audit_logs jobs (the audit reader rule) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
      */
     get: operations['listExports'];
     put?: never;
     /**
-     * Generate a CSV of users or scoped warehouses in the authenticated merchant
-     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     * Generate a CSV of users, scoped warehouses or the audit trail of the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id. audit_logs requires the audit reader rule of listAuditLogs (an active session, live audit:view, no platform operator, and the '*' store scope for anyone but the owner) on create, inspect, list and download; the file holds the same masked projection as listAuditLogs, newest first, and no PII.
      */
     post: operations['createUserCsvExport'];
     delete?: never;
@@ -4327,11 +4327,19 @@ export interface components {
       data: components['schemas']['AddressNormalizeResult'];
       meta: components['schemas']['Meta'];
     };
-    /** @description Filters stored on a job. A warehouse job never has role. */
+    /** @description Filters stored on a job. A warehouse job never has role; only an audit_logs job has entity_type, action, from_date or to_date. */
     UserExportFilters: {
       /** @description users only */
       role?: string | null;
       status?: string | null;
+      /** @description audit_logs only */
+      entity_type?: string | null;
+      /** @description audit_logs only */
+      action?: string | null;
+      /** @description audit_logs only */
+      from_date?: string | null;
+      /** @description audit_logs only */
+      to_date?: string | null;
       clamp?: boolean;
     };
     UserCsvExportRequest: {
@@ -4372,6 +4380,30 @@ export interface components {
         clamp?: boolean;
       };
     };
+    AuditLogCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'audit_logs';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description The listAuditLogs filters. from_date is inclusive and to_date exclusive; to_date must be after from_date. */
+      filters?: {
+        entity_type?: string | null;
+        action?: string | null;
+        /** Format: date-time */
+        from_date?: string | null;
+        /** Format: date-time */
+        to_date?: string | null;
+        clamp?: boolean;
+      };
+    };
     UserExportResponse: {
       meta: {
         correlation_id: string;
@@ -4386,7 +4418,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users' | 'warehouses';
+        resource: 'users' | 'warehouses' | 'audit_logs';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -4422,7 +4454,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users' | 'warehouses';
+          resource: 'users' | 'warehouses' | 'audit_logs';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -4446,7 +4478,7 @@ export interface components {
       /** Format: uuid */
       user_id: string;
       /** @enum {string} */
-      resource: 'users' | 'warehouses';
+      resource: 'users' | 'warehouses' | 'audit_logs';
       /** @enum {string} */
       format: 'csv';
       /** @enum {string} */
@@ -11235,7 +11267,7 @@ export interface operations {
   listExports: {
     parameters: {
       query?: {
-        resource?: 'users' | 'warehouses';
+        resource?: 'users' | 'warehouses' | 'audit_logs';
         status?: 'pending' | 'processing' | 'completed' | 'failed';
         limit?: number;
         /** @description next_cursor of the previous page, valid only with the same resource and status. */
@@ -11277,7 +11309,8 @@ export interface operations {
       content: {
         'application/json':
           | components['schemas']['UserCsvExportRequest']
-          | components['schemas']['WarehouseCsvExportRequest'];
+          | components['schemas']['WarehouseCsvExportRequest']
+          | components['schemas']['AuditLogCsvExportRequest'];
       };
     };
     responses: {
