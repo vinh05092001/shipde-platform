@@ -3139,7 +3139,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-CLM-04 A2. A claim's tracking timeline: its current status, carrier reference, the requested, carrier-accepted and received amounts (kept separate), its recorded steps oldest first (at most 200, events_truncated when more exist), whole days since the submission and since the last carrier response, and the accepted-but-unpaid state with its aging tier from the governed age-escalation configuration (null when the claim is not accepted-but-unpaid). Requires claim:verify_submit and the same scope as recordClaimTrackingEvent; malformed, unknown, foreign and out-of-scope ids return the same 404. Takes no query parameter and no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['getClaimTracking'];
     put?: never;
     /** @description FEAT-CLM-04 A1. Records one follow-up step on a submitted claim. CARRIER_REFERENCE stores the carrier's ticket on a SUBMITTED claim without one (SUBMITTED -> IN_REVIEW). CARRIER_RESPONSE records the carrier's outcome on a SUBMITTED or IN_REVIEW claim that has a ticket: ACCEPTED_FULL (accepted total = requested amount) or ACCEPTED_PARTIAL with accepted_amount, an integer VND total below the requested amount (-> ACCEPTED), or REJECTED (-> REJECTED). SUPPLEMENT re-files a REJECTED claim or one accepted below its requested amount (-> SUBMITTED). The carrier-accepted total never decreases (409 CLAIM_ACCEPTANCE_DECREASE). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names. The same Idempotency-Key with the same command on the same claim replays the recorded step (meta.replayed true); with anything else it is 409 IDEMPOTENCY_CONFLICT. Other 409 codes: INVALID_STATE_TRANSITION, CLAIM_REFERENCE_ALREADY_SET, CLAIM_REFERENCE_REQUIRED, CLAIM_INCOMPLETE and CONFLICT (retryable). Nothing is sent to a carrier. */
     post: operations['recordClaimTrackingEvent'];
@@ -6763,6 +6764,39 @@ export interface components {
       meta: {
         correlation_id: string;
         replayed: boolean;
+      };
+    };
+    ClaimAcceptedUnpaid: {
+      /** Format: date-time */
+      accepted_at: string | null;
+      days: number | null;
+      aging_tier: number | null;
+    };
+    ClaimTracking: {
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      claim_status: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+      carrier_reference: string | null;
+      requested_amount: number;
+      accepted_amount: number;
+      recovered_amount: number;
+      /** Format: date-time */
+      as_of: string;
+      /** Format: date-time */
+      submitted_at: string | null;
+      days_since_submission: number | null;
+      /** Format: date-time */
+      last_response_at: string | null;
+      days_since_last_response: number | null;
+      accepted_unpaid: components['schemas']['ClaimAcceptedUnpaid'] | null;
+      events: components['schemas']['ClaimTrackingEvent'][];
+      events_truncated: boolean;
+    };
+    ClaimTrackingResponse: {
+      data: components['schemas']['ClaimTracking'];
+      meta: {
+        correlation_id: string;
       };
     };
     /** @enum {string} */
@@ -16201,6 +16235,35 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimTracking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The claim's tracking timeline */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
