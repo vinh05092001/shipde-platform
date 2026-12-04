@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { type SyncDb, dispatchSourceOrderSync, syncVerdict } from './source-order-sync';
 
-/** FEAT-SHP-06 A2 (D12): the worker consumer of SOURCE_ORDER_SHIPPING_STATUS events. */
+/** FEAT-SHP-06 A2 (D16): the worker consumer of SOURCE_ORDER_SHIPPING_STATUS events. */
 
 const M = '11111111-1111-4111-8111-111111111111';
 const O = '44444444-4444-4444-8444-444444444444';
@@ -63,7 +63,7 @@ test('AC-SHP-06-07: a Pancake order event is dead-lettered, never reported publi
   );
 });
 
-test('D12: a settle that lost the race to another tick counts nothing', async () => {
+test('D16: a settle that lost the race to another tick counts nothing', async () => {
   const events = [{ id: 'e3', payload: payload(), status: 'PENDING' }];
   const { db } = memoryDb(events, 'manual');
   const update = db.outboxEvent.updateMany;
@@ -74,7 +74,7 @@ test('D12: a settle that lost the race to another tick counts nothing', async ()
   assert.deepEqual(await dispatchSourceOrderSync(db), { published: 0, failed: 0 });
 });
 
-test('D12: malformed payloads and a missing order are failed with their reason', () => {
+test('D16: malformed payloads and a missing order are failed with their reason', () => {
   const manual = { source_type: 'manual' };
   assert.deepEqual(syncVerdict(null, manual), { kind: 'FAILED', error: 'MALFORMED_PAYLOAD' });
   assert.deepEqual(syncVerdict(payload({ schema_version: 2 }), manual).kind, 'FAILED');

@@ -11,8 +11,8 @@ import {
   generateRecoveryCodes,
   hashRecoveryCode,
   normalizeRecoveryCode,
-} from './totp.util.ts';
-import { signAccessToken, verifyAccessToken, resolveAccessTokenSecret } from './token.util.ts';
+} from './totp.util';
+import { signAccessToken, verifyAccessToken, resolveAccessTokenSecret } from './token.util';
 
 describe('TOTP Utility (RFC 6238 / RFC 4226 / AES-256-GCM)', () => {
   const testKey = randomBytes(32).toString('hex');
@@ -206,7 +206,7 @@ describe('TOTP Utility (RFC 6238 / RFC 4226 / AES-256-GCM)', () => {
     >();
     const key = `idem-${randomUUID()}`;
     const targetUserId = 'b0000000-0000-0000-0000-000000000002';
-    const originalReason = 'User lost phone device';
+    const originalReason: string = 'User lost phone device';
     const successResponse = { reset: true, target_user_id: targetUserId };
 
     // First request

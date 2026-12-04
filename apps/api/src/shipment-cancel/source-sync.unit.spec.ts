@@ -14,7 +14,7 @@ import {
   shipmentRow,
 } from './shipment-cancel.unit-support';
 
-/** FEAT-SHP-06 A2 (D11, D12): the source sync inside the confirmed-cancel transaction. */
+/** FEAT-SHP-06 A2 (D15, D16): the source sync inside the confirmed-cancel transaction. */
 
 const CID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
@@ -88,13 +88,13 @@ test('AC-SHP-06-07: a confirmation of a shipment already cancelled syncs nothing
   assert.deepEqual([writes.order.length, writes.outbox.length], [0, 0]);
 });
 
-test('D8/D12: a non-UUID correlation id never reaches the outbox row', async () => {
+test('D8/D16: a non-UUID correlation id never reaches the outbox row', async () => {
   const { writes } = await confirm({}, 'phone-0901234567');
   const { correlation_id } = (writes.outbox[0] as { create: { correlation_id: string } }).create;
   assert.notEqual(correlation_id, 'phone-0901234567');
   assert.match(correlation_id, /^[0-9a-f-]{36}$/);
 });
 
-test('D11: a missing source order is a broken invariant, not a silent skip', async () => {
+test('D15: a missing source order is a broken invariant, not a silent skip', async () => {
   await assert.rejects(confirm({ orderLock: () => [] }), /source order/);
 });

@@ -127,7 +127,7 @@ export function outcomeStatus(outcome: CancelOutcome): {
  * A carrier confirmation is a fact about the waybill whatever attempt sent it (a late answer after
  * the call limit included): it settles the request while it is still open (PENDING or
  * OUTCOME_UNKNOWN, at any attempt) and always moves the shipment to CANCELLED with the cancel event
- * on its timeline (D7); that move also syncs the source order (D11).
+ * on its timeline (D7); that move also syncs the source order (D15).
  */
 export async function recordOutcome(
   tx: Tx,

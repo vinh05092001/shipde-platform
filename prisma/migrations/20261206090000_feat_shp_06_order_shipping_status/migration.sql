@@ -1,4 +1,4 @@
--- FEAT-SHP-06 A2 (D11): the canonical shipping status a Ship Dễ command last synced to the source
+-- FEAT-SHP-06 A2 (D15): the canonical shipping status a Ship Dễ command last synced to the source
 -- order, and when. Additive only: existing rows stay null (nothing synced).
 ALTER TABLE "orders"
     ADD COLUMN "shipping_status" "ShipmentStatusEnum",

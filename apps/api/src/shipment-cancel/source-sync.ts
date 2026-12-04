@@ -12,19 +12,19 @@ export type SourceSync = {
   cancel_request_id: string;
 };
 
-/** D12: one key per cancelled shipment; the unique column makes a repeat a no-op. */
+/** D16: one key per cancelled shipment; the unique column makes a repeat a no-op. */
 export const sourceSyncKey = (merchant_id: string, shipment_id: string) =>
   `shp06:source-sync:${merchant_id}:${shipment_id}`;
 
 /**
- * D11: syncs a carrier-confirmed cancel back to the source order, in the transaction that moved
+ * D15: syncs a carrier-confirmed cancel back to the source order, in the transaction that moved
  * the shipment to CANCELLED (the caller holds the shipment row lock). The order row is locked FOR NO
  * KEY UPDATE (merchant-scoped; a new shipment's FK check only takes FOR KEY SHARE, so inserts are
  * not blocked), then its shipments that are not CANCELLED are counted. Under READ COMMITTED the
  * count runs after the lock is granted, so of two cancels of one order's shipments the second sees
  * the first one's committed CANCELLED and exactly one syncs. An order with a live shipment left is
  * not cancelled: nothing is written. Otherwise the order shows CANCELLED and one outbox row
- * (D12, ids only) commits with it. Returns whether the order was synced.
+ * (D16, ids only) commits with it. Returns whether the order was synced.
  */
 export async function syncSourceOrder(
   tx: Tx,

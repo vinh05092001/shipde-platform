@@ -234,7 +234,7 @@ describe('FEAT-SHP-04 waybill link service', () => {
     assert.equal(refused.code, 'SHIPMENT_ALREADY_LINKED');
   });
 
-  it('FEAT-SHP-06 D13: a linked waybill clears the order synced status, locking its row', async () => {
+  it('FEAT-SHP-06 D17: a linked waybill clears the order synced status, locking its row', async () => {
     const { writes, run } = harness();
     await run();
     assert.deepEqual(writes.orders, [

@@ -6,7 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import type { CarrierCancelGateway } from './cancel-gateway';
 
-/** A carrier that confirms every cancel, so each cancel reaches the source sync (D11). */
+/** A carrier that confirms every cancel, so each cancel reaches the source sync (D15). */
 const fakeGateway: CarrierCancelGateway = {
   supportsCancel: () => true,
   supportsLookup: () => true,

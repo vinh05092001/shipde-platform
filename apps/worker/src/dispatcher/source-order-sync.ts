@@ -2,7 +2,7 @@ import { OutboxStatusEnum } from '@prisma/client';
 import { SOURCE_ORDER_SYNC_EVENT } from '@shipde/contracts';
 
 /**
- * FEAT-SHP-06 A2 (D12): consumer of the SOURCE_ORDER_SHIPPING_STATUS outbox event. The producer
+ * FEAT-SHP-06 A2 (D16): consumer of the SOURCE_ORDER_SHIPPING_STATUS outbox event. The producer
  * wrote the order's shipping status in the transaction that committed the event, so for a manual
  * order (Ship Dễ is its source of record) the sync is complete and the event is PUBLISHED. No
  * Pancake/OMS push adapter exists, so any other source is settled FAILED (a visible dead letter),

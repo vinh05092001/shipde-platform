@@ -79,7 +79,7 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         await this.dispatchPendingNotifications();
         await this.recoverStaleProcessing();
         await this.recoverStaleNotificationProcessing();
-        // FEAT-SHP-06 D12: source-order sync events settle in place (no queue, no PROCESSING).
+        // FEAT-SHP-06 D16: source-order sync events settle in place (no queue, no PROCESSING).
         await dispatchSourceOrderSync(this.prisma as unknown as SyncDb);
       } catch {
         // Errors logged internally in dispatchPending / recoverStaleProcessing
