@@ -49,6 +49,7 @@ import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
+import { registerStatementMatchGuard } from './waybill-matching/statement-match-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
@@ -72,6 +73,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * undecodable import id), then the global JSON parser.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
@@ -140,5 +142,6 @@ export function applyBodyParsers(
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
   registerLateDeliveryGuard(app);
+  registerStatementMatchGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }

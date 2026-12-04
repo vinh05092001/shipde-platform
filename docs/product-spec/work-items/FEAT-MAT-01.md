@@ -89,6 +89,11 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 - `apps/api/src/waybill-matching/waybill-match.service.ts:97` — order read scope on the matched shipment.
 - `apps/api/src/waybill-matching/waybill-match.controller.ts:27` — route, guards, permission, no-ETag response (D7).
 - `apps/api/src/waybill-matching/waybill-match-body-guard.ts:25` — GET-with-body guard (D7).
+- `apps/api/src/waybill-matching/statement-match-rules.ts:20` — the D2 trim set as the constant SQL literal shared with the index (D12); `:59` per-line decision with the 20-candidate cap (D8, D9); `:103` counts view (D13).
+- `apps/api/src/waybill-matching/statement-match.service.ts:47` — retried RepeatableRead run, 409 after a lost race (D10); `:66` stored re-read or first run, scope, write, masked audit (D8–D11, D13); `:145` import lookup under the account rule (D8); `:176` indexed bulk candidate read (D12); `:198` order read scope of matched shipments (D11).
+- `apps/api/src/waybill-matching/statement-match.controller.ts:23` — route, guards, permission, 201/200, no-store (D10, D13).
+- `apps/api/src/waybill-matching/statement-match-guard.ts:43` — POST-with-body guard and undecodable id rewrite (D13).
+- `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/migration.sql` — table, CHECKs, expression index (D9, D12).
 
 ## Acceptance matrix
 
@@ -123,7 +128,8 @@ No UI in A1. The reconciliation screens consume the A2 results.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D8–D13 and the A2 matrix rows AC-07…11.
-- [ ] T06 — Implement A2 (table, index, command, contract) with unit rows GREEN; HTTP suite listed for CI.
+- [x] T06 — Implement A2 (table, index, command, contract) with unit rows GREEN; HTTP suite listed for CI.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 
 ## Constitution check
 
@@ -147,6 +153,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-02 (round 1 P1) | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Adds a tab/newline-wrapped twin that must be AMBIGUOUS; runs in CI with PostgreSQL. |
 | AC-MAT-01-04 (round 2 P1) | temporary `bun:test` harness outside the repo (qs 6.17 parse vs `rawQuery`); new unit test `a key past the 1000th pair is still refused`; supertest row `waybill=ABC` + 1000 `&` + `unknown=1` (CI) | RED at `0a6fbf9b`: the Express-parsed query of that URL has no `unknown` key and `matchQuery` accepts it (200). GREEN: `rawQuery` keeps `unknown=1` and `matchQuery` refuses it with `query:UNKNOWN_FIELD`; a repeated `waybill` stays an array (INVALID_FORMAT); `+` still decodes to a space. |
 | AC-MAT-01-01…06 | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/890-waybill-matching.txt` for the isolated gate. |
+
+| AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.unit.spec.ts` | `bun test ./src/waybill-matching/statement-match.unit.spec.ts` from `apps/api`: GREEN 9 of 9 (A1 and FEAT-MAT-02 unit files still 16 of 16). |
+| AC-MAT-01-10 (A2) | same file | RED with the `orderInScope` check in `assertScope` disabled: the out-of-grant match was stored instead of 403. GREEN after restore. |
+| AC-MAT-01-11 (A2) | same file | RED with one code point of `TRIM_SQL_LITERAL` changed: the migration no longer spells the query expression. GREEN after restore. |
+| AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1740-statement-waybill-matching.txt` for CI. |
 
 ## Verification commands
 
