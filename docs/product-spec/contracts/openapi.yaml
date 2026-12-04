@@ -2357,6 +2357,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /imports/source-orders/profile:
+    post:
+      tags: [Imports]
+      operationId: profileSourceOrderImport
+      summary: Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
+      description: >-
+        Requires a shop session with order:view_create. Reads the file against template v1 and returns
+        per-field completeness, row counts, the expected COD total of valid cells and the first 200
+        issues in row order; nothing is stored. An issue names the row, the field and a code, never the
+        submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing
+        required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that
+        is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a
+        file above the import size limit 413, all in the canonical envelope. Session and access are
+        decided first: 401 and 403 are answered before any problem with the body.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Profile of the file; blocked is true when any row has an ERROR issue
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderImportProfileEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /imports:
     get:
       tags: [Imports]
@@ -3728,6 +3771,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QuoteComparisonResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /shipping-options/routing-decision:
+    post:
+      tags: [Shipping]
+      operationId: decideRoute
+      description: >-
+        FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission
+        shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to
+        the options it judged bookable: only AVAILABLE options that have not expired when the last
+        carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that
+        comparison badge and rank the rest with the same tie-breaks as the fallback chain; options
+        without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds
+        the requested badge (only options without an SLA under FASTEST or BALANCED), the first option
+        of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY.
+        An override naming one of those options
+        (account and exact service code) is selected instead; any other override is REJECTED with
+        OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
+        reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingDecisionRequest'
+      responses:
+        '200':
+          description: The live-quote results plus the routing decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingDecisionResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -10225,6 +10314,119 @@ components:
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
+    RoutingDecisionRequest:
+      type: object
+      additionalProperties: false
+      description: The LiveQuoteRequest body plus the routing policy and an optional override.
+      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverride'
+            - type: 'null'
+    RoutingStrategy:
+      type: string
+      enum: [CHEAPEST, FASTEST, BALANCED]
+    RoutingOverride:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    RoutingOverrideOutcome:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, status, reason_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string }
+        status: { type: string, enum: [APPLIED, REJECTED] }
+        reason_code:
+          type: [string, 'null']
+          enum: [OPTION_NOT_ELIGIBLE, null]
+          description: OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+    RoutingDecision:
+      type: object
+      additionalProperties: false
+      required: [strategy, source, selected, fallback, override, reason_code]
+      properties:
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        source:
+          type: string
+          enum: [POLICY, FALLBACK, OVERRIDE, NONE]
+          description: >-
+            POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are
+            eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when
+            nothing is eligible.
+        selected:
+          oneOf:
+            - $ref: '#/components/schemas/ComparedQuoteOption'
+            - type: 'null'
+        fallback:
+          type: array
+          description: Every other eligible option, in the order a booking falls back to them.
+          items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverrideOutcome'
+            - type: 'null'
+        reason_code:
+          type: [string, 'null']
+          enum: [NO_ELIGIBLE_OPTION, NO_BADGE_HOLDER, null]
+          description: >-
+            NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise
+            null.
+    RoutingDecisionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated, compared_at, decision]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated: { type: boolean }
+            compared_at:
+              type: string
+              format: date-time
+              description: Options expiring at or before this instant are not eligible.
+            decision: { $ref: '#/components/schemas/RoutingDecision' }
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
       type: string
       enum: [CLOSED, OPEN, HALF_OPEN]
@@ -14043,6 +14245,77 @@ components:
       properties:
         correlation_id:
           type: string
+    SourceOrderImportField:
+      type: string
+      description: Template v1 canonical source-order column (FEAT-IMP-03 D3).
+      enum: [source_order_id, expected_cod_vnd, carrier_code, waybill, delivery_status, status_as_of, created_on, delivered_on, declared_weight_g, declared_value_vnd, fee_payer]
+    SourceOrderImportFieldMetric:
+      type: object
+      additionalProperties: false
+      required: [field, column_present, filled, missing, invalid]
+      properties:
+        field: { $ref: '#/components/schemas/SourceOrderImportField' }
+        column_present:
+          type: boolean
+          description: False when the file has no column for the field; every row then counts as missing.
+        filled: { type: integer, minimum: 0, description: Rows with a non-empty cell. }
+        missing: { type: integer, minimum: 0, description: Rows with an empty or absent cell. }
+        invalid: { type: integer, minimum: 0, description: Non-empty cells that fail the field format. }
+    SourceOrderImportIssue:
+      type: object
+      additionalProperties: false
+      required: [row, field, code, severity]
+      properties:
+        row: { type: integer, minimum: 1, description: Data record number after the header. }
+        field:
+          description: A template field, or row for a problem of the whole record.
+          oneOf:
+            - $ref: '#/components/schemas/SourceOrderImportField'
+            - { type: string, enum: [row] }
+        code:
+          type: string
+          description: >-
+            ERROR codes REQUIRED, INVALID, DUPLICATE (a source_order_id repeated in the file) and
+            EXTRA_CELLS; WARNING code DATA_INCOMPLETE.
+          enum: [REQUIRED, INVALID, DUPLICATE, EXTRA_CELLS, DATA_INCOMPLETE]
+        severity: { type: string, enum: [ERROR, WARNING] }
+    SourceOrderImportProfile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [file_sha256, file_bytes, template_version, blocked, row_count, valid_row_count, warning_row_count, error_row_count, expected_cod_total_vnd, fields, issue_count, issues, issues_truncated]
+      properties:
+        file_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_bytes: { type: integer, minimum: 0 }
+        template_version: { type: integer, enum: [1] }
+        blocked:
+          type: boolean
+          description: True when any row has an ERROR issue; such a file must not be promoted.
+        row_count: { type: integer, minimum: 1 }
+        valid_row_count: { type: integer, minimum: 0, description: Rows without any issue. }
+        warning_row_count: { type: integer, minimum: 0, description: Rows with warnings only. }
+        error_row_count: { type: integer, minimum: 0, description: Rows with at least one ERROR. }
+        expected_cod_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum in whole VND of every valid expected_cod_vnd cell.
+        fields:
+          type: array
+          description: One metric per template field, in template order.
+          items: { $ref: '#/components/schemas/SourceOrderImportFieldMetric' }
+        issue_count: { type: integer, minimum: 0 }
+        issues:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/SourceOrderImportIssue' }
+        issues_truncated: { type: boolean }
+    SourceOrderImportProfileEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SourceOrderImportProfile' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierHealth:
       type: object
       # prettier-ignore
