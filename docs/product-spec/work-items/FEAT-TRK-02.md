@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 65, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged connector isolation (`FEAT-CAR-08`), connector health recording (`FEAT-CAR-07`), the timeline read and its event order (`FEAT-TRK-04` A1) and the foundation `shipments` and `shipment_events` tables. Does not depend on the open FEAT-TRK-01 (webhooks) or FEAT-TRK-03 (status mapping) branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-03; Slice A2b, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | MEDIUM. A runaway poller hammers carriers or blocks healthy ones; a duplicate or malformed scan corrupts the timeline staff act on. No HTTP route, no money, no recipient data stored. |
-| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts` and `rfc3339*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the vault readiness getter (`ready`, shared with FEAT-CAR-04 A2) in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. |
+| Risk | MEDIUM. A runaway poller hammers carriers or blocks healthy ones; a duplicate or malformed scan corrupts the timeline staff act on. A2b adds one platform-operator route that polls one shop now. No money, no recipient data stored. |
+| Allowed paths | `apps/api/src/tracking-poll/**`, one import in `apps/api/src/app.module.ts`, the `FINAL` export in `apps/api/src/tracking/tracking-view.ts`, `prisma/schema.prisma` (`TrackingPollState` and the `Shipment.poll_state` back-relation), one migration `prisma/migrations/20261203120000_feat_trk_02_tracking_poll_states`, `apps/api/test-manifest/740-tracking-poll.txt`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/tracking-poll/ghn-tracking-*.ts` and `rfc3339*.ts`, the `prepare` step in `tracking-source.ts`, `tracking-poller.ts` and `tracking-poll.module.ts`, the vault readiness getter (`ready`, shared with FEAT-CAR-04 A2) in `apps/api/src/carrier-accounts/carrier-vault.ts` and `apps/api/test-manifest/1620-tracking-ghn-adapter.txt`. Slice A2b adds `apps/api/src/tracking-poll/reconcile*.ts`, the `expediteShop` step in `poll-store.ts`, the `polling` getter in `tracking-poller.ts`, the controller in `tracking-poll.module.ts`, one registration and one doc-comment sentence in `apps/api/src/body-parsers.ts`, the path and schemas in `docs/product-spec/contracts/openapi.yaml`, the regenerated `packages/contracts/src/openapi.ts`, two type exports in `packages/contracts/src/index.ts` and `apps/api/test-manifest/1640-tracking-reconcile.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-02-a2` |
-| Implementation checkout | A1: `.worktrees/trk02` from main `5ef8dff3`. A2: `.worktrees/trk02a2` from main `7279d0f3`. |
-| Pull Request | A1 `feat/feat-trk-02-a1` #778 (merged). A2 pending, proposed title `[FEAT-TRK-02] Slice A2: poll GHN for tracking scans with vault credentials, only where the account may track`. |
+| Branch | `feat/feat-trk-02-a2b` |
+| Implementation checkout | A1: `.worktrees/trk02` from main `5ef8dff3`. A2: `.worktrees/trk02a2` from main `7279d0f3`. A2b: `.worktrees/trk02a2b` from main `69a06880`. |
+| Pull Request | A1 `feat/feat-trk-02-a1` #778 (merged). A2 #835 (merged). A2b pending, proposed title `[FEAT-TRK-02] Slice A2b: platform operators reconcile one shop's tracking now, with an audit row`. |
 
 ## Business outcome
 
@@ -61,13 +61,24 @@ Slice A2 decisions (Claude, 2026-12-03):
 12. **D12 — Binding.** The GHN source is bound only when `CARRIER_VAULT_KEY` is valid and at least one of `GHN_SANDBOX_API_URL` / `GHN_PRODUCTION_API_URL` is an https URL without user info (the FEAT-CAR-04 probe variables); otherwise `NoTrackingSource` stays bound and nothing is polled. An account whose environment has no endpoint is deferred (D9).
 13. **D13 — Size split.** The audited operator endpoint that reconciles one shop moves to Slice A2b, so A2 stays one cohesive adapter change.
 
+Slice A2b decisions (Claude, 2026-12-04):
+
+14. **D14 — Who and where.** `POST /api/v1/admin/shops/{merchant_id}/tracking-reconciliation`, the runbook step "run tracking polling reconciliation" for one affected shop. Only an active `PLATFORM_ADMIN` without a shop, checked with the FEAT-ADM-02 `authorizePlatformAdmin` (session re-read in the transaction, user row held `FOR SHARE` until commit). The route reads no body: a route-scoped guard drains any body before the global JSON parser and turns an undecodable shop id into a fixed unknown id, so every answer keeps the canonical envelope. The shop id is validated only after authorization; a non-UUID or unknown shop is 404 `SHOP_NOT_FOUND`.
+15. **D15 — Expedite, then run.** A reconciliation makes the shop's waiting shipments due now and then runs the A1 engine with `run({ merchantId })`, so batch size (50), lease, ownership (D8), per-account isolation (D5) and the GHN pre-call checks (D9) all apply unchanged. Only rows whose last outcome was SUCCEEDED (or that were never polled), with no lease held and not polled in the last 5 minutes, are pulled forward. Rows backing off after a failure, deferred by the circuit or by D9, FINAL or SKIPPED keep their schedule, so a reconciliation never bypasses a carrier's backoff or hammers it; repeating the command within 5 minutes pulls nothing forward again. Rows beyond the first batch are due now and the scheduled runs take them within minutes.
+16. **D16 — Audit.** One `audit_logs` row per accepted command, in the transaction that pulls rows forward, before any carrier call: shop-scoped (`merchant_id` = the shop), `action` `TRACKING_RECONCILIATION_REQUESTED`, `entity_type` `Merchant`, the operator as user and actor, `new_value` `{ expedited }`, `reason` the UUID correlation id only. No tracking code, scan or carrier answer is stored.
+17. **D17 — Truthful answer.** The answer is the run's own outcome (`run_id`, `expedited`, `seeded`, `claimed`, `stored`, `unmapped`, `lost`, counts per outcome). With no tracking source bound (D12) the command is 409 `TRACKING_POLL_UNAVAILABLE` after authorization and the shop check, with no audit row and no write, instead of an empty success. A database failure is a retryable 503 with the error class logged only.
+
+Out of scope for A2b: a shop-staff trigger, a per-shipment trigger, an asynchronous job record, any screen.
+
 ## Author boundary and scope
 
 In scope: the scheduled poller, the adapter port, the `tracking_poll_states` table, unit and PostgreSQL tests.
 
 Slice A2 scope: the GHN tracking adapter, its pre-call checks (D9-D12) and its unit tests.
 
-Out of scope: the GHTK tracking adapter, an operator endpoint to trigger reconciliation for a shop (A2b; `run({ merchantId })` exists for it), mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
+Slice A2b scope: the audited platform-operator reconciliation command for one shop (D14-D17) and its unit tests.
+
+Out of scope: the GHTK tracking adapter, mapping unknown statuses and the mapping work queue (FEAT-TRK-03), webhook ingestion (FEAT-TRK-01), updating `shipments.current_status`, outbox events to exception detection, any screen.
 
 ## Business rules and edge cases
 
@@ -80,7 +91,7 @@ Out of scope: the GHTK tracking adapter, an operator endpoint to trigger reconci
 ## Constitution check
 
 - [x] **Tenant scope**: system job; every event and schedule write is keyed by the claimed shipment, and the final-status read is pinned to the shipment's own merchant. The optional shop scope is a validated UUID.
-- [x] **RBAC & permissions**: no route in A1.
+- [x] **RBAC & permissions**: no route in A1. A2b: platform operators only (D14), shop id validated after authorization.
 - [x] **Audit & sensitive data**: no payload, credential or recipient data stored; `raw_payload` stays null; logs hold class names only.
 - [x] **VND integer arithmetic**: no money.
 - [x] **Carrier reconciliation**: tracking is a read; timeouts retry with backoff, no command is sent.
@@ -88,7 +99,7 @@ Out of scope: the GHTK tracking adapter, an operator endpoint to trigger reconci
 
 ## API, event and data impact
 
-New table `tracking_poll_states` (one row per polled shipment: due time, lease token, last outcome, failure and unmapped counts) with CHECKs on the outcome list, counts and schedule, FK to `shipments` on delete cascade. `shipment_events` gains rows with `source = POLLING`. No OpenAPI change, no outbox event.
+A2b adds one OpenAPI operation, `reconcileShopTracking`, with `TrackingReconciliationResponse`, and one audit action. New table `tracking_poll_states` (one row per polled shipment: due time, lease token, last outcome, failure and unmapped counts) with CHECKs on the outcome list, counts and schedule, FK to `shipments` on delete cascade. `shipment_events` gains rows with `source = POLLING`. No outbox event.
 
 ## UI states
 
@@ -117,6 +128,9 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 | AC-TRK-02-08 | A2. A GHN shipment is polled. | The order detail log becomes scans with strict times; mapped statuses are canonical, other raw statuses unmapped; the request carries the vault token and the order code and refuses redirects. | unit |
 | AC-TRK-02-09 | A2. The account is foreign, inactive or not allowed TRACKING_POLL, or its credential cannot be opened. | No carrier call; the shipment is deferred 6 hours with no circuit failure and no health record. | unit |
 | AC-TRK-02-10 | A2. GHN refuses, fails, or answers malformed or for another order. | REJECTED, NOT_FOUND, RATE_LIMITED, UNAVAILABLE or INVALID_RESPONSE as in D10; nothing stored from a malformed answer. | unit |
+| AC-TRK-02-11 | A2b. A platform operator reconciles a shop. | The shop's waiting SUCCEEDED rows become due, one audit row is written before the run, `run({ merchantId })` polls only that shop and the answer is its outcome. | unit |
+| AC-TRK-02-12 | A2b. A shop user, an inactive operator or an expired session calls it; the shop id is malformed or unknown. | 403 / 401 with no write and no poll; 404 `SHOP_NOT_FOUND` only after authorization. | unit |
+| AC-TRK-02-13 | A2b. A shipment is backing off, leased, FINAL or polled less than 5 minutes ago; no tracking source is bound. | Its schedule is unchanged; with no source the answer is 409 `TRACKING_POLL_UNAVAILABLE`, no audit row, no run. | unit |
 
 ## Slice plan and task breakdown
 
@@ -124,7 +138,7 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 |---|---|
 | A1 — Poll engine (this branch) | Scheduler, claim/lease, isolation, idempotent ingestion, schedule table, AC-01…07. About 600 production lines including the migration. |
 | A2 — GHN adapter (branch `feat/feat-trk-02-a2`) | GHN `trackShipment` with vault credentials and capability check, AC-08…10 (D9-D12). About 300 production lines. |
-| A2b — Reconciliation trigger | An audited operator endpoint to reconcile one shop through `run({ merchantId })`. |
+| A2b — Reconciliation trigger (branch `feat/feat-trk-02-a2b`) | An audited platform-operator command that reconciles one shop through `run({ merchantId })`, AC-11…13 (D14-D17). About 250 production lines. |
 | A3 — Unknown statuses | After FEAT-TRK-03 merges: map through versioned mappings and queue unknown raw statuses. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
@@ -132,6 +146,7 @@ No UI in A1. The FEAT-TRK-04 timeline shows polled events with source POLLING.
 - [x] T03 — Implement the poller, port, policy and migration; unit rows GREEN.
 - [ ] T04 — Run the PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9-D13 and AC-08…10; write the GHN adapter unit spec, implement the adapter, observe RED by mutation.
+- [ ] T06 — A2b: record D14-D17 and AC-11…13; write the reconcile unit spec, implement the command, observe RED by mutation.
 
 ## Verify & RED
 
@@ -181,8 +196,9 @@ git diff --check
 - A2 review round 2 (Codex, `045dfd24`): CHANGES_REQUIRED, one P1 finding, fixed: `Date.UTC` mapped years 0-99 to 1900-1999, so a `0099-12-31T23:30:00…-01:00` scan became 2000-01-01T00:30Z and passed the D7 cutoff (now built with `setUTCFullYear`, exact for every year, also for the days-in-month check).
 - A2 review round 3 (Codex, `27506425`): CHANGES_REQUIRED, one P1 finding, fixed: the scan-time pattern required uppercase `T` and `Z`, so a valid `2026-12-01t01:02:03z` scan made the whole GHN answer INVALID_RESPONSE. The hand-rolled pattern is replaced by `rfc3339.ts`, which implements the full RFC 3339 §5.6 `date-time` grammar (case-insensitive T/Z, leap-second rule per §5.7, D10) with a table-driven spec over every branch.
 - A2 review round 4 (Codex, `b00b4bac`): CHANGES_REQUIRED, one P1 finding, fixed: `rfc3339.ts` accepted `23:59:60` UTC on dates without a real leap second (`2026-12-01T23:59:60Z` was clamped and could be stored). Decision recorded in D10: every `:60` is refused (INVALID_RESPONSE); the clamp is removed.
-- A2 review round 5: pending.
+- A2 review round 5: PASS; merged as #835.
+- A2b review round 1: pending.
 
 ## Residual limitations
 
-GHN is polled only where the GHN endpoint and vault key are configured (D12) and the account may track (D9); GHTK has no adapter yet. The A2 adapter is verified against GHN answer shapes in unit tests, not a live GHN account. The reconcile endpoint is Slice A2b. Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.
+GHN is polled only where the GHN endpoint and vault key are configured (D12) and the account may track (D9); GHTK has no adapter yet. The A2 adapter is verified against GHN answer shapes in unit tests, not a live GHN account. The A2b reconcile command runs synchronously; a shop with many accounts or slow carriers holds the request up to the isolation timeouts of its calls (accounts run in parallel). Unknown raw statuses are counted, not stored, until FEAT-TRK-03 (D4). The circuit is per process, as in FEAT-CAR-08. The PostgreSQL suite was not executed locally.
