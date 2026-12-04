@@ -91,6 +91,7 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 - `apps/web/src/features/claim-submit/useClaimSubmit.ts:1` — Slice B one key per screen, one request in flight per claim (D11).
 - `apps/web/src/features/claim-submit/ClaimSubmitPanel.tsx:1` — Slice B confirm dialog and states.
 - `apps/web/src/app/claims/cases/[id]/page.tsx:1` — Slice B route; `ClaimCaseScreen.tsx` signs out on a 401 and keeps its lookup code.
+- `apps/web/src/features/claim-submit/session-handoff.ts:1` — post-merge fix: the 401 lookup code crosses AppShell's remount in module memory, keyed by claim and a session-token fingerprint (D12).
 
 ## Acceptance matrix
 
@@ -199,6 +200,12 @@ git diff --check
 | 4 | `115a7c37` | CHANGES_REQUIRED | P1: the key pattern started at 0x21, so a 16–128 character key with a space was refused although D2 allows printable ASCII (0x20–0x7E). Fixed: the pattern is 0x20–0x7E. Same class checked: the module has no other key or ASCII pattern. `carrier-accounts` on main uses 0x21–0x7E, but its Work Item does not define the key as printable ASCII, so it is left unchanged (out of scope). |
 | 5 | pending | pending | |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+### Post-merge bug fixes
+
+| Branch | Finding | Fix | Evidence |
+|---|---|---|---|
+| `fix/feat-clm-03-401-lookup-code` | P1 (D12, AC-CLM-03-14; also FEAT-CLM-04 AC-CLM-04-16): `ClaimCaseScreen` kept the 401 lookup code in React state, but logout makes AppShell render the page without its chrome, so the screen remounted and the code was lost; the signed-out view showed sign-in with no lookup code. The interaction spec mounts the screen without AppShell, so it did not catch it. | The code is handed off in module memory (`session-handoff.ts`), keyed by claim id and an FNV-1a fingerprint of the ended token (the token is never kept), taken once by the signed-out view's mount effect, discarded by a signed-in mount under another session, and expired after 5 s. Register status unchanged. | `apps/web/src/tests/claim-submit-session-handoff.test.ts` (RED before the fix: the signed-out view had no handoff; GREEN after). |
 
 ## Residual limitations
 

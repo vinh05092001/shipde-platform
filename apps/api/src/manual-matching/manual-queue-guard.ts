@@ -3,11 +3,12 @@ import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { carriesBody } from '../carrier-statements/statement-reads-guard';
 
 /**
- * The queue read as Express matches it: optional absolute-form origin, case-insensitive, optional
- * trailing slash. Groups: prefix, import id, `/match-queue` plus the rest of the target.
+ * The queue read, and the FEAT-MAT-04 A2 statement status list, as Express matches them: optional
+ * absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, import id,
+ * `/match-queue` or `/waybill-processing-statuses` plus the rest of the target.
  */
 const QUEUE_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/carrier-statements\/imports\/)([^/?#]+)(\/match-queue\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/carrier-statements\/imports\/)([^/?#]+)(\/(?:match-queue|waybill-processing-statuses)\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the controller answers its canonical 404. */
 const UNKNOWN = 'invalid';
 /** The refusal the guard recorded for the controller to answer after the guards (D13). */
@@ -35,7 +36,11 @@ export function queueRoute(url: string): string | null {
  * Answers a recorded body refusal with the canonical 400 envelope and returns true. The controller
  * calls it after the guards, the shop check and the path id (D13); the body is never read.
  */
-export function answerQueueBody(req: object, res: ServerResponse): boolean {
+export function answerQueueBody(
+  req: object,
+  res: ServerResponse,
+  message = 'Yêu cầu xem hàng đợi khớp thủ công không nhận nội dung'
+): boolean {
   const guarded = req as GuardRequest;
   if (!guarded[BODY_REFUSED]) return false;
   const header = guarded.headers[CORRELATION_ID_HEADER];
@@ -49,7 +54,7 @@ export function answerQueueBody(req: object, res: ServerResponse): boolean {
     JSON.stringify({
       error: {
         code: 'VALIDATION_ERROR',
-        message: 'Yêu cầu xem hàng đợi khớp thủ công không nhận nội dung',
+        message,
         retryable: false,
         fields: [{ field: 'body', code: 'NOT_ALLOWED', message: 'Bỏ nội dung yêu cầu' }],
       },
