@@ -322,6 +322,9 @@ test('AC-CLM-02-06 an undecodable id is the canonical 404 and a body is a canoni
 
 /** A GHN DAMAGED claim policy version of `merchant`, open-ended from 2020-01-01. */
 async function policy(merchant: string, version: number, evidence: string[], status = 'APPROVED') {
+  // claim_policy_versions_review_consistency_check: review metadata must match the status.
+  const submitted = status !== 'DRAFT';
+  const reviewed = status === 'APPROVED' || status === 'REJECTED';
   const row = await db.claimPolicyVersion.create({
     data: {
       merchant_id: merchant,
@@ -335,6 +338,11 @@ async function policy(merchant: string, version: number, evidence: string[], sta
       source_reference: 'Fixture policy',
       effective_from: new Date('2020-01-01T00:00:00Z'),
       created_by: randomUUID(),
+      submitted_by: submitted ? randomUUID() : null,
+      submitted_at: submitted ? new Date() : null,
+      reviewed_by: reviewed ? randomUUID() : null,
+      reviewed_at: reviewed ? new Date() : null,
+      review_note: status === 'REJECTED' ? 'Fixture rejection' : null,
     },
   });
   return row.id;
