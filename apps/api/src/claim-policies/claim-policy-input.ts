@@ -1,5 +1,6 @@
 import type { CarrierCodeEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { localDate } from '../claim-deadlines/claim-deadline';
 
 export const CARRIERS: readonly CarrierCodeEnum[] = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'];
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
@@ -115,6 +116,24 @@ export function listInput(query: Record<string, unknown>) {
   };
 }
 
+const EFFECTIVE_KEYS = ['carrier_code', 'claim_category', 'on'];
+
+/**
+ * D24: exactly carrier, category and an optional local day (default: today in Asia/Ho_Chi_Minh).
+ * A repeated key arrives as an array and is refused like any other non-string value.
+ */
+export function effectiveInput(query: Record<string, unknown>, now = new Date()) {
+  const unknownKey = Object.keys(query).find((key) => !EFFECTIVE_KEYS.includes(key));
+  if (unknownKey !== undefined) invalid(unknownKey, 'UNKNOWN_FIELD');
+  const on = query.on === undefined ? localDate(now) : query.on;
+  date(on, 'on');
+  return {
+    carrier_code: oneOf(query.carrier_code, CARRIERS, 'carrier_code'),
+    claim_category: oneOf(query.claim_category, CATEGORIES, 'claim_category'),
+    on: on as string,
+  };
+}
+
 export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
@@ -129,3 +148,4 @@ export function auditCorrelationId(correlationId: string): string | null {
 
 export type PolicyInput = ReturnType<typeof policyInput>;
 export type ListInput = ReturnType<typeof listInput>;
+export type EffectiveInput = ReturnType<typeof effectiveInput>;
