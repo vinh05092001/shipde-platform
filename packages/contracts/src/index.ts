@@ -1522,6 +1522,8 @@ export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
 export type ReturnCustodyHandoverResponse = components['schemas']['ReturnCustodyHandoverResponse'];
+export type FindingCase = components['schemas']['FindingCase'];
+export type FindingCaseResponse = components['schemas']['FindingCaseResponse'];
 export type CodBankStatus = components['schemas']['CodBankStatus'];
 export type CodDashboardAmounts = components['schemas']['CodDashboardAmounts'];
 export type CodDashboardCarrier = components['schemas']['CodDashboardCarrier'];
@@ -1533,6 +1535,10 @@ export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
+export type AuditFinding = components['schemas']['AuditFinding'];
+export type ShipmentFindings = components['schemas']['ShipmentFindings'];
+export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];

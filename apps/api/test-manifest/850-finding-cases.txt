@@ -1,0 +1,4 @@
+# Finding case open and read (FEAT-CAS-01)
+bun test ./src/finding-cases/finding-cases.unit.spec.ts
+bun test ./src/finding-cases/finding-case-guard.unit.spec.ts
+bun test ./src/finding-cases/finding-cases.supertest.spec.ts
