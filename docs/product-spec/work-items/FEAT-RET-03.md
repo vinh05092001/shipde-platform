@@ -15,8 +15,8 @@
 | Risk | MEDIUM. The checklist is the first evidence of a damaged, wrong or short return and later feeds the issue case and claim (FEAT-RET-06, FEAT-CLM). A second or altered checklist, or one written for another shop's or warehouse's parcel, corrupts that evidence. No money moves and no carrier is called. |
 | Allowed paths | `apps/api/src/return-scans/**` (new checklist files; the RET-02 body reader, error filter and module gain the small additions listed in D8), the path guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1040-return-condition-checklist.txt`, `prisma/schema.prisma` (`ReturnConditionCheck` and its back-relations), `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/**`; A2 adds `apps/api/test-manifest/1041-return-condition-corrections.txt`, `prisma/schema.prisma` (`ReturnConditionCorrection`, the checklist's revision columns) and `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/**`; `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-03-a2` (A1: `feat/feat-ret-03-a1`) |
-| Implementation checkout | A2: `.worktrees/ret03a2`, from `origin/main` `b4256a2f`. A1: `.worktrees/ret03`, stacked on `feat/feat-ret-02-a1` at `53628d0a`. |
+| Branch | `feat/feat-ret-03-a2` |
+| Implementation checkout | A2: `.worktrees/ret03a2`, from `origin/main` `b4256a2f`. A1 (branch `feat/feat-ret-03-a1`): `.worktrees/ret03`, stacked on `feat/feat-ret-02-a1` at `53628d0a`. |
 | Pull Request | A1 merged (#850). A2 pending: proposed title `[FEAT-RET-03] Slice A2: read a return's condition checklist and let a second person correct it with history`. |
 
 ## Business outcome
