@@ -150,6 +150,40 @@ export interface paths {
     patch: operations['changeSupportRequestStatus'];
     trace?: never;
   };
+  '/support/access-grants': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. Writes an audit row. Requires iam:shop_config. */
+    post: operations['grantSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/access-grants/revoke-active': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEC-02. Withdraws the shop's active support access grant now and writes an audit row; 409 when no grant is active. The request takes no body. Requires iam:shop_config. */
+    post: operations['revokeSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -1843,6 +1877,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/serviceability': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Route, service, parcel, COD and restricted-goods eligibility per connected account and service (FEAT-AVL-01)
+     * @description Requires shipment:quote_carrier in the session's shop. Evaluates every connected account the caller may use (at most 20) against each active catalog service of its carrier. Local rules decide account state, unconfirmed capability (PARTNER_CONFIRMATION_REQUIRED), missing address levels and rule violations; only a carrier answer can make an option AVAILABLE (BR-AVL-01), and a timeout or outage is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). The check itself persists nothing; as on every session-authenticated route, the session guard may record an expired session as EXPIRED before answering 401. Options are ordered by account creation, then service code; an empty list when no account is in scope.
+     */
+    post: operations['checkServiceability'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders': {
     parameters: {
       query?: never;
@@ -3453,7 +3507,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    /** @description FEAT-COD-01 A1. COD ledger of the session shop: one line per DELIVERED shipment carrying COD, comparing the expected COD with the COD the carrier reported on exact-matched statement rows. Newest delivery first. Requires reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only; never cached (no ETag, never 304). A request body is ignored. A2 adds the bank leg of each line from confirmed bank allocations (bank_legs), the optional delivery period (from, to) and, with a period, totals per ledger state (summary). */
     get: operations['listCodLedger'];
     put?: never;
     post?: never;
@@ -3843,6 +3897,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/rates/versions/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-04 A1. The APPROVED rate version of a carrier account and service that covers one calendar date (effective_from and effective_to inclusive, a null effective_to open-ended). Give exactly one date basis: `date`, the calendar date itself, or `at`, an RFC 3339 instant whose calendar date in Vietnam (UTC+07:00) is used. Drafts, pending and rejected versions are never effective; approved versions of one account and service never overlap, so at most one covers a date. No covering version is 200 with coverage UNCOVERED and version null (data-incomplete, BR-RATE-02), not an error. Requires reconciliation:view_contract_rates; an unknown parameter is reported on `query`; a carrier account outside the session shop or the caller's carrier account grants is 404. A body sent with the read is drained, never parsed. */
+    get: operations['getEffectiveRateVersion'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/rates/versions/{id}': {
     parameters: {
       query?: never;
@@ -3964,6 +4035,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/recommendation-weights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEL-02. The session shop's current recommendation weight profile, or the default profile (version 0, source DEFAULT) when the shop has not saved one. Requires shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['getRecommendationWeights'];
+    put?: never;
+    /** @description FEAT-SEL-02. Saves the next version of the shop's recommendation weights. Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config. */
+    post: operations['saveRecommendationWeights'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims/{id}/submit': {
     parameters: {
       query?: never;
@@ -4024,7 +4113,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. Automatic submission is not offered. */
+    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. A2: the claim's evidence checklist (getClaimEvidence) must then be COMPLETE for the submitter: verdict UNKNOWN gives 409 CLAIM_POLICY_NOT_APPROVED with field policy (the completeness reason) and INCOMPLETE gives 409 CLAIM_EVIDENCE_INCOMPLETE with one field evidence per missing code. A replay is never re-checked. Automatic submission is not offered. */
     post: operations['submitClaim'];
     delete?: never;
     options?: never;
@@ -4379,6 +4468,99 @@ export interface components {
     };
     AddressNormalizeResponse: {
       data: components['schemas']['AddressNormalizeResult'];
+      meta: components['schemas']['Meta'];
+    };
+    ServiceabilityEndpoint: {
+      /** @description Canonical province code from the address preview. */
+      province_code: string;
+      /** @description Optional; null is rejected. */
+      district_code?: string;
+      /** @description Optional; null is rejected. */
+      ward_code?: string;
+    };
+    /** @description Weight alone; a dimension member is never accepted here (boolean false schema). */
+    ServiceabilityParcelWeightOnly: {
+      weight_g: number;
+      length_cm?: never;
+      width_cm?: never;
+      height_cm?: never;
+    };
+    ServiceabilityParcelWithDimensions: {
+      weight_g: number;
+      length_cm: number;
+      width_cm: number;
+      height_cm: number;
+    };
+    ServiceabilityInput: {
+      origin: components['schemas']['ServiceabilityEndpoint'];
+      destination: components['schemas']['ServiceabilityEndpoint'];
+      /** @description Weight alone, or weight with all three dimensions; partial dimensions are rejected. */
+      parcel:
+        | components['schemas']['ServiceabilityParcelWeightOnly']
+        | components['schemas']['ServiceabilityParcelWithDimensions'];
+      /** @description Integer VND; 0 when no COD. */
+      cod_amount_vnd: number;
+      goods_categories: (
+        | 'GENERAL'
+        | 'DOCUMENT'
+        | 'FOOD'
+        | 'COSMETICS'
+        | 'FRAGILE'
+        | 'LIQUID'
+        | 'BATTERY'
+        | 'FLAMMABLE'
+      )[];
+    };
+    ServiceabilityReason: {
+      /** @enum {string} */
+      code:
+        | 'ACCOUNT_NOT_ACTIVE'
+        | 'ACCOUNT_EXPIRED'
+        | 'ACCOUNT_AUTH_FAILED'
+        | 'ADDRESS_LEVEL_REQUIRED'
+        | 'ROUTE_NOT_SERVED'
+        | 'WEIGHT_LIMIT_EXCEEDED'
+        | 'SIZE_LIMIT_EXCEEDED'
+        | 'COD_LIMIT_EXCEEDED'
+        | 'GOODS_PROHIBITED'
+        | 'GOODS_NOT_ALLOWED_FOR_SERVICE'
+        | 'CARRIER_REJECTED'
+        | 'CARRIER_DEGRADED'
+        | 'PARTNER_CONFIRMATION_REQUIRED'
+        | 'CARRIER_TIMEOUT'
+        | 'CARRIER_UNAVAILABLE'
+        | 'CARRIER_CHECK_UNAVAILABLE';
+      /** @description Missing input such as destination.ward_code; only with ADDRESS_LEVEL_REQUIRED. */
+      field?: string;
+    };
+    ServiceabilityOption: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      environment: string;
+      service_code: string;
+      service_type: string;
+      /** @enum {string} */
+      availability:
+        | 'AVAILABLE'
+        | 'UNSUPPORTED'
+        | 'UNKNOWN_ERROR'
+        | 'ACCOUNT_ACTION_REQUIRED'
+        | 'INPUT_REQUIRED';
+      /** @description Empty only when AVAILABLE. */
+      reasons: components['schemas']['ServiceabilityReason'][];
+      /** @description SHA-256 of the account */
+      input_hash: string;
+    };
+    ServiceabilityResult: {
+      /** @description Eligibility rule data version used. */
+      rules_version: string;
+      catalog_revision: string;
+      options: components['schemas']['ServiceabilityOption'][];
+    };
+    ServiceabilityResponse: {
+      data: components['schemas']['ServiceabilityResult'];
       meta: components['schemas']['Meta'];
     };
     /** @description Filters stored on a job. A warehouse job never has role; only an audit_logs job has entity_type, action, from_date or to_date. */
@@ -8348,6 +8530,39 @@ export interface components {
         replayed: boolean;
       };
     };
+    /** @enum {string} */
+    SupportAccessPurpose:
+      | 'SUPPORT_REQUEST'
+      | 'ONBOARDING'
+      | 'DATA_CORRECTION'
+      | 'CARRIER_CONNECTION';
+    SupportAccessGrantInput: {
+      purpose: components['schemas']['SupportAccessPurpose'];
+      duration_hours: number;
+    };
+    SupportAccessGrant: {
+      /** Format: uuid */
+      id: string;
+      purpose: components['schemas']['SupportAccessPurpose'];
+      /** @enum {string} */
+      status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+      /** Format: uuid */
+      granted_by: string;
+      /** Format: date-time */
+      granted_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: uuid */
+      revoked_by: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+    };
+    SupportAccessGrantResponse: {
+      data: components['schemas']['SupportAccessGrant'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     /**
      * @description AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment; MULTIPLE_STATEMENTS when rows come from more than one statement (needs review); otherwise the reported amount compared with the expected amount.
      * @enum {string}
@@ -8383,8 +8598,68 @@ export interface components {
       /** @description Sum of COD on this statement's exact-matched rows for the shipment, integer VND. */
       carrier_reported_cod_vnd: number;
     };
+    /**
+     * @description Bank leg of a ledger line, independent of the carrier state. NOT_IN_BATCH: no staged settlement batch names the waybill. MULTIPLE_BATCHES: more than one does (never summed). RESTRICTED: the carrier account is outside the caller's grants. For one batch, by its live confirmed allocations against its net transfer: NO_TRANSFER_DUE (net 0 or less), AWAITING_BANK (nothing allocated), PARTIALLY_RECEIVED (less than the net), RECEIVED (at least the net).
+     * @enum {string}
+     */
+    CodLedgerBankStatus:
+      | 'NOT_IN_BATCH'
+      | 'MULTIPLE_BATCHES'
+      | 'RESTRICTED'
+      | 'NO_TRANSFER_DUE'
+      | 'AWAITING_BANK'
+      | 'PARTIALLY_RECEIVED'
+      | 'RECEIVED';
+    CodLedgerBankBatch: {
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The latest STAGED carrier statement revision that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      /** @description COD minus fees of the batch's non-error lines, integer VND; may be negative. */
+      net_vnd: number;
+      /** @description Sum of the live confirmed bank allocations to the batch, integer VND. */
+      allocated_vnd: number;
+    };
+    CodLedgerBankLeg: {
+      /** Format: uuid */
+      shipment_id: string;
+      bank_status: components['schemas']['CodLedgerBankStatus'];
+      /** @description Only for RECEIVED: the COD the batch's lines report for this shipment, integer VND. A partly paid batch is never prorated, so every other status gives null. */
+      bank_received_cod_vnd: number | null;
+      /** @description The one batch; null for NOT_IN_BATCH, MULTIPLE_BATCHES and RESTRICTED. */
+      bank_batch: components['schemas']['CodLedgerBankBatch'] | null;
+    };
+    CodLedgerTotals: {
+      shipment_count: number;
+      expected_cod_vnd: number;
+      /** @description Single-statement reported COD (MATCHED, SHORT, OVER). Null for AWAITING_CARRIER_REPORT and MULTIPLE_STATEMENTS rows; the total sums MATCHED, SHORT and OVER only. */
+      carrier_reported_cod_vnd: number | null;
+      bank_received_count: number;
+      /** @description Sum of bank_received_cod_vnd of RECEIVED lines, integer VND. */
+      bank_received_cod_vnd: number;
+    };
+    CodLedgerStateTotals: {
+      state: components['schemas']['CodLedgerState'];
+      totals: components['schemas']['CodLedgerTotals'];
+    };
+    /** @description Every line of the filtered period, not only the page, in the same snapshot. */
+    CodLedgerSummary: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @description One row per ledger state, in CodLedgerState order. */
+      states: components['schemas']['CodLedgerStateTotals'][];
+      total: components['schemas']['CodLedgerTotals'];
+    };
     CodLedgerListResponse: {
       data: components['schemas']['CodLedgerEntry'][];
+      /** @description One bank leg per data item, in the same order (A2). */
+      bank_legs: components['schemas']['CodLedgerBankLeg'][];
+      /** @description Totals per ledger state; null without a period (from or to). */
+      summary: components['schemas']['CodLedgerSummary'] | null;
       meta: {
         correlation_id: string;
         page: number;
@@ -8860,6 +9135,35 @@ export interface components {
       /** @description Why the version is rejected. The server normalizes it to NFC and then requires 1 to 500 code points, no control characters and not only whitespace (VALIDATION_ERROR, field reason); it is stored untrimmed as review_note. maxLength 2000 is only the wire bound. */
       reason: string;
     };
+    RateEffectiveVersion: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      /**
+       * Format: date
+       * @description The calendar date coverage was decided on (the Vietnam date of `at`).
+       */
+      date: string;
+      /** @enum {string} */
+      basis: 'DATE' | 'INSTANT_VN';
+      /** @enum {string} */
+      coverage: 'COVERED' | 'UNCOVERED';
+      /** @description The covering approved version; null exactly when coverage is UNCOVERED. */
+      version: components['schemas']['RateEffectiveVersionRef'] | null;
+    };
+    RateEffectiveVersionRef: {
+      /** Format: uuid */
+      id: string;
+      version: number;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+    };
+    RateEffectiveVersionResponse: {
+      data: components['schemas']['RateEffectiveVersion'];
+      meta: components['schemas']['Meta'];
+    };
     RateVersionResponse: {
       data: components['schemas']['RateVersion'];
       meta: components['schemas']['Meta'];
@@ -8992,6 +9296,33 @@ export interface components {
     };
     RateTestExampleListResponse: {
       data: components['schemas']['RateTestExampleList'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description Whole percent; the three weights add up to exactly 100. */
+    RecommendationWeight: number;
+    RecommendationWeightsInput: {
+      /** @description The version last read; 0 when the shop still uses the default profile. */
+      expected_version: number;
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+    };
+    RecommendationWeights: {
+      /** Format: uuid */
+      id: string | null;
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+      /** Format: uuid */
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string | null;
+    };
+    RecommendationWeightsResponse: {
+      data: components['schemas']['RecommendationWeights'];
       meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
@@ -11804,6 +12135,64 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  grantSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportAccessGrantInput'];
+      };
+    };
+    responses: {
+      /** @description Grant recorded and active */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeSupportAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The grant, now REVOKED */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessGrantResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -14808,6 +15197,69 @@ export interface operations {
         };
       };
       /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  checkServiceability: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ServiceabilityInput'];
+      };
+    };
+    responses: {
+      /** @description One option per account and service */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ServiceabilityResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR. Malformed or non-JSON bodies give field body/INVALID_JSON before authentication; otherwise fields carry REQUIRED, INVALID_TYPE, INVALID_FORMAT, OUT_OF_RANGE or UNKNOWN_FIELD (one entry per object, no names); NOT_FOUND for a code outside the address reference and INVALID for a district outside its province or a ward outside its district or province. Submitted values are never echoed. */
+      400: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN when the user lacks shipment:quote_carrier or is a platform administrator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description PAYLOAD_TOO_LARGE when the body exceeds 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE while the permission catalog initializes or data cannot be read */
       503: {
         headers: {
           [name: string]: unknown;
@@ -18120,6 +18572,10 @@ export interface operations {
         /** @description Page number, 1-based. */
         page?: number;
         page_size?: components['parameters']['PageSize'];
+        /** @description First Vietnam delivery date (UTC+7) of the period, inclusive. With from or to, only lines delivered inside the period are listed and summary is returned; from defaults to the 30 days ending on to. At most 92 days; from may not be after to or in the future. */
+        from?: string;
+        /** @description Last Vietnam delivery date of the period, inclusive; defaults to today in Vietnam. */
+        to?: string;
       };
       header?: never;
       path?: never;
@@ -18137,7 +18593,7 @@ export interface operations {
           'application/json': components['schemas']['CodLedgerListResponse'];
         };
       };
-      /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      /** @description VALIDATION_ERROR naming the field (carrier_code, page, page_size, from, to, or query for an unknown parameter); submitted values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -19242,6 +19698,39 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getEffectiveRateVersion: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        service_code: string;
+        date?: string;
+        at?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Coverage of the date by an approved version */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateEffectiveVersionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getRateVersion: {
     parameters: {
       query?: never;
@@ -19534,6 +20023,62 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current recommendation weights of the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  saveRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecommendationWeightsInput'];
+      };
+    };
+    responses: {
+      /** @description New weight version saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

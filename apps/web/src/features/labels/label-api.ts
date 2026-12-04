@@ -38,10 +38,10 @@ export interface LabelRead {
   correlationId: string;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 /** Exactly these keys: every ShipmentLabelResponse object is closed (additionalProperties: false). */
-const hasKeys = (v: unknown, keys: readonly string[]): v is Record<string, unknown> =>
+export const hasKeys = (v: unknown, keys: readonly string[]): v is Record<string, unknown> =>
   isRecord(v) &&
   Object.keys(v).length === keys.length &&
   keys.every((key) => Object.hasOwn(v, key));

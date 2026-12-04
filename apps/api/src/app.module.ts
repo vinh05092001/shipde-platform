@@ -68,14 +68,17 @@ import { AddressesModule } from './addresses/addresses.module';
 import { ReturnScansModule } from './return-scans/return-scans.module';
 import { PickupRequestsModule } from './pickup-requests/pickup-requests.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
+import { ServiceabilityModule } from './serviceability/serviceability.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
 import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
 import { ReturnsModule } from './returns/returns.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
+import { SupportAccessModule } from './support-access/support-access.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
+import { RecommendationWeightsModule } from './recommendation-weights/recommendation-weights.module';
 import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
@@ -149,9 +152,11 @@ import { BillingModule } from './billing/billing.module';
     DraftsModule,
     AddressesModule,
     SettlementThresholdsModule,
+    ServiceabilityModule,
     AuditLogModule,
     ShipmentDraftsModule,
     PickupRequestsModule,
+    SupportAccessModule,
     SettlementPoliciesModule,
     MissingStatementListModule,
     ShipmentCancelModule,
@@ -159,6 +164,7 @@ import { BillingModule } from './billing/billing.module';
     ShipmentUpdateModule,
     ShippingRecoveryModule,
     CarrierSwitchModule,
+    RecommendationWeightsModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,

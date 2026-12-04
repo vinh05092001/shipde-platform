@@ -1,6 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerFindingsPathGuard } from './audit-findings/findings-path-guard';
-import { registerAddressBodyParser } from './addresses/address-body-parser';
+import {
+  registerAddressBodyParser,
+  registerRouteJsonReader,
+} from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
@@ -54,17 +57,23 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
+import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerReturnsBodyGuard } from './returns/returns-body-guard';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
+import {
+  SERVICEABILITY_BODY_LIMIT,
+  SERVICEABILITY_PATH,
+} from './serviceability/serviceability-input';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerSupportAccessBodyParser } from './support-access/support-access-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
@@ -97,8 +106,9 @@ import {
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
+ * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -198,6 +208,7 @@ export function applyBodyParsers(
   registerAuditDashboardBodyDrain(app);
   registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerRouteJsonReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
@@ -206,6 +217,8 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
   registerPickupRequestBodyParser(app);
+  registerSupportAccessBodyParser(app);
+  registerWeightsBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);

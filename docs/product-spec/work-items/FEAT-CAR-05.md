@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 34, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes merged FEAT-CAR-02 Slice A1 (#709): connected GHN accounts, the carrier vault and `carrier_credential_versions`. Independent of the open FEAT-CAR-03 and FEAT-CAR-04 branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice A2, 2026-12-04; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — a carrier credential is replaced or destroyed; a wrong outcome leaves a leaked token usable or locks the shop out of its carrier |
 | Allowed paths | Listed under Author boundary. Planning: this Work Item, its register row (34) and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family exact-head review |
-| Branch | `feat/feat-car-05-a2` |
-| Pull Request | A1 #863 (merged from `feat/feat-car-05-a1-r2`). A2 pending, proposed title `[FEAT-CAR-05] Slice A2: a declared credential expiry marks the account EXPIRED and notifies the owner until the token is replaced and tested`. |
+| Branch | `feat/feat-car-05-b-v2` |
+| Pull Request | A1 #863 (merged from `feat/feat-car-05-a1-r2`). A2 #915 merged. B pending, proposed title `[FEAT-CAR-05] Slice B: rotate or revoke a carrier credential from the accounts tab`. |
 
 A1 authored in `.worktrees/car05-a1` on base `123bd691`. A2 authored in `.worktrees/car05a2` on base `0577cae1` (`origin/main`).
 
@@ -60,10 +60,17 @@ All decisions were taken by Claude on 2026-12-02 under the Operator's standing a
 12. **D12 — Sweep to EXPIRED (A2).** A background sweep in the API process (once a minute, the CAR-07 maintenance pattern, a pass still running skips the next tick) finds ACTIVE or DEGRADED accounts with an environment whose CURRENT version's `expires_at` is at or before the database clock and which have no incident yet. Each account is handled in its own transaction: lock the tenant-qualified account `FOR UPDATE`, re-check, set the account EXPIRED, stamp the version with a new `expiry_incident_id`, write the `EVT-COM-09-02` opening outbox row and a system audit `carrier.credential.expired` (actor `system`, status and version numbers only). TESTING accounts are not swept: their token is unverified and CAR-04 decides them; a TESTING account that turns ACTIVE after its expiry is swept on the next tick. One account's failure is counted and retried on the next tick, never blocking the others; logs carry error class names only. Candidates are only accounts with work to do now (a due version, or an open incident that D14 would resolve now), taken in random order up to 500 per tick, so incidents that cannot resolve yet (EXPIRED, never rotated) never fill the batch and starve newly due accounts.
 13. **D13 — One incident per expired version (A2).** An account leaves EXPIRED only by rotation (new version) or revocation, and a version expires at most once, so the version row carries the incident: `expiry_incident_id` (unique) and `expiry_resolved_at`. The envelope follows FEAT-COM-09 D6: condition `expiring` with the declared `expires_at` (`invalid` stays for failed authentication, a later producer), group key `<account>:expiring:<incident>`, source `carrier_credential_version`. A later expiry of a new version gets a new incident id, so it is a new notice.
 14. **D14 — Resolution after rotation and a successful test (A2).** The same sweep resolves an open incident once its version is no longer CURRENT and the account is ACTIVE or DEGRADED, which CAR-04 allows only after a successful test of the newer current version; or once the account is REVOKED, because nothing remains to fix. It locks the account, claims `expiry_resolved_at` with a conditional update and writes the resolution outbox row (target group key as above, `resolution_id` = incident id). Like CAR-07, it waits while the opening row is still PENDING or PROCESSING, so a resolution never overtakes its own opening. CAR-04 code is not modified; resolution therefore lands on the first sweep tick after the test (at most about a minute).
+15. **D15 — Slice B screen (2026-12-04, Claude).** Recorded under the Operator's standing authorization; rationale in each point.
+    - *Status without expiry.* A2 (#915) stores a declared expiry on the credential version (D11) and the sweep marks the account EXPIRED (D12), but `listCarrierAccounts` exposes no expiry, rotation date or version, so the new "Thông tin xác thực" column derives the credential state from the account status alone (in use, new token awaiting test, rejected by the carrier, expired, revoked, not connected) and reads "Hạn dùng: chưa theo dõi". Showing a date the API does not provide would be fabricated data. An account the A2 sweep expired reads "Đã hết hạn, cần đổi token" and offers "Đổi token" (D1). The expiry date joins the column when the list contract carries it.
+    - *Actions follow D1 and D6.* "Đổi token" shows for TESTING, ACTIVE, DEGRADED, EXPIRED and INVALID GHN rows; "Thu hồi" for every row that is not REVOKED. A REVOKED row shows neither and says to connect a new account.
+    - *Confirmation.* Each action opens a modal that names the account and states the consequence. Revocation is irreversible, so its confirm button stays disabled until the owner ticks an explicit acknowledgement.
+    - *Fresh MFA.* The modal says the action needs a recent two-factor sign-in. The web has no in-session step-up endpoint (`/auth/mfa/challenge/verify` is part of sign-in), so a `403 MFA_FRESH_AUTH_REQUIRED` answer turns the modal into a prompt to sign in again with MFA (the link clears the local session first) and nothing is retried automatically.
+    - *Token handling.* The new token lives only in the modal's component state, never in storage, the URL or a log. It is cleared from the field as soon as the request is sent. A lost answer keeps the frozen key and token in memory only so "Gửi lại yêu cầu" replays the exact command (D5); closing the modal drops both and re-reads the list. A definite answer (any 4xx or a decoded 200) clears them.
+    - *Result.* A committed rotation or revocation closes the modal, shows a `role=status` result on the row with the new state, the version number and the correlation ID, and re-reads the list. Failures show a `role=alert` text chosen from the status line and known error code, never server text, with the correlation ID. A `403 FORBIDDEN` locks both actions on every row for the session token.
 
 ## Author boundary
 
-Claude authors Plan + A1 + A2; an independent reviewer reviews each exact head. Allowed paths for A1:
+Claude authors Plan + A1 + A2 + B; an independent reviewer reviews each exact head. Allowed paths for A1:
 
 - API: `apps/api/src/carrier-credentials/**`, one import line and one module entry in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts` (`applyBodyParsers`, shared by `main.ts` and the HTTP spec; D8), test registration in `apps/api/package.json`.
 - Storage: `prisma/schema.prisma` (CarrierCredentialVersion only) and `prisma/migrations/20261203130500_feat_car_05_credential_lifecycle/`.
@@ -112,7 +119,7 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 | AC-CAR-05-04 | A1. Inspect responses, a rejected body, audit rows and captured logs after a rotation | Neither the original nor the new token appears in any sink. | integration, sinks |
 | AC-CAR-05-05 | A1. Malformed rotation input and a non-HTTP failure reach the boundary | 400 lists only field names, never values. Non-HTTP error becomes 500 INTERNAL_ERROR with correlation and no detail. | unit |
 | AC-CAR-05-06 | A2. Owner declares an expiry; the sweep passes it, then the owner rotates and the test succeeds | Account EXPIRED once, `EVT-COM-09-02` emitted with one incident_id, resolved after the successful test; a later expiry opens a new incident. | integration, worker |
-| AC-CAR-05-07 | B. Owner views SCR-CAR-01 and rotates or revokes | Expiry/rotation status shown; confirmation, fresh-MFA prompt, accessible result with correlation ID; token cleared from the form and never stored. | e2e, browser + live API |
+| AC-CAR-05-07 | B. Owner views SCR-CAR-01 and rotates or revokes | Credential status shown (expiry date once the list contract carries it, D15); confirmation, fresh-MFA prompt, accessible result with correlation ID; token cleared from the form and never stored. | e2e, browser + live API |
 
 ## Slice plan and task breakdown
 
@@ -120,12 +127,12 @@ IDs are local to this Work Item. Each row names one executable test. A1 covers A
 |---|---|
 | A1 — Rotate and revoke through HTTP | Two routes, version lifecycle, erase-on-retire, replay receipt, masked audit, catch-all filter, contract and migration. AC-01–05. About 400 production lines including contract and migration. |
 | A2 — Expiry | Declared expiry on rotation, sweep to EXPIRED, `EVT-COM-09-02` incident producer and resolution after rotation and a successful test (D11–D14). AC-06. About 300 production lines including contract and migration. |
-| B — Settings screen | SCR-CAR-01 status column and actions. AC-07. |
+| B — Settings screen | SCR-CAR-01 status column and actions (D15). AC-07. |
 
 - [x] T01 Write the A1 unit tests and capture RED.
 - [x] T02 Implement A1 and the contract; unit tests GREEN; supertests written for the isolated gate.
 - [x] T03 A2 expiry and notification producer (unit GREEN; the AC-06 HTTP + PostgreSQL subtest is written for the isolated gate).
-- [ ] T04 B screen with browser evidence.
+- [x] T04 B screen with stubbed browser evidence (credential status column, rotate/revoke with confirmation and fresh-MFA prompt). Expiry date in the column waits for the list contract to carry it (D15).
 
 ## Constitution check
 
@@ -168,6 +175,16 @@ git diff --check
 - [ ] Carry per-AC results, the isolated supertest run and the `pnpm ai:check` summary into the PR.
 - [ ] Codex records an independent exact-head verdict. This plan carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup at merge.
+
+## Slice B — SCR-CAR-01 credential column and actions (D15)
+
+Scope: AC-CAR-05-07. Web only, on the merged A1 routes; no API, contract or schema change.
+
+- A "Thông tin xác thực" column on each Accounts-tab row, derived from the account status (EXPIRED from the A2 sweep included), with "Hạn dùng: chưa theo dõi" until the list contract carries the declared expiry.
+- "Đổi token" and "Thu hồi" row actions with a confirmation modal, fresh-MFA notice and sign-in prompt on `MFA_FRESH_AUTH_REQUIRED`, a frozen Idempotency-Key for rotation replays, and an accessible row result with the correlation ID.
+- Allowed paths: `apps/web/src/features/carriers/credential/**`, wiring in `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx` and the status labels in `apps/web/src/features/carriers/accounts/form.ts`, `apps/web/src/tests/carrier-credential-lifecycle.test.ts`, `apps/web/e2e/carrier-credential.interactions.spec.ts`, and the docs above.
+- Evidence: unit tests for the response decoder, failure mapping, column labels and action eligibility; a stubbed Playwright interaction suite for the modal flows with an axe check. A live-API browser run is left to the CI interaction job and the release smoke; the writer has no local database.
+- Deferred: the expiry date in the column (needs the declared expiry in the list contract) and an advance expiry warning, delegated-manager actions (out of scope, D2), an in-session MFA step-up (no endpoint).
 
 ## Residual limitations
 
