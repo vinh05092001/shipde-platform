@@ -2090,7 +2090,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. Slice A2: without strategy the shop's routing policy (getRoutingPolicy) decides when it is enabled, else 409 AUTO_ROUTING_DISABLED naming strategy with no carrier called; the BALANCED badge is scored with the shop's recommendation weights (cost and speed, renormalised; reliability is not applied without a performance source). Policy and weights are read in the eligibility snapshot and echoed in decision.policy and decision.weights. */
     post: operations['decideRoute'];
     delete?: never;
     options?: never;
@@ -3979,6 +3979,24 @@ export interface paths {
     put?: never;
     /** @description FEAT-SEL-02. Saves the next version of the shop's recommendation weights. Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config. */
     post: operations['saveRecommendationWeights'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipping-options/routing-policy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEL-03 A2. The session shop's current auto-routing policy, or the default (version 0, source DEFAULT, disabled, BALANCED) when the shop has not saved one. Requires shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['getRoutingPolicy'];
+    put?: never;
+    /** @description FEAT-SEL-03 A2. Saves the next version of the shop's auto-routing policy (enable or disable it, choose its strategy). Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config (Owner, ops manager). Each save writes an audit row. */
+    post: operations['saveRoutingPolicy'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5997,7 +6015,7 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
-    /** @description The LiveQuoteRequest body plus the routing policy and an optional override. */
+    /** @description The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy the shop's enabled routing policy decides (FEAT-SEL-03 A2). */
     RoutingDecisionRequest: {
       origin: components['schemas']['AdministrativeCodes'];
       destination: components['schemas']['AdministrativeCodes'];
@@ -6012,7 +6030,7 @@ export interface components {
       cod_amount_vnd: number;
       service_codes?: string[];
       account_ids?: string[];
-      strategy: components['schemas']['RoutingStrategy'];
+      strategy?: components['schemas']['RoutingStrategy'];
       override?: components['schemas']['RoutingOverride'] | null;
     };
     /** @enum {string} */
@@ -6036,6 +6054,8 @@ export interface components {
     };
     RoutingDecision: {
       strategy: components['schemas']['RoutingStrategy'];
+      policy: components['schemas']['RoutingPolicyUsed'];
+      weights: components['schemas']['RoutingWeightsUsed'];
       /**
        * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
        * @enum {string}
@@ -6050,6 +6070,51 @@ export interface components {
        * @enum {string|null}
        */
       reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
+    };
+    /** @description REQUEST when the body named the strategy; SHOP when the shop's policy decided. */
+    RoutingPolicyUsed: {
+      /** @enum {string} */
+      source: 'REQUEST' | 'SHOP';
+      /** @description The routing policy version used; null for REQUEST. */
+      version: number | null;
+    };
+    /** @description The recommendation weight version the BALANCED score used. Cost and speed are renormalised to 100 (50/50 when both are 0); reliability is not applied until a carrier performance source exists. */
+    RoutingWeightsUsed: {
+      /** Format: uuid */
+      id: string | null;
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+      /** @enum {boolean} */
+      reliability_applied: false;
+    };
+    RoutingPolicyInput: {
+      /** @description The version last read; 0 when the shop still has the default policy. */
+      expected_version: number;
+      /** @description When true, a routing decision without strategy uses this policy. */
+      enabled: boolean;
+      strategy: components['schemas']['RoutingStrategy'];
+    };
+    RoutingPolicy: {
+      /** Format: uuid */
+      id: string | null;
+      /** @description 0 for the default policy (disabled, BALANCED), which is never stored. */
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      enabled: boolean;
+      strategy: components['schemas']['RoutingStrategy'];
+      /** Format: uuid */
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string | null;
+    };
+    RoutingPolicyResponse: {
+      data: components['schemas']['RoutingPolicy'];
+      meta: components['schemas']['Meta'];
     };
     RoutingDecisionResponse: {
       data: {
@@ -15498,6 +15563,15 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description AUTO_ROUTING_DISABLED: no strategy was sent and the shop's routing policy is not enabled. No carrier is called. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
@@ -19711,6 +19785,62 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRoutingPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current routing policy of the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  saveRoutingPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description New routing policy version saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingPolicyResponse'];
         };
       };
       400: components['responses']['Error'];

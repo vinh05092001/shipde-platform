@@ -79,6 +79,10 @@ Out of scope: booking or selection records, override audit (QTE-03), carrier per
 - `apps/api/src/quotes/routing-input.ts:31` — body (D6).
 - `apps/api/src/quotes/routing-decision.controller.ts:49` — route (D1, D5).
 - `docs/product-spec/contracts/openapi.yaml:3399` — `decideRoute`, `RoutingDecision*`, `RoutingStrategy`, `RoutingOverride*`.
+- A2: `apps/api/src/quotes/routing-settings.ts:62` — policy and weights read in the eligibility snapshot (D9, D10); `:79` strategy resolution and 409 `AUTO_ROUTING_DISABLED`.
+- A2: `apps/api/src/quotes/routing-policy.service.ts:31` — read and optimistic save with masked audit (D7, D8); `routing-policy.controller.ts:42` routes; `routing-policy-input.ts:31` save body.
+- A2: `apps/api/src/quotes/quote-comparison.ts:88` — `compareQuotes` weights argument (D10); `live-quotes.service.ts:104` — the snapshot hook (D9).
+- A2: `docs/product-spec/contracts/openapi.yaml:9588` — `getRoutingPolicy`, `saveRoutingPolicy`; `RoutingPolicy*`, `RoutingWeightsUsed`.
 
 ## Acceptance matrix
 
@@ -91,7 +95,7 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-03-03 | A1. Expired, unavailable and live options; no options. | Only the live option is routed; none gives `NONE`, null selection and `NO_ELIGIBLE_OPTION`. | unit |
 | AC-SEL-03-04 | A1. Override naming an eligible option (upper-case UUID). | `OVERRIDE`, that option selected, policy order kept as fallback, `APPLIED`. | unit |
 | AC-SEL-03-05 | A1. Override naming an unknown account, a wrong-case service, or with nothing eligible. | `REJECTED`, `OPTION_NOT_ELIGIBLE`; the policy (or `NONE`) decides. | unit |
-| AC-SEL-03-06 | A1. Missing or unknown strategy, malformed override, unknown key, `__proto__`, bad COD, array body. | 400 VALIDATION_ERROR naming the field, no value echoed. | unit |
+| AC-SEL-03-06 | A1. Unknown or null strategy (a missing one defers to the shop policy since A2, D9), malformed override, unknown key, `__proto__`, bad COD, array body. | 400 VALIDATION_ERROR naming the field, no value echoed. | unit |
 | AC-SEL-03-07 | A1. Owner, three ACTIVE accounts, one hangs; then an override. | 200 FASTEST selects EXP with fallback STD, ECO; the override selects ECO with fallback EXP, STD; no audit row. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-08 | A1. Tenant B names tenant A's account in `account_ids` and `override`. | 200 with no results, `NONE`, override REJECTED; foreign account never asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-03-09 | A1. No session, WAREHOUSE role, unknown strategy, malformed JSON. | 401, 403, 400 naming `strategy`, 400 canonical; no carrier asked. | integration, HTTP + PostgreSQL |
@@ -119,7 +123,7 @@ Slice B shows the routed option on SCR-QUOTE-01 with its policy, the fallback or
 - [x] T03 — Implement module and contract; reach GREEN.
 - [ ] T04 — Isolated HTTP + PostgreSQL run of `routing-decision.supertest.spec.ts` (controller gate).
 - [x] T05 — A2: record D7–D11 and AC-11…15.
-- [ ] T06 — A2: policy table, routes, stored-policy routing and weighted BALANCED with unit tests GREEN.
+- [x] T06 — A2: policy table, routes, stored-policy routing and weighted BALANCED with unit tests GREEN.
 - [ ] T07 — A2: isolated HTTP + PostgreSQL run of `routing-policy.supertest.spec.ts` (CI gate).
 
 ## Constitution check
@@ -145,6 +149,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/ro
 | AC-SEL-03-10 | `apps/api/src/quotes/routing-decision.unit.spec.ts` | Round 1 RED on `ca3433c6`: 6 passed, 1 failed (`POLICY`, null where `FALLBACK`, `NO_BADGE_HOLDER` expected). Log `.sel03-r2-red.log`. |
 | AC-SEL-03-01–10 | same file | Round 1 GREEN: 7 passed, 0 failed; SEL-01 comparison unit file still 5 passed. Log `.sel03-r2-green.log`. |
 | AC-SEL-03-07–09 | `apps/api/src/quotes/routing-decision.supertest.spec.ts` | Written and type-checked, not run locally: needs the isolated PostgreSQL gate. |
+| AC-SEL-03-13, 14 | `apps/api/src/quotes/routing-policy.unit.spec.ts` | A2 RED (2026-12-04): with the weights argument ignored and a disabled policy treated as enabled, 2 passed, 2 failed (AC-13, AC-14). |
+| AC-SEL-03-11–14 | same file | A2 GREEN: `bun test` 4 passed, 0 failed; with the A1 routing, SEL-01 comparison, QTE-01 and SEL-02 unit files 28 passed, 0 failed. AC-06 now expects an absent `strategy` to defer to the shop policy (D9) and `null` to stay 400. |
+| AC-SEL-03-15 | `apps/api/src/quotes/routing-policy.supertest.spec.ts` | Written and type-checked, not run locally: runs in CI (test manifest 1451). |
 
 ## Verification commands
 
