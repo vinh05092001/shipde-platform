@@ -58,6 +58,7 @@ import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
+import { registerStatementMatchGuard } from './waybill-matching/statement-match-guard';
 import {
   registerClaimEvidenceBodyGuard,
   registerClaimEvidencePathGuard,
@@ -92,6 +93,7 @@ import {
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
@@ -176,5 +178,6 @@ export function applyBodyParsers(
   registerUsageRequestGuard(app);
   registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
+  registerStatementMatchGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
