@@ -68,6 +68,7 @@ import { TrackingModule } from './tracking/tracking.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 import { DetectionModule } from './exception-detection/detection.module';
 
@@ -132,6 +133,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     WaybillMatchModule,
     LabelsModule,
     TrackingPollModule,
+    ClaimSubmissionsModule,
     BillingModule,
     DetectionModule,
   ],
