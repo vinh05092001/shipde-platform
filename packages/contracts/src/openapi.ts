@@ -3880,6 +3880,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/validation/issues': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Page the issue lines of one carrier statement import's validation report
+     * @description FEAT-IMP-02 A2, read-only. The stored lines that carry at least one issue, in row order, each with its row number, status and only the issues that match every given filter (severity, field and code combine with AND on the same issue). No stored value or raw cell is returned. Every query parameter may appear at most once; an unknown or repeated parameter or a value outside its set is 400. Requires reconciliation:import_settlement_bank; the session, grant and carrier account scope are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. A line on the page whose stored issues are not what the import writes is 500, never a partial page. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['listCarrierStatementValidationIssues'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports/{id}/weight-findings': {
     parameters: {
       query?: never;
@@ -8833,6 +8853,23 @@ export interface components {
     };
     CarrierStatementValidationResponse: {
       data: components['schemas']['CarrierStatementValidation'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementValidationIssueLine: {
+      row_number: number;
+      /** @enum {string} */
+      status: 'WARNING' | 'ERROR';
+      /** @description The line's issues that match every filter, in stored order. */
+      issues: components['schemas']['CarrierStatementLineIssue'][];
+    };
+    CarrierStatementValidationIssueListResponse: {
+      data: {
+        /** Format: uuid */
+        import_id: string;
+        items: components['schemas']['CarrierStatementValidationIssueLine'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
       meta: components['schemas']['Meta'];
     };
     WeightFinding: {
@@ -20402,6 +20439,66 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CarrierStatementValidationResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierStatementValidationIssues: {
+    parameters: {
+      query?: {
+        severity?: 'BLOCKING' | 'WARNING';
+        /** @description A field the import validation reports issues on. */
+        field?:
+          | 'row_structure'
+          | 'waybill'
+          | 'source_order_id'
+          | 'batch_ref'
+          | 'reported_on'
+          | 'cod_vnd'
+          | 'fee_base_vnd'
+          | 'fee_surcharge_vnd'
+          | 'fee_cod_vnd'
+          | 'fee_insurance_vnd'
+          | 'fee_return_vnd'
+          | 'fee_vat_vnd'
+          | 'charged_weight_g'
+          | 'batch_total_cod_vnd'
+          | 'batch_total_fee_vnd';
+        code?:
+          | 'REQUIRED'
+          | 'INVALID_FORMAT'
+          | 'INVALID_DATE'
+          | 'INVALID_AMOUNT'
+          | 'INVALID_WEIGHT'
+          | 'EXTRA_COLUMNS'
+          | 'BATCH_TOTAL_INCONSISTENT'
+          | 'DATA_INCOMPLETE'
+          | 'DUPLICATE_WAYBILL';
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing (same import and filters); any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of issue lines */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementValidationIssueListResponse'];
         };
       };
       400: components['responses']['Error'];

@@ -51,7 +51,7 @@ const AMOUNTS = ['cod_vnd', ...FEE_COLUMNS, ...DECLARED];
  * statement-lines.ts:82-141, 186, 199 — every (code, field) pair the writer emits, with the one
  * severity of each code. `charged_weight_g` is read only when present, so it is never REQUIRED.
  */
-const ISSUES: Record<string, { severity: Severity; fields: readonly string[] }> = {
+export const ISSUES: Record<string, { severity: Severity; fields: readonly string[] }> = {
   REQUIRED: { severity: 'BLOCKING', fields: ['waybill', 'batch_ref', 'reported_on', ...AMOUNTS] },
   INVALID_FORMAT: { severity: 'BLOCKING', fields: ['waybill', 'batch_ref', 'source_order_id'] },
   INVALID_DATE: { severity: 'BLOCKING', fields: ['reported_on'] },
