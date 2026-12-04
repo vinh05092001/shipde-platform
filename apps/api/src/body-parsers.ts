@@ -7,6 +7,7 @@ import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
+import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
@@ -73,6 +74,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * rewrites an undecodable event id. The carrier statement reads (FEAT-IMP-04 A2 D20) rewrite an
  * undecodable import id and refuse a body.
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
+ * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
+ * with its canonical envelope too.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -96,6 +99,7 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerCredentialBodyParser(app);
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerReturnCustodyHttp(app);
