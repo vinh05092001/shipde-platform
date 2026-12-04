@@ -4034,6 +4034,87 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /pickup-requests:
+    post:
+      tags: [Shipping]
+      operationId: createPickupRequest
+      summary: Request a pickup for a batch of shipments (FEAT-PUP-01)
+      description: >-
+        Requires shipment:print_handover, a warehouse (and branch) grant and a carrier-account grant
+        over every shipment; tenant-wide search does not grant a write. A replay is refused unless
+        the stored request's warehouse and carrier account are in scope too. One 400 lists every
+        invalid field; an unknown property is reported against body without its name. All shipments share one carrier account and one
+        pickup warehouse, await pickup and are in no open pickup request. The date lies between today
+        and today + 6 in Vietnam and the shift has not ended. One Idempotency-Key names one request of
+        this shop; repeating it with the same shipments, date and shift returns that request, with
+        another body IDEMPOTENCY_CONFLICT. A1 records the request as REQUESTED; nothing is sent to the
+        carrier yet. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PickupRequestCreateInput'
+      responses:
+        '201':
+          description: Pickup request recorded or replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT for a reused key with another body; PICKUP_NOT_ALLOWED with one field
+            per shipment that is already requested or no longer awaits pickup; PICKUP_ALREADY_REQUESTED
+            when a concurrent request took a shipment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /pickup-requests/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getPickupRequest
+      summary: Read one pickup request with its shipments, window and status
+      description: >-
+        Requires shipment:print_handover and read scope over the pickup warehouse and its carrier
+        account (tenant-wide search widens reads). Foreign, missing,
+        malformed and out-of-scope ids return the same 404. A request body is refused with 400.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Pickup request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/waybill-link:
     post:
       tags: [Shipping]
@@ -12025,6 +12106,81 @@ components:
           type: string
           format: uuid
         updated_at:
+          type: string
+          format: date-time
+    PickupRequestCreateInput:
+      type: object
+      additionalProperties: false
+      required: [shipment_ids, pickup_date, shift]
+      properties:
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        pickup_date:
+          type: string
+          format: date
+          description: Pickup date in Vietnam (UTC+7), today to today + 6
+        shift:
+          type: string
+          enum: [MORNING, AFTERNOON, EVENING]
+          description: MORNING 08:00-12:00, AFTERNOON 13:00-17:00, EVENING 18:00-21:00 Vietnam time
+    PickupRequestEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PickupRequest'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PickupRequest:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, status, carrier_account_id, carrier_code, warehouse_id, pickup_date, shift, window_start, window_end, shipment_ids, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [REQUESTED]
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        warehouse_id:
+          type: string
+          format: uuid
+        pickup_date:
+          type: string
+          format: date
+        shift:
+          type: string
+          enum: [MORNING, AFTERNOON, EVENING]
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
           type: string
           format: date-time
     ShipmentDraftDiscardInput:
