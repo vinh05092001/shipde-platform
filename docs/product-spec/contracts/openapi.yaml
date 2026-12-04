@@ -7053,6 +7053,56 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/waybill-matches:
+    post:
+      tags: [Reconciliation]
+      operationId: matchCarrierStatementWaybills
+      description: >-
+        FEAT-MAT-01 A2. Applies the primary exact waybill rule (normalization version 1, the same
+        rule as matchWaybill) to every line of a STAGED statement import, against the shipments of
+        the import's own carrier account in the session shop. Each line gets one stored, immutable
+        result: MATCHED with one shipment, NO_MATCH (reason NO_CANDIDATE) or AMBIGUOUS (reason
+        AMBIGUOUS_CANDIDATES, two or more shipments or more than 20 candidates), with rule
+        PRIMARY_EXACT and the normalization version. The first request runs the match (201) and
+        later requests return the stored counts (200). Requires reconciliation:run_review_audit and
+        the order read scope over every matched shipment (403 otherwise, nothing stored). Foreign,
+        missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import
+        returns 409 IMPORT_NOT_STAGED; a lost concurrent first run is retried, then 409 CONFLICT.
+        The request takes no body (400). Responses are Cache-Control private, no-store and carry no
+        ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The match had already run; the stored result counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillMatchResponse'
+        '201':
+          description: The match ran and one result per line was stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/claims:
     get:
       tags: [Claims]
@@ -14385,6 +14435,48 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/WeightCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StatementWaybillMatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, normalization_version, line_count, counts, matched_by, matched_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          type: object
+          additionalProperties: false
+          description: Stored results per status; they add up to line_count.
+          required: [MATCHED, NO_MATCH, AMBIGUOUS]
+          properties:
+            MATCHED: { type: integer, minimum: 0 }
+            NO_MATCH: { type: integer, minimum: 0 }
+            AMBIGUOUS: { type: integer, minimum: 0 }
+        matched_by:
+          type: string
+          format: uuid
+        matched_at:
+          type: string
+          format: date-time
+    StatementWaybillMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillMatch'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
