@@ -71,7 +71,7 @@ export async function readTrackingActor(
   )
     return forbidden(deniedMessage);
   const live = { ...actor, role: user.role, customRoleId: user.custom_role_id ?? undefined };
-  const permissions = new Set(await rbac.getActorPermissions(live, tx));
+  const permissions = new Set(await rbac.getActorPermissions(live, tx, { tenantPinned: true }));
   if (!permissions.has(permission)) return forbidden(deniedMessage);
   return { actor: live, permissions };
 }

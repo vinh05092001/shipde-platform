@@ -7,13 +7,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
-import { readFeeInputs } from './expected-fee-inputs';
+import { type FeeRead, readFeeInputs } from './expected-fee-inputs';
 import { expectedFeeView } from './expected-fee-view';
 
 /** RBAC matrix "Run/review audit" plus "View contract rates": the result reveals tier prices (D2). */
 export const RUN_AUDIT_PERMISSION = 'reconciliation:run_review_audit';
 export const VIEW_RATES_PERMISSION = 'reconciliation:view_contract_rates';
 const DENIED = 'Bạn không có quyền xem cước dự kiến';
+
+type Tx = Prisma.TransactionClient;
+type LiveActor = Awaited<ReturnType<typeof readTrackingActor>>['actor'];
+
+/** One shipment's fee inputs, read in the caller's snapshot after session, permissions and scope. */
+export interface FeeSnapshot {
+  tx: Tx;
+  actor: LiveActor;
+  shipment: FeeRead['shipment'];
+  /** FEAT-AUD-08 snapshots the whole read (origin, destination, rate date) into a run. */
+  inputs: FeeRead;
+}
 
 /** FEAT-AUD-01 A1: one shipment's expected base freight from the shop's rate card. Read-only. */
 @Injectable()
@@ -24,9 +36,32 @@ export class ExpectedFeeService {
   ) {}
 
   async read(actor: ActorContext, id: string, correlationId: string) {
+    return this.readShipment(actor, id, correlationId, 'EXPECTED_FEE_READ_DENIED', (s) =>
+      expectedFeeView(s.inputs)
+    );
+  }
+
+  /**
+   * One RepeatableRead snapshot: session, grants, scope, shipment, rate card and tiers agree, and
+   * `build` reads anything else in the same snapshot (FEAT-AUD-03 reuses it). A null from `build`
+   * is a denial like a foreign shipment. A null `correlationId` keeps the denial audit free of
+   * any correlation value (FEAT-AUD-03 AC-AUD-03-04).
+   */
+  async readShipment<T>(
+    actor: ActorContext,
+    id: string,
+    correlationId: string | null,
+    deniedAction: string,
+    build: (s: FeeSnapshot) => T | null | Promise<T | null>
+  ): Promise<{ view: T; evaluated_at: string }> {
     const merchant_id = actor.merchantId;
-    // One RepeatableRead snapshot: session, grants, scope, shipment, rate card and tiers agree.
-    const outcome = await inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor, id));
+    const outcome = await inScopeSnapshot(this.db, async (tx) => {
+      const snap = await this.snapshot(tx, actor, id);
+      const view = snap && (await build(snap));
+      if (view === null || view === undefined) return null;
+      const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+      return { view, evaluated_at: now.toISOString() };
+    });
     if (outcome) return outcome;
     // Foreign, missing and out-of-scope shipments are refused alike; the denial names no foreign row.
     await this.db.auditLog.create({
@@ -34,11 +69,13 @@ export class ExpectedFeeService {
         merchant_id,
         user_id: actor.userId,
         actor: actor.userId,
-        action: 'EXPECTED_FEE_READ_DENIED',
+        action: deniedAction,
         entity_type: 'Shipment',
         entity_id: isUuid(id) ? id.toLowerCase() : 'invalid-id',
         // A client correlation id may hold a phone number: only a UUID is kept (no PII in audit).
-        new_value: { correlation_id: isUuid(correlationId) ? correlationId : null },
+        new_value: {
+          correlation_id: correlationId && isUuid(correlationId) ? correlationId : null,
+        },
       },
     });
     throw new CanonicalApiException(
@@ -48,7 +85,11 @@ export class ExpectedFeeService {
     );
   }
 
-  private async snapshot(tx: Prisma.TransactionClient, sessionActor: ActorContext, id: string) {
+  private async snapshot(
+    tx: Tx,
+    sessionActor: ActorContext,
+    id: string
+  ): Promise<FeeSnapshot | null> {
     const { actor, permissions } = await readTrackingActor(
       tx,
       this.rbac,
@@ -58,12 +99,8 @@ export class ExpectedFeeService {
     );
     if (!permissions.has(VIEW_RATES_PERMISSION))
       throw new CanonicalApiException(403, 'FORBIDDEN', DENIED);
-    const read = await readFeeInputs(tx, actor, permissions, id);
-    if (!read) return null;
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
-    return {
-      view: expectedFeeView(read),
-      evaluated_at: now.toISOString(),
-    };
+    const inputs = await readFeeInputs(tx, actor, permissions, id);
+    if (!inputs) return null;
+    return { tx, actor, shipment: inputs.shipment, inputs };
   }
 }

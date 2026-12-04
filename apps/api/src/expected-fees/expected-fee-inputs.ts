@@ -11,6 +11,7 @@ const SHIPMENT_SELECT = {
   carrier_code: true,
   carrier_account_id: true,
   tracking_code: true,
+  current_status: true,
   branch_id: true,
   warehouse_id: true,
   declared_weight_g: true,
