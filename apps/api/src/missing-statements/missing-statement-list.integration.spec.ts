@@ -156,8 +156,11 @@ const matched = (merchant: string, importId: string, shipmentId: string) =>
     },
   });
 
-const link = (merchant: string, lineId: string, shipmentId: string, linked: boolean) =>
-  db.carrierStatementLineMatch.create({
+const link = (merchant: string, lineId: string, shipmentId: string, linked: boolean) => {
+  // One client timestamp for both ends: the DB default for linked_at can be later than a
+  // client-side unlinked_at and trip the unlinked_at >= linked_at check.
+  const at = new Date();
+  return db.carrierStatementLineMatch.create({
     data: {
       merchant_id: merchant,
       line_id: lineId,
@@ -165,11 +168,11 @@ const link = (merchant: string, lineId: string, shipmentId: string, linked: bool
       status: linked ? 'LINKED' : 'UNLINKED',
       link_reason: 'fixture',
       linked_by: randomUUID(),
-      ...(linked
-        ? {}
-        : { unlink_reason: 'fixture', unlinked_by: randomUUID(), unlinked_at: new Date() }),
+      linked_at: at,
+      ...(linked ? {} : { unlink_reason: 'fixture', unlinked_by: randomUUID(), unlinked_at: at }),
     },
   });
+};
 
 const ALL: ShipmentScopeRefs = { tenantWide: true };
 
