@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 83, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RATE-02` A1 (rate versions, branch `feat/feat-rate-02-a1`, PASSed, not yet merged; this branch is stacked on `feat/feat-rate-02-a1`) and follows the merged `FEAT-CLP-01` A2 review pattern. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An approved rate version later decides that a carrier charge is wrong (BR-RATE-01); if its author could approve it, one person could make the audit call a correct charge wrong, or hide a real overcharge. |
-| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `apps/api/test-manifest/1031-rate-version-catalog-check.txt` (A2), `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `apps/api/test-manifest/1031-rate-version-catalog-check.txt` (A2), `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1: `apps/web/src/features/rate-versions/**`, `apps/web/src/app/reconciliation/rates/versions/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, the parameter type of `actionsFor` in `apps/web/src/features/settlement-policies/review-rules.ts` (widened to the three fields it reads, settlement behaviour unchanged), `apps/web/src/tests/rate-versions-*.test.ts` and `apps/web/e2e/rate-versions*.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-03-a2` (A1 merged as #849 from `feat/feat-rate-03-a1`) |
-| Pull Request | A1 #849 (merged); A2 pending, proposed title `[FEAT-RATE-03] Slice A2: approval refuses a rate version whose service is not in the carrier's service catalog` |
+| Branch | `feat/feat-rate-03-b1` |
+| Pull Request | A1 #849 and A2 #894 (merged); B1 pending, proposed title `[FEAT-RATE-03] Slice B1: open a rate version on the rates screen and submit, approve or reject it, with the author locked out of review` |
 
 ## Business outcome
 
@@ -50,6 +50,9 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 7. **D7 — Masked audit.** One audit row per transition (`rate_version.submitted|approved|rejected`) in the same transaction: account, service, version, from/to status, `reason_present` on reject, the correlation id only when it is a UUID. The reject reason and the source reference never enter the audit.
 8. **D8 — Not in A1.** Effective-range coverage between approved versions belongs to effective selection (FEAT-RATE-04, "non-overlapping approved coverage"); checking the service code against the carrier service catalog (FEAT-RATE-02 D3) is Slice A2 here, because catalog codes are per catalog revision and carrier code and need a mapping decision.
 9. **D9 — Service catalog check on approval (Slice A2).** Approval looks the version's `service_code` up in the platform carrier service catalog (`carrier_services`, FEAT-CAR-01) at the live revision `CATALOG_REVISION` from `@shipde/contracts`, for the `carrier_code` of the version's carrier account (read inside the shop), exact and case-sensitive (both sides are upper-case tokens, e.g. `GHN_STANDARD`), and only an `is_active` service counts. No alias or mapping table: a code of another carrier (`GHTK_STANDARD` on a GHN account) or a generic code (`STANDARD`) is missing. Missing or inactive is 409 `SERVICE_NOT_IN_CATALOG` (not retryable), nothing is written and no audit row is added; the version stays PENDING_REVIEW so the reviewer can reject it and the author records a new version with a catalog code. The check runs after the maker-checker check (D5 order: … state 409, maker-checker 403, catalog 409), inside the same READ COMMITTED transaction after the version row lock. Create and submit do not check the catalog (FEAT-RATE-02 D3 is unchanged: drafts may hold any token); reject never checks it, so a version with a wrong code can always be closed. Only approve is affected; already APPROVED versions are not re-checked.
+10. **D10 — B1 rate version tab, read side.** SCR-RATE-01 gets a third tab, "Biểu giá", at `/reconciliation/rates/versions`. No version list exists yet (FEAT-RATE-02 A2 owns the scoped list), so the tab opens one version by its id: a form takes the id (a non-UUID is refused in the browser with no request) and the page reads `GET /rates/versions/{id}`; the id is kept in the page URL (`?id=`) so a link opens the same version. The answer is decoded strictly against the closed `RateVersion` schema (all 21 keys, statuses, UUIDs, dates, timestamps, service-code token, zones as 1–5 objects); any other shape is an error, never partial data. The view shows service code, version, status, carrier account id, effective range, source reference, the number of zones, author, submitter, reviewer and reject reason; the zone and bracket table is the FEAT-RATE-02 B1 structured rules view. States: loading, not opened yet, not found (404, also for another shop or an out-of-grant account), forbidden (dedicated panel), error with retry, signed out after a 401, replaced session, success. Server messages are never shown; each failure kind has fixed Vietnamese text and the correlation id. The feature reuses the claim tab's owner-bound `sessionRequest`, state panels, date formats and status badges, and the settlement tab's `actionsFor`, `reasonProblem` and `postReview`-style request shape; no fetch or session logic is copied.
+11. **D11 — B1 review actions and the self-review lock.** As FEAT-SET-01 D16: submit on a DRAFT when the role holds `reconciliation:author_rate_policy`; approve and reject on a PENDING_REVIEW when the role holds `reconciliation:approve_rate_policy` and the signed-in user is neither `created_by` nor `submitted_by` (compared case-insensitively, as D2); otherwise a fixed note says why the review is locked. The API still decides. One action at a time (every action button disabled in flight). Reject needs a reason checked in the browser by the D6 rules and sent untrimmed. Answers: 200 with a decodable version shows it at once; 403 SELF_REVIEW_FORBIDDEN, other 403, 404, 400, 409 SERVICE_NOT_IN_CATALOG (D9), 409 RATE_EXAMPLES_FAILED (FEAT-RATE-05 A2), 409 INVALID_STATE_TRANSITION or CONFLICT each have their own fixed message; a network failure, 5xx or undecodable 200 is "unknown outcome". After every other answer (404, 409, unknown outcome) the version is read again so the shown status is the stored one; 400, 403 and session answers change nothing and read nothing.
+12. **D12 — B1 browser tests wait for each answer.** The stubbed interaction spec acts again only after the previous answer has rendered (FEAT-SET-01 D17).
 
 ## Author boundary
 
@@ -61,15 +64,15 @@ Claude authors API, data and contract within the allowed paths. No consequential
 |---|---|
 | A1 — Submit, approve, reject (merged #849) | Review columns, three transitions, contract, AC-01…05. |
 | A2 — Service catalog check (this branch) | Approval refuses a service code missing from, or inactive in, the carrier's live catalog (D9, AC-06). No migration; approve contract description only. Deferred: none for the check itself; screen B1. |
-| B1 — Review actions on SCR-RATE-01 | Submit, approve and reject buttons with the self-review lock. |
+| B1 — Review actions on SCR-RATE-01 (this branch) | Rate version tab: open one version by id and submit, approve or reject it with the self-review lock (D10–D12, AC-07…09). Web only; no API, contract or migration change. Deferred: the version list and its account filter (after FEAT-RATE-02 A2), the zone and bracket view and the create form (FEAT-RATE-02 B1), carrier account names. |
 
 ## In scope
 
-`POST /api/v1/rates/versions/{id}/submit`, `/approve`, `/reject`; five review columns and CHECKs; review fields in `RateVersion`; OpenAPI and generated types; unit and HTTP + PostgreSQL tests.
+`POST /api/v1/rates/versions/{id}/submit`, `/approve`, `/reject`; five review columns and CHECKs; review fields in `RateVersion`; OpenAPI and generated types; unit and HTTP + PostgreSQL tests. B1: the SCR-RATE-01 rate version tab with the three review actions (D10–D12).
 
 ## Out of scope
 
-Effective selection and overlap, the rate calculation, service catalog check, editing, withdrawing or re-opening a version, notifications, and the screen.
+Effective selection and overlap, the rate calculation, editing, withdrawing or re-opening a version, notifications. B1 leaves out the version list, the zone and bracket view, the create form and carrier account names.
 
 ## Business rules and edge cases
 
@@ -89,7 +92,7 @@ Effective selection and overlap, the rate calculation, service catalog check, ed
 
 ## UI states
 
-No UI in A1 (Slice B1).
+No UI in A1 or A2. B1 (`/reconciliation/rates/versions`): not opened yet (id form, local id validation), loading, not found, forbidden (dedicated panel), error with retry, signed out after a 401, replaced session, and success with the version's header, source and review trail; the review actions add in-flight (all actions disabled), the self-review note, reason validation and per-answer outcomes including unknown outcome (D10–D11).
 
 ## API, event and data impact
 
@@ -104,6 +107,9 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 | AC-RATE-03-03 | No session; approve without the approve grant; submit without the author grant; approve a DRAFT or an already reviewed version. | 401, 403 FORBIDDEN, 409 INVALID_STATE_TRANSITION; nothing written. | unit + integration |
 | AC-RATE-03-04 | Another shop, a reviewer granted only another carrier account, a malformed or `%FF` id. | The same canonical 404; nothing written. | unit (path rewrite, scope) + integration |
 | AC-RATE-03-06 | (Slice A2) A reviewer approves a PENDING_REVIEW version whose service code is not an active service of the account's carrier in the live catalog: a generic code, another carrier's code, or an inactive service. | 409 SERVICE_NOT_IN_CATALOG; status stays PENDING_REVIEW, no audit row; reject still works; a catalog code of the account's carrier approves. | unit + integration |
+| AC-RATE-03-07 | (Slice B1) A viewer opens a version by id; a non-UUID id; answers 404, 403, 401, 5xx, a malformed body; another tab replaces the session. | The version's service, version, status, account, range, source, zone count and review trail; a non-UUID sends nothing; not found, forbidden, signed-out, error-with-retry and replaced states with a correlation id and no server message or partial data. | unit (decoder, id check) + e2e interactions |
+| AC-RATE-03-08 | (Slice B1) An author submits a draft; a different user with the approve grant approves; a viewer, the author and the submitter see no review buttons. | One POST per click with all actions disabled in flight; the stored version is shown; actions follow D11 permissions, the author and the submitter see the self-review note. | unit (action rules) + e2e interactions |
+| AC-RATE-03-09 | (Slice B1) A reviewer rejects with a reason; a blank, too long or control-character reason; answers 403 SELF_REVIEW_FORBIDDEN, 409 SERVICE_NOT_IN_CATALOG, 409 RATE_EXAMPLES_FAILED, 409 INVALID_STATE_TRANSITION, 404, network failure. | Invalid reasons are stopped in the browser with no request; each answer has its fixed message and correlation id; an unknown outcome says so and reads the version again. | unit (reason, outcome mapping) + e2e interactions |
 | AC-RATE-03-05 | Unknown keys, a repeated key, a blank, control-character, non-string or over-500-code-point reason. | 400 VALIDATION_ERROR on `body` or `reason` without echoing values. | unit + integration |
 
 ## Task breakdown
@@ -115,6 +121,9 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 - [ ] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] `T06` (A2) Record D9 and AC-RATE-03-06.
 - [x] `T07` (A2) Catalog check on approve, unit row, supertest fixtures on catalog codes.
+- [x] `T08` (B1) Record D10–D12 and AC-RATE-03-07…09.
+- [ ] `T09` (B1) Implement the rate version tab and review actions; unit rows GREEN.
+- [ ] `T10` (B1) Run the interaction spec in CI.
 
 ## Author checklist
 
