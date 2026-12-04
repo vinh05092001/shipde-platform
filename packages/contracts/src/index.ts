@@ -883,6 +883,7 @@ export type ExportFormat = (typeof ExportFormat)[keyof typeof ExportFormat];
 export const ExportResource = {
   USERS: 'users',
   WAREHOUSES: 'warehouses',
+  AUDIT_LOGS: 'audit_logs',
 } as const;
 
 export type ExportResource = (typeof ExportResource)[keyof typeof ExportResource];
@@ -1242,6 +1243,11 @@ export type ReturnConditionConflictError = components['schemas']['ReturnConditio
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderIngestionBatchSummary = components['schemas']['OrderIngestionBatchSummary'];
+export type OrderIngestionBatch = components['schemas']['OrderIngestionBatch'];
+export type OrderIngestionBatchListResponse =
+  components['schemas']['OrderIngestionBatchListResponse'];
+export type OrderIngestionStoredRow = components['schemas']['OrderIngestionStoredRow'];
 export type Branch = components['schemas']['Branch'];
 export type CreateBranchInput = components['schemas']['CreateBranchInput'];
 export type UpdateBranchInput = components['schemas']['UpdateBranchInput'];
@@ -1373,6 +1379,10 @@ export type BankMatchSuggestionListResponse =
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
+// FEAT-IMP-05 A3: promote a STAGED bank statement import into bank transactions.
+export type BankStatementPromotion = components['schemas']['BankStatementPromotion'];
+export type BankStatementPromotionResponse =
+  components['schemas']['BankStatementPromotionResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
 export type BankStatementImportSummary = components['schemas']['BankStatementImportSummary'];
 export type BankStatementImportListResponse =
@@ -1505,6 +1515,8 @@ export type SettlementBatchWaybillListResponse =
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type ExpectedReturn = components['schemas']['ExpectedReturn'];
+export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnListResponse'];
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
 export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
@@ -1517,6 +1529,9 @@ export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyRespon
 // FEAT-AUD-08: immutable audit runs.
 export type AuditRun = components['schemas']['AuditRun'];
 export type AuditRunResponse = components['schemas']['AuditRunResponse'];
+export type RecommendationWeights = components['schemas']['RecommendationWeights'];
+export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
+export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
@@ -1575,6 +1590,7 @@ export type CodDashboardStateCount = components['schemas']['CodDashboardStateCou
 export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
+export type FindingCaseTransitionRequest = components['schemas']['FindingCaseTransitionRequest'];
 export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];

@@ -23,7 +23,7 @@ export function keepsKey(failure: CreateFailure | null, resent: boolean): boolea
  * - `created` / `failed`: a recorded settled command.
  * - `check`: this tab holds the key and the outcome is unknown, running or unanswered; the only
  *   action resends that key and body, so the API reconciles before any retry.
- * - `manual`: only a person can settle it (Slice C); no action here.
+ * - `manual`: only a person can settle it; the Slice C settle form (D19), never a create.
  * - `blocked`: the draft was sent from another tab or by another user and is still running or
  *   unknown; no key here, so only a reload, never a create.
  * - `none`: nothing to offer (settled or discarded drafts this tab did not send).

@@ -8,13 +8,13 @@ export interface paths {
     };
     /**
      * List the merchant's retained exports for the resources the caller can export
-     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users) and warehouses jobs (iam:shop_config) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
+     * @description Newest first by created_at, then id. Only users jobs (iam:manage_users), warehouses jobs (iam:shop_config) and audit_logs jobs (the audit reader rule) the caller can export now are listed; a caller with neither, or a resource filter the caller may not export, gets 403 FORBIDDEN. Expired jobs are omitted. Items carry no row results, metadata or error message; filters are masked without pii:unmask. download_url is omitted when download would refuse the caller's PII permission.
      */
     get: operations['listExports'];
     put?: never;
     /**
-     * Generate a CSV of users or scoped warehouses in the authenticated merchant
-     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id.
+     * Generate a CSV of users, scoped warehouses or the audit trail of the authenticated merchant
+     * @description users requires iam:manage_users. warehouses requires iam:shop_config and exports only the warehouses the caller's live warehouse_scopes match by id or code ('*' matches all, an empty list matches none). Each other warehouse of the merchant is a skipped SCOPE_FORBIDDEN row result without an entity_id. audit_logs requires the audit reader rule of listAuditLogs (an active session, live audit:view, no platform operator, and the '*' store scope for anyone but the owner) on create, inspect, list and download; the file holds the same masked projection as listAuditLogs, newest first, and no PII.
      */
     post: operations['createUserCsvExport'];
     delete?: never;
@@ -1894,13 +1894,37 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List the shop's stored ingestion batches, newest first (FEAT-SRC-02 B3)
+     * @description Requires order:view. A reader whose scope covers the whole shop (the system Owner, a tenant-wide reader, or wildcard warehouse and branch grants) lists every batch; any other reader lists only the batches they sent. Every batch ingestOrders processed is stored with its counts; a request refused whole (400, 409 INGESTION_CONFLICT) stores nothing. Ordered by ingested_at, then id; page numbers are offsets into the current result. Unknown, repeated or malformed parameters return 400 VALIDATION_ERROR without echoing values. Sent with Cache-Control private, no-store and no ETag.
+     */
+    get: operations['listOrderIngestions'];
     put?: never;
     /**
      * Ingest a batch of OMS/POS orders with lineage (FEAT-SRC-02)
      * @description Requires order:view_create; each row needs a warehouse (and optional branch) grant over its sender warehouse, as for createOrder. Each row is idempotent per shop, source system and external_order_id: the same payload returns the order it created (REPLAYED), another payload is rejected with IDEMPOTENCY_CONFLICT (409). Rows succeed or fail on their own and the response lists every row's outcome; a malformed envelope rejects the request with 400. Permission, scope and every row are decided in one snapshot. 409 INGESTION_CONFLICT (retryable) means a concurrent batch kept colliding; resend the batch. An oversized body returns 413 and an unsupported charset 415, both in the canonical envelope; any unexpected failure returns 500 INTERNAL_ERROR.
      */
     post: operations['ingestOrders'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/ingestions/{batch_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one stored ingestion batch with every row's outcome (FEAT-SRC-02 B3)
+     * @description Requires order:view and the same reader rule as listOrderIngestions. Rows are in row order with the outcome, the order id of a CREATED or REPLAYED row, and the status, code and field codes of a REJECTED row; server messages are not stored. A batch of another shop, outside the reader rule or missing returns the same 404 RESOURCE_NOT_FOUND. Order ids are references: opening one goes through getOrder and its scope. Sent with Cache-Control private, no-store and no ETag.
+     */
+    get: operations['getOrderIngestion'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2778,6 +2802,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{id}/case/transitions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move the case of a finding along one decided edge of the discrepancy-case machine
+     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409 TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['transitionFindingCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/findings/{id}/case/money': {
     parameters: {
       query?: never;
@@ -2870,6 +2914,26 @@ export interface paths {
      * @description FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets 403. The session, permission and grants are re-read in the same snapshot as the ledger. `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by occurred_at then id; each line repeats the charge's evidence (statement, row, line number while the row exists, shipment and billing time). Totals cover the whole period; lines are paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry no ETag.
      */
     get: operations['getUsageStatement'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/expected': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the shop's parcels on their way back that the warehouse has not received yet
+     * @description FEAT-RET-01 A1, read-only. Requires shipment:receive_return; the session, permission and branch/warehouse grants are re-read in one snapshot before the query is validated. A shipment is expected back when its canonical status is RETURNING or RETURNED and the shop has no return record with received_at for it. A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; one naming neither is visible tenant-wide only. Order is oldest shipment first, then id. returning_since is the occurred_at of the earliest RETURNING event, or null. Raw payloads, recipient data and money are never returned. Unknown, repeated or malformed query keys return 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['listExpectedReturns'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3258,6 +3322,23 @@ export interface paths {
      */
     put: operations['carryFindingCaseForward'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-statements/imports/{import_id}/promotion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-05 A3. Promotes a STAGED bank statement import of the session shop into bank transactions: one per line without a blocking issue that is not a duplicate, inbound and outbound alike, with the transaction id, posting instant, integer VND amount, direction, transfer reference as staged, masked inbound counterparty and lineage to the staged line. A transaction id is promoted once per shop; if one is already held the request is 409 TRANSACTION_ALREADY_PROMOTED and nothing is written. A BLOCKED import is 409 IMPORT_NOT_STAGED. The promotion records actor, time, counts and the FEAT-IMP-01 raw source file of the same checksum when held; a replay returns it with 200 and writes nothing. The import stays STAGED. Malformed, unknown and other shops' ids are the same 404. The command takes no body. Requires reconciliation:import_settlement_bank. */
+    post: operations['promoteBankStatementImport'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3849,6 +3930,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipping-options/recommendation-weights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEL-02. The session shop's current recommendation weight profile, or the default profile (version 0, source DEFAULT) when the shop has not saved one. Requires shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['getRecommendationWeights'];
+    put?: never;
+    /** @description FEAT-SEL-02. Saves the next version of the shop's recommendation weights. Applies only when expected_version equals the current version (0 before the first save); otherwise 409 CONFLICT and nothing is written. Requires iam:shop_config. */
+    post: operations['saveRecommendationWeights'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/claims/{id}/submit': {
     parameters: {
       query?: never;
@@ -4266,11 +4365,19 @@ export interface components {
       data: components['schemas']['AddressNormalizeResult'];
       meta: components['schemas']['Meta'];
     };
-    /** @description Filters stored on a job. A warehouse job never has role. */
+    /** @description Filters stored on a job. A warehouse job never has role; only an audit_logs job has entity_type, action, from_date or to_date. */
     UserExportFilters: {
       /** @description users only */
       role?: string | null;
       status?: string | null;
+      /** @description audit_logs only */
+      entity_type?: string | null;
+      /** @description audit_logs only */
+      action?: string | null;
+      /** @description audit_logs only */
+      from_date?: string | null;
+      /** @description audit_logs only */
+      to_date?: string | null;
       clamp?: boolean;
     };
     UserCsvExportRequest: {
@@ -4311,6 +4418,30 @@ export interface components {
         clamp?: boolean;
       };
     };
+    AuditLogCsvExportRequest: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      resource: 'audit_logs';
+      /** @enum {string} */
+      format: 'csv';
+      /**
+       * @description Defaults to true.
+       * @enum {boolean}
+       */
+      sync?: true;
+      /** @description The listAuditLogs filters. from_date is inclusive and to_date exclusive; to_date must be after from_date. */
+      filters?: {
+        entity_type?: string | null;
+        action?: string | null;
+        /** Format: date-time */
+        from_date?: string | null;
+        /** Format: date-time */
+        to_date?: string | null;
+        clamp?: boolean;
+      };
+    };
     UserExportResponse: {
       meta: {
         correlation_id: string;
@@ -4325,7 +4456,7 @@ export interface components {
         /** Format: uuid */
         user_id: string;
         /** @enum {string} */
-        resource: 'users' | 'warehouses';
+        resource: 'users' | 'warehouses' | 'audit_logs';
         /** @enum {string} */
         format: 'csv';
         /** @enum {string} */
@@ -4361,7 +4492,7 @@ export interface components {
           requested_by: string;
           user_role: string;
           /** @enum {string} */
-          resource: 'users' | 'warehouses';
+          resource: 'users' | 'warehouses' | 'audit_logs';
           /** @enum {string} */
           format: 'csv';
           filters: components['schemas']['UserExportFilters'];
@@ -4385,7 +4516,7 @@ export interface components {
       /** Format: uuid */
       user_id: string;
       /** @enum {string} */
-      resource: 'users' | 'warehouses';
+      resource: 'users' | 'warehouses' | 'audit_logs';
       /** @enum {string} */
       format: 'csv';
       /** @enum {string} */
@@ -6861,6 +6992,61 @@ export interface components {
         message: string;
       }[];
     };
+    OrderIngestionBatchSummary: {
+      /** Format: uuid */
+      batch_id: string;
+      source_system: components['schemas']['IngestSourceSystem'];
+      /** @enum {string} */
+      channel: 'API' | 'FILE';
+      /** Format: date-time */
+      ingested_at: string;
+      /**
+       * Format: uuid
+       * @description The user who sent the batch.
+       */
+      ingested_by: string;
+      row_count: number;
+      created: number;
+      replayed: number;
+      rejected: number;
+    };
+    OrderIngestionBatchListResponse: {
+      data: components['schemas']['OrderIngestionBatchSummary'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        /** @description True when a later page holds at least one more batch. */
+        has_more: boolean;
+      };
+    };
+    OrderIngestionBatch: components['schemas']['OrderIngestionBatchSummary'] & {
+      rows: components['schemas']['OrderIngestionStoredRow'][];
+    };
+    OrderIngestionBatchEnvelope: {
+      data: components['schemas']['OrderIngestionBatch'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    OrderIngestionStoredRow: {
+      row_no: number;
+      external_order_id: string | null;
+      /** @enum {string} */
+      outcome: 'CREATED' | 'REPLAYED' | 'REJECTED';
+      /** Format: uuid */
+      order_id: string | null;
+      error: components['schemas']['OrderIngestionStoredRowError'] | null;
+    };
+    /** @description A rejected row's error as stored, without server messages. */
+    OrderIngestionStoredRowError: {
+      code: string;
+      status: number;
+      fields: {
+        field: string;
+        code: string;
+      }[];
+    };
     AuditPeriodInput: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -7195,6 +7381,30 @@ export interface components {
         /** @description Null on the final or empty page. */
         next_cursor: string | null;
       };
+      meta: components['schemas']['Meta'];
+    };
+    BankStatementPromotion: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      /**
+       * Format: uuid
+       * @description The FEAT-IMP-01 raw bank statement file of the same SHA-256, when held.
+       */
+      raw_source_file_id: string | null;
+      /** @description Bank transactions promoted, inbound plus outbound. */
+      transaction_count: number;
+      credit_transaction_count: number;
+      debit_transaction_count: number;
+      /** @description Duplicate lines left out; their transaction is the earlier line's. */
+      duplicate_line_count: number;
+      /** Format: uuid */
+      promoted_by: string;
+      /** Format: date-time */
+      promoted_at: string;
+    };
+    BankStatementPromotionResponse: {
+      data: components['schemas']['BankStatementPromotion'];
       meta: components['schemas']['Meta'];
     };
     BankExactMatchBatch: {
@@ -8702,6 +8912,33 @@ export interface components {
       data: components['schemas']['RateTestExampleList'];
       meta: components['schemas']['Meta'];
     };
+    /** @description Whole percent; the three weights add up to exactly 100. */
+    RecommendationWeight: number;
+    RecommendationWeightsInput: {
+      /** @description The version last read; 0 when the shop still uses the default profile. */
+      expected_version: number;
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+    };
+    RecommendationWeights: {
+      /** Format: uuid */
+      id: string | null;
+      version: number;
+      /** @enum {string} */
+      source: 'DEFAULT' | 'SHOP';
+      cost_weight: components['schemas']['RecommendationWeight'];
+      speed_weight: components['schemas']['RecommendationWeight'];
+      reliability_weight: components['schemas']['RecommendationWeight'];
+      /** Format: uuid */
+      created_by: string | null;
+      /** Format: date-time */
+      created_at: string | null;
+    };
+    RecommendationWeightsResponse: {
+      data: components['schemas']['RecommendationWeights'];
+      meta: components['schemas']['Meta'];
+    };
     /** @enum {string} */
     RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
     RawImport: {
@@ -9584,6 +9821,48 @@ export interface components {
         shipment_id: string;
       };
     };
+    FindingCaseTransitionRequest: {
+      /**
+       * @description The case state the caller saw; a case no longer in it is not moved.
+       * @enum {string}
+       */
+      from:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+      /**
+       * @description The decided state.
+       * @enum {string}
+       */
+      to:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+    };
     /** @description FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED. */
     FindingCaseMoneyUpdate: {
       verified_vnd?: number;
@@ -9683,6 +9962,43 @@ export interface components {
         page: number;
         page_size: number;
         /** @description Ledger lines in the period across all pages */
+        total: number;
+      };
+    };
+    ExpectedReturn: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** Format: uuid */
+      order_id: string;
+      order_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      tracking_code: string;
+      /** @enum {string} */
+      current_status: 'RETURNING' | 'RETURNED';
+      /** @description The warehouse reference stored on the shipment (row id or code). */
+      warehouse_id: string | null;
+      /** @description The branch reference stored on the shipment (row id or code). */
+      branch_id: string | null;
+      /**
+       * Format: date-time
+       * @description occurred_at of the earliest RETURNING event; null without one.
+       */
+      returning_since: string | null;
+      /**
+       * Format: uuid
+       * @description The shop's not-yet-received return record, if one exists.
+       */
+      return_record_id: string | null;
+      /** Format: date-time */
+      expected_return_at: string | null;
+    };
+    ExpectedReturnListResponse: {
+      data: components['schemas']['ExpectedReturn'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
         total: number;
       };
     };
@@ -11053,7 +11369,7 @@ export interface operations {
   listExports: {
     parameters: {
       query?: {
-        resource?: 'users' | 'warehouses';
+        resource?: 'users' | 'warehouses' | 'audit_logs';
         status?: 'pending' | 'processing' | 'completed' | 'failed';
         limit?: number;
         /** @description next_cursor of the previous page, valid only with the same resource and status. */
@@ -11095,7 +11411,8 @@ export interface operations {
       content: {
         'application/json':
           | components['schemas']['UserCsvExportRequest']
-          | components['schemas']['WarehouseCsvExportRequest'];
+          | components['schemas']['WarehouseCsvExportRequest']
+          | components['schemas']['AuditLogCsvExportRequest'];
       };
     };
     responses: {
@@ -14561,6 +14878,39 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listOrderIngestions: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        /** @description Batches per page, at most 50. */
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of stored batches, without their rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionBatchListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   ingestOrders: {
     parameters: {
       query?: never;
@@ -14587,6 +14937,36 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getOrderIngestion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        batch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The stored batch and its rows */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionBatchEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
       500: components['responses']['Error'];
@@ -16266,6 +16646,41 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  transitionFindingCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseTransitionRequest'];
+      };
+    };
+    responses: {
+      /** @description The case in the decided state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   updateFindingCaseMoney: {
     parameters: {
       query?: never;
@@ -16469,6 +16884,35 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['UsageStatementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExpectedReturns: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the expected-returns queue in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpectedReturnListResponse'];
         };
       };
       400: components['responses']['Error'];
@@ -17316,6 +17760,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingCasePeriodsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  promoteBankStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import was already promoted; the stored promotion, nothing written */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
+        };
+      };
+      /** @description Import promoted into bank transactions */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
         };
       };
       400: components['responses']['Error'];
@@ -18925,6 +19407,62 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current recommendation weights of the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  saveRecommendationWeights: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecommendationWeightsInput'];
+      };
+    };
+    responses: {
+      /** @description New weight version saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecommendationWeightsResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

@@ -156,6 +156,14 @@ export function lockForOwner(owner: UploadOwner | null, lock: ScreenLock): void 
   if (sameOwner(owner, state.owner)) settleLock(lock);
 }
 
+/** A 401 or 403 from a detail or rows read locks the screen like lockForOwner (D-B1c-5). */
+export function lockIfDenied(owner: UploadOwner, error: ImportRequestError): boolean {
+  if (error.status !== 401 && error.status !== 403) return false;
+  const kind = error.status === 401 ? 'session' : 'forbidden';
+  lockForOwner(owner, { kind, correlationId: error.correlationId });
+  return true;
+}
+
 /** Sends the frozen command once; the answer lands in the store even if the form unmounted. */
 export async function submitUpload(): Promise<void> {
   resyncAndNotify();

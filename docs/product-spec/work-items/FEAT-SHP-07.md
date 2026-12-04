@@ -121,6 +121,8 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-SHP-07-05 | `carrier-switch.unit.spec.ts` | RED with the path rewrite disabled: 1 failed. GREEN: pass. |
 | AC-SHP-07-01, 04–06 | `carrier-switch.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The isolated gate runs it. |
 
+Main fix, 2026-12-04: main run 47302124512 (9853c695) failed AC-SHP-07-04 on order alone. The same three accounts came back with the ACCOUNT_NOT_USABLE and CARRIER_UNSUPPORTED rows swapped. D4 orders by `created_at`, then `id`. The fixture accounts were inserted back to back and could share a millisecond, so the random id decided the order. The fixture now gives each account its own `created_at`, one second apart, in creation order. The service is unchanged.
+
 ## Verification commands
 
 ```sh
