@@ -32,7 +32,9 @@ export async function authorizeCaseActor(
   tx: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  lock: boolean
+  lock: boolean,
+  /** FEAT-CAS-02: permissions an operation needs besides CASE_PERMISSION, checked live. */
+  also: readonly string[] = []
 ) {
   if (!actor.sessionId || !actor.userId || !actor.merchantId) return sessionInvalid();
   if (lock) await rbac.lockAndAuthorizeActor(tx, actor, []);
@@ -68,6 +70,6 @@ export async function authorizeCaseActor(
     customRoleId: user.custom_role_id ?? undefined,
   };
   const permissions = new Set(await rbac.getActorPermissions(live, tx));
-  if (!permissions.has(CASE_PERMISSION)) return forbidden();
+  if (![CASE_PERMISSION, ...also].every((p) => permissions.has(p))) return forbidden();
   return { actor: live, permissions };
 }

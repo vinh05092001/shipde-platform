@@ -5671,6 +5671,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case/money:
+    patch:
+      tags: [Reconciliation]
+      operationId: updateFindingCaseMoney
+      summary: Record the verified or accepted amount of a case
+      description: >-
+        FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
+        session, user, permissions and grants are re-read in one RepeatableRead snapshot after the
+        actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in
+        the body is set to its own amount and no level is derived from another; suspected_vnd is not
+        writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here:
+        naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
+        does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
+        RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
+        CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
+        1024 bytes without repeated keys, and every amount an integer literal; otherwise 400
+        VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing.
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseMoneyUpdate'
+      responses:
+        '200':
+          description: The case with its money levels
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /billing/carrier-statements/{id}/billable-events:
     post:
       tags: [Billing]
@@ -6176,6 +6225,50 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /missing-statements:
+    get:
+      tags: [Reconciliation]
+      operationId: listMissingStatements
+      description: >-
+        FEAT-MIS-01 A2. One page of the session shop's delivered waybills that have no matched or
+        manually linked carrier statement line, oldest delivery first (undated first), each with
+        its missing-statement state computed at the server clock, the reason code of
+        DATA_INCOMPLETE, the predicted milestones A, B and C and the approved settlement policy
+        version in force on the delivery day. Only waybills visible under the caller's branch and
+        warehouse scope whose carrier account is inside the caller's carrier-account grants are
+        listed; a carrier_account_id outside them gives an empty page. Requires
+        reconciliation:run_review_audit or reconciliation:view_audit. A request body is ignored.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Delivered waybills without a statement line in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MissingStatementListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -18748,7 +18841,7 @@ components:
     FindingCase:
       type: object
       additionalProperties: false
-      required: [id, finding_id, status, suspected_vnd, opened_by, opened_at, finding]
+      required: [id, finding_id, status, suspected_vnd, verified_vnd, accepted_vnd, received_vnd, opened_by, opened_at, finding]
       properties:
         id:
           type: string
@@ -18765,6 +18858,21 @@ components:
           minimum: 0
           maximum: 9007199254740991
           description: Suspected amount in integer VND, taken from the finding when the case opened.
+        verified_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Internally verified amount in integer VND; null until recorded. Not carrier accepted.
+        accepted_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid.
+        received_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence.
         opened_by:
           type: string
           format: uuid
@@ -18787,6 +18895,23 @@ components:
             shipment_id:
               type: string
               format: uuid
+    FindingCaseMoneyUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer
+        literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs
+        bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED.
+      properties:
+        verified_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        accepted_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
     FindingCaseResponse:
       type: object
       additionalProperties: false
@@ -20598,6 +20723,80 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    MissingStatementMilestones:
+      type: object
+      additionalProperties: false
+      required: [a, b, c]
+      properties:
+        a:
+          type: string
+          format: date-time
+          description: The waybill becomes eligible for settlement.
+        b:
+          type: string
+          format: date-time
+          description: The first batch close strictly after A.
+        c:
+          type: string
+          format: date-time
+          description: End of the expected transfer day; from here a missing line is overdue.
+    MissingStatementItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [shipment_id, tracking_code, carrier_account_id, delivered_at, state, reason_code, policy_version_id, milestones]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        state:
+          type: string
+          # prettier-ignore
+          enum: [NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED, VALID_EXCLUSION, DATA_INCOMPLETE]
+        reason_code:
+          description: Set only for DATA_INCOMPLETE.
+          type: [string, 'null']
+          # prettier-ignore
+          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, null]
+        policy_version_id:
+          type: [string, 'null']
+          format: uuid
+        milestones:
+          oneOf:
+            - $ref: '#/components/schemas/MissingStatementMilestones'
+            - type: 'null'
+    MissingStatementListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MissingStatementItem'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, has_more]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            has_more:
+              type: boolean
     SearchResultItem:
       type: object
       required:
