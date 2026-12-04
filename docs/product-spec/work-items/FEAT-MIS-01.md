@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MIS-01` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 106, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Mirrors the settlement policy shape of FEAT-SET-01 D3 (PR #730, not merged); imports none of its code (D1). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 mirrors the settlement policy shape of FEAT-SET-01 D3 and imports none of its code (D1). A2 uses FEAT-SET-01 A3 (#899, merged: effective version resolver and loader), FEAT-MAT-01 A2 (#903, merged: stored waybill match results) and FEAT-MAT-03 (merged: manual line links). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | MEDIUM. A milestone predicted too early raises a false "missing COD" alert on money the carrier is not yet due to pay; one predicted too late hides a real missing transfer. Pure computation: no database, no network, no route. |
-| Allowed paths | `apps/api/src/missing-statements/**`, `apps/api/test-manifest/1300-missing-statement.txt`, this Work Item, its register row and one TRACEABILITY row. |
+| Risk | MEDIUM. A milestone predicted too early raises a false "missing COD" alert on money the carrier is not yet due to pay; one predicted too late hides a real missing transfer. A1 is pure computation. A2 adds a read-only route; a scope mistake would show another branch's or another shop's waybills. |
+| Allowed paths | `apps/api/src/missing-statements/**`, `apps/api/test-manifest/1300-missing-statement.txt`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/test-manifest/1305-missing-statement-list.txt`, one import and one module line in `apps/api/src/app.module.ts`, one drain registration and one doc-comment sentence in `apps/api/src/body-parsers.ts`, an exported scope-reference helper in `apps/api/src/cod-ledger/cod-scope.ts` (no behaviour change to `shipmentScope`), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `fix/mis01-sparse-policy-arrays` |
-| Implementation checkout | Slice A1: `.worktrees/mis01` from main `68f2e76d`. Post-merge fix: `.worktrees/mis01fix` from main `aa93b837`. |
-| Pull Request | Slice A1 merged from `feat/feat-mis-01-a1` as #810 (`243deddd`). Post-merge fix pending, proposed title `[FEAT-MIS-01] Treat a settlement policy with holes in its weekday or holiday list as incomplete data, never overdue`. |
+| Branch | `feat/feat-mis-01-a2` |
+| Implementation checkout | Slice A1: `.worktrees/mis01` from main `68f2e76d`. Post-merge fix: `.worktrees/mis01fix` from main `aa93b837`. Slice A2: `.worktrees/mis01a2` from main `3459fa0b`. |
+| Pull Request | Slice A1 merged from `feat/feat-mis-01-a1` as #810 (`243deddd`). Post-merge fix merged as #826 (`511b5cb1`). Slice A2 pending, proposed title `[FEAT-MIS-01] Slice A2: list delivered waybills the carrier has not reported, with their missing-statement state, milestones and policy version`. |
 
 ## Business outcome
 
@@ -36,7 +36,7 @@ A shop's finance team sees, for every delivered waybill the carrier has not yet 
 
 ## Preconditions and dependencies
 
-No settlement policy storage is on main: FEAT-SET-01 (versions, approval, effective selection) is in review, and FEAT-SET-02 (threshold and carry-forward) is in the backlog. This slice depends on nothing unmerged.
+A1: no settlement policy storage was on main, so A1 depended on nothing unmerged. A2: FEAT-SET-01 A3 (approved version in force, loader), FEAT-MAT-01 A2 and FEAT-MAT-03 (statement line matches) are merged. FEAT-SET-02 has no approved threshold version or carry verdict on main, so A2 never reports VALID_EXCLUSION (D12).
 
 ## Decisions and clarification markers
 
@@ -52,11 +52,19 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 
 8. **D8 — Every array element is read by index (post-merge fix).** `batch_weekdays` and `holidays` must be plain arrays (prototype exactly `Array.prototype`) and are copied index by index (`Array.from({ length })`, own indices only via `Object.hasOwn`) before validation, so a hole in a sparse array becomes `undefined` and fails the element check, and is never filled from an inherited index. `every()`, `map()` and `some()` skip holes while `new Set()` counts them, so before this fix `new Array(1)` as holidays, or a hole beside a valid weekday, passed the check and could reach OVERDUE_MISSING_COD_SUSPECTED. A decoded JSON policy cannot hold holes; the check protects callers that build the terms in code (A2 mapping).
 
+9. **D9 — A2 route: classify on read.** `GET /api/v1/missing-statements` lists one page of the session shop's delivered waybills (`current_status = DELIVERED`, with or without a delivery time) that have no statement line (D10), each with its state, reason code, milestones A, B and C and the id of the settlement policy version behind them. The state is computed at the server clock on every read; nothing is persisted (stored history is FEAT-MIS-02). Query: `carrier_account_id` (UUID), `page` (1–100000, default 1), `page_size` (1–200, default 50), parsed by FEAT-SET-01 `listInput`; another value is 400 `VALIDATION_ERROR` naming the field. Order: `delivered_at` ascending with undated waybills first, then id, so the oldest (most likely overdue) and the unclassifiable come first. One extra row is read to set `meta.has_more`; there is no total count.
+10. **D10 — What counts as a statement line in A2.** A waybill has a statement line when a stored FEAT-MAT-01/MAT-02 waybill match result for it is `MATCHED`, or a FEAT-MAT-03 manual link to it is `LINKED`, in the same shop. A staged line that matching has not processed yet does not count: PR-05 classifies source-only orders after matching (step 9). The exclusion is a SQL anti-join on both tables (indexed by `merchant_id, shipment_id`), so paging counts only missing waybills.
+11. **D11 — Permission and scope.** Either `reconciliation:run_review_audit` or `reconciliation:view_audit` reads the list (RBAC matrix "Run/review audit", SCR-AUD-01), checked by the FEAT-DASH-03 guard; a session without a shop is 403. Inside one RepeatableRead snapshot the session, user and permissions are re-read with ordinary reads (FEAT-COD-01 `readActor`: an ended session is 401 `SESSION_INVALID` with `next_action: LOGIN`), and a waybill is listed only when (a) it is visible under the order read rule on its own branch and warehouse (FEAT-COD-01 `shipmentScope`, the same references, expressed in SQL) and (b) its carrier account is inside the caller's carrier-account grants (FEAT-CAR-02 `accountScope`). A `carrier_account_id` filter of another shop or outside the grants gives an empty page, never 403 or 404, so account ids cannot be probed. A serialization failure is a retryable 503.
+12. **D12 — Policy version and exclusion.** One query loads the APPROVED versions of the page's carrier accounts (FEAT-SET-01 A3 loader, D14 there); the version in force on the Asia/Ho_Chi_Minh delivery date is resolved per waybill (FEAT-SET-01 D13) and classified by A1 `classifyMissingStatement`. Two versions in force give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY` with no policy version, never a guess. `valid_exclusion` is always false in A2: FEAT-SET-02 has no approved threshold version or account-level carry verdict on main, so VALID_EXCLUSION is deferred and a waybill held back by a threshold shows its time-based state.
+13. **D13 — Response.** Each item: `shipment_id`, `tracking_code`, `carrier_account_id`, `delivered_at` (ISO UTC or null), `state`, `reason_code`, `policy_version_id`, `milestones` (`{a, b, c}` ISO UTC, or null for DATA_INCOMPLETE). No money amount, recipient data or free text. Every response is written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304); errors use the FEAT-SET-01 canonical filter. A body sent with the GET is drained unread before the global JSON parser (repo drain pattern). Read-only: no audit row.
+
 ## Author boundary and scope
 
 In scope: milestone prediction, the six-state classifier, unit tests and the test manifest entry.
 
-Out of scope: the route, OpenAPI and persisted classifications (A2), effective policy resolution (FEAT-SET-01 A3), threshold and carry-forward evaluation (FEAT-SET-02), aging and re-evaluation history (FEAT-MIS-02), case creation, the SCR-AUD-01 summary.
+A2 in scope: the list route, its scope and permission checks, the SQL anti-join, OpenAPI and generated contract types, unit tests and a PostgreSQL spec of the query.
+
+Out of scope: persisted classifications and re-evaluation history (FEAT-MIS-02), a state filter or per-state counts (Slice B: the state is computed per row after paging), VALID_EXCLUSION from an approved threshold (FEAT-SET-02 later slice), aging, case creation, the SCR-AUD-01 summary.
 
 ## Business rules and edge cases
 
@@ -68,12 +76,17 @@ Out of scope: the route, OpenAPI and persisted classifications (A2), effective p
 
 ## API, event and data impact
 
-No route, contract, migration, event, job or persisted row in A1. Exports `predictMilestones(deliveredAt, terms)`, the `SettlementTerms`, `Milestones` and `MilestonePrediction` types from `apps/api/src/missing-statements/settlement-milestones.ts`, and `classifyMissingStatement(input)` with `MISSING_STATEMENT_STATES` from `apps/api/src/missing-statements/missing-statement-classifier.ts`.
+A2: `GET /api/v1/missing-statements` (operationId `listMissingStatements`), schemas `MissingStatementItem` and `MissingStatementListResponse`. No migration, event, job, audit row or persisted row.
+
+A1: no route, contract, migration, event, job or persisted row. Exports `predictMilestones(deliveredAt, terms)`, the `SettlementTerms`, `Milestones` and `MilestonePrediction` types from `apps/api/src/missing-statements/settlement-milestones.ts`, and `classifyMissingStatement(input)` with `MISSING_STATEMENT_STATES` from `apps/api/src/missing-statements/missing-statement-classifier.ts`.
 
 ## WHERE (key files)
 
 - `apps/api/src/missing-statements/settlement-milestones.ts:140` — A, B and C (D2–D4) and the fail-closed policy check (D7, D8).
 - `apps/api/src/missing-statements/missing-statement-classifier.ts:52` — state order and exclusion (D5, D6).
+- `apps/api/src/missing-statements/missing-statement-list.repository.ts` — A2 tenant-, grant- and scope-bound page with the statement line anti-join (D9–D11).
+- `apps/api/src/missing-statements/missing-statement-list.ts` — A2 per-waybill policy resolution and classification (D12, D13).
+- `apps/api/src/missing-statements/missing-statement-list.service.ts` and `.controller.ts` — A2 snapshot, permission re-check and HTTP envelope (D11, D13).
 
 ## Acceptance matrix
 
@@ -84,6 +97,9 @@ No route, contract, migration, event, job or persisted row in A1. Exports `predi
 | AC-MIS-01-03 | A1. One waybill with no statement line, clock just before and at A, B and C; the same waybill with a line. | NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED with milestones and policy version; frozen; null when a line exists. | unit |
 | AC-MIS-01-04 | A1. Proven account-level exclusion at A, at B and after C. | ELIGIBLE_WAITING_BATCH, then VALID_EXCLUSION, then VALID_EXCLUSION. | unit |
 | AC-MIS-01-05 | A1. No delivery time, invalid Date, no policy, or a malformed policy, long after delivery; invalid clock. | DATA_INCOMPLETE with the reason code and no milestones, never overdue; invalid clock TypeError. | unit |
+| AC-MIS-01-06 | A2. A page with waybills of two carrier accounts: each side of a policy version boundary, an account without an approved version, two versions in force, no delivery time; clock past C. | The version in force on the local delivery date names `policy_version_id` with A, B, C and OVERDUE_MISSING_COD_SUSPECTED; NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY (no version id) and NO_DELIVERY_TIME as DATA_INCOMPLETE; never VALID_EXCLUSION. | unit |
+| AC-MIS-01-07 | A2. The page query for an owner, a branch/warehouse-scoped user, an account filter, and a caller with no granted account. | One tenant-bound SQL read of DELIVERED shipments with the MATCHED and LINKED anti-joins, the granted account list and the scope clauses; page_size + 1 read, `has_more` set and the extra row dropped; no granted account reads no shipment. | unit (query shape) + integration, PostgreSQL |
+| AC-MIS-01-08 | A2. Neither audit grant, the view-only grant, an ended session, a filter outside the grants, an invalid query value. | 403; 200; 401 SESSION_INVALID LOGIN; empty page; 400 VALIDATION_ERROR on the field. | unit |
 
 ## UI states
 
@@ -94,12 +110,15 @@ No UI in A1. SCR-AUD-01 (later slice) shows the six missing states with counts a
 | Slice | Deliverable |
 |---|---|
 | A1 — Classifier (this branch) | Milestones and six states as a pure module, AC-01…05. About 260 production lines. |
-| A2 — Missing statement list | After FEAT-SET-01 A3: tenant- and grant-scoped list of delivered waybills without a statement line with state, milestones and policy version; OpenAPI and HTTP + PostgreSQL tests. |
+| A2 — Missing statement list (branch `feat/feat-mis-01-a2`) | Tenant- and grant-scoped list of delivered waybills without a matched or linked statement line, with state, milestones and policy version (D9–D13); OpenAPI; AC-06…08 unit tests and a PostgreSQL spec of the query. |
 | B — Audit results summary | SCR-AUD-01 six missing states. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement the module; reach GREEN.
+- [x] T04 — Record D9–D13 and the A2 matrix.
+- [ ] T05 — Implement the A2 route, OpenAPI and tests; unit rows GREEN.
+- [ ] T06 — Run the A2 PostgreSQL spec in CI.
 
 ## Constitution check
 
@@ -149,4 +168,4 @@ git diff --check
 
 ## Residual limitations
 
-Nothing calls the classifier in production until A2 wires it to stored policies after FEAT-SET-01 A3 merges. The term shape is copied from FEAT-SET-01 D3; if that review changes a column, A2 adapts the mapping. Holidays are only those listed on the policy version, so an unlisted public holiday can make C one day early. The test manifest uses a 4-digit prefix and needs TASK-AI-273 (PR #795) on main before this branch merges.
+A2 never reports VALID_EXCLUSION until FEAT-SET-02 approves thresholds (D12). A waybill whose statement line is staged but not yet matched is still listed (D10). A2 has no state filter or totals. The term shape is copied from FEAT-SET-01 D3; if that review changes a column, A2 adapts the mapping. Holidays are only those listed on the policy version, so an unlisted public holiday can make C one day early. The test manifest uses a 4-digit prefix and needs TASK-AI-273 (PR #795) on main before this branch merges.
