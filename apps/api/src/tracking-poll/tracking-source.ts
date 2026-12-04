@@ -1,14 +1,13 @@
-import type { CarrierCodeEnum, ShipmentStatusEnum } from '@prisma/client';
+import type { CarrierCodeEnum } from '@prisma/client';
 
 export const TRACKING_SOURCE = Symbol('carrier tracking source');
 
 /**
- * One scan as the carrier adapter reports it (CARRIER-ADAPTER `trackShipment`). The adapter owns
- * status mapping: `status` is its canonical status, or null when it does not know the raw status.
+ * One scan as the carrier adapter reports it (CARRIER-ADAPTER `trackShipment`): the raw status and
+ * its time only. A3 (D18): the FEAT-TRK-03 version in force at `occurred_at` maps it, not the adapter.
  */
 export interface PolledEvent {
   raw_status: string;
-  status: ShipmentStatusEnum | null;
   occurred_at: Date;
 }
 

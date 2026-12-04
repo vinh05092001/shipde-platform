@@ -2504,8 +2504,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read one shipment's approved normalized label
-     * @description FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * Read one shipment's label (carrier label, else the approved normalized one)
+     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
      */
     get: operations['getShipmentLabel'];
     put?: never;
@@ -2721,7 +2721,7 @@ export interface paths {
     };
     /**
      * Compare each fee component a carrier statement charged for one shipment with the expected fee
-     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of STAGED carrier statement imports on the shipment's carrier account whose normalized waybill equals the tracking code, ordered by import revision then row number; at most 50 are returned (lines_truncated) and counts and suspected amounts cover the returned lines. Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately. FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment. A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE). SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are UNVERIFIABLE (NO_RULE). difference_vnd is charged minus expected (integer VND). Overcharges and undercharges are summed separately, never netted. authoritative is always false (BR-RATE-01): findings are suspected only. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getShipmentFeeDiscrepancies'];
     put?: never;
@@ -4122,6 +4122,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/issue-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+     * @description Read-only. Returns the session shop's return record for the shipment whose waybill is exactly `waybill` (matched upper-case), so the issue step can list and open its cases. Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND. The found return must be inside the caller's warehouse or branch scope (403 SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+     */
+    get: operations['lookupReturnForIssue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/issue-cases': {
     parameters: {
       query?: never;
@@ -4418,6 +4438,26 @@ export interface paths {
     put?: never;
     /** @description FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store. */
     post: operations['reconcileShopTracking'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/audit-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Ship Dễ support reads one shop's audit log inside the shop's consent (FEAT-ADM-03 A3)
+     * @description Only an active PLATFORM_ADMIN user without a shop, on a live session, and only while the shop holds a FEAT-SEC-02 support access grant that is neither withdrawn nor expired (any purpose). No grant, an expired or withdrawn grant, an unknown shop and a non-UUID shop ID all answer 403 SUPPORT_ACCESS_REQUIRED. Query parameters, projection, masking, paging and errors are those of listAuditLogs and are validated after the operator and consent checks. Each served page writes one `support_access.audit_log_read` row into the shop's own audit log naming the grant, its purpose and expiry, and the number of items served; refused or invalid requests write nothing. A withdrawal committed before the read is always honoured. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+     */
+    get: operations['listSupportAuditLogs'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -10039,6 +10079,15 @@ export interface components {
       shipment_status: components['schemas']['ShipmentStatus'];
       /** @constant */
       authoritative: false;
+      /** @description FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is APPLIED. */
+      vat_rule: {
+        /** @enum {string} */
+        status: 'APPLIED' | 'NO_APPROVED_RATE' | 'RATE_VERSION_AMBIGUOUS';
+        vat_rate_bps: number | null;
+        prices_include_vat: boolean | null;
+        /** @enum {string|null} */
+        vat_rounding: 'HALF_UP' | 'UP' | 'DOWN' | null;
+      };
       lines: components['schemas']['FeeDiscrepancyLine'][];
       lines_truncated: boolean;
       counts: {
@@ -10087,7 +10136,14 @@ export interface components {
         /** @enum {string} */
         outcome: 'MATCHED' | 'OVERCHARGED' | 'UNDERCHARGED' | 'UNVERIFIABLE';
         /** @enum {string|null} */
-        reason: 'NOT_REPORTED' | 'EXPECTED_FEE_UNAVAILABLE' | 'NO_RULE' | null;
+        reason:
+          | 'NOT_REPORTED'
+          | 'EXPECTED_FEE_UNAVAILABLE'
+          | 'NO_RULE'
+          | 'NO_APPROVED_RATE'
+          | 'RATE_VERSION_AMBIGUOUS'
+          | 'VAT_BASE_INCOMPLETE'
+          | null;
       }[];
     };
     FeeDiscrepancyResponse: {
@@ -10607,10 +10663,18 @@ export interface components {
       /** @description Current status as getTracking reports it (latest event, else stored). */
       status: components['schemas']['ShipmentStatus'];
       /**
-       * @description Rendered by Ship Dễ from stored shipment, order and warehouse data.
+       * @description SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse data; CARRIER adds the carrier's own document in carrier_document. The other fields are the normalized data in both cases.
        * @enum {string}
        */
-      source: 'SHIPDE_NORMALIZED';
+      source: 'SHIPDE_NORMALIZED' | 'CARRIER';
+      /** @description Present only when source is CARRIER. */
+      carrier_document?: {
+        /** @enum {string} */
+        format: 'PDF' | 'ZPL' | 'PNG';
+        /** @description Padded base64 of the document bytes */
+        content_base64: string;
+        byte_length: number;
+      };
       barcode: {
         /** @enum {string} */
         symbology: 'CODE128';
@@ -11680,6 +11744,24 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueLookup: {
+      /** Format: uuid */
+      return_id: string;
+      waybill: string;
+      /**
+       * Format: date-time
+       * @description When the warehouse received the return; null until then (no case can open).
+       */
+      received_at: string | null;
+    };
+    ReturnIssueLookupResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueLookup'];
       meta: {
         correlation_id: string;
       };
@@ -16688,7 +16770,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Approved normalized label */
+      /** @description The carrier label, else the approved normalized label */
       200: {
         headers: {
           [name: string]: unknown;
@@ -20357,6 +20439,34 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  lookupReturnForIssue: {
+    parameters: {
+      query: {
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return of this waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueLookupResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listReturnIssueCases: {
     parameters: {
       query?: never;
@@ -21020,6 +21130,65 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSupportAuditLogs: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same shop and filters. */
+        cursor?: string;
+        /** @description Exact recorded resource type, as in listAuditLogs. */
+        entity_type?: string;
+        /** @description Exact recorded action, as in listAuditLogs. */
+        action?: string;
+        /** @description Inclusive lower bound on the recorded time, as in listAuditLogs. */
+        from?: string;
+        /** @description Exclusive upper bound on the recorded time, as in listAuditLogs. */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of the shop's committed audit events; the read itself is recorded in the shop's log. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditLogListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description Not an active platform operator (FORBIDDEN), or the shop has no active support access grant (SUPPORT_ACCESS_REQUIRED). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "SUPPORT_ACCESS_REQUIRED",
+           *         "message": "Cửa hàng chưa cấp hoặc đã thu hồi quyền truy cập hỗ trợ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
