@@ -2492,6 +2492,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-allocations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. */
+    post: operations['allocateBankLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/batches/{id}/bank-allocations': {
     parameters: {
       query?: never;
@@ -5284,6 +5301,53 @@ export interface components {
     };
     BankExactMatchRunResponse: {
       data: components['schemas']['BankExactMatchRun'];
+      meta: components['schemas']['Meta'];
+    };
+    BankLineAllocationInput: {
+      /**
+       * Format: uuid
+       * @description A line of a FEAT-IMP-05 bank statement import of the session shop.
+       */
+      bank_line_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description The carrier statement's batch reference, compared exactly. */
+      batch_ref: string;
+      /** @description Whole VND written as a plain integer literal (no fraction or exponent). */
+      amount_vnd: number;
+    };
+    BankAllocation: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The carrier statement revision whose batch net was checked.
+       */
+      carrier_statement_import_id: string;
+      amount_vnd: number;
+      /** Format: uuid */
+      allocated_by: string;
+      /** Format: date-time */
+      created_at: string;
+      line_amount_vnd: number;
+      /** @description Allocated from the bank line to every batch, this link included. */
+      line_allocated_vnd: number;
+      line_remaining_vnd: number;
+      /** @description COD minus fees of the batch in its latest STAGED revision; may be zero or less. */
+      batch_net_vnd: number;
+      /** @description Allocated to the batch from every bank line, this link included. */
+      batch_allocated_vnd: number;
+      /** @description Negative only when a later carrier revision lowered the batch net. */
+      batch_remaining_vnd: number;
+    };
+    BankAllocationResponse: {
+      data: components['schemas']['BankAllocation'];
       meta: components['schemas']['Meta'];
     };
     BankAllocationInput: {
@@ -12191,6 +12255,55 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  allocateBankLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankLineAllocationInput'];
+      };
+    };
+    responses: {
+      /** @description The same link with the same amount already exists */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationResponse'];
+        };
+      };
+      /** @description Allocation confirmed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
