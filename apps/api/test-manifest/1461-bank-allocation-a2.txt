@@ -1,0 +1,2 @@
+# FEAT-BNK-03 A2 list and reverse bank allocations
+bun test ./src/bank-allocations/allocation-list.unit.spec.ts && bun test ./src/bank-allocations/allocation-reversal.unit.spec.ts

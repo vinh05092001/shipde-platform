@@ -2733,10 +2733,28 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-BNK-03 A2. Lists the live allocations of one side of the many-to-many, oldest first, at most 200 with has_more: a bank line (bank_line_id), or a carrier batch (carrier_account_id with batch_ref, the account's latest STAGED carrier statement revision that carries it). Exactly one selector. The line side counts every link of the line in its totals and lists only links to carrier accounts inside the caller's grants; a DEBIT, ERROR or duplicate line is 409 LINE_NOT_ELIGIBLE. The batch side answers an out-of-scope account and an unknown reference with the same 404 and flags over_allocated when a later carrier revision lowered the batch net below what is allocated. Requires reconciliation:allocate_bank_receipt. */
+    get: operations['listBankAllocations'];
     put?: never;
     /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. */
     post: operations['allocateBankLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-allocations/{id}/reverse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-03 A2. A Finance approver reverses a confirmed allocation with a listed reason code and a note: the link is kept, every field copied, as a reversal record and removed from the live allocations, which frees its amount on both sides. Reversing the same link again with the same reason code and note returns the stored reversal with 200; anything else is 409 ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants is not found. */
+    post: operations['reverseBankAllocation'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6038,6 +6056,91 @@ export interface components {
     };
     BankAllocationResponse: {
       data: components['schemas']['BankAllocation'];
+      meta: components['schemas']['Meta'];
+    };
+    BankAllocationLink: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      amount_vnd: number;
+      /** Format: uuid */
+      allocated_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    BankAllocationLineTotals: {
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string | null;
+      amount_vnd: number;
+      /** @description Every live link of the line, including links to accounts outside the caller's grants. */
+      allocated_vnd: number;
+      remaining_vnd: number;
+    };
+    BankAllocationBatchTotals: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The latest STAGED carrier statement revision that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      /** @description COD minus fees of that revision; may be zero or less. */
+      net_vnd: number;
+      allocated_vnd: number;
+      /** @description Negative only when the batch is over-allocated. */
+      remaining_vnd: number;
+      /** @description True when a later carrier revision lowered the net below what is allocated. */
+      over_allocated: boolean;
+    };
+    BankAllocationList: {
+      items: components['schemas']['BankAllocationLink'][];
+      has_more: boolean;
+      line: components['schemas']['BankAllocationLineTotals'] | null;
+      batch: components['schemas']['BankAllocationBatchTotals'] | null;
+    };
+    BankAllocationListResponse: {
+      data: components['schemas']['BankAllocationList'];
+      meta: components['schemas']['Meta'];
+    };
+    BankAllocationReversalInput: {
+      /** @enum {string} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_AMOUNT' | 'WRONG_LINE' | 'DUPLICATE' | 'OTHER';
+      /** @description NFC, not blank, no control characters. Kept in the reversal record, not the audit log. */
+      note: string;
+    };
+    BankAllocationReversal: {
+      /** Format: uuid */
+      allocation_id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /** Format: uuid */
+      carrier_statement_import_id: string;
+      amount_vnd: number;
+      /** Format: uuid */
+      allocated_by: string;
+      /** Format: date-time */
+      allocated_at: string;
+      /** Format: uuid */
+      reversed_by: string;
+      /** Format: date-time */
+      reversed_at: string;
+      /** @enum {string} */
+      reason_code: 'WRONG_BATCH' | 'WRONG_AMOUNT' | 'WRONG_LINE' | 'DUPLICATE' | 'OTHER';
+      note: string;
+    };
+    BankAllocationReversalResponse: {
+      data: components['schemas']['BankAllocationReversal'];
       meta: components['schemas']['Meta'];
     };
     BankAllocationInput: {
@@ -14103,6 +14206,37 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listBankAllocations: {
+    parameters: {
+      query?: {
+        bank_line_id?: string;
+        carrier_account_id?: string;
+        batch_ref?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The side's live links and totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   allocateBankLine: {
     parameters: {
       query?: never;
@@ -14139,6 +14273,48 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  reverseBankAllocation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankAllocationReversalInput'];
+      };
+    };
+    responses: {
+      /** @description Reversed now, or the stored reversal of the same request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationReversalResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won. */
       409: {
         headers: {
           [name: string]: unknown;
