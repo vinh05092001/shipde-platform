@@ -156,6 +156,7 @@ model Merchant {
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
   shipment_create_commands ShipmentCreateCommand[]
+  shipment_update_commands ShipmentUpdateCommand[]
   shipment_bulk_create_batches ShipmentBulkCreateBatch[]
   shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
@@ -663,6 +664,11 @@ model Warehouse {
   city                        String    @db.VarChar(128)
   postal_code                 String?   @db.VarChar(32)
   address_json                Json      @db.JsonB
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed pickup address (CHECKs in the migration)
+  address_reference           String?   @db.VarChar(64)
+  province_code               String?   @db.VarChar(8)
+  district_code               String?   @db.VarChar(8)
+  ward_code                   String?   @db.VarChar(8)
 
   // Return address (custom if use_different_return_address is true, else mirrors pickup)
   use_different_return_address Boolean   @default(false)
@@ -1186,6 +1192,12 @@ model Order {
   created_by           String?        @db.Uuid
   create_idempotency_key String?      @db.VarChar(128)
   create_request_hash  String?        @db.Char(64)
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed recipient address and the reference
+  // version they come from. All null when nothing was confirmed or matched (CHECKs in the migration).
+  recipient_address_reference String?  @db.VarChar(64)
+  recipient_province_code     String?  @db.VarChar(8)
+  recipient_district_code     String?  @db.VarChar(8)
+  recipient_ward_code         String?  @db.VarChar(8)
   // FEAT-SRC-03 A2: the user who acknowledged the prohibited-goods declaration on create, and when.
   // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
   prohibited_goods_ack_by String?     @db.Uuid
@@ -1240,6 +1252,7 @@ model ShipmentDraft {
   order    Order                  @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   versions ShipmentDraftVersion[]
   create_command ShipmentCreateCommand?
+  update_commands ShipmentUpdateCommand[]
   waybill_link ShipmentWaybillLink?
 
   @@unique([id, merchant_id])
@@ -1337,6 +1350,33 @@ model ShipmentCreateCommand {
   @@unique([draft_id, merchant_id])
   @@index([merchant_id, carrier_account_id])
   @@map("shipment_create_commands")
+}
+
+// FEAT-SHP-05: one carrier update of a created shipment. The new content is a draft version row
+// written with the command; the draft points at it only once the carrier applied it (D2, D4).
+model ShipmentUpdateCommand {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  draft_id        String   @db.Uuid
+  base_version    Int
+  new_version     Int
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  status          String   @db.VarChar(24)
+  changed_fields  String[]
+  price_affecting Boolean
+  fee_vnd         BigInt?
+  failure_code    String?  @db.VarChar(32)
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+  updated_at      DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  draft    ShipmentDraft @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, draft_id])
+  @@map("shipment_update_commands")
 }
 
 /// FEAT-SHP-03 bulk create request: one Idempotency-Key per shop names one batch of draft rows. Each
