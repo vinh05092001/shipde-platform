@@ -5,6 +5,7 @@ import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
+import { registerBankPromotionRouteGuard } from './bank-statements/bank-promotion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
@@ -134,6 +135,7 @@ import {
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-04 adds its own route-scoped reader or guard in the same position.
+ * The body-free bank statement promotion (FEAT-IMP-05 A3 D18) rewrites an undecodable import id and refuses a body.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -150,6 +152,7 @@ export function applyBodyParsers(
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
   registerSuggestionRouteGuard(app);
+  registerBankPromotionRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);

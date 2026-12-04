@@ -6548,6 +6548,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/promotion:
+    post:
+      tags: [Reconciliation]
+      operationId: promoteBankStatementImport
+      description: >-
+        FEAT-IMP-05 A3. Promotes a STAGED bank statement import of the session shop into bank
+        transactions: one per line without a blocking issue that is not a duplicate, inbound and
+        outbound alike, with the transaction id, posting instant, integer VND amount, direction,
+        transfer reference as staged, masked inbound counterparty and lineage to the staged line.
+        A transaction id is promoted once per shop; if one is already held the request is 409
+        TRANSACTION_ALREADY_PROMOTED and nothing is written. A BLOCKED import is 409
+        IMPORT_NOT_STAGED. The promotion records actor, time, counts and the FEAT-IMP-01 raw source
+        file of the same checksum when held; a replay returns it with 200 and writes nothing. The
+        import stays STAGED. Malformed, unknown and other shops' ids are the same 404. The command
+        takes no body. Requires reconciliation:import_settlement_bank.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import was already promoted; the stored promotion, nothing written
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementPromotionResponse'
+        '201':
+          description: Import promoted into bank transactions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementPromotionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /bank-allocations:
     get:
       tags: [Reconciliation]
@@ -14350,6 +14398,51 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankStatementPromotion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, raw_source_file_id, transaction_count, credit_transaction_count, debit_transaction_count, duplicate_line_count, promoted_by, promoted_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        raw_source_file_id:
+          description: The FEAT-IMP-01 raw bank statement file of the same SHA-256, when held.
+          type: [string, 'null']
+          format: uuid
+        transaction_count:
+          type: integer
+          minimum: 0
+          description: Bank transactions promoted, inbound plus outbound.
+        credit_transaction_count:
+          type: integer
+          minimum: 0
+        debit_transaction_count:
+          type: integer
+          minimum: 0
+        duplicate_line_count:
+          type: integer
+          minimum: 0
+          description: Duplicate lines left out; their transaction is the earlier line's.
+        promoted_by:
+          type: string
+          format: uuid
+        promoted_at:
+          type: string
+          format: date-time
+    BankStatementPromotionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankStatementPromotion'
         meta:
           $ref: '#/components/schemas/Meta'
     BankExactMatchBatch:

@@ -3009,6 +3009,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/promotion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-05 A3. Promotes a STAGED bank statement import of the session shop into bank transactions: one per line without a blocking issue that is not a duplicate, inbound and outbound alike, with the transaction id, posting instant, integer VND amount, direction, transfer reference as staged, masked inbound counterparty and lineage to the staged line. A transaction id is promoted once per shop; if one is already held the request is 409 TRANSACTION_ALREADY_PROMOTED and nothing is written. A BLOCKED import is 409 IMPORT_NOT_STAGED. The promotion records actor, time, counts and the FEAT-IMP-01 raw source file of the same checksum when held; a replay returns it with 200 and writes nothing. The import stays STAGED. Malformed, unknown and other shops' ids are the same 404. The command takes no body. Requires reconciliation:import_settlement_bank. */
+    post: operations['promoteBankStatementImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bank-allocations': {
     parameters: {
       query?: never;
@@ -6666,6 +6683,30 @@ export interface components {
     };
     BankStatementImportResponse: {
       data: components['schemas']['BankStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    BankStatementPromotion: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      /**
+       * Format: uuid
+       * @description The FEAT-IMP-01 raw bank statement file of the same SHA-256, when held.
+       */
+      raw_source_file_id: string | null;
+      /** @description Bank transactions promoted, inbound plus outbound. */
+      transaction_count: number;
+      credit_transaction_count: number;
+      debit_transaction_count: number;
+      /** @description Duplicate lines left out; their transaction is the earlier line's. */
+      duplicate_line_count: number;
+      /** Format: uuid */
+      promoted_by: string;
+      /** Format: date-time */
+      promoted_at: string;
+    };
+    BankStatementPromotionResponse: {
+      data: components['schemas']['BankStatementPromotion'];
       meta: components['schemas']['Meta'];
     };
     BankExactMatchBatch: {
@@ -16039,6 +16080,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['BankExactMatchRunResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  promoteBankStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import was already promoted; the stored promotion, nothing written */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
+        };
+      };
+      /** @description Import promoted into bank transactions */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementPromotionResponse'];
         };
       };
       400: components['responses']['Error'];

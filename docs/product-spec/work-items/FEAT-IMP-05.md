@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
-| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/810-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206090000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. |
+| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/807-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206090000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-imp-05-a3` (Slice A1 merged from `feat/feat-imp-05-a1`, PR #868; Slice A2 open on `feat/feat-imp-05-a2`, PR #910) |
 | Implementation checkout | `.worktrees/imp05a3` from main `f22d0f89` |
@@ -141,7 +141,7 @@ A3: new tables `bank_transactions` and `bank_statement_promotions` (additive mig
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T08 — Record D18–D23 and the A3 matrix (AC-13…17).
-- [ ] T09 — A3 unit tests, promotion module, migration and contract; unit rows GREEN.
+- [x] T09 — A3 unit tests, promotion module, migration and contract; unit rows GREEN.
 - [ ] T10 — Run the A3 HTTP + PostgreSQL spec in CI.
 
 ## Author checklist
@@ -174,6 +174,10 @@ git diff --check
 - `apps/api/src/imports/imports.parser.ts:11` — opt-in `ParseCsvOptions` (D12).
 - `apps/api/src/bank-statements/bank-statements.filter.ts:53` — catch-all canonical error envelope.
 - `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/migration.sql:1` — tables, keys, CHECK constraints.
+- `apps/api/src/bank-statements/bank-promotion.controller.ts` — A3 route, guards, permission and the shop-session check (D18).
+- `apps/api/src/bank-statements/bank-promotion.service.ts` — shop lock, grant re-read, tenant-bound import, replay, STAGED and held-transaction checks, raw file link, promotion, transaction copy and audit (D18–D22).
+- `apps/api/src/bank-statements/bank-promotion-route-guard.ts` — undecodable id rewrite and body refusal (D18).
+- `prisma/migrations/20261206090000_feat_imp_05_bank_transactions/migration.sql:1` — `bank_statement_promotions` and `bank_transactions`, keys and CHECK constraints (D19, D21).
 
 ## Verify & RED
 
@@ -189,6 +193,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-IMP-05-02, 03 (review round 1) | same | RED at `c3bf0d04`: `+14:30` read as an instant; `.csv` accepted as a file name (OpenAPI `minLength: 5`). Each fix reverted alone makes the row fail. GREEN: pass. |
 | AC-IMP-05-02, 04 (review round 3) | `apps/api/src/bank-statements/bank-statements.unit.spec.ts` | Run under Bun (no local Node) through a temporary `bun:test` harness outside the repo that stubs the Nest guards, service and `@shipde/config`: `bun test <harness>` 10/10 pass. RED at `97b3d6fa`: `" GHN-BATCH-7"` read as `GHN-BATCH-7` and the copy was a duplicate warning; `TX1,…,CREDIT,` under four headers staged; `.123456Z` was INVALID_DATE. Each fix reverted alone (reader options off, reference read trimmed, fraction capped at 3 digits or cut to milliseconds) makes its row fail. GREEN: pass. The FEAT-COM-04 `import-rows` (4/4) and carrier statement (6/6) unit specs pass unchanged. |
 | AC-IMP-05-05 (review round 3) | same | RED at `97b3d6fa`: the route reader answered `{not json` with 400 before the guards and consumed the stream. GREEN: the reader calls `next` with the stream unread and the length headers removed; a shopless actor gets 403 with the stream still unread; with a shop, malformed JSON is 400 and an oversized body 413. The supertest adds 401/403/400 for a malformed body without session, without grant and with a shop (CI). |
+| AC-IMP-05-13…16 (A3) | `apps/api/src/bank-statements/bank-promotion.unit.spec.ts` | `bun test` from `apps/api`: 6/6 pass; with the A1 and FEAT-BNK-01 unit specs 26/26. RED: removing the held-transaction refusal fails AC-15; dropping `NOT l.is_duplicate` from the copy fails AC-13. `tsgo --noEmit` and `tsgo -p tsconfig.spec.json` pass; oxlint clean. |
+| AC-IMP-05-13…17 (A3) | `apps/api/src/bank-statements/bank-promotion.supertest.spec.ts` | Written and type-checked; not run locally (no database by rule); CI runs it through `apps/api/test-manifest/807-bank-statement-promotion.txt`. |
 | AC-IMP-05-01…06 | `apps/api/src/bank-statements/bank-statements.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record

@@ -1362,6 +1362,10 @@ export type BankMatchSuggestionListResponse =
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
+// FEAT-IMP-05 A3: promote a STAGED bank statement import into bank transactions.
+export type BankStatementPromotion = components['schemas']['BankStatementPromotion'];
+export type BankStatementPromotionResponse =
+  components['schemas']['BankStatementPromotionResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
 export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
