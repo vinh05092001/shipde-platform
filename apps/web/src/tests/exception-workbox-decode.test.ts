@@ -21,6 +21,7 @@ const item = (over: Record<string, unknown> = {}) => ({
   priority_score: 10,
   deadline_at: '2026-12-03T10:00:00Z',
   due_state: 'DUE_SOON',
+  failed_attempts: 2,
   created_at: '2026-12-01T08:00:00.123+07:00',
   ...over,
 });
@@ -76,4 +77,15 @@ test('what the contract forbids is still rejected', () => {
   rejects(body([item({ due_state: 'LATE' })]));
   const { meta: _meta, ...noMeta } = body([item()]);
   rejects(noMeta);
+});
+
+test('AC-EXC-02-11 failed_attempts is a required integer from 0 (Slice A2, D15)', () => {
+  accepts(body([item({ failed_attempts: 0 })]));
+  accepts(body([item({ failed_attempts: 7 })]));
+  rejects(body([item({ failed_attempts: -1 })]));
+  rejects(body([item({ failed_attempts: 1.5 })]));
+  rejects(body([item({ failed_attempts: '2' })]));
+  rejects(body([item({ failed_attempts: null })]));
+  const { failed_attempts: _omitted, ...missing } = item();
+  rejects(body([missing]));
 });
