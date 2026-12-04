@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 71, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `exception_cases` and `shipments` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked case exposes another shop's or another warehouse's shipments and COD; a wrong order makes operators miss a carrier deadline. Read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/exceptions/page.tsx`, `apps/web/src/features/exceptions/**`, one target in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/exception-workbox*.ts` and the test match in `apps/web/playwright.interactions.config.ts`. Slice A2: `apps/api/src/exceptions/**`, `apps/api/test-manifest/650-exception-workbox.txt`, the OpenAPI operation and `ExceptionWorkItem`, `packages/contracts/src/openapi.ts`, `apps/web/src/features/exceptions/{exceptions-api.ts,ExceptionWorkbox.tsx}`, the item fixtures in `apps/web/e2e/exception-workbox-fixtures.ts` and `apps/web/src/tests/exception-{workbox-decode,timestamp}.test.ts`. |
+| Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/exceptions/page.tsx`, `apps/web/src/features/exceptions/**`, one target in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/exception-workbox*.ts` and the test match in `apps/web/playwright.interactions.config.ts`. Slice A2: `apps/api/src/exceptions/**`, `apps/api/test-manifest/650-exception-workbox.txt`, the OpenAPI operation and `ExceptionWorkItem`, `packages/contracts/src/openapi.ts`, `apps/web/src/features/exceptions/{exceptions-api.ts,ExceptionWorkbox.tsx}`, the item fixtures in `apps/web/e2e/exception-workbox-fixtures.ts` and `apps/web/src/tests/exception-{workbox-decode,timestamp}.test.ts`. Slice B2: `apps/web/src/features/exceptions/**`, `apps/web/src/tests/exception-*.test.ts`, `apps/web/e2e/exception-workbox*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-02-a2` |
-| Implementation checkout | A1 on `feat/feat-exc-02-a1` in `.worktrees/exc02-a1` from main `2c72d9d7`; Slice B `.worktrees/exc02b` from main `7279d0f3`; Slice A2 `.worktrees/exc02a2` from main `fd23f13d`. |
-| Pull Request | A1 #763 (merged), B #875 (merged). Slice A2 pending, proposed title `[FEAT-EXC-02] Slice A2: operators narrow the exception workbox by carrier, warehouse, age, COD, owner, due state and failed delivery attempts`. |
+| Branch | `feat/feat-exc-02-b2` |
+| Implementation checkout | A1 on `feat/feat-exc-02-a1` in `.worktrees/exc02-a1` from main `2c72d9d7`; Slice B `.worktrees/exc02b` from main `7279d0f3`; Slice A2 `.worktrees/exc02a2` from main `fd23f13d`; Slice B2 `.worktrees/exc02b2` from main `7937193c`. |
+| Pull Request | A1 #763 (merged), B #875 (merged), A2 #941 (merged). Slice B2 pending, proposed title `[FEAT-EXC-02] Slice B2: operators filter the exception workbox screen by carrier, due state, owner, age, COD and failed attempts`. |
 
 ## Business outcome
 
@@ -61,11 +61,18 @@ All decisions were taken by the author (Claude) on 2026-12-02 under the Operator
 14. **D14 — Order unchanged.** Attempts are shown and filterable but do not join the D2 order: weighting attempts against deadline and COD is the priority score of FEAT-EXC-01, not this slice.
 15. **D15 — Contract and screen.** `ExceptionWorkItem` gains the required `failed_attempts` (integer, minimum 0). The schema is closed and the Slice B decoder checks exact keys, so the decoder and its fixtures change in the same slice and the table shows a "Giao thất bại" column. Screen controls for the D12 filters are Slice B2.
 
+### Slice B2 decisions (2026-12-04, Claude, Operator standing authorization)
+
+16. **D16 — B2 controls.** `/exceptions` gains controls for the D12 filters the screen can offer without another read: carrier (select), due state (select), owner (select: all, `UNASSIGNED` "Chưa có người xử lý", or "Tôi phụ trách", the signed-in user's id taken from the `/me` answer the D9 access check already decoded) and three ranges in whole numbers: case age in hours, COD in integer VND and failed delivery attempts. Selects apply at once like the Slice B type and status filters; the six range inputs apply together with "Áp dụng" (Enter submits). Every change goes back to page 1; "Xoá bộ lọc" clears every filter and every range input. The warehouse filter and an owner other than oneself are Slice B3: each needs a picker whose list request (`/warehouses`, users) has its own permission and its own D9/D10 status-line handling.
+17. **D17 — Range input rules.** Each range input takes digits only (no sign, decimal point, exponent or grouping), at most the D12 bound (age 0–87600, COD 0–9007199254740991, attempts 0–1000); blank means no bound and leading zeros are read as the number and sent in canonical form. A rejected value or a min above its max marks that field (the max field for an inverted pair, as the API names it) with a fixed Vietnamese message, sends nothing and leaves the applied filters and the list unchanged. Only values the API accepts are ever sent, so a 400 still shows the Slice B validation state.
+18. **D18 — Query.** Each applied filter is sent once under its D12 name and only when set: `carrier_code`, `assigned_to` (`UNASSIGNED` or the user's id), `due_state`, `min_age_hours`, `max_age_hours`, `cod_min`, `cod_max`, `min_attempts`, `max_attempts`, after `page`, `page_size`, `type` and `status`.
+19. **D19 — Answer belongs to the query (D11 extended).** Every row must also match the applied carrier, due state, owner (`null` for `UNASSIGNED`, the user's id for "Tôi phụ trách"), COD range and attempt range; otherwise the page is an error with retry and the list's lookup code, never partial data. Age is not re-checked in the browser: its bounds are taken at the database clock (D12), which the client cannot reproduce exactly.
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/exceptions` with `type`, `status`, `page`, `page_size`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope (A1): the D12 filters, delivered in A2. Out of scope (A2): screen controls for the D12 filters (Slice B2), return risk and attempts in the order (FEAT-EXC-01); in every slice: recommended action; the detail drawer; any write; the SCR-EXC-01 screen (Slice B, D8).
+Out of scope (A1): the D12 filters, delivered in A2. Out of scope (A2): screen controls for the D12 filters (Slice B2). Out of scope (B2): the warehouse filter and an owner other than oneself (Slice B3, D16). In every slice: return risk and attempts in the order (FEAT-EXC-01), recommended action, the detail drawer and any write; the SCR-EXC-01 screen is Slice B (D8).
 
 ## Business rules and edge cases
 
@@ -111,11 +118,13 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 | AC-EXC-02-09 | A2. The owner filters by carrier, warehouse (by id or the row's code), owner or `UNASSIGNED`, due state, age range and COD range. | Only matching cases inside the caller's scope and the default state rule; an invalid value, a min above its max or a repeated key gives 400 naming the field without echoing it. | unit + integration |
 | AC-EXC-02-10 | A2. A shipment has carrier events mapped to DELIVERY_FAILED by the version in force at each event, an event mapped otherwise, an unmapped raw status and an event before the carrier's first version. | `failed_attempts` counts only the DELIVERY_FAILED events; `min_attempts`/`max_attempts` select by that count before paging. | unit + integration |
 | AC-EXC-02-11 | A2. The screen receives rows with `failed_attempts`. | The decoder accepts an integer from 0 and rejects a missing, negative or fractional count; the table shows the count. | web unit |
+| AC-EXC-02-12 | B2. An operator sets carrier, due state, owner (unassigned or self) and age, COD and attempt ranges on `/exceptions`, then clears them. | The list request carries exactly those D12 parameters in canonical form and returns to page 1; clearing sends only `page` and `page_size` again. | web unit + Playwright interactions (stubbed routes) |
+| AC-EXC-02-13 | B2. A range value that is not a whole number, is above its bound, or a min above its max; an answer row outside the applied filters. | The field is marked and no request is sent; a row outside the filters is an error with retry and the lookup code, never shown. | web unit + Playwright interactions (stubbed routes) |
 | AC-EXC-02-08 | B. A 401, a stale-tab 401, an off-contract 200 or an unreadable `/me`. | 401 signs out only the session it answered and shows the correlation id; a stale tab keeps the newer session and offers a reload; an off-contract answer or failed access check is an error with retry, never partial data or server text. | Playwright interactions (stubbed routes) |
 
 ## UI states
 
-No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton), empty (with reload, clear-filters or previous-page action), data, validation (400: clear filters), error with correlation id and retry, forbidden (no permission or 403) and signed out (401) or stale-tab reload (D8–D11).
+No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton), empty (with reload, clear-filters or previous-page action), data, validation (400: clear filters), error with correlation id and retry, forbidden (no permission or 403) and signed out (401) or stale-tab reload (D8–D11). Slice B2 adds the D12 filter controls with an inline invalid-range state (D16, D17).
 
 ## Slice plan and task breakdown
 
@@ -123,7 +132,8 @@ No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton)
 |---|---|
 | A1 — Workbox list (this branch) | Read-only list, contract, AC-01…05. About 525 production lines. |
 | A2 — Full filters (`feat/feat-exc-02-a2`) | Carrier, warehouse, age, COD range, owner and due-state filters; failed delivery attempts from FEAT-TRK-03 mapping versions (D12–D15), AC-09…11. |
-| B2 — Screen filters | Controls for the D12 filters on `/exceptions`. |
+| B2 — Screen filters (`feat/feat-exc-02-b2`) | Controls for carrier, due state, owner (unassigned or self) and age, COD and attempt ranges on `/exceptions` (D16–D19), AC-12…13. |
+| B3 — Pickers | Warehouse and named-owner pickers for the remaining D12 filters (`warehouse_id`, `assigned_to` for another user). |
 | B — Screen (`feat/feat-exc-02-b`) | SCR-EXC-01 workbox list at `/exceptions`, AC-06…08. About 750 production lines (one screen: decode, access, states). |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
@@ -133,6 +143,7 @@ No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton)
 - [x] T05 — Slice B: record D8–D11 and AC-06…08; write the interaction spec and observe RED.
 - [x] T06 — Slice B: implement the `/exceptions` screen; interactions GREEN.
 - [x] T07 — Slice A2: record D12–D15 and AC-09…11; filters, attempt counts and the decoder change with unit tests.
+- [ ] T08 — Slice B2: record D16–D19 and AC-12…13; filter controls, query and decoder with web unit and interaction tests.
 
 ## Constitution check
 
@@ -199,4 +210,4 @@ git diff --check
 
 ## Residual limitations
 
-The workbox stays empty in production until FEAT-EXC-01 creates cases, and failed attempts stay 0 until FEAT-TRK-01 ingestion writes shipment events. A carrier that reports one failed attempt under two raw statuses at the same instant counts twice (one row per distinct raw status and instant). The A2 filters have no screen controls until Slice B2. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; the 401 status-line path is driven by an in-page fetch stub that holds the body back, and the superseded-request 403/401 path is driven by holding the stubbed route before its headers. A stale access check (`/me`, `/roles`) follows the same code path as the list; only its per-request ids have a unit test (stubbed fetch), not an interaction test.
+The workbox stays empty in production until FEAT-EXC-01 creates cases, and failed attempts stay 0 until FEAT-TRK-01 ingestion writes shipment events. A carrier that reports one failed attempt under two raw statuses at the same instant counts twice (one row per distinct raw status and instant). The warehouse filter and an owner other than oneself have no screen control until Slice B3. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; the 401 status-line path is driven by an in-page fetch stub that holds the body back, and the superseded-request 403/401 path is driven by holding the stubbed route before its headers. A stale access check (`/me`, `/roles`) follows the same code path as the list; only its per-request ids have a unit test (stubbed fetch), not an interaction test.
