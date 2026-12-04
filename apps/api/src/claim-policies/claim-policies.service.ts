@@ -149,7 +149,7 @@ export class ClaimPoliciesService {
     return rows.map(toPolicy);
   }
 
-  /** A3 (D22/D23): the approved version in force on the local day, read-only. */
+  /** A3 (D23/D24): the approved version in force on the local day, read-only. */
   async effective(merchantId: string, key: EffectiveInput) {
     return toPolicy(await resolveEffectiveClaimPolicy(this.db, merchantId, key));
   }

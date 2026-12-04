@@ -10,7 +10,7 @@ const APPROVED = 'APPROVED';
 export type PolicyReader = Pick<Prisma.TransactionClient, 'claimPolicyVersion'>;
 
 /**
- * D22: the shop's APPROVED version of a carrier and category whose inclusive effective range holds
+ * D23: the shop's APPROVED version of a carrier and category whose inclusive effective range holds
  * the local day `on`. None is 422 RULE_NOT_APPROVED and two are 409 CONFLICT: a policy is never
  * guessed. Pass a transaction client to read inside the caller's own snapshot. The stored row is
  * returned (dates as Date); the HTTP route serializes it with `toPolicy`.

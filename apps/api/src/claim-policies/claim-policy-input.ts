@@ -119,7 +119,7 @@ export function listInput(query: Record<string, unknown>) {
 const EFFECTIVE_KEYS = ['carrier_code', 'claim_category', 'on'];
 
 /**
- * D23: exactly carrier, category and an optional local day (default: today in Asia/Ho_Chi_Minh).
+ * D24: exactly carrier, category and an optional local day (default: today in Asia/Ho_Chi_Minh).
  * A repeated key arrives as an array and is refused like any other non-string value.
  */
 export function effectiveInput(query: Record<string, unknown>, now = new Date()) {

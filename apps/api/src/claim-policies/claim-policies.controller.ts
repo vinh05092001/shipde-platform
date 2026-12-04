@@ -75,7 +75,7 @@ export class ClaimPoliciesController {
     };
   }
 
-  /** D23: declared before `:id`, so `effective` is never read as a policy id. */
+  /** D24: declared before `:id`, so `effective` is never read as a policy id. */
   @Get('effective')
   @RequirePermissions(VIEW_PERMISSION)
   async effective(@Req() req: PolicyRequest, @Query() query: Record<string, unknown>) {

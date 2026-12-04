@@ -153,7 +153,7 @@ after(async () => {
   }
 });
 
-test('AC-CLP-01-16 the approved version covering the day answers; drafts, pending and rejected never do', async () => {
+test('AC-CLP-01-20 the approved version covering the day answers; drafts, pending and rejected never do', async () => {
   const first = await version({}, 'APPROVED');
   const second = await version({ effective_from: '2026-07-01', effective_to: null }, 'APPROVED');
   // Unreviewed and rejected versions covering the same days are ignored.
@@ -183,7 +183,7 @@ test('AC-CLP-01-16 the approved version covering the day answers; drafts, pendin
   assert.match(body.meta.effective_on, /^\d{4}-\d{2}-\d{2}$/);
 });
 
-test('AC-CLP-01-17 no approved version is 422 and a bad query is 400 naming the field', async () => {
+test('AC-CLP-01-21 no approved version is 422 and a bad query is 400 naming the field', async () => {
   await version({ carrier_code: 'JT', claim_category: 'FEE' }, 'PENDING_REVIEW');
   const q = { carrier_code: 'JT', claim_category: 'FEE', on: '2026-02-01' };
   fail(await effective(approver.token, q), 422, 'RULE_NOT_APPROVED');
@@ -200,7 +200,7 @@ test('AC-CLP-01-17 no approved version is 422 and a bad query is 400 naming the 
   }
 });
 
-test('AC-CLP-01-18 no session is 401, no view grant is 403, another shop never sees this shop', async () => {
+test('AC-CLP-01-22 no session is 401, no view grant is 403, another shop never sees this shop', async () => {
   await version({ carrier_code: 'VIETTEL_POST', claim_category: 'COD' }, 'APPROVED');
   const q = { carrier_code: 'VIETTEL_POST', claim_category: 'COD', on: '2026-02-01' };
   assert.equal((await effective(approver.token, q)).status, 200);

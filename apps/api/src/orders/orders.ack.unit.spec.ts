@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+import { SEED_REFERENCE, type AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
@@ -78,14 +79,16 @@ function services(found: Candidate[], perms: string[], role = 'OWNER') {
       order: { findFirst: async () => null },
     },
   } as unknown as PrismaService;
+  // FEAT-ADR-01 A2: the address check holds the active reference version.
+  const reference = { held: async () => SEED_REFERENCE } as unknown as AddressReferenceStore;
   const actor = { userId: 'u1', merchantId: 'm1', sessionId: 's1', role } as ActorContext;
   const rbac = {
     lockAndAuthorizeActor: async () => ({ actorSnapshot: actor, permSet: new Set(perms) }),
   } as unknown as RbacService;
   return {
     actor,
-    validate: new OrdersValidateService(db, rbac),
-    create: new OrdersCreateService(db, rbac, {} as OrdersReadService),
+    validate: new OrdersValidateService(db, rbac, reference),
+    create: new OrdersCreateService(db, rbac, {} as OrdersReadService, reference),
   };
 }
 

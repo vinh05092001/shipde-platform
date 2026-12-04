@@ -63,7 +63,7 @@ async function failure(promise: Promise<unknown>) {
   assert.fail('expected a canonical error');
 }
 
-test('AC-CLP-01-16 resolves the approved version covering the local day with a scoped query', async () => {
+test('AC-CLP-01-20 resolves the approved version covering the local day with a scoped query', async () => {
   const approved = row();
   const r = reader([approved]);
   assert.equal(await resolveEffectiveClaimPolicy(r.client, shop, key), approved);
@@ -90,7 +90,7 @@ test('AC-CLP-01-16 resolves the approved version covering the local day with a s
   );
 });
 
-test('AC-CLP-01-16 drafts, versions under review, rejected, foreign and uncovered rows never count', async () => {
+test('AC-CLP-01-20 drafts, versions under review, rejected, foreign and uncovered rows never count', async () => {
   for (const extra of [
     { status: 'DRAFT' },
     { status: 'PENDING_REVIEW' },
@@ -105,7 +105,7 @@ test('AC-CLP-01-16 drafts, versions under review, rejected, foreign and uncovere
   }
 });
 
-test('AC-CLP-01-17 none is 422 and two covering approved versions are 409, both non-retryable', async () => {
+test('AC-CLP-01-21 none is 422 and two covering approved versions are 409, both non-retryable', async () => {
   const none = await failure(resolveEffectiveClaimPolicy(reader([]).client, shop, key));
   assert.equal(none.getStatus(), 422);
   assert.equal(none.retryable, false);
@@ -130,7 +130,7 @@ function fieldOf(query: Record<string, unknown>) {
   return undefined;
 }
 
-test('AC-CLP-01-17 the query is strict and names the field without echoing values', () => {
+test('AC-CLP-01-21 the query is strict and names the field without echoing values', () => {
   const ok = { carrier_code: 'GHN', claim_category: 'LOST', on: '2026-06-30' };
   const cases: [Record<string, unknown>, string][] = [
     [{ ...ok, merchant_id: 'SECRET-MARKER' }, 'merchant_id'],
@@ -153,7 +153,7 @@ test('AC-CLP-01-17 the query is strict and names the field without echoing value
   assert.equal(on, '2026-12-04');
 });
 
-test('AC-CLP-01-18 the effective route is declared before :id, needs the view grant and echoes the day', async () => {
+test('AC-CLP-01-22 the effective route is declared before :id, needs the view grant and echoes the day', async () => {
   const names = Object.getOwnPropertyNames(ClaimPoliciesController.prototype);
   assert.ok(names.indexOf('effective') < names.indexOf('get'));
   const proto = ClaimPoliciesController.prototype as any;
