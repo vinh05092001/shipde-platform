@@ -1,0 +1,2 @@
+# FEAT-BNK-02 Suggested bank match
+bun test ./src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts && bun test ./src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts
