@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
+import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
 import type { Warehouse, CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 
@@ -40,59 +41,12 @@ export default function WarehousesSettingsPage({
       ? initialCanEdit
       : Boolean(
           user &&
-          Array.isArray((user as any).permissions) &&
-          (user as any).permissions.includes('iam:shop_config')
+            Array.isArray((user as any).permissions) &&
+            (user as any).permissions.includes('iam:shop_config')
         );
 
   const derivedScopedWarehouses =
     initialScopedWarehouses !== null ? initialScopedWarehouses : user?.warehouse_scopes || null;
-
-  const [warehouses, setWarehouses] = useState<Warehouse[]>(initialWarehouses || []);
-  const [loading, setLoading] = useState<boolean>(
-    initialWarehouses ? false : (initialLoading ?? true)
-  );
-  const [error, setError] = useState<string | null>(initialError);
-
-  const fetchWarehouses = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const res = await fetch(`${API_BASE}/api/v1/warehouses`, { headers });
-      if (!res.ok) {
-        if (res.status === 403) {
-          throw new Error('Bạn không có quyền truy cập danh sách kho hàng.');
-        }
-        if (res.status === 401) {
-          throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-        }
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error?.message || 'Không thể tải danh sách kho hàng');
-      }
-
-      const json = await res.json();
-      if (json.success && json.data) {
-        setWarehouses(json.data);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Lỗi khi kết nối với máy chủ quản lý kho hàng');
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
-
-  useEffect(() => {
-    if (!initialWarehouses) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial warehouses fetch
-      void fetchWarehouses();
-    }
-  }, [initialWarehouses, fetchWarehouses]);
 
   // Create Warehouse Handler
   const handleCreate = async (input: CreateWarehouseInput) => {
@@ -113,8 +67,6 @@ export default function WarehousesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể tạo mới kho hàng');
     }
-
-    await fetchWarehouses();
   };
 
   // Update Warehouse Handler
@@ -136,8 +88,6 @@ export default function WarehousesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể cập nhật kho hàng');
     }
-
-    await fetchWarehouses();
   };
 
   // Set Default Warehouse Handler
@@ -158,8 +108,6 @@ export default function WarehousesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể đặt kho mặc định');
     }
-
-    await fetchWarehouses();
   };
 
   // Deactivate Warehouse Handler
@@ -180,8 +128,6 @@ export default function WarehousesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể tạm ngưng kho hàng');
     }
-
-    await fetchWarehouses();
   };
 
   // Activate Warehouse Handler
@@ -203,8 +149,6 @@ export default function WarehousesSettingsPage({
       const errJson = await res.json().catch(() => null);
       throw new Error(errJson?.error?.message || 'Không thể kích hoạt lại kho hàng');
     }
-
-    await fetchWarehouses();
   };
 
   return (
@@ -256,20 +200,28 @@ export default function WarehousesSettingsPage({
           </div>
         </div>
 
-        {/* Main Warehouse Management View */}
-        <WarehouseManagementView
-          warehouses={warehouses}
-          loading={loading}
-          canEdit={derivedCanEdit}
-          scopedWarehouses={derivedScopedWarehouses}
-          error={error}
-          onRefresh={fetchWarehouses}
-          onCreate={handleCreate}
-          onUpdate={handleUpdate}
-          onSetDefault={handleSetDefault}
-          onActivate={handleActivate}
-          onDeactivate={handleDeactivate}
-        />
+        {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B1). */}
+        {initialWarehouses || initialError || initialLoading ? (
+          <WarehouseManagementView
+            warehouses={initialWarehouses ?? []}
+            loading={!initialWarehouses && initialLoading}
+            canEdit={derivedCanEdit}
+            scopedWarehouses={derivedScopedWarehouses}
+            error={initialError}
+          />
+        ) : (
+          <WarehouseListPanel
+            canEdit={derivedCanEdit}
+            scopedWarehouses={derivedScopedWarehouses}
+            mutations={{
+              onCreate: handleCreate,
+              onUpdate: handleUpdate,
+              onSetDefault: handleSetDefault,
+              onActivate: handleActivate,
+              onDeactivate: handleDeactivate,
+            }}
+          />
+        )}
       </div>
     </div>
   );

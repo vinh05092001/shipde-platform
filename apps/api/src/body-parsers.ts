@@ -15,6 +15,7 @@ import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-pro
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
+import { registerStatementReadGuard } from './carrier-statements/statement-read-guard';
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
@@ -29,6 +30,7 @@ import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
@@ -41,6 +43,7 @@ import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
+import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
 import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
@@ -49,15 +52,21 @@ import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
+import {
+  registerClaimEvidenceBodyGuard,
+  registerClaimEvidencePathGuard,
+} from './claim-evidence/claim-evidence-guards';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
- * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
+ * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
+ * cancel route becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
+ * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -66,12 +75,16 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
  * path guard and reader FEAT-CLM-04 D7 and claim deadline read FEAT-CLM-01), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * FEAT-AUD-02 adds its own route-scoped reader or guard in the same position.
  * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
  * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
  * undecodable import id), then the global JSON parser.
+ * FEAT-AUD-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
+ * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -90,11 +103,13 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
+  registerStatementReadGuard(app);
   registerStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
@@ -122,10 +137,13 @@ export function applyBodyParsers(
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
   registerCodCheckGuard(app);
+  registerSourceOrderProfileReader(app, importFileBytes);
+  registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
+  registerClaimEvidenceBodyGuard(app);
   registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
