@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 96, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`reconciliation:run_review_audit`, `RbacService.lockAndAuthorizeActor`), the carrier-account read rule (`FEAT-CAR-02`), the order scope rule (`FEAT-SRC-01`), staged statement lines (`FEAT-IMP-04`) and the foundation `shipments` table. Does not depend on the unmerged FEAT-MAT-01 branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong manual link attaches one parcel's carrier charge or COD to another; a link across shops or accounts leaks or corrupts settlement data; an unaudited change cannot be explained to the shop. |
-| Allowed paths | `apps/api/src/manual-matching/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1320-manual-line-match.txt`, `prisma/schema.prisma` (one model, two composite unique keys and their back-relations), `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/manual-matching/**`, one import line in `apps/api/src/app.module.ts`, the body reader and queue guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1320-manual-line-match.txt`, `apps/api/test-manifest/1321-manual-match-queue.txt` (A2), `prisma/schema.prisma` (one model, two composite unique keys and their back-relations), `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-03-a1` |
-| Implementation checkout | `.worktrees/mat03` from main `68f2e76d` |
-| Pull Request | Pending. Proposed title `[FEAT-MAT-03] Slice A1: link or unlink a carrier statement line to a shipment with reason and audit`. |
+| Branch | `feat/feat-mat-03-a2` (A1 `feat/feat-mat-03-a1`, merged as #812) |
+| Implementation checkout | `.worktrees/mat03a2` from main (A1 from `68f2e76d`) |
+| Pull Request | A1 #812 (merged). A2 pending, proposed title `[FEAT-MAT-03] Slice A2: see the statement lines that still need a manual match, and the ones already linked`. |
 
 ## Business outcome
 
@@ -52,11 +52,20 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 8. **D8 — HTTP.** A route-scoped reader registered in `applyBodyParsers` before the global JSON parser accepts only `application/json` (optional `charset=utf-8`), valid UTF-8, no duplicate top-level key and at most 16 KiB (decimal `Content-Length`). It never answers itself: anything else is recorded on the request (body headers dropped, `req.body` cleared and an oversized body drained unread, so the global parser neither reads nor judges it) and the controller answers the canonical 400/413 after the guards, the shop check and the path id (D2). It also replaces an undecodable path id (`%FF`) with a fixed unknown value so the request gets the canonical 404 after the guards, not Express's 400. Errors go through the merged FEAT-IMP-04 catch-all filter; answers are written with `res.end` and `Cache-Control: private, no-store` (no ETag).
 9. **D9 — Data and audit.** New table `carrier_statement_line_matches` (status LINKED/UNLINKED, link and unlink reason, actor and time). Composite foreign keys `(line_id, merchant_id)` and `(shipment_id, merchant_id)` keep a row inside one shop (two new composite unique keys back them); CHECKs close the status list and require unlink data exactly on UNLINKED rows. One `AuditLog` row per change in the same transaction, holding only ids and status; the correlation id is recorded only when it is a UUID.
 
+### Slice A2 decisions (2026-12-04)
+
+10. **D10 — A2 is the queue read.** `GET /api/v1/carrier-statements/imports/{import_id}/match-queue` lists the lines of one import that a person can match by hand (D4: VALID or WARNING lines of a STAGED import), in row order. `state=OPEN` (default) is the work list: lines whose automatic waybill result (`waybill_match_results`, FEAT-MAT-01/-02) is not MATCHED (NO_MATCH, AMBIGUOUS, or no result yet) and that hold no active manual link. `state=LINKED` lists the lines holding an active manual link, whatever their automatic result, so a wrong link can be found and undone. Page size 1–100 (default 50); `next_cursor` is the FEAT-IMP-04 A2 opaque cursor bound to the shop, the import and the state, keyed on the row number. Every parameter appears at most once; an unknown or repeated parameter, another state or a cursor of another listing is 400 naming only the field (the FEAT-IMP-04 A2 query reader is reused).
+11. **D11 — Permission and snapshot.** `reconciliation:run_review_audit`, as the writes. Guards first, then the shop check, the path id and a refused body (D13), then one RepeatableRead snapshot with ordinary reads (no `FOR UPDATE`): the session, user and role are re-read with the shop bound in every query (`readStatementActorPermissions`), the permission is checked (403), then the query string, then the import under the carrier-account read rule (`accountScope`). Missing, malformed, foreign and out-of-account-scope imports are the same 404 `RESOURCE_NOT_FOUND`; a BLOCKED import is 409 `IMPORT_NOT_STAGED` (FEAT-MAT-01 vocabulary). No audit row: the read changes nothing.
+12. **D12 — Item.** Line id, row number, line status, waybill, source order id, batch reference and reported date; the automatic result as `{status, reason}` or null when matching has not run; the active link as `{id, shipment_id, shipment_in_scope, link_reason, linked_by, linked_at}` or null. The linked shipment's id is shown only when it passes the merged order read rule for the caller (`orderScopes`, `orderOrigins`, `orderInScope`); otherwise `shipment_id` is null and `shipment_in_scope` false, so the queue never reveals a shipment the caller cannot open. No money field is returned.
+13. **D13 — HTTP.** The read takes no body. A route-scoped guard registered in `applyBodyParsers` before the global JSON parser rewrites an undecodable import id (`%FF`) to a fixed unknown value and, for a GET or HEAD carrying a body (any transfer coding or a non-zero decimal Content-Length), drains it unread, drops the body headers and records the refusal; the controller answers 400 `VALIDATION_ERROR` (`body`/`NOT_ALLOWED`) only after the guards, the shop check and the path id, as D8 does for the writes. Answers are written with `res.end` and `Cache-Control: private, no-store` (no ETag); errors go through the FEAT-IMP-04 filter.
+
 ## Author boundary and scope
 
 In scope: the two POST operations, table and migration, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: the queue read and filters (A2), the screen (B), automatic matching and processing status (FEAT-MAT-01, -02, -04), effects on COD or fee audit (FEAT-AUD-*), bulk linking.
+In scope for A2: the queue read (D10–D13), OpenAPI and generated types, unit and HTTP + PostgreSQL tests. No migration.
+
+Out of scope: the screen (B), filters beyond the state (by batch, waybill text or automatic reason: later, with the screen), counts of open lines, automatic matching and processing status (FEAT-MAT-01, -02, -04), effects on COD or fee audit (FEAT-AUD-*), bulk linking.
 
 ## Business rules and edge cases
 
@@ -66,7 +75,7 @@ Out of scope: the queue read and filters (A2), the screen (B), automatic matchin
 
 ## API, event and data impact
 
-New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `CarrierStatementLineLinkInput`, `CarrierStatementLineUnlinkInput`, `CarrierStatementLineMatch`, `CarrierStatementLineMatchResponse`; generated types exported from `@shipde/contracts`. New table `carrier_statement_line_matches`; new unique indexes `shipments(id, merchant_id)` and `carrier_statement_import_lines(id, merchant_id)`. No event and no change to an existing operation.
+New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `CarrierStatementLineLinkInput`, `CarrierStatementLineUnlinkInput`, `CarrierStatementLineMatch`, `CarrierStatementLineMatchResponse`; generated types exported from `@shipde/contracts`. New table `carrier_statement_line_matches`; new unique indexes `shipments(id, merchant_id)` and `carrier_statement_import_lines(id, merchant_id)`. No event and no change to an existing operation. A2: new operation `listManualMatchQueue`, schemas `ManualMatchQueueItem`, `ManualMatchQueuePage`, `ManualMatchQueueResponse`; no table or migration.
 
 ## WHERE (key files)
 
@@ -89,6 +98,9 @@ New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `Carr
 | AC-MAT-03-04 | A1. The scoped accountant links a shipment of an ungranted warehouse; another shop's owner links or unlinks this shop's line or match. | 400 shipment_id NOT_FOUND; 404 identical to an unknown id; nothing written in either shop. | unit + integration |
 | AC-MAT-03-05 | A1. No session, a role without the permission (with a bad path and body), a revoked session. | 401 UNAUTHENTICATED; 403 FORBIDDEN before validation; 401 SESSION_INVALID with next_action LOGIN. | integration |
 | AC-MAT-03-06 | A1. Two links of one line to different shipments at once; a write that keeps racing. | Exactly one LINKED row; the other request is 409; after three attempts a retryable 409 CONFLICT. | unit + integration |
+| AC-MAT-03-07 | A2. A scoped accountant reads the OPEN queue of a STAGED import holding VALID, WARNING and ERROR lines, automatic MATCHED, NO_MATCH, AMBIGUOUS and missing results, and one linked line; then the LINKED queue; then pages with `limit=1`. | OPEN lists only the unmatched, unlinked VALID/WARNING lines in row order with their automatic result; LINKED lists the linked line with its link; the cursor walks every page once and ends with null. | unit + integration |
+| AC-MAT-03-08 | A2. An unknown, repeated or bad `state`/`limit`/`cursor`, a cursor of the other state, a body on the GET; a BLOCKED import; a missing, malformed, foreign or out-of-account-scope import. | 400 naming the field only; 409 IMPORT_NOT_STAGED; the same 404 for every unknown import. | unit + integration |
+| AC-MAT-03-09 | A2. No session; a role without the permission sending a body and a bad id; a reader whose order scope excludes the linked shipment. | 401; 403 before any validation; the link is listed with `shipment_id` null and `shipment_in_scope` false. | unit + integration |
 
 ## UI states
 
@@ -99,13 +111,16 @@ No UI in A1. Slice B adds the manual queue screen (empty, loading, linked, unlin
 | Slice | Deliverable |
 |---|---|
 | A1 — Link and unlink (this branch) | Table, two writes, contract, AC-01…06. About 600 production lines including the migration and OpenAPI. |
-| A2 — Queue read | Lines of an import without an active link, filters and paging, the active link per line. |
+| A2 — Queue read (this branch) | OPEN and LINKED queues of one import with paging, the automatic result and the active link per line (D10–D13, AC-07…09). About 400 production lines including OpenAPI. |
 | B — Screen | Manual match queue on the reconciliation screens. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D10–D13 and the A2 matrix.
+- [ ] T06 — Implement the queue read, contract and tests; unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
 
@@ -152,7 +167,8 @@ Review record:
 - Round 1 (claude-hunter, head `84537b9d`): CHANGES_REQUIRED. P1: the reason rule accepted C1 controls and refused CR/CRLF. Fixed: every `\p{Cc}` except tab, LF and CR is refused (D5). P2: `unlinked_at` used the app clock against the DB-default `linked_at`. Fixed: the unlink sets `unlinked_at = GREATEST(clock_timestamp(), linked_at)` in the same UPDATE, so the CHECK cannot fail on clock skew.
 - Round 2 (Codex, head `ce132f3b`): CHANGES_REQUIRED. P1: the route-scoped reader answered malformed JSON with 400 before the guards, so a role without `reconciliation:run_review_audit` got 400 instead of 403 (D2, AC-MAT-03-05). Fixed: the reader records the 400/413 on the request, drops the body headers and clears `req.body`, and passes on; the controller answers it after the guards, the shop check and the path id (D8).
 - Round 3: pending.
+- Slice A2: independent Claude subagent review pending.
 
 ## Residual limitations
 
-The HTTP + PostgreSQL suite and the migration were not executed locally. The queue read is A2, so A1 links lines by id from the import's lines (FEAT-IMP-04 A2 read) or tooling. Catch-all error logs reuse the FEAT-IMP-04 filter, whose log message names the statement import.
+The HTTP + PostgreSQL suite and the migration were not executed locally. A1 links lines by id; A2 supplies the queue those ids come from. The A2 HTTP + PostgreSQL suite was not executed locally either. Catch-all error logs reuse the FEAT-IMP-04 filter, whose log message names the statement import.
