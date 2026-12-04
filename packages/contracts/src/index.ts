@@ -461,6 +461,7 @@ export const CanonicalPermissionCode = {
   RECONCILIATION_APPROVE_RATE_POLICY: 'reconciliation:approve_rate_policy',
   RECONCILIATION_IMPORT_SETTLEMENT_BANK: 'reconciliation:import_settlement_bank',
   RECONCILIATION_RUN_REVIEW_AUDIT: 'reconciliation:run_review_audit',
+  RECONCILIATION_VIEW_AUDIT: 'reconciliation:view_audit',
   RECONCILIATION_ALLOCATE_BANK_RECEIPT: 'reconciliation:allocate_bank_receipt',
   CLAIM_VERIFY_SUBMIT: 'claim:verify_submit',
   PII_UNMASK: 'pii:unmask',
@@ -1452,6 +1453,10 @@ export type CodDashboardStateCount = components['schemas']['CodDashboardStateCou
 export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
+export type AuditDashboard = components['schemas']['AuditDashboard'];
+export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
+export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
+export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
