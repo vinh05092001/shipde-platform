@@ -1045,6 +1045,8 @@ model CarrierAccount {
   external_account_ref String?    @db.VarChar(32)
   permission_profile   String?    @db.VarChar(16)
   warehouse_id         String?    @db.Uuid
+  // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
+  legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
   settlement_policy_versions SettlementPolicyVersion[]
@@ -1059,7 +1061,7 @@ model CarrierAccount {
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
-  @@unique([merchant_id, label])
+  @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
 }
