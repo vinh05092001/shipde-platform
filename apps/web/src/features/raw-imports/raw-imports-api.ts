@@ -20,7 +20,16 @@ export type FailureKind =
   | 'too-large'
   | 'media-type'
   | 'unavailable'
-  | 'unconfirmed';
+  | 'unconfirmed'
+  | 'not-found'
+  | 'integrity'
+  | 'mismatch'
+  | 'unverified'
+  | 'type-mismatch'
+  | 'already-superseded'
+  | 'already-in-lineage'
+  | 'lineage-full'
+  | 'lineage-conflict';
 
 /** Fixed Vietnamese text per kind: server messages are never shown (FEAT-IMP-01 D20). */
 const MESSAGES: Record<FailureKind, string> = {
@@ -33,6 +42,26 @@ const MESSAGES: Record<FailureKind, string> = {
   unavailable: 'Chưa kết nối được kho lưu trữ. Chưa có gì được lưu; hãy thử lại.',
   unconfirmed:
     'Máy chủ trả lời không đúng định dạng. Tệp có thể đã được lưu; danh sách đã được tải lại để kiểm tra.',
+  'not-found': 'Không tìm thấy tệp này trong dữ liệu của cửa hàng.',
+  integrity:
+    'Bản lưu của tệp không còn khớp mã SHA-256 đã ghi nhận. Không byte nào được gửi; sự cố đã được ghi lại.',
+  mismatch:
+    'Dữ liệu nhận được không khớp dung lượng hoặc mã SHA-256 đã ghi nhận. Chưa lưu gì xuống máy.',
+  unverified: 'Trình duyệt không kiểm tra được mã SHA-256 (cần HTTPS). Chưa lưu gì xuống máy.',
+  'type-mismatch': 'Tệp thay thế phải cùng loại nguồn với tệp đang dùng. Chưa thay gì.',
+  'already-superseded': 'Tệp này đã được thay bằng một tệp khác. Lịch sử đã được tải lại.',
+  'already-in-lineage': 'Tệp thay thế đã thuộc một chuỗi phiên bản. Lịch sử đã được tải lại.',
+  'lineage-full': 'Chuỗi này đã đủ 100 phiên bản, không thay thêm được.',
+  'lineage-conflict': 'Chuỗi phiên bản vừa thay đổi. Chưa thay gì; hãy thử lại.',
+};
+
+/** 409 codes of the supersede command (FEAT-IMP-01 D15, D27). */
+const CONFLICTS: Record<string, FailureKind> = {
+  RAW_IMPORT_SOURCE_TYPE_MISMATCH: 'type-mismatch',
+  RAW_IMPORT_ALREADY_SUPERSEDED: 'already-superseded',
+  RAW_IMPORT_ALREADY_IN_LINEAGE: 'already-in-lineage',
+  RAW_IMPORT_LINEAGE_FULL: 'lineage-full',
+  RAW_IMPORT_LINEAGE_CONFLICT: 'lineage-conflict',
 };
 
 /** Field codes of a 400 upload (raw-import-input.ts), each with fixed text. */
@@ -43,6 +72,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   TOO_LONG: 'Tên tệp quá dài. Hãy đổi tên tệp rồi chọn lại.',
   INVALID_ENUM: 'Loại nguồn không hợp lệ.',
   OUT_OF_RANGE: 'Bộ lọc hoặc trang không hợp lệ.',
+  SAME_FILE: 'Tệp không thể thay thế chính nó.',
 };
 
 export class RawImportApiError extends Error {
@@ -56,13 +86,13 @@ export class RawImportApiError extends Error {
   }
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/;
 const TIMESTAMP =
   /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
-function isTimestamp(v: unknown) {
+export function isTimestamp(v: unknown) {
   const m = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
   if (!m) return false;
   const day = new Date(0);
@@ -96,9 +126,14 @@ export function isRawImport(v: unknown): v is RawImport {
   );
 }
 
-const metaId = (body: unknown) =>
+export const metaId = (body: unknown) =>
   isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
     ? body.meta.correlation_id || null
+    : null;
+
+const errorCode = (body: unknown) =>
+  isObject(body) && isObject(body.error) && typeof body.error.code === 'string'
+    ? body.error.code
     : null;
 
 function fieldMessages(body: unknown): string[] {
@@ -112,7 +147,10 @@ function fieldMessages(body: unknown): string[] {
   return [...new Set(known)];
 }
 
-/** The failure an answer stands for, from its status alone; the body adds only ids and field codes. */
+/**
+ * The failure an answer stands for, from its status; the body adds only ids, field codes and the
+ * one code that tells an integrity failure from any other 500 (D24).
+ */
 export function failureOf(status: number, token: string, body: unknown, header: string | null) {
   let kind: FailureKind = 'unavailable';
   if (status === 401) kind = storedSessionToken() === token ? 'session' : 'stale-session';
@@ -120,11 +158,17 @@ export function failureOf(status: number, token: string, body: unknown, header: 
   else if (status === 400) kind = 'validation';
   else if (status === 413) kind = 'too-large';
   else if (status === 415) kind = 'media-type';
+  else if (status === 404) kind = 'not-found';
+  else if (status === 500 && errorCode(body) === 'RAW_IMPORT_INTEGRITY_FAILED') kind = 'integrity';
+  else if (status === 409) {
+    const code = errorCode(body) ?? '';
+    kind = Object.hasOwn(CONFLICTS, code) ? CONFLICTS[code] : 'unavailable';
+  }
   const id = metaId(body) || header || clientRequestId();
   return new RawImportApiError(kind, id, kind === 'validation' ? fieldMessages(body) : []);
 }
 
-async function call(token: string, path: string, init: RequestInit) {
+export async function call(token: string, path: string, init: RequestInit) {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {

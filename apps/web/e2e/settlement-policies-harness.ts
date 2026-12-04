@@ -136,6 +136,8 @@ export function registerSettlementHarness() {
       route.fulfill({ json: { data: { role: 'ACCOUNTANT', custom_role_id: null } } })
     );
     await page.route(`${ORIGIN}/api/v1/roles`, (route) => route.fulfill(roles()));
+    // B2 (D18): no account names unless a spec serves them, so groups show ids as in B1.
+    await serveNames(page, []);
     await page.goto(`${ORIGIN}/`);
     await page.evaluate((me) => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: me, full_name: 'Kế toán' }));
@@ -147,6 +149,30 @@ export function registerSettlementHarness() {
   test.afterEach(async ({ page }) => {
     expect(problems.get(page)!.list).toEqual([]);
   });
+}
+
+const isNames = (url: URL) =>
+  url.origin === ORIGIN &&
+  url.pathname === '/api/v1/carrier-accounts' &&
+  url.search === '?page=1&page_size=200';
+
+/** GET /carrier-accounts (B2 names) answers these rows, or `reply` when given. */
+export async function serveNames(
+  page: Page,
+  rows: { id: string; carrier_code: string; alias: string }[],
+  reply?: Parameters<Route['fulfill']>[0]
+) {
+  await page.unroute(isNames);
+  await page.route(isNames, (route) =>
+    route.fulfill(
+      reply ?? {
+        json: {
+          data: rows.map((row) => ({ ...row, environment: 'production', status: 'ACTIVE' })),
+          meta: { correlation_id: 'corr-names', page: 1, page_size: 200 },
+        },
+      }
+    )
+  );
 }
 
 /** The role holds these permission codes besides the view grant (call before `serve`). */

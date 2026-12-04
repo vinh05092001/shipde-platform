@@ -1,10 +1,15 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { registerFindingsPathGuard } from './audit-findings/findings-path-guard';
-import { registerAddressBodyParser } from './addresses/address-body-parser';
+import {
+  registerAddressBodyParser,
+  registerRouteJsonReader,
+} from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
+import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
+import { registerDecisionBodyParser } from './bank-match-suggestions/decision-body-parser';
 import { registerBankPromotionRouteGuard } from './bank-statements/bank-promotion-route-guard';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerBankStatementReadsGuard } from './bank-statements/bank-statement-reads-guard';
@@ -53,6 +58,7 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
+import { registerManualQueueGuard } from './manual-matching/manual-queue-guard';
 import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
@@ -60,11 +66,16 @@ import { registerConditionPathGuard } from './return-scans/return-condition-path
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
 import { registerReturnsBodyGuard } from './returns/returns-body-guard';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
+import {
+  SERVICEABILITY_BODY_LIMIT,
+  SERVICEABILITY_PATH,
+} from './serviceability/serviceability-input';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
+import { registerSupportAccessBodyParser } from './support-access/support-access-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
 import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
@@ -97,8 +108,9 @@ import {
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
+ * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * support replies FEAT-SUP-01, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -126,10 +138,12 @@ import {
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free processing status read FEAT-MAT-04.
+ * FEAT-MAT-04 A2: the FEAT-MAT-03 queue guard also covers the body-free statement status list.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
- * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position; A2 reads its staging
+ * route with the same reader.
  * FEAT-RET-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-RET-03 adds the return condition path guard among the path guards and shares the FEAT-RET-02
  * reader.
@@ -137,6 +151,11 @@ import {
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-05 adds its own route-scoped reader or guard in the same position.
+ * The recommendation weights reader (FEAT-SEL-02) also serves the routing policy (FEAT-SEL-03 A2).
+ * FEAT-BNK-01 A2 adds its own route-scoped reader for the bank reference unlink in the same
+ * position.
+ * FEAT-BNK-02 A2 adds its own route-scoped reader for the bank match suggestion decision in the
+ * same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -196,6 +215,7 @@ export function applyBodyParsers(
   registerAuditDashboardBodyDrain(app);
   registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerRouteJsonReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
@@ -204,6 +224,7 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
   registerPickupRequestBodyParser(app);
+  registerSupportAccessBodyParser(app);
   registerWeightsBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
@@ -236,10 +257,19 @@ export function applyBodyParsers(
   // FEAT-BNK-03 bank allocation and its A2 reversal: set aside unread like FEAT-IMP-05; the
   // controller reads it after the guards and the shop check (D7, D15): canonical 400/413.
   registerAllocationBodyParser(app);
+  // FEAT-BNK-01 A2 bank reference unlink: set aside unread like FEAT-IMP-05 and read by the
+  // controller after the guards and the shop check (D16); an undecodable id is rewritten first.
+  registerUnlinkBodyParser(app);
+  // FEAT-BNK-02 A2 suggestion decision: set aside unread like FEAT-IMP-05 and read by the
+  // controller after the guards and the shop check (D11); an undecodable import id is rewritten.
+  registerDecisionBodyParser(app);
   registerCasePeriodGuard(app);
   registerWeightCheckGuard(app);
   registerAuditRunBodyGuard(app);
   registerManualMatchBodyParser(app);
+  // FEAT-MAT-03 A2 queue read: an undecodable import id is rewritten and a body is drained
+  // unread, then answered 400 after the guards (D13).
+  registerManualQueueGuard(app);
   registerReturnIssueBodyParser(app);
   registerCaseTransitionBodyParser(app);
   registerUsageRequestGuard(app);

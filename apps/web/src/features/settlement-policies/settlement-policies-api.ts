@@ -106,9 +106,12 @@ export interface SettlementPolicyPage {
 export async function fetchSettlementPolicies(
   owner: SessionOwner | null,
   page: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  /** B2 filter (D19): a carrier account id known to the screen, or null for all. */
+  account: string | null = null
 ): Promise<SettlementPolicyPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
+  if (account) query.set('carrier_account_id', account);
   let answer: SessionAnswer;
   try {
     answer = await sessionRequest(owner, `${LIST}?${query}`, { signal });
@@ -141,6 +144,24 @@ export async function postReview(
   const path = `${LIST}/${encodeURIComponent(id)}/${action}`;
   try {
     return await sessionRequest(owner, path, { method: 'POST', body, signal });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  }
+}
+
+/** POST /policies/settlement with the checked body (D20); null when no answer arrived. */
+export async function postDraft(
+  owner: SessionOwner | null,
+  body: object,
+  signal: AbortSignal
+): Promise<SessionAnswer | null> {
+  try {
+    return await sessionRequest(owner, LIST, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    });
   } catch (error) {
     if (signal.aborted) throw error;
     return null;

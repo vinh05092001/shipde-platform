@@ -10,10 +10,25 @@ import {
   formatTime,
   type SourceFilter,
 } from './raw-imports-api';
+import { RawImportDownloadNotice } from './RawImportDownloadNotice';
+import type { useRawImportDownload } from './useRawImportDownload';
+import type { useRawImportLineage } from './useRawImportLineage';
 import type { useRawImportList } from './useRawImportList';
 
-/** FEAT-IMP-01 Slice B1 held raw file list (D21), driven by {@link useRawImportList}. */
-export function RawImportList({ list }: { list: ReturnType<typeof useRawImportList> }) {
+/**
+ * FEAT-IMP-01 held raw file list (B1, D21), driven by {@link useRawImportList}, with the B2
+ * per-row download action (D23) driven by {@link useRawImportDownload} and the B3 per-row revision
+ * history (D26) driven by {@link useRawImportLineage}.
+ */
+export function RawImportList({
+  list,
+  downloads,
+  history,
+}: {
+  list: ReturnType<typeof useRawImportList>;
+  downloads: ReturnType<typeof useRawImportDownload>;
+  history: Pick<ReturnType<typeof useRawImportLineage>, 'open' | 'busy'>;
+}) {
   const { source, offset, setSource, nextPage, previousPage, retry, loading, page, error } = list;
   const pageNumber = offset / PAGE_SIZE + 1;
   const items = page?.items ?? [];
@@ -72,6 +87,9 @@ export function RawImportList({ list }: { list: ReturnType<typeof useRawImportLi
               </th>
               <th scope="col">SHA-256</th>
               <th scope="col">Tải lên lúc</th>
+              <th scope="col">
+                <span className="sr-only">Tác vụ</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -84,6 +102,26 @@ export function RawImportList({ list }: { list: ReturnType<typeof useRawImportLi
                   <code className="font-mono text-xs break-all">{item.sha256}</code>
                 </td>
                 <td className="tabular-nums">{formatTime(item.created_at)}</td>
+                <td className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-label={`Lịch sử phiên bản ${item.file_name}`}
+                    disabled={history.busy}
+                    onClick={() => history.open(item)}
+                  >
+                    Phiên bản
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-label={`Tải xuống ${item.file_name}`}
+                    disabled={downloads.busy}
+                    onClick={() => downloads.download(item)}
+                  >
+                    Tải xuống
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -117,6 +155,12 @@ export function RawImportList({ list }: { list: ReturnType<typeof useRawImportLi
           </select>
         </label>
       </form>
+      <RawImportDownloadNotice
+        status={downloads.status}
+        onRetry={() => {
+          if (downloads.status.kind === 'failed') downloads.download(downloads.status.record);
+        }}
+      />
       {body}
       <nav aria-label="Phân trang tệp gốc" className="flex items-center justify-end gap-3 text-sm">
         <button

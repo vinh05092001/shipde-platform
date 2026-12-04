@@ -6,9 +6,11 @@ import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import type { RateActor } from '../rate-versions/rate-versions.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import { type FeeRead, readFeeInputs } from './expected-fee-inputs';
-import { expectedFeeView } from './expected-fee-view';
+import { readApprovedVersion } from './expected-fee-approved';
+import { feeViewWith } from './expected-fee-approved-view';
 
 /** RBAC matrix "Run/review audit" plus "View contract rates": the result reveals tier prices (D2). */
 export const RUN_AUDIT_PERMISSION = 'reconciliation:run_review_audit';
@@ -27,7 +29,7 @@ export interface FeeSnapshot {
   inputs: FeeRead;
 }
 
-/** FEAT-AUD-01 A1: one shipment's expected base freight from the shop's rate card. Read-only. */
+/** FEAT-AUD-01: one shipment's expected freight from its approved rate version or rate card. Read-only. */
 @Injectable()
 export class ExpectedFeeService {
   constructor(
@@ -36,8 +38,12 @@ export class ExpectedFeeService {
   ) {}
 
   async read(actor: ActorContext, id: string, correlationId: string) {
-    return this.readShipment(actor, id, correlationId, 'EXPECTED_FEE_READ_DENIED', (s) =>
-      expectedFeeView(s.inputs)
+    // A2 (D10): the approved version is read in the same snapshot as the shipment and the card.
+    return this.readShipment(actor, id, correlationId, 'EXPECTED_FEE_READ_DENIED', async (s) =>
+      feeViewWith(
+        s.inputs,
+        await readApprovedVersion(s.tx, s.actor as RateActor, s.shipment, s.inputs.rate_date)
+      )
     );
   }
 

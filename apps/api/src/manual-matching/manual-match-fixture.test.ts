@@ -125,7 +125,10 @@ export class ManualMatchFixture {
     return row.id;
   }
 
-  /** One import per status; the first BLOCKED line is an ERROR; IMP-04 CHECK constraints hold. */
+  /**
+   * One import per status; the first BLOCKED line is an ERROR; IMP-04 CHECK constraints hold.
+   * Returns the import id (A2 reads the queue per import).
+   */
   async statementImport(account: string, status: 'STAGED' | 'BLOCKED', keys: string[]) {
     const row = await this.db.carrierStatementImport.create({
       data: {
@@ -176,5 +179,6 @@ export class ManualMatchFixture {
       });
       this.lines[key] = line.id;
     }
+    return row.id;
   }
 }
