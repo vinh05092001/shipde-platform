@@ -50,6 +50,12 @@ async function runMeSupertestSuite() {
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: 'test-key-32-chars-profile-suite',
     TRUST_PROXY_HOPS: 1,
+    MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
+    ALLOWED_IMPORT_MIME_TYPES: ['text/csv', 'text/plain'],
+    MALWARE_SCANNER_ENABLED: false,
+    MAX_ATTACHMENT_SIZE_BYTES: 10 * 1024 * 1024,
+    ATTACHMENT_DEFAULT_RETENTION_DAYS: 90,
+    BULK_ACTION_MAX_ITEMS: 100,
   };
 
   const moduleFixture: TestingModule = await createApiTestModule({ imports: [AppModule] })

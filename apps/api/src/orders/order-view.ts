@@ -56,6 +56,7 @@ export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean
     note: order.note,
     created_by: order.created_by,
     created_at: order.created_at.toISOString(),
+    version: order.version,
     pii_masked: !unmask,
   };
 }
