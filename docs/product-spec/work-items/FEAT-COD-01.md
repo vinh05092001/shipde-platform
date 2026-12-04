@@ -95,6 +95,9 @@ New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `C
 - `apps/api/src/cod-ledger/cod-ledger-input.ts:34` — strict query.
 - `apps/api/src/cod-ledger/cod-ledger.filter.ts:61` — catch-all canonical envelope.
 - `apps/api/src/cod-ledger/cod-ledger-body-drain.ts:14` — GET body drain, registered in `applyBodyParsers`.
+- `apps/api/src/cod-ledger/cod-bank-leg.ts:31` — A2: batch membership, net and live allocations (D15), bank status and received amount (D16, D17).
+- `apps/api/src/cod-ledger/cod-ledger-summary.ts:36` — A2: per-state totals (D19).
+- `apps/api/src/cod-ledger/cod-ledger.service.ts` — A2: period filter, carrier account grants, chunked summary in the same snapshot.
 
 ## Acceptance matrix
 
@@ -133,7 +136,7 @@ No UI in A1. Slice B (`/reconciliation/cod-ledger`) covers loading (skeleton), e
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — B: interaction specs, screen, causal RED per key behaviour.
-- [ ] T06 — A2: record D15–D20 and AC-10…14; unit rows RED then GREEN; HTTP + PostgreSQL rows written for the isolated gate.
+- [x] T06 — A2: record D15–D20 and AC-10…14; unit rows RED then GREEN; HTTP + PostgreSQL rows written for the isolated gate.
 
 ## Constitution check
 
@@ -160,6 +163,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-COD-01-09 (D13, D14, review round 1) | `apps/web/src/tests/cod-ledger-session-decode.test.ts` | RED with the distinct/ordered `statement_id` check removed: the Codex repro (MULTIPLE_STATEMENTS, `statement_count` 2, two reports of one statement, null amounts) decodes. GREEN: 4 passed (session-end store: header id then body id, an older session's late body dropped, stale tab keeps the newer login; MULTIPLE_STATEMENTS needs distinct, ordered statements). |
 | AC-COD-01-07, 08 | `apps/web/e2e/cod-ledger.interactions.spec.ts` | Residual flake fixed after merge (#870): "carrier filter queries the API from page 1; paging moves through full pages" changed the carrier right after "Trang 2" appeared, but that label shows as soon as page 2 is requested. The carrier change then aborts the in-flight page-2 request (D14: every filter aborts the previous request), which Chromium may report as `net::ERR_ABORTED` on `cod-ledger?page=2&page_size=50` and the harness counts as a failed request (random a11y gate failures on unrelated PRs). The test now waits for page 2's row, which renders only after its body is read, before changing the carrier; it asserts the same values and the harness is unchanged. Verified by CI's a11y gate (Playwright does not run locally). |
 | AC-COD-01-09 | `apps/web/e2e/cod-ledger-errors.interactions.spec.ts` | Same flake class, found by a scan after #870: "a sign-in elsewhere discards the 401 code before Back to the ledger" signed out right after B's token was stored, while AppShell's `/me` and `/roles` reads for B could still be in flight; signing out aborts them (`AppShell.tsx` effect cleanup), which the harness counts as a failed request. The test now waits for B's shell navigation link, which renders only after both bodies are read, before signing out. Harness unchanged. |
+| AC-COD-01-10, 11 | `apps/api/src/cod-ledger/cod-ledger-a2.unit.spec.ts` | RED with the RESTRICTED check removed: the out-of-grant line shows its batch. RED with the MULTIPLE_BATCHES check removed: two batches give one batch's status and amount. GREEN: pass. |
+| AC-COD-01-12, 13 | `apps/api/src/cod-ledger/cod-ledger-a2.unit.spec.ts` | RED with MULTIPLE_STATEMENTS amounts summed into the reported total: the summary test fails. GREEN: 5 passed (with A1's unit file, 11 passed). |
+| AC-COD-01-14 | `apps/web/src/tests/cod-ledger-session-decode.test.ts` | GREEN: 10 passed; the A2 answer decodes its lines unchanged. |
+| AC-COD-01-10…13 | `apps/api/src/cod-ledger/cod-ledger-bank.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/611-cod-ledger-a2.txt` in the isolated gate. |
 | AC-COD-01-01…06 | `apps/api/src/cod-ledger/cod-ledger.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/610-cod-ledger.txt` in the isolated gate. |
 
 ## Verification commands
