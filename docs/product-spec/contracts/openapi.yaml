@@ -6587,6 +6587,71 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /cod-ledger/{shipment_id}/drill-down:
+    get:
+      tags: [Reconciliation]
+      operationId: getCodLedgerDrillDown
+      description: >-
+        FEAT-REP-01 A1. Drill-down from one COD ledger line to its sources: the line exactly as
+        listCodLedger shows it, the rule that produced its state with the rows it counted and left
+        out, and every statement row of the session shop that matching linked to the shipment with
+        its file evidence (statement, line number, file SHA-256). At most 200 source rows, oldest
+        statement first; summary and rule counts always cover every linked row. Requires
+        reconciliation:run_review_audit; branch and warehouse scopes apply as for orders. Read-only;
+        never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: shipment_id
+          in: path
+          required: true
+          description: >-
+            Shipment id of a COD ledger line. A malformed, unknown, foreign, out-of-scope or
+            non-ledger shipment gives the same 404.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The ledger line with its rule and source rows
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodDrillDownResponse'
+        '400':
+          description: VALIDATION_ERROR on field query when any query parameter is sent; never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: FORBIDDEN without a shop session or without reconciliation:run_review_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: NOT_FOUND when the shipment is not a COD ledger line visible to the session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_ERROR on an unexpected failure, without detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE while the permission catalog is initializing or a permission read fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /cod-ledger/dashboard:
     get:
       tags: [Reconciliation]
@@ -15219,6 +15284,117 @@ components:
               type: string
             replayed:
               type: boolean
+    CodDrillDownMatchStatus:
+      type: string
+      enum: [MATCHED_EXACT, MATCHED_FUZZY, UNMATCHED, AMBIGUOUS]
+    CodDrillDownRule:
+      type: object
+      additionalProperties: false
+      required: [rule_id, counted_match_status, counted_row_count, excluded_row_count]
+      properties:
+        rule_id:
+          type: string
+          const: FEAT-COD-01/D5
+          description: The COD ledger state rule (FEAT-COD-01 D4 and D5) that produced summary.state.
+        counted_match_status:
+          type: string
+          const: MATCHED_EXACT
+          description: Only rows with this match status are a carrier report.
+        counted_row_count:
+          type: integer
+          minimum: 0
+          description: Linked rows the rule counted, over every linked row.
+        excluded_row_count:
+          type: integer
+          minimum: 0
+          description: Linked rows the rule left out (fuzzy, ambiguous or unmatched), over every linked row.
+    CodDrillDownEvidence:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, period_start, period_end, file_sha256, statement_status, imported_at]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        file_sha256:
+          type: string
+          description: SHA-256 of the imported statement file the row came from.
+        statement_status:
+          type: string
+        imported_at:
+          type: string
+          format: date-time
+    CodDrillDownSourceRow:
+      type: object
+      additionalProperties: false
+      required: [statement_row_id, statement_id, line_number, tracking_code, order_code, fee_type, cod_collected_vnd, cod_paid_at, match_status, counted, evidence]
+      properties:
+        statement_row_id:
+          type: string
+          format: uuid
+        statement_id:
+          type: string
+          format: uuid
+        line_number:
+          type: integer
+          description: Line of the row in the imported statement file.
+        tracking_code:
+          type: string
+        order_code:
+          type: [string, 'null']
+        fee_type:
+          type: string
+        cod_collected_vnd:
+          type: integer
+          description: COD the carrier reported on this row, integer VND.
+        cod_paid_at:
+          type: [string, 'null']
+          format: date
+        match_status:
+          $ref: '#/components/schemas/CodDrillDownMatchStatus'
+        counted:
+          type: boolean
+          description: True when the rule counted this row into the summary (match_status MATCHED_EXACT).
+        evidence:
+          $ref: '#/components/schemas/CodDrillDownEvidence'
+    CodDrillDown:
+      type: object
+      additionalProperties: false
+      required: [summary, rule, source_rows, source_rows_truncated]
+      properties:
+        summary:
+          $ref: '#/components/schemas/CodLedgerEntry'
+        rule:
+          $ref: '#/components/schemas/CodDrillDownRule'
+        source_rows:
+          type: array
+          maxItems: 200
+          description: >-
+            Statement rows of the session shop linked to the shipment by matching, oldest statement
+            first, then line number.
+          items:
+            $ref: '#/components/schemas/CodDrillDownSourceRow'
+        source_rows_truncated:
+          type: boolean
+          description: True when more than 200 rows are linked and only the first 200 are listed.
+    CodDrillDownResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodDrillDown'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     CodBankStatus:
       type: string
       enum: [NO_EVIDENCE]
