@@ -1,0 +1,3 @@
+# Role dashboard today counts (FEAT-DASH-01)
+bun test ./src/reports/dashboard.unit.spec.ts
+bun test ./src/reports/dashboard.supertest.spec.ts
