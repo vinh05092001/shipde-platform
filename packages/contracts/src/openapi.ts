@@ -2827,6 +2827,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/deadline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CLM-01. The claim deadline for a trigger event, from the session shop's APPROVED claim policy version whose inclusive effective range holds the trigger's local day. Days are Asia/Ho_Chi_Minh calendar days: the trigger day is day 0 and the claim may be filed until the end of local day deadline_days. Draft or unreviewed versions are never used (422 RULE_NOT_APPROVED); a policy counted from another event refuses the trigger (400 TRIGGER_EVENT_MISMATCH on trigger_event); two approved versions on one day are 409 CONFLICT. Unknown or repeated query keys and any request body are 400. Requires claim:verify_submit. */
+    get: operations['getClaimDeadline'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/rates/versions': {
     parameters: {
       query?: never;
@@ -6113,6 +6130,45 @@ export interface components {
         page: number;
         page_size: number;
       };
+    };
+    ClaimDeadline: {
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_category: components['schemas']['ClaimPolicyCategory'];
+      trigger_event: components['schemas']['ClaimPolicyTrigger'];
+      /**
+       * Format: date-time
+       * @description The trigger instant in UTC.
+       */
+      trigger_occurred_at: string;
+      /** @constant */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /** Format: date */
+      trigger_local_date: string;
+      deadline_days: number;
+      /**
+       * Format: date
+       * @description Last local day on which the claim may be filed.
+       */
+      deadline_local_date: string;
+      /**
+       * Format: date-time
+       * @description Last instant (23:59:59.999 local) of deadline_local_date, in UTC.
+       */
+      deadline_at: string;
+      evidence_requirements: components['schemas']['ClaimPolicyEvidence'][];
+      policy: {
+        /** Format: uuid */
+        id: string;
+        version: number;
+        /** Format: date */
+        effective_from: string;
+        /** Format: date */
+        effective_to: string | null;
+      };
+    };
+    ClaimDeadlineResponse: {
+      data: components['schemas']['ClaimDeadline'];
+      meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
     RateZone: 'INTRA_PROVINCE' | 'INTRA_REGION' | 'ADJACENT_REGION' | 'INTER_REGION' | 'SPECIAL';
@@ -13462,6 +13518,41 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimDeadline: {
+    parameters: {
+      query: {
+        /** @description Carrier code; the shared aliases (VTP, JT_EXPRESS) are accepted. */
+        carrier_code: string;
+        claim_category: components['schemas']['ClaimPolicyCategory'];
+        trigger_event: components['schemas']['ClaimPolicyTrigger'];
+        /** @description RFC 3339 date-time with an explicit offset (percent-encode a plus sign), not before 2000-01-01 local time and at most five minutes in the future. */
+        trigger_occurred_at: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deadline and the policy version it was computed from */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimDeadlineResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

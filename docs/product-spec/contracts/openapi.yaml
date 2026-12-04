@@ -6238,6 +6238,71 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/deadline:
+    get:
+      tags: [Claims]
+      operationId: getClaimDeadline
+      description: >-
+        FEAT-CLM-01. The claim deadline for a trigger event, from the session shop's APPROVED claim
+        policy version whose inclusive effective range holds the trigger's local day. Days are
+        Asia/Ho_Chi_Minh calendar days: the trigger day is day 0 and the claim may be filed until
+        the end of local day deadline_days. Draft or unreviewed versions are never used (422
+        RULE_NOT_APPROVED); a policy counted from another event refuses the trigger (400
+        TRIGGER_EVENT_MISMATCH on trigger_event); two approved versions on one day are 409
+        CONFLICT. Unknown or repeated query keys and any request body are 400. Requires
+        claim:verify_submit.
+      parameters:
+        - name: carrier_code
+          in: query
+          required: true
+          description: Carrier code; the shared aliases (VTP, JT_EXPRESS) are accepted.
+          schema:
+            type: string
+        - name: claim_category
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: trigger_event
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyTrigger'
+        - name: trigger_occurred_at
+          in: query
+          required: true
+          description: >-
+            RFC 3339 date-time with an explicit offset (percent-encode a plus sign), not before
+            2000-01-01 local time and at most five minutes in the future.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Deadline and the policy version it was computed from
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimDeadlineResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /rates/versions:
     post:
       tags: [Rates]
@@ -12785,6 +12850,73 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    ClaimDeadline:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_code, claim_category, trigger_event, trigger_occurred_at, time_zone, trigger_local_date, deadline_days, deadline_local_date, deadline_at, evidence_requirements, policy]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/ClaimPolicyCarrier'
+        claim_category:
+          $ref: '#/components/schemas/ClaimPolicyCategory'
+        trigger_event:
+          $ref: '#/components/schemas/ClaimPolicyTrigger'
+        trigger_occurred_at:
+          type: string
+          format: date-time
+          description: The trigger instant in UTC.
+        time_zone:
+          type: string
+          const: Asia/Ho_Chi_Minh
+        trigger_local_date:
+          type: string
+          format: date
+        deadline_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        deadline_local_date:
+          type: string
+          format: date
+          description: Last local day on which the claim may be filed.
+        deadline_at:
+          type: string
+          format: date-time
+          description: Last instant (23:59:59.999 local) of deadline_local_date, in UTC.
+        evidence_requirements:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ClaimPolicyEvidence'
+        policy:
+          type: object
+          additionalProperties: false
+          required: [id, version, effective_from, effective_to]
+          properties:
+            id:
+              type: string
+              format: uuid
+            version:
+              type: integer
+              minimum: 1
+            effective_from:
+              type: string
+              format: date
+            effective_to:
+              type: [string, 'null']
+              format: date
+    ClaimDeadlineResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimDeadline'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RateZone:
       type: string
       enum: [INTRA_PROVINCE, INTRA_REGION, ADJACENT_REGION, INTER_REGION, SPECIAL]
