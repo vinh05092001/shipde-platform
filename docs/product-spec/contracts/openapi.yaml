@@ -5746,8 +5746,15 @@ paths:
         are returned (lines_truncated) and counts and suspected amounts cover the returned lines.
         Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately.
         FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line
-        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any
-        other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged
+        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment.
+        A2: VAT expects the VAT of the line's five charged non-VAT columns under the VAT terms of
+        the shop's APPROVED rate versions on the shipment's carrier account covering its Vietnam
+        calendar date (every service; vat_rule). Exclusive prices: base x bps / 10000; inclusive
+        prices: base - base x 10000 / (10000 + bps); rounded as vat_rounding says. No covering
+        approved version is NO_APPROVED_RATE, versions disagreeing on VAT terms are
+        RATE_VERSION_AMBIGUOUS, a null non-VAT column is VAT_BASE_INCOMPLETE (all UNVERIFIABLE).
+        SURCHARGE, COD_FEE, INSURANCE and RETURN outside DELIVERED have no rule yet and are
+        UNVERIFIABLE (NO_RULE). difference_vnd is charged
         minus expected (integer VND). Overcharges and undercharges are summed separately, never
         netted. authoritative is always false (BR-RATE-01): findings are suspected only.
         Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets
@@ -10675,6 +10682,73 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/audit-logs:
+    get:
+      tags: [Admin]
+      operationId: listSupportAuditLogs
+      summary: Ship Dễ support reads one shop's audit log inside the shop's consent (FEAT-ADM-03 A3)
+      description: >-
+        Only an active PLATFORM_ADMIN user without a shop, on a live session, and only while the shop
+        holds a FEAT-SEC-02 support access grant that is neither withdrawn nor expired (any purpose).
+        No grant, an expired or withdrawn grant, an unknown shop and a non-UUID shop ID all answer
+        403 SUPPORT_ACCESS_REQUIRED. Query parameters, projection, masking, paging and errors are
+        those of listAuditLogs and are validated after the operator and consent checks. Each served
+        page writes one `support_access.audit_log_read` row into the shop's own audit log naming the
+        grant, its purpose and expiry, and the number of items served; refused or invalid requests
+        write nothing. A withdrawal committed before the read is always honoured. Any request body is
+        ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: cursor
+          in: query
+          description: Exclusive continuation for the same shop and filters.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - name: entity_type
+          in: query
+          description: Exact recorded resource type, as in listAuditLogs.
+          schema: { type: string, maxLength: 64, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:/[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: action
+          in: query
+          description: Exact recorded action, as in listAuditLogs.
+          schema: { type: string, maxLength: 128, pattern: '^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$' }
+        - name: from
+          in: query
+          description: Inclusive lower bound on the recorded time, as in listAuditLogs.
+          schema: { type: string, format: date-time, maxLength: 32 }
+        - name: to
+          in: query
+          description: Exclusive upper bound on the recorded time, as in listAuditLogs.
+          schema: { type: string, format: date-time, maxLength: 32 }
+      responses:
+        '200':
+          description: Page of the shop's committed audit events; the read itself is recorded in the shop's log.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditLogListResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: Not an active platform operator (FORBIDDEN), or the shop has no active support access grant (SUPPORT_ACCESS_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example:
+                error: { code: SUPPORT_ACCESS_REQUIRED, message: Cửa hàng chưa cấp hoặc đã thu hồi quyền truy cập hỗ trợ, retryable: false }
+                meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -20815,6 +20889,7 @@ components:
           tracking_code,
           shipment_status,
           authoritative,
+          vat_rule,
           lines,
           lines_truncated,
           counts,
@@ -20831,6 +20906,22 @@ components:
         authoritative:
           type: boolean
           const: false
+        vat_rule:
+          type: object
+          additionalProperties: false
+          description: >-
+            FEAT-AUD-03 A2. The VAT terms the VAT check applies; the terms are null unless status is
+            APPLIED.
+          required: [status, vat_rate_bps, prices_include_vat, vat_rounding]
+          properties:
+            status:
+              type: string
+              enum: [APPLIED, NO_APPROVED_RATE, RATE_VERSION_AMBIGUOUS]
+            vat_rate_bps: { type: [integer, 'null'], minimum: 0, maximum: 10000 }
+            prices_include_vat: { type: [boolean, 'null'] }
+            vat_rounding:
+              type: [string, 'null']
+              enum: [HALF_UP, UP, DOWN, null]
         lines:
           type: array
           maxItems: 50
@@ -20920,7 +21011,16 @@ components:
                 enum: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
               reason:
                 type: [string, 'null']
-                enum: [NOT_REPORTED, EXPECTED_FEE_UNAVAILABLE, NO_RULE, null]
+                enum:
+                  [
+                    NOT_REPORTED,
+                    EXPECTED_FEE_UNAVAILABLE,
+                    NO_RULE,
+                    NO_APPROVED_RATE,
+                    RATE_VERSION_AMBIGUOUS,
+                    VAT_BASE_INCOMPLETE,
+                    null,
+                  ]
     FeeDiscrepancyResponse:
       type: object
       required: [data, meta]
