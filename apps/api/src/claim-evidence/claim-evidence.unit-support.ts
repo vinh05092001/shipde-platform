@@ -31,6 +31,8 @@ export function holds(row: Row, where: Where): boolean {
         ? String(value).toLowerCase() === String(c.equals).toLowerCase()
         : value === c.equals;
     if ('gt' in c) return value instanceof Date && value > (c.gt as Date);
+    if ('lte' in c) return value instanceof Date && value <= (c.lte as Date);
+    if ('gte' in c) return value instanceof Date && value >= (c.gte as Date);
     return value !== null && typeof value === 'object' && holds(value as Row, c);
   });
 }
@@ -44,6 +46,11 @@ export type Stored = {
   returns?: Row[];
   attachments?: Row[];
   statementRows?: Row[];
+  /** A2: stored claim policy versions (any shop) and the claim's type, creation and carrier. */
+  policies?: Row[];
+  claimType?: string;
+  claimCreatedAt?: Date;
+  carrier?: string;
 };
 
 /** One shop: an ACCOUNTANT granted WH_A only (or a custom role); `wheres` logs each tenant read. */
@@ -69,8 +76,9 @@ export function fixture(
     id: CLAIM,
     merchant_id: SHOP,
     shipment_id: SHIPMENT,
-    claim_type: 'DAMAGED',
+    claim_type: stored.claimType ?? 'DAMAGED',
     status: 'DRAFT',
+    created_at: stored.claimCreatedAt ?? NOW,
     discrepancy_id: stored.discrepancy ? stored.discrepancy.id : null,
     branch_id: null,
     warehouse_id: stored.claimWh ?? null,
@@ -79,6 +87,7 @@ export function fixture(
       merchant_id: stored.shipmentShop ?? SHOP,
       branch_id: null,
       warehouse_id: stored.shipmentWh ?? 'HN-01',
+      carrier_code: stored.carrier ?? 'GHN',
     },
   };
   const first =
@@ -140,6 +149,7 @@ export function fixture(
       ]),
     },
     statementRow: { findMany: many('statementRow', stored.statementRows ?? []) },
+    claimPolicyVersion: { findMany: many('claimPolicyVersion', stored.policies ?? []) },
     $queryRaw: async () => [{ now: NOW }],
   };
   const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
@@ -189,6 +199,26 @@ export const statementRow = (
   id,
   matched_shipment_id: matched,
   statement: { merchant_id: SHOP, created_at: at(hours), branch_id: null, warehouse_id: wh },
+});
+
+/** A claim policy version of `shop` for GHN DAMAGED; dates are local days (YYYY-MM-DD). */
+export const policyRow = (
+  id: string,
+  evidence_requirements: string[],
+  effective_from: string,
+  effective_to: string | null = null,
+  extra: Row = {}
+) => ({
+  id,
+  merchant_id: SHOP,
+  carrier_code: 'GHN',
+  claim_category: 'DAMAGED',
+  version: 1,
+  status: 'APPROVED',
+  evidence_requirements,
+  effective_from: new Date(`${effective_from}T00:00:00Z`),
+  effective_to: effective_to ? new Date(`${effective_to}T00:00:00Z`) : null,
+  ...extra,
 });
 
 export async function status(run: Promise<unknown>) {
