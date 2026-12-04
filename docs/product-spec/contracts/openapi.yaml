@@ -2835,7 +2835,8 @@ paths:
         with connect permission and fresh MFA. The same Idempotency-Key and body replay the original
         result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING,
         ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409
-        CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not
+        CARRIER_ACCOUNT_STATE_CONFLICT. An invalid or past expires_at returns 400 VALIDATION_ERROR
+        naming the field. The credential is never returned or logged. A body that is not
         UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope.
       parameters:
         - $ref: '#/components/parameters/Id'
@@ -5165,6 +5166,62 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/tracking-status-mappings/versions:
+    post:
+      tags: [Admin]
+      operationId: publishTrackingStatusMappingVersion
+      summary: Publish a carrier's tracking status mapping version (FEAT-TRK-03 A2)
+      description: >-
+        Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the write
+        transaction and the body is validated only after authorization. Stores one immutable version with
+        its exact raw-to-canonical entries, source and evidence, and one platform audit row, all or nothing.
+        effective_from defaults to the request time; a given start may not be in the past, and every start
+        must be later than the carrier's latest version, so a publication never changes how a past instant
+        reads. A repeated start or version label, or a start not after the latest, is 409
+        MAPPING_VERSION_CONFLICT and nothing is stored. The body is read before the global JSON parser: at
+        most 1 MiB (413 PAYLOAD_TOO_LARGE), UTF-8 application/json only. Responses are Cache-Control
+        private, no-store and carry no ETag.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublishRequest' }
+      responses:
+        '201':
+          description: The stored version and its entries
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublishResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR; fields name a path (entries[3].canonical_status) and a code such as REQUIRED,
+            INVALID_TYPE, INVALID_FORMAT, INVALID_LENGTH, UNKNOWN_FIELD, DUPLICATE, NOT_IN_TAXONOMY or IN_PAST.
+            Submitted values are never echoed and nothing is stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: MAPPING_VERSION_CONFLICT; nothing is stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /billing/usage-statement:
     get:
       tags: [Billing]
@@ -5866,6 +5923,52 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /bank-statements/imports/{import_id}/match-suggestions:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankMatchSuggestions
+      description: >-
+        FEAT-BNK-02 A1. Suggests carrier settlement batches for the inbound transactions of one STAGED
+        bank statement import of the session shop. A batch of a STAGED carrier statement for an account
+        in the caller's scope is suggested when its net transfer (COD minus fees) equals the amount
+        exactly and the transaction was posted (Vietnam date) on the batch's last reported day or up to
+        14 days later; a payer name whose masked initials name the carrier raises the confidence. A
+        batch whose reference equals the transfer reference exactly is left to the exact-reference
+        match. Suggestions are read-only: nothing is linked until a person confirms one. Takes no
+        body. Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Suggestions to confirm for the import's eligible inbound transactions
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankMatchSuggestionListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /bank-statements/imports:
     post:
       tags: [Reconciliation]
@@ -10446,6 +10549,60 @@ components:
       properties:
         data: { $ref: '#/components/schemas/TrackingStatusResolution' }
         meta: { $ref: '#/components/schemas/Meta' }
+    TrackingStatusMappingEntry:
+      type: object
+      additionalProperties: false
+      required: [raw_status, canonical_status]
+      properties:
+        raw_status:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Raw carrier status exactly as the carrier sends it; not blank, no control characters, unique within the version.
+        canonical_status: { $ref: '#/components/schemas/TrackingCanonicalStatus' }
+    TrackingStatusMappingVersionPublishRequest:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, version, source, evidence_ref, entries]
+      properties:
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+          description: Canonical carrier code; the read-side aliases are not accepted on a write.
+        version: { type: string, minLength: 1, maxLength: 40, description: Label unique per carrier; not blank. }
+        effective_from:
+          type: string
+          format: date-time
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+          description: Start of the version; not in the past and later than the carrier's latest start. Defaults to the request time.
+        source: { type: string, minLength: 1, maxLength: 200, description: Where the mapping comes from; not blank. }
+        evidence_ref: { type: string, minLength: 1, maxLength: 200, description: Evidence reference (document, decision); not blank. }
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: '#/components/schemas/TrackingStatusMappingEntry' }
+    TrackingStatusMappingVersionPublished:
+      type: object
+      additionalProperties: false
+      required: [id, carrier_code, version, effective_from, source, evidence_ref, entries, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        carrier_code: { $ref: '#/components/schemas/CarrierCode' }
+        version: { type: string }
+        effective_from: { type: string, format: date-time }
+        source: { type: string }
+        evidence_ref: { type: string }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/TrackingStatusMappingEntry' }
+        created_at: { type: string, format: date-time }
+    TrackingStatusMappingVersionPublishResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublished' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierAddressLevelMapping:
       type: object
       additionalProperties: false
@@ -10765,6 +10922,14 @@ components:
               minLength: 1
               maxLength: 4096
               writeOnly: true
+        expires_at:
+          type: string
+          format: date-time
+          description: >-
+            FEAT-CAR-05 A2. Optional owner-declared expiry of the new token (RFC 3339 with offset,
+            in the future, at most 10 years ahead). Once it passes on an ACTIVE or DEGRADED account
+            the account becomes EXPIRED and EVT-COM-09-02 is published; the notice resolves after a
+            newer token is rotated in and tested. Bound into the Idempotency-Key receipt.
     CarrierCredentialLifecycleResult:
       type: object
       additionalProperties: false
@@ -12929,6 +13094,110 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    BankMatchSuggestionCandidate:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, carrier_statement_import_id, batch_ref, batch_date, days_after_batch, counterparty, confidence]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The latest STAGED carrier statement revision that carries the batch.
+        batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+        batch_date:
+          type: string
+          format: date
+          description: The latest reported_on of the batch's lines.
+        days_after_batch:
+          type: integer
+          minimum: 0
+          maximum: 14
+        counterparty:
+          type: string
+          enum: [MATCH, NO_MATCH, UNKNOWN]
+          description: UNKNOWN when the transaction has no masked payer name.
+        confidence:
+          type: string
+          enum: [HIGH, MEDIUM]
+          description: HIGH when the payer name matches the carrier as well as amount and date.
+    BankMatchSuggestionLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, transaction_id, posted_at, amount_vnd, counterparty_name_masked, candidates, candidates_truncated]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        transaction_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        posted_at:
+          type: string
+          format: date-time
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        counterparty_name_masked:
+          type: [string, 'null']
+        candidates:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Best first (confidence, then fewest days after the batch).
+          items:
+            $ref: '#/components/schemas/BankMatchSuggestionCandidate'
+        candidates_truncated:
+          type: boolean
+    BankMatchSuggestionList:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, requires_confirmation, eligible_line_count, suggested_line_count, lines, lines_truncated]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        requires_confirmation:
+          type: boolean
+          const: true
+          description: A suggestion is never a link; a person must confirm it.
+        eligible_line_count:
+          type: integer
+          minimum: 0
+          description: Inbound, non-error, non-duplicate lines of the import.
+        suggested_line_count:
+          type: integer
+          minimum: 0
+        lines:
+          type: array
+          maxItems: 100
+          description: The first 100 lines with at least one candidate, in row order.
+          items:
+            $ref: '#/components/schemas/BankMatchSuggestionLine'
+        lines_truncated:
+          type: boolean
+    BankMatchSuggestionListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankMatchSuggestionList'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankStatementImportInput:
       type: object
       additionalProperties: false

@@ -108,7 +108,11 @@ test('AC-SET-01-12 real Express routing keeps the review action for absolute-for
 
 test('AC-SET-01-12 the guard runs before the settlement reader and the routes', () => {
   const chain: ((req: any, res: unknown, next: () => void) => void)[] = [];
-  const app = { use: (...a: any[]) => chain.push(a.at(-1)), useBodyParser: () => undefined };
+  const app = {
+    set: () => undefined,
+    use: (...a: any[]) => chain.push(a.at(-1)),
+    useBodyParser: () => undefined,
+  };
   applyBodyParsers(app as any, 1024);
   const names = chain.map((fn) => fn.name);
   const guard = names.indexOf('settlementPolicyPathGuard');
