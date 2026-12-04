@@ -71,6 +71,7 @@ import { SettlementThresholdsModule } from './settlement-thresholds/settlement-t
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
 import { ShipmentDraftsModule } from './shipment-drafts/shipment-drafts.module';
+import { CarrierSwitchModule } from './carrier-switch/carrier-switch.module';
 import { ShipmentUpdateModule } from './shipment-update/shipment-update.module';
 import { ShipmentCancelModule } from './shipment-cancel/shipment-cancel.module';
 import { ShippingRecoveryModule } from './shipping-recovery/shipping-recovery.module';
@@ -80,6 +81,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
+import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
@@ -155,12 +157,14 @@ import { BillingModule } from './billing/billing.module';
     ShipmentCreateModule,
     ShipmentUpdateModule,
     ShippingRecoveryModule,
+    CarrierSwitchModule,
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
     FindingCasesModule,
     ExpectedFeeModule,
+    AuditRunsModule,
     WaybillMatchModule,
     StatementMatchModule,
     ClaimEvidenceModule,

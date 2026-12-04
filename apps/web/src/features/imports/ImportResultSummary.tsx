@@ -7,7 +7,7 @@ function outcomeNote(result: ImportResult): string {
   switch (result.status) {
     case 'UPLOADED':
     case 'VALIDATING':
-      return 'Hệ thống đang kiểm tra từng dòng; lịch sử và chi tiết lượt nhập sẽ có ở bản phát hành sau.';
+      return 'Hệ thống đang kiểm tra từng dòng; trạng thái mới nhất hiện trong lịch sử nhập bên dưới, chi tiết lượt nhập sẽ có ở bản phát hành sau.';
     case 'BLOCKED':
       return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
     case 'STAGED':

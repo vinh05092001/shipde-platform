@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 121, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the foundation `claims` table, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the actor lock (`lockAndAuthorizeActor`), the order scope rule (`FEAT-SRC-01`), the UUID-only audit correlation (`TASK-AI-268`) and the strict JSON reading of `FEAT-IMP-04`. `FEAT-CLM-01` (deadline), `FEAT-CLM-02` (evidence) and `FEAT-CLP-01` A3 (effective policy) are not imported. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A claim sent twice, sent after its deadline, or sent by someone outside the shipment's warehouse misleads the carrier and the shop's recovery figures. A1 never calls a carrier: the carrier step is recorded as manual. |
-| Allowed paths | `apps/api/src/claim-submissions/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimSubmission` and its two back-relations), `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/**`, `apps/api/test-manifest/1180-claim-submission.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/claim-submissions/**`, one import and one module line in `apps/api/src/app.module.ts`, one registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (`ClaimSubmission` and its two back-relations), `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/**`, `apps/api/test-manifest/1180-claim-submission.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/claims/cases/[id]/page.tsx`, `apps/web/src/features/claim-submit/**`, one optional `headers` field in `apps/web/src/features/claim-policies/session-request.ts`, the `ClaimSubmission` type exports in `packages/contracts/src/index.ts`, `apps/web/src/tests/claim-submit-*.test.ts` and `apps/web/e2e/claim-submit*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clm-03-a1` |
-| Implementation checkout | `.worktrees/clm03` from main `5a152e47` |
-| Pull Request | Pending. Proposed title `[FEAT-CLM-03] Slice A1: submit a claim once, only after a person confirms it`. |
+| Branch | `feat/feat-clm-03-b2` |
+| Implementation checkout | A1 `.worktrees/clm03` from main `5a152e47`; Slice B `.worktrees/clm03b` from main `4d517158` |
+| Pull Request | A1 #856 (merged). Slice B pending, proposed title `[FEAT-CLM-03] Slice B: a finance user confirms a claim submission from the claim case screen`. |
 
 ## Business outcome
 
@@ -51,6 +51,12 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 7. **D7 — Route hygiene.** A path guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id (401/403 first, then the canonical 404). A route-scoped 1 KB reader refuses non-JSON, invalid UTF-8, a duplicated key or an oversized body, but never answers itself: it records the reason on the request (an oversized body is drained, not buffered, and its `content-length` / `transfer-encoding` headers are dropped so the global parser never reads it) and the controller raises the canonical 400/413 envelope only after the session, permission and shop checks, so D1's 401/403 always come first (round 2). An empty body becomes `{}`.
 8. **D8 — Audit and errors.** One `CLAIM_SUBMITTED` audit row per submission with ids and closed codes only (status, submission id, mode, carrier status, correlation id only when it is a UUID); the key is never stored in the audit. The merged `OrderErrorFilter` writes every error as the canonical envelope with `meta.correlation_id` and logs only the error class.
 
+9. **D9 — Slice B is the submission part of SCR-CASE-01.** A new route `/claims/cases/{id}` (the IA path of SCR-CASE-01) hosts a "Gửi khiếu nại" section. No API reads a claim yet (no `GET /claims/{id}` on main), so the screen shows the claim id from the URL and the confirm dialog only; amounts, deadline, evidence and timeline wait for the slices that publish them (FEAT-CLM-01/02/04 Slice B). The API is the authority for every state: the screen never guesses status, deadline or permission before the answer, and the confirm action is offered to every signed-in user (a role without `claim:verify_submit` gets the 403 state).
+10. **D10 — Confirmation and the request.** The dialog (`Sheet`, native modal, named by its title) says what will happen: ShipDe records the claim as submitted once, nothing is sent to the carrier, and someone must still file it with the carrier by hand. The confirm button stays refused until the user ticks that they checked the evidence and the carrier's policy (A1's residual limitation: the person attests to both until A2). Confirm sends `POST /api/v1/claims/{id}/submit` with body exactly `{"confirm":true}`, `Authorization` and an `Idempotency-Key` of 32 lowercase hex characters drawn with `crypto.getRandomValues` (inside D2's 16-128 printable ASCII). Cancel or close sends nothing. Requests go through the merged claim-policy `sessionRequest`, so nothing is sent for, and no answer is used from, a session another tab replaced.
+11. **D11 — One key per claim screen, one request at a time.** The key is created on the first confirm and kept by the screen for that claim until a settled answer; every retry resends the same key and body, so a lost answer that committed replays (`meta.replayed: true`) instead of submitting again. A module-level busy flag refuses a second confirm (double click, Enter) before React re-renders. A reload or sign-out loses the key; a new key is still safe because the API never submits a claim twice (409 `CLAIM_ALREADY_SUBMITTED`, D3).
+12. **D12 — Outcomes.** 200 decoded strictly against `ClaimSubmissionResponse` (closed envelope, `data` and `meta`; uuid ids; `claim_status` `SUBMITTED`, `mode` `CONFIRMED`, `carrier_status` `MANUAL_REQUIRED`; `submitted_at` through the merged strict RFC 3339 parser; `meta.replayed` boolean; `data.claim_id` equal to the requested id) shows "submitted, file manually with the carrier" with the time in Vietnam time. 409 by `error.code`: `CLAIM_ALREADY_SUBMITTED` and `INVALID_STATE_TRANSITION` (already submitted / no longer a draft), `CLAIM_DEADLINE_PASSED` (expired), `CLAIM_INCOMPLETE` (no requested amount): settled, the confirm action is withdrawn, the key is dropped. 403 forbidden and 404 not found lock the section with no retry. 400 and 413 (the screen's own request was refused) are settled with no write. 401 for the still-stored session signs out and the page shows the sign-in panel with the 401's lookup code. Every other answer (5xx, 409 `CONFLICT` or `IDEMPOTENCY_CONFLICT`, any other 4xx, a network error, an off-contract 200) is "outcome unknown, retry": the claim may or may not have been recorded, and the retry button resends the same key (D11). Server `error.message` text is never shown.
+13. **D13 — Lookup code.** Every outcome other than the confirm state shows a lookup code: body `meta.correlation_id`, else the `x-correlation-id` header, else a client fallback (UUID v4) allocated when the request starts. A network error shows the fallback.
+
 ## Author boundary and scope
 
 In scope: `POST /api/v1/claims/{id}/submit` with D1–D8, the `claim_submissions` table, the decision function, its OpenAPI operation and schemas with generated types, unit specs and an HTTP + PostgreSQL spec.
@@ -74,6 +80,11 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 - `apps/api/src/claim-submissions/claim-submission-input.ts:25` — body and key validation, request hash, decision table.
 - `apps/api/src/claim-submissions/claim-submission-http.ts:35` — path guard and body reader.
 - `prisma/migrations/20261204080000_feat_clm_03_claim_submissions/migration.sql:4` — table, unique keys, CHECK.
+- `apps/web/src/features/claim-submit/submit-claim-api.ts:1` — Slice B request, strict 200 decoding, outcome per answer, lookup code (D10, D12, D13).
+- `apps/web/src/features/claim-submit/submit-view.ts:1` — Slice B key retention and every message and action (D11, D12).
+- `apps/web/src/features/claim-submit/useClaimSubmit.ts:1` — Slice B one key per screen, one request in flight per claim (D11).
+- `apps/web/src/features/claim-submit/ClaimSubmitPanel.tsx:1` — Slice B confirm dialog and states.
+- `apps/web/src/app/claims/cases/[id]/page.tsx:1` — Slice B route; `ClaimCaseScreen.tsx` signs out on a 401 and keeps its lookup code.
 
 ## Acceptance matrix
 
@@ -86,10 +97,29 @@ New write operation `submitClaim` and schemas `ClaimSubmitInput`, `ClaimSubmissi
 | AC-CLM-03-05 | A1. No session, a role without `claim:verify_submit`, a revoked session. | 401, 403, 401 `SESSION_INVALID` with LOGIN, also when the body is malformed, non-JSON or oversized; canonical envelope. | unit + integration |
 | AC-CLM-03-06 | A1. Missing key, `confirm` false or missing, an extra key, a duplicated key, malformed or oversized JSON. | 400 or 413 canonical envelope; claim unchanged. | unit + integration |
 | AC-CLM-03-07 | A1. The decision table with the default and an enabled policy. | Default never auto-submits; enabled only within type and limit; expired and incomplete never auto-submit. | unit |
+| AC-CLM-03-08 | B. A user opens `/claims/cases/{id}` and the confirm dialog; cancels; then ticks the attestation and confirms. | Cancel sends nothing; confirm is refused until ticked; one POST with body `{"confirm":true}`, bearer token and a 32-hex `Idempotency-Key`. | unit + interaction |
+| AC-CLM-03-09 | B. The user confirms twice quickly while the request is pending. | Pending status shown, confirm `aria-disabled`; exactly one request. | unit + interaction |
+| AC-CLM-03-10 | B. 200 on contract, fresh or `replayed`; 200 off contract. | Submitted-for-manual-filing state with Vietnam time and lookup code (replay note when replayed); off-contract is the retry state. | unit + interaction |
+| AC-CLM-03-11 | B. 409 `CLAIM_ALREADY_SUBMITTED` or `INVALID_STATE_TRANSITION`. | Already-submitted state; no confirm or retry action; server text hidden. | unit + interaction |
+| AC-CLM-03-12 | B. 409 `CLAIM_DEADLINE_PASSED` or `CLAIM_INCOMPLETE`. | Expired or incomplete state with its reason; no confirm or retry action. | unit + interaction |
+| AC-CLM-03-13 | B. 403 or 404. | Forbidden or not-found state with lookup code; section locked. | unit + interaction |
+| AC-CLM-03-14 | B. 401 for the stored session; an answer after another tab replaced the session. | Sign-out and sign-in panel with the 401 lookup code; a replaced session shows reload and never signs out. | unit + interaction |
+| AC-CLM-03-15 | B. 503, network error, 409 `CONFLICT`; then retry. | Outcome-unknown state with lookup code; retry resends the same key and body; a replayed 200 settles it. | unit + interaction |
 
 ## UI states
 
-No UI in A1. Slice B adds the confirm dialog to SCR-CASE-01 (confirm, pending, submitted for manual filing, already submitted, expired, forbidden, session expired, retryable error).
+No UI in A1. Slice B (D9-D13) adds the confirm dialog to SCR-CASE-01 at `/claims/cases/{id}`:
+
+| State | Shown | Actions |
+|---|---|---|
+| Confirm | Dialog with the claim id, the manual-filing notice and the attestation checkbox | Confirm (refused until ticked), Cancel |
+| Pending | `role=status` "Đang gửi…", confirm button `aria-disabled` | none (a second confirm sends nothing) |
+| Submitted for manual filing | `role=status`, submission time (Vietnam time), "file with the carrier by hand", replay note when `replayed` | Close |
+| Already submitted / not a draft | `role=alert` | Close |
+| Expired / incomplete | `role=alert`, the reason | Close |
+| Forbidden / not found | `role=alert`, lookup code, section locked | none |
+| Session expired | page sign-in panel with lookup code | Sign in |
+| Retryable (outcome unknown) | `role=alert`, "may or may not be recorded", lookup code | Retry with the same key |
 
 ## Slice plan and task breakdown
 
@@ -98,7 +128,7 @@ No UI in A1. Slice B adds the confirm dialog to SCR-CASE-01 (confirm, pending, s
 | A1 — Confirmed submission (this branch) | Write API, table, contract, AC-01…07. About 450 production lines including the contract and migration. |
 | A2 — Gates | Require complete evidence (FEAT-CLM-02 A2) and an approved effective policy (FEAT-CLP-01 A3) before a manual submission. |
 | A3 — Automatic submission | Shop opt-in with Owner plus finance approval, type and amount limits, and a carrier claim adapter once the capability is verified. |
-| B — Screen | SCR-CASE-01 confirm dialog. |
+| B — Screen (this branch) | SCR-CASE-01 confirm dialog at `/claims/cases/{id}`, D9-D13, AC-08…15. About 350 production lines. Claim details (amounts, deadline, evidence, timeline) wait for the claim read API. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -125,6 +155,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-03-05, D1/D7 (round 2) | `apps/api/src/claim-submissions/claim-submission-http.unit.spec.ts` (production `applyBodyParsers` chain on a real Express app) | RED on the first round-2 reader: it set `req._body`, which body-parser 2.4.0 ignores, and passed on a refused body while the stream was unfinished, so the global JSON parser still answered 415 (`charset=iso-8859-1`), 400 (malformed) or 413 (beyond its limit) before the guards. GREEN: 3 of 3; a refused body clears `req.body` and drops `content-length` / `transfer-encoding` before passing on, so every case reaches the route with the reason recorded. |
 | AC-CLM-03-03, D3 (round 3) | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts` (the stub answers `now()` with the transaction start and `clock_timestamp()` with the time after a 2 s lock wait) | RED on `d890f2f8`: a claim whose deadline fell between BEGIN and the end of the lock wait was submitted (200), because the claim read compared `deadline_at <= now()`. GREEN: 409 `CLAIM_DEADLINE_PASSED` with no submission, audit or status change; an open claim records `submitted_at` from the same post-lock reading. Unit file 9 of 9, HTTP unit 3 of 3. |
 | AC-CLM-03-05, D2 (round 4) | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts` | RED on `115a7c37`: the key `claim submit 1234` (16–128 printable ASCII) was refused `Idempotency-Key:INVALID_VALUE`, because the pattern started at 0x21. GREEN: the pattern is 0x20–0x7E; a spaced key and a 128-character key ending in a space pass, a tab, DEL, non-ASCII or 129-character key is refused. Unit file 9 of 9, HTTP unit 3 of 3. The supertest submits with a spaced key and replays it (CI). |
+| AC-CLM-03-08…15 | `apps/web/src/tests/claim-submit-outcome.test.ts`, `claim-submit-request.test.ts`, `claim-submit-view.test.ts` (`bun test`, auto-discovered by `scripts/run-unit-tests.mjs`) | GREEN: 7, 7 and 6 of 6 pass. Off-contract 200 bodies (extra keys, wrong claim id, wrong enums, impossible date) are the retry state; server text never appears in an outcome. |
+| AC-CLM-03-08…15 | `apps/web/e2e/claim-submit.interactions.spec.ts` (Playwright, stubbed HTTP, axe on the open dialog) | Written and type-checked, not run locally (no Playwright locally by rule); runs in CI's interactions suite. |
 | AC-CLM-03-01…06 | `apps/api/src/claim-submissions/claim-submissions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1180-claim-submission.txt` for the isolated gate. |
 
 ## Verification commands
