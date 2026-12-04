@@ -1,0 +1,134 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
+import { loadAuthorAccess } from '@/features/claim-policies/create-draft-api';
+import type { SessionOwner } from '@/features/claim-policies/session-request';
+import {
+  APPROVE_PERMISSION,
+  outcomeOf,
+  type ReviewAccess,
+  type ReviewOutcome,
+} from './review-rules';
+import {
+  SettlementPolicyApiError,
+  fetchSettlementPolicies,
+  postReview,
+  type ReviewAction,
+  type SettlementPolicyPage,
+} from './settlement-policies-api';
+
+type Query = { page: number };
+type Result = {
+  query: Query;
+  page: SettlementPolicyPage | null;
+  error: SettlementPolicyApiError | null;
+};
+
+/**
+ * List, permissions and review actions of the settlement policy tab (D15-D16). Each page or reload
+ * is a new query object; the previous request is aborted and its answer dropped. Mount with
+ * `key={token}`; `owner` is the token AND shop the screen mounted for (FEAT-CLP-01 D22).
+ */
+export function useSettlementPolicies(
+  owner: SessionOwner | null,
+  onSessionInvalid: (correlationId: string) => void
+) {
+  const [query, setQuery] = useState<Query>({ page: 1 });
+  const [result, setResult] = useState<Result | null>(null);
+  const [access, setAccess] = useState<ReviewAccess>({ author: false, approve: false });
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<ReviewOutcome | null>(null);
+  const sessionInvalid = useRef(onSessionInvalid);
+  useEffect(() => {
+    sessionInvalid.current = onSessionInvalid;
+  }, [onSessionInvalid]);
+  const busyRef = useRef(false);
+  const unmounted = useRef(new AbortController());
+  useEffect(() => {
+    const live = new AbortController();
+    unmounted.current = live;
+    return () => live.abort();
+  }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetchSettlementPolicies(owner, query.page, abort.signal).then(
+      (page) => {
+        if (!abort.signal.aborted) setResult({ query, page, error: null });
+      },
+      (caught: unknown) => {
+        if (abort.signal.aborted) return;
+        const error =
+          caught instanceof SettlementPolicyApiError
+            ? caught
+            : new SettlementPolicyApiError('unavailable', clientRequestId());
+        setResult({ query, page: null, error });
+        if (error.kind === 'session') sessionInvalid.current(error.correlationId);
+      }
+    );
+    return () => abort.abort();
+  }, [owner, query]);
+
+  // Only offers actions; a denied, unknown or failed check offers none and the API still decides.
+  useEffect(() => {
+    const abort = new AbortController();
+    const check = (permission?: string) =>
+      loadAuthorAccess(owner, abort.signal, permission).then((answer) => {
+        if (answer.access === 'expired' && !abort.signal.aborted)
+          sessionInvalid.current(answer.correlationId);
+        return answer.access === 'allowed';
+      });
+    Promise.all([check(), check(APPROVE_PERMISSION)]).then(
+      ([author, approve]) => {
+        if (!abort.signal.aborted) setAccess({ author, approve });
+      },
+      () => {}
+    );
+    return () => abort.abort();
+  }, [owner]);
+
+  const retry = useCallback(() => setQuery((previous) => ({ ...previous })), []);
+  const setPage = useCallback((page: number) => setQuery({ page }), []);
+
+  /** One action at a time: a second call while one is in flight sends nothing (D16). */
+  const review = useCallback(
+    async (id: string, action: ReviewAction, reason: string | null) => {
+      if (busyRef.current) return false;
+      busyRef.current = true;
+      setBusy(true);
+      setOutcome(null);
+      const signal = unmounted.current.signal;
+      const fallback = clientRequestId();
+      try {
+        const answer = await postReview(owner, id, action, reason, signal);
+        if (signal.aborted) return false;
+        const next = outcomeOf(answer, fallback);
+        setOutcome(next);
+        if (next.kind === 'session') sessionInvalid.current(next.correlationId);
+        if (next.reload) retry();
+        return next.kind === 'done';
+      } catch {
+        return false;
+      } finally {
+        busyRef.current = false;
+        if (!signal.aborted) setBusy(false);
+      }
+    },
+    [owner, retry]
+  );
+
+  const current = result?.query === query ? result : null;
+  return {
+    page: query.page,
+    setPage,
+    retry,
+    loading: current === null,
+    data: current?.page ?? null,
+    error: current?.error ?? null,
+    access,
+    busy,
+    outcome,
+    review,
+  };
+}
