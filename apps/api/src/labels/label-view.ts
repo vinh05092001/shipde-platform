@@ -2,6 +2,7 @@ import type { CarrierCodeEnum, ShipmentStatusEnum } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { maskIdentifier } from '../invitations/invitations.service';
+import type { LabelValidity } from './label-validity';
 
 /** D2: the only rendering this slice produces; a carrier-sourced label is a later slice. */
 export const LABEL_SOURCE = 'SHIPDE_NORMALIZED' as const;
@@ -65,6 +66,21 @@ export function assertLabelStatus(...statuses: ShipmentStatusEnum[]): void {
     const reason = NO_LABEL[status];
     if (reason && statuses.includes(status)) unavailable('status', reason.code, reason.message);
   }
+}
+
+/**
+ * FEAT-LBL-03 D8: refuses a label the void rule marks VOID (a switched-away or cancelled waybill),
+ * before any recipient data is read. A switch keeps its own reason; any other void reads CANCELLED.
+ */
+export function assertLabelValid(validity: LabelValidity): void {
+  if (validity.label_status !== 'VOID') return;
+  if (validity.void_reason === 'CARRIER_SWITCHED')
+    unavailable(
+      'status',
+      'CARRIER_SWITCHED',
+      'Vận đơn đã chuyển hãng, nhãn cũ không còn dùng được'
+    );
+  unavailable('status', 'CANCELLED', NO_LABEL.CANCELLED.message);
 }
 
 /** D5: a label without its pickup warehouse names no sender and must not be printed. */

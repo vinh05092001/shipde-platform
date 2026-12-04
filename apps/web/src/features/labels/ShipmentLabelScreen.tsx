@@ -28,6 +28,8 @@ const PRINT_CSS = `@media print {
 const NO_LABEL_TEXT: Record<NoLabelReason, string> = {
   NOT_CREATED: 'Vận đơn chưa được tạo với hãng vận chuyển nên chưa có nhãn.',
   CANCELLED: 'Vận đơn đã huỷ. Nhãn cũ không còn dùng được, không dán lên kiện hàng.',
+  CARRIER_SWITCHED:
+    'Vận đơn đã chuyển sang hãng khác. Nhãn cũ không còn dùng được, không dán lên kiện hàng.',
   MISSING_SENDER: 'Vận đơn chưa gắn kho lấy hàng nên nhãn không có người gửi.',
   UNKNOWN: 'Vận đơn này hiện không có nhãn để in.',
 };

@@ -15,7 +15,8 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import { currentState, EVENT_ORDER } from '../tracking/tracking-view';
-import { assertLabelStatus, assertSender, labelView } from './label-view';
+import { labelValidity, readLabelVoids } from './label-validity';
+import { assertLabelStatus, assertLabelValid, assertSender, labelView } from './label-view';
 
 /** RBAC matrix "Print labels/handover"; no new permission (D1). */
 export const LABEL_PERMISSION = 'shipment:print_handover';
@@ -149,6 +150,9 @@ export async function loadLabel(
   });
   const status = currentState(shipment.current_status, latest ?? undefined).status;
   assertLabelStatus(status, shipment.current_status);
+  // FEAT-LBL-03 D8: a void recorded for the current waybill refuses the label too.
+  const voids = await readLabelVoids(tx, merchant_id, shipment.id);
+  assertLabelValid(labelValidity([shipment.current_status, status], shipment, voids));
   const order = await tx.order.findFirst({
     where: { id: shipment.order_id, merchant_id },
     select: ORDER_SELECT,

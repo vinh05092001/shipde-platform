@@ -5048,7 +5048,9 @@ paths:
         is the getTracking current_status (the latest event's canonical status, else the stored
         one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or
         by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or
-        CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no
+        CANCELLED) before any recipient data is read; so does a shipment whose current waybill
+        was voided (FEAT-LBL-03 A2: CARRIER_SWITCHED for a switched-away waybill, CANCELLED for
+        any other void); a shipment whose warehouse resolves to no
         row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER).
         The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender
         is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the
@@ -5090,7 +5092,8 @@ paths:
         shipment ids; each label is built exactly as getShipmentLabel builds it, in request order,
         and the first shipment that cannot be printed decides the whole request (nothing is
         recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field
-        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one
+        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment, one
+        whose current waybill was voided (FEAT-LBL-03 A2, code CARRIER_SWITCHED or CANCELLED) or one
         without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field
         shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded
         with the next print number of its shipment (1 is the first print; reprint is true after
