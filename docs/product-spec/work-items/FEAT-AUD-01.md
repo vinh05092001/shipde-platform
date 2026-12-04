@@ -15,8 +15,8 @@
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and contract prices; a wrong amount shown as authoritative could make Finance dispute a correct carrier charge. Read-only: no write except the denial audit row, no carrier call. |
 | Allowed paths | `apps/api/src/expected-fees/**`, the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, tracking behaviour unchanged), one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/940-expected-fee.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/expected-fees/expected-fee-approved*.ts`, the shared approved-coverage filter in `apps/api/src/rate-versions/rate-effective.service.ts` (behaviour unchanged) and `apps/api/test-manifest/942-expected-fee-approved.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A1 `feat/feat-aud-01-a1-expected-fee` (merged, #804); A2 `feat/feat-aud-01-a2` |
-| Implementation checkout | A1 `.worktrees/aud01` from main `2316e7a7`; A2 `.worktrees/aud01a2` from main `4784e59e`. |
+| Branch | `feat/feat-aud-01-a2` |
+| Implementation checkout | A1 `.worktrees/aud01` on `feat/feat-aud-01-a1-expected-fee` from main `2316e7a7` (merged, #804); A2 `.worktrees/aud01a2` from main `4784e59e`. |
 | Pull Request | A1 #804 (merged). A2 pending, proposed title `[FEAT-AUD-01] Slice A2: price a shipment from the approved contract rate version, base freight and VAT, as an authoritative result`. |
 
 ## Business outcome
