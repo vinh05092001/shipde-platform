@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { SettlementBatch } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { SettlementBatchesService } from './settlement-batches.service';
 
@@ -14,6 +15,21 @@ const actor = { userId: 'u1', merchantId: SHOP } as never;
 function serviceWith(status: string) {
   const writes: string[] = [];
   const locks: string[] = [];
+  const timestamp = new Date('2026-11-07T00:00:00Z');
+  const batch = {
+    id: BATCH,
+    period_id: PERIOD,
+    carrier_account_id: ACC,
+    external_batch_ref: 'B-7',
+    carrier_reported_amount_vnd: 5n,
+    carrier_reported_waybill_count: null,
+    carrier_transfer_status: 'NOT_REPORTED',
+    carrier_reported_on: null,
+    bank_status: 'NO_DATA',
+    bank_received_amount_vnd: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
   const tx = {
     user: { findFirst: async () => ({ role: 'OWNER', custom_role_id: null }) },
     auditPeriod: { findFirst: async () => ({ id: PERIOD }) },
@@ -26,14 +42,15 @@ function serviceWith(status: string) {
       return [{ id: BATCH }];
     },
     settlementBatch: {
-      create: async () => writes.push('create'),
-      update: async () => writes.push('update'),
-      findFirstOrThrow: async () => ({
-        id: BATCH,
-        carrier_transfer_status: 'NOT_REPORTED',
-        carrier_reported_on: null,
-        bank_received_amount_vnd: null,
-      }),
+      create: async () => {
+        writes.push('create');
+        return batch;
+      },
+      update: async ({ data }: { data: Partial<Pick<SettlementBatch, keyof typeof batch>> }) => {
+        writes.push('update');
+        return { ...batch, ...data };
+      },
+      findFirstOrThrow: async () => batch,
     },
     auditLog: { create: async () => writes.push('audit') },
   };
@@ -81,7 +98,8 @@ test('AC-BAT-03-07 every batch writer refuses a CLOSED period with 409 PERIOD_CL
   // The same writers in an OPEN period write.
   for (const [name, write] of Object.entries(writers)) {
     const { service, writes } = serviceWith('OPEN');
-    await write(service).catch(() => undefined);
-    assert.ok(writes.length > 0, name);
+    const response = await write(service);
+    assert.equal(response.id, BATCH, name);
+    assert.deepEqual(writes, [name === 'create' ? 'create' : 'update', 'audit'], name);
   }
 });
