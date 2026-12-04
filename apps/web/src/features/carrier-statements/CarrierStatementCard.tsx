@@ -110,8 +110,8 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
         <p className="text-sm text-(--text-secondary)">
           Tải lên chỉ kiểm tra và lưu bảng kê kèm từng dòng; chưa đưa vào dữ liệu đối soát.
         </p>
-        <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <div className="space-y-1">
+        <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="space-y-1 sm:flex-1">
             <label htmlFor={accountInputId} className="block text-sm font-medium">
               Mã tài khoản hãng (UUID)
             </label>
@@ -125,7 +125,7 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
               className="modern-input w-full font-mono"
             />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1 sm:flex-1">
             <label htmlFor={fileInputId} className="block text-sm font-medium">
               Tệp bảng kê
             </label>
