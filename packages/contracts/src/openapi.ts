@@ -1302,6 +1302,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/source-orders/profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
+     * @description Requires a shop session with order:view_create. Reads the file against template v1 and returns per-field completeness, row counts, the expected COD total of valid cells and the first 200 issues in row order; nothing is stored. An issue names the row, the field and a code, never the submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a file above the import size limit 413, all in the canonical envelope. Session and access are decided first: 401 and 403 are answered before any problem with the body.
+     */
+    post: operations['profileSourceOrderImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/imports': {
     parameters: {
       query?: never;
@@ -1907,6 +1927,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
     post: operations['compareQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/shipping-options/routing-decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to the options it judged bookable: only AVAILABLE options that have not expired when the last carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that comparison badge and rank the rest with the same tie-breaks as the fallback chain; options without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds the requested badge (only options without an SLA under FASTEST or BALANCED), the first option of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY. An override naming one of those options (account and exact service code) is selected instead; any other override is REJECTED with OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored. */
+    post: operations['decideRoute'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4816,6 +4853,73 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    /** @description The LiveQuoteRequest body plus the routing policy and an optional override. */
+    RoutingDecisionRequest: {
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+      service_codes?: string[];
+      account_ids?: string[];
+      strategy: components['schemas']['RoutingStrategy'];
+      override?: components['schemas']['RoutingOverride'] | null;
+    };
+    /** @enum {string} */
+    RoutingStrategy: 'CHEAPEST' | 'FASTEST' | 'BALANCED';
+    RoutingOverride: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+    };
+    RoutingOverrideOutcome: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      /** @enum {string} */
+      status: 'APPLIED' | 'REJECTED';
+      /**
+       * @description OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+       * @enum {string|null}
+       */
+      reason_code: 'OPTION_NOT_ELIGIBLE' | null;
+    };
+    RoutingDecision: {
+      strategy: components['schemas']['RoutingStrategy'];
+      /**
+       * @description POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when nothing is eligible.
+       * @enum {string}
+       */
+      source: 'POLICY' | 'FALLBACK' | 'OVERRIDE' | 'NONE';
+      selected: components['schemas']['ComparedQuoteOption'] | null;
+      /** @description Every other eligible option, in the order a booking falls back to them. */
+      fallback: components['schemas']['ComparedQuoteOption'][];
+      override: components['schemas']['RoutingOverrideOutcome'] | null;
+      /**
+       * @description NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise null.
+       * @enum {string|null}
+       */
+      reason_code: 'NO_ELIGIBLE_OPTION' | 'NO_BADGE_HOLDER' | null;
+    };
+    RoutingDecisionResponse: {
+      data: {
+        results: components['schemas']['LiveQuoteResult'][];
+        truncated: boolean;
+        /**
+         * Format: date-time
+         * @description Options expiring at or before this instant are not eligible.
+         */
+        compared_at: string;
+        decision: components['schemas']['RoutingDecision'];
+      };
+      meta: components['schemas']['Meta'];
+    };
     /** @enum {string} */
     CarrierCircuitState: 'CLOSED' | 'OPEN' | 'HALF_OPEN';
     CarrierCircuit: {
@@ -6729,6 +6833,72 @@ export interface components {
     };
     Meta: {
       correlation_id: string;
+    };
+    /**
+     * @description Template v1 canonical source-order column (FEAT-IMP-03 D3).
+     * @enum {string}
+     */
+    SourceOrderImportField:
+      | 'source_order_id'
+      | 'expected_cod_vnd'
+      | 'carrier_code'
+      | 'waybill'
+      | 'delivery_status'
+      | 'status_as_of'
+      | 'created_on'
+      | 'delivered_on'
+      | 'declared_weight_g'
+      | 'declared_value_vnd'
+      | 'fee_payer';
+    SourceOrderImportFieldMetric: {
+      field: components['schemas']['SourceOrderImportField'];
+      /** @description False when the file has no column for the field; every row then counts as missing. */
+      column_present: boolean;
+      /** @description Rows with a non-empty cell. */
+      filled: number;
+      /** @description Rows with an empty or absent cell. */
+      missing: number;
+      /** @description Non-empty cells that fail the field format. */
+      invalid: number;
+    };
+    SourceOrderImportIssue: {
+      /** @description Data record number after the header. */
+      row: number;
+      /** @description A template field, or row for a problem of the whole record. */
+      field: components['schemas']['SourceOrderImportField'] | 'row';
+      /**
+       * @description ERROR codes REQUIRED, INVALID, DUPLICATE (a source_order_id repeated in the file) and EXTRA_CELLS; WARNING code DATA_INCOMPLETE.
+       * @enum {string}
+       */
+      code: 'REQUIRED' | 'INVALID' | 'DUPLICATE' | 'EXTRA_CELLS' | 'DATA_INCOMPLETE';
+      /** @enum {string} */
+      severity: 'ERROR' | 'WARNING';
+    };
+    SourceOrderImportProfile: {
+      file_sha256: string;
+      file_bytes: number;
+      /** @enum {integer} */
+      template_version: 1;
+      /** @description True when any row has an ERROR issue; such a file must not be promoted. */
+      blocked: boolean;
+      row_count: number;
+      /** @description Rows without any issue. */
+      valid_row_count: number;
+      /** @description Rows with warnings only. */
+      warning_row_count: number;
+      /** @description Rows with at least one ERROR. */
+      error_row_count: number;
+      /** @description Sum in whole VND of every valid expected_cod_vnd cell. */
+      expected_cod_total_vnd: number;
+      /** @description One metric per template field, in template order. */
+      fields: components['schemas']['SourceOrderImportFieldMetric'][];
+      issue_count: number;
+      issues: components['schemas']['SourceOrderImportIssue'][];
+      issues_truncated: boolean;
+    };
+    SourceOrderImportProfileEnvelope: {
+      data: components['schemas']['SourceOrderImportProfile'];
+      meta: components['schemas']['Meta'];
     };
     CarrierHealth: {
       /** Format: uuid */
@@ -10764,6 +10934,38 @@ export interface operations {
       };
     };
   };
+  profileSourceOrderImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'text/csv': string;
+      };
+    };
+    responses: {
+      /** @description Profile of the file; blocked is true when any row has an ERROR issue */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SourceOrderImportProfileEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listImports: {
     parameters: {
       query?: {
@@ -11937,6 +12139,44 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['QuoteComparisonResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  decideRoute: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RoutingDecisionRequest'];
+      };
+    };
+    responses: {
+      /** @description The live-quote results plus the routing decision */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RoutingDecisionResponse'];
         };
       };
       400: components['responses']['Error'];
