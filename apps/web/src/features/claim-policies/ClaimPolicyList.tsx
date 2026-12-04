@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   CorrelationId,
@@ -9,11 +9,13 @@ import {
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
 import { CARRIERS, CATEGORIES, PAGE_SIZE, type ClaimPolicyFilters } from './claim-policies-api';
+import { ClaimPolicyCreate } from './ClaimPolicyCreate';
 import { CARRIER_LABEL, CATEGORY_LABEL } from './labels';
 import { ClaimPolicyRow } from './ClaimPolicyRow';
+import { screenOwner } from './session-request';
 import { NO_FILTERS, useClaimPolicies } from './useClaimPolicies';
 
-/** SCR-RATE-01 claim policy tab, read part (FEAT-CLP-01 Slice B1). */
+/** SCR-RATE-01 claim policy tab: list (FEAT-CLP-01 Slice B1) and create draft (Slice B2). */
 export function ClaimPolicyList({
   token,
   onSessionInvalid,
@@ -22,25 +24,38 @@ export function ClaimPolicyList({
   /** Receives the 401 correlation id, which the page keeps beside its sign-in panel. */
   onSessionInvalid: (correlationId: string) => void;
 }) {
+  // The full owner (token AND shop) this screen mounted for: every request and every create outcome
+  // is bound to it, so a shop switch under the same token never feeds this screen (D22).
+  const [owner] = useState(() => screenOwner(token));
   const { filters, setFilters, page, setPage, retry, loading, data, error } = useClaimPolicies(
-    token,
+    owner,
     onSessionInvalid
   );
   const filtered = filters.carrier !== '' || filters.category !== '';
   const items = data?.items ?? [];
 
+  // The create part is mounted in every state, so a list 403 (say, after a create with an unknown
+  // outcome) never unmounts a held command, its warning or its retry (D22).
+  const create = (
+    <ClaimPolicyCreate
+      owner={owner}
+      onSessionInvalid={onSessionInvalid}
+      onWritten={retry}
+      offerNew={error?.kind !== 'forbidden'}
+    />
+  );
   if (error?.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message={error.message}
-        correlationId={error.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
+      <div className="space-y-4">
+        {create}
+        <ForbiddenPanel
+          message={error.message}
+          correlationId={error.correlationId}
+          links={[{ href: '/', label: 'Về bảng điều khiển' }]}
+        />
+      </div>
     );
   }
-  // The page swaps to the sign-in panel once the session is dropped.
-  if (error?.kind === 'session') return null;
-
   const clearFilters = () => setFilters(NO_FILTERS);
   let emptyTitle = 'Chưa có phiên bản chính sách khiếu nại nào';
   if (page > 1) emptyTitle = 'Trang này không còn phiên bản nào';
@@ -48,6 +63,7 @@ export function ClaimPolicyList({
 
   return (
     <div className="space-y-4">
+      {create}
       <form
         className="flex flex-wrap items-end gap-3"
         aria-label="Lọc chính sách khiếu nại"
@@ -102,6 +118,17 @@ export function ClaimPolicyList({
 
       {loading ? (
         <LoadingPanel label="Đang tải chính sách khiếu nại" />
+      ) : error?.kind === 'replaced' ? (
+        // Another tab replaced the token: its newer sign-in is kept and nothing more is sent.
+        <section
+          role="alert"
+          data-testid="state-session-replaced"
+          className="modern-card space-y-3 p-6"
+        >
+          <h2 className="font-semibold">Phiên này đã được thay bằng một lần đăng nhập khác</h2>
+          <p className="text-sm text-(--text-secondary)">Tải lại trang để tiếp tục.</p>
+          <CorrelationId value={error.correlationId} />
+        </section>
       ) : error?.kind === 'validation' ? (
         <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
           <h2 className="flex items-center gap-2 font-semibold">
