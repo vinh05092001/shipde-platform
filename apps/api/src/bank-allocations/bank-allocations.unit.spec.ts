@@ -323,9 +323,11 @@ function pendingRequest(text: string) {
 test('AC-BNK-03-05 review round 3: a shopless session gets 403 before the body is read (D7)', async () => {
   let reader: (req: unknown, res: unknown, next: () => void) => void = () => undefined;
   registerAllocationBodyParser({ use: (fn: typeof reader) => (reader = fn) });
-  const controller = new BankAllocationsController({
-    allocate: () => assert.fail('never allocated'),
-  } as never);
+  const controller = new BankAllocationsController(
+    { allocate: () => assert.fail('never allocated') } as never,
+    {} as never,
+    {} as never
+  );
   const status = (code: number) => (e: unknown) =>
     e instanceof CanonicalApiException && e.getStatus() === code;
   const malformed = '{not json';
