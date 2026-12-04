@@ -1,9 +1,16 @@
 'use client';
 
 import React from 'react';
-import { FEE_PAYERS } from './draft-api';
+import { FEE_PAYERS, type ShipmentDraft } from './draft-api';
 import { Lookup, OK, RISK, SaveOutcome, UNSURE, WARN } from './DraftOutcome';
-import { LABEL, NOTE_MAX, noteLength, PAYER_LABEL, type FieldName } from './draft-form';
+import {
+  changedFields,
+  LABEL,
+  NOTE_MAX,
+  noteLength,
+  PAYER_LABEL,
+  type FieldName,
+} from './draft-form';
 import { DraftVersions } from './DraftVersions';
 import { useDraftEditor } from './useDraftEditor';
 
@@ -21,15 +28,27 @@ const LOAD_TEXT: Record<string, string> = {
   unauthenticated: 'Phiên đăng nhập đã hết hạn.',
 };
 
+/**
+ * What the editor tells an action below it (FEAT-SHP-02 D15): the draft as last read, whether the
+ * form holds nothing unsaved or unknown, and a fresh re-read of the draft.
+ */
+export interface DraftActionContext {
+  draft: ShipmentDraft;
+  ready: boolean;
+  refresh: () => void;
+}
+
 /** SCR-SHIP-01 draft section: the current version, a versioned save and the saved versions. */
 export function DraftSection({
   id,
   token,
   onExpired,
+  action,
 }: {
   id: string;
   token: string;
   onExpired: () => void;
+  action?: (context: DraftActionContext) => React.ReactNode;
 }) {
   const { state, edit, save, retry, reload, reloadFresh, reopen, discard } = useDraftEditor(
     token,
@@ -254,6 +273,16 @@ export function DraftSection({
           </p>
         )}
       </form>
+      {action?.({
+        draft,
+        ready:
+          editable &&
+          !frozen &&
+          !state.unsure &&
+          !state.saveError &&
+          changedFields(values, draft).length === 0,
+        refresh: reloadFresh,
+      })}
       <DraftVersions id={id} token={token} revision={state.revision} onExpired={onExpired} />
     </section>
   );
