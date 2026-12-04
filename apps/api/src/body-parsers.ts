@@ -53,6 +53,7 @@ import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
+import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
@@ -97,7 +98,7 @@ import {
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * support replies FEAT-SUP-01, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
+ * support replies FEAT-SUP-01, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -203,6 +204,7 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
   registerPickupRequestBodyParser(app);
+  registerWeightsBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
