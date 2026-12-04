@@ -127,7 +127,10 @@ test('isolation refresh never runs the real verifier inside a test run', () => {
     const stale = Object.assign(new Error('ISOLATION_VERDICT_STALE: fixture'), {
       code: 'ISOLATION_VERDICT_STALE',
     });
-    assert.ok(process.env.NODE_TEST_CONTEXT, 'node --test sets NODE_TEST_CONTEXT');
+    assert.ok(
+      process.env.NODE_TEST_CONTEXT || (process.versions.bun && process.env.NODE_ENV === 'test'),
+      'node --test sets NODE_TEST_CONTEXT; bun test sets NODE_ENV=test'
+    );
     assert.throws(
       () =>
         refreshIsolationVerdict({

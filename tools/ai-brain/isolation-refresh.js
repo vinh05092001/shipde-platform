@@ -7,6 +7,14 @@ const { recordDecision, Stage, createSecretRedactor } = require('./decisions');
 // Safety invariant: bound the verifier process lifetime, never the number of probes.
 const REFRESH_TIMEOUT_MS = 120000;
 
+// `node --test` marks its processes with NODE_TEST_CONTEXT; `bun test` sets NODE_ENV=test.
+function insideTestRunner() {
+  return (
+    Boolean(process.env.NODE_TEST_CONTEXT) ||
+    Boolean(process.versions.bun && process.env.NODE_ENV === 'test')
+  );
+}
+
 function refreshIsolationVerdict(options) {
   const { validate, validateRefreshed, cwd } = options;
   let original;
@@ -19,7 +27,7 @@ function refreshIsolationVerdict(options) {
   // The real verifier rewrites the machine-wide verdict for its own worktree.
   // A test run must never do that: it would point the live verdict at the test
   // worktree and block every live launch. Tests inject a runner instead.
-  if (!options.runner && process.env.NODE_TEST_CONTEXT) throw original;
+  if (!options.runner && insideTestRunner()) throw original;
   const runner = options.runner || spawnSync;
   let result;
   let value;

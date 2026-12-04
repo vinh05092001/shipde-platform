@@ -1,3 +1,4 @@
 # FEAT-RET-02 Return scan receipt
-tsx --tsconfig tsconfig.json --test src/return-scans/return-scans.unit.spec.ts src/return-scans/return-scan-http.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/return-scans/return-scans.supertest.spec.ts
+bun test ./src/return-scans/return-scans.unit.spec.ts
+bun test ./src/return-scans/return-scan-http.unit.spec.ts
+bun test ./src/return-scans/return-scans.supertest.spec.ts
