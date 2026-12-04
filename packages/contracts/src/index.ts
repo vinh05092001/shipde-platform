@@ -1243,6 +1243,11 @@ export type ReturnConditionChecklist = components['schemas']['ReturnConditionChe
 export type ReturnConditionChecklistEnvelope =
   components['schemas']['ReturnConditionChecklistEnvelope'];
 export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
+export type ReturnConditionCorrectionInput =
+  components['schemas']['ReturnConditionCorrectionInput'];
+export type ReturnConditionCorrection = components['schemas']['ReturnConditionCorrection'];
+export type ReturnConditionRecord = components['schemas']['ReturnConditionRecord'];
+export type ReturnConditionRecordEnvelope = components['schemas']['ReturnConditionRecordEnvelope'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1549,6 +1554,8 @@ export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
+export type RoleDashboardExceptions = components['schemas']['RoleDashboardExceptions'];
+export type RoleDashboardReturns = components['schemas']['RoleDashboardReturns'];
 export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
