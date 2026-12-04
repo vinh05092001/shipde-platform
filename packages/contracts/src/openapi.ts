@@ -2901,6 +2901,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{id}/submit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. Automatic submission is not offered. */
+    post: operations['submitClaim'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/issue-cases': {
     parameters: {
       query?: never;
@@ -5727,6 +5744,33 @@ export interface components {
     ClaimPolicyResponse: {
       data: components['schemas']['ClaimPolicy'];
       meta: components['schemas']['Meta'];
+    };
+    ClaimSubmitInput: {
+      /** @constant */
+      confirm: true;
+    };
+    ClaimSubmission: {
+      /** Format: uuid */
+      submission_id: string;
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      claim_status: 'SUBMITTED';
+      /** @enum {string} */
+      mode: 'CONFIRMED';
+      /** @enum {string} */
+      carrier_status: 'MANUAL_REQUIRED';
+      /** Format: uuid */
+      submitted_by: string;
+      /** Format: date-time */
+      submitted_at: string;
+    };
+    ClaimSubmissionResponse: {
+      data: components['schemas']['ClaimSubmission'];
+      meta: {
+        correlation_id: string;
+        replayed: boolean;
+      };
     };
     /**
      * @description AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment; MULTIPLE_STATEMENTS when rows come from more than one statement (needs review); otherwise the reported amount compared with the expected amount.
@@ -13313,6 +13357,42 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ClaimPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  submitClaim: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimSubmitInput'];
+      };
+    };
+    responses: {
+      /** @description Claim submitted, or the recorded submission replayed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimSubmissionResponse'];
         };
       };
       400: components['responses']['Error'];
