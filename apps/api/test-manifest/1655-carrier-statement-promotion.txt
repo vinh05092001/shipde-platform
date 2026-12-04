@@ -1,0 +1,2 @@
+# FEAT-IMP-04 A3 Carrier statement promotion into settlement batches and lines
+bun test ./src/carrier-statements/statement-promotion.unit.spec.ts && bun test ./src/carrier-statements/statement-promotion-http.unit.spec.ts
