@@ -1,0 +1,46 @@
+'use client';
+
+import React, { useCallback, useState } from 'react';
+import { ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { RawImportList } from './RawImportList';
+import { RawImportUpload } from './RawImportUpload';
+import type { RawImportApiError } from './raw-imports-api';
+import { useRawImportList } from './useRawImportList';
+
+/**
+ * FEAT-IMP-01 Slice B1: the raw-file part of SCR-IMPORT-01 (D19). Both routes need the same
+ * permission, so a 403 from either answer locks the whole screen (D22); a 401 goes to the page.
+ */
+export function RawImportsScreen({
+  token,
+  onSessionInvalid,
+}: {
+  token: string;
+  onSessionInvalid: (error: RawImportApiError) => void;
+}) {
+  const [forbidden, setForbidden] = useState<RawImportApiError | null>(null);
+  const onFailure = useCallback(
+    (error: RawImportApiError) => {
+      if (error.kind === 'forbidden') setForbidden(error);
+      else if (error.kind === 'session' || error.kind === 'stale-session') onSessionInvalid(error);
+    },
+    [onSessionInvalid]
+  );
+  const list = useRawImportList(token, onFailure);
+
+  if (forbidden) {
+    return (
+      <ForbiddenPanel
+        message={forbidden.message}
+        correlationId={forbidden.correlationId}
+        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
+      />
+    );
+  }
+  return (
+    <div className="space-y-6">
+      <RawImportUpload token={token} onUploaded={list.reload} onFailure={onFailure} />
+      <RawImportList list={list} />
+    </div>
+  );
+}

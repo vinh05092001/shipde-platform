@@ -9,5 +9,6 @@ import { ClaimEvidenceService } from './claim-evidence.service';
   imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [ClaimEvidenceController],
   providers: [ClaimEvidenceService],
+  exports: [ClaimEvidenceService],
 })
 export class ClaimEvidenceModule {}
