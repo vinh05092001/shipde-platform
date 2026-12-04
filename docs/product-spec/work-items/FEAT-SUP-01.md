@@ -83,6 +83,10 @@ Slice A3 is the shop part of the status route (ST-SUP-01, G03 reopen rule). Clau
 - **D-A3-6 Envelope and body.** The route reuses the thread filter and `Cache-Control: private, no-store`. The shared route-scoped reader gains a method parameter, so the `PATCH` body gets the same strict 64 KiB reading as replies. No new line is added to `body-parsers.ts`. A body with any key other than `status`, `version` and `reason` returns 400.
 - **D-A3-7 Seeded capability.** `support:request_transition` is appended to the platform permissions, so seeded IDs do not move. The four non-owner shop system roles receive it, and OWNER receives every permission.
 
+WHERE (A3): `apps/api/src/support/support.status.service.ts` (lock, replay, version, transition, window, reply, audit), `support.status.dto.ts` (strict body, reopen key, window), `support.status.controller.ts`, `support-not-found.ts` (the audited 404 now shared with the reply service), `support-body-parser.ts` (the `PATCH` reader), `prisma/migrations/20261205140000_feat_sup_01_a3/migration.sql`.
+
+Verify (A3), from `apps/api`: `bun test ./src/support/support.status.unit.spec.ts` (8 pass). RED, each mutation reverted afterwards: with the window compared as `<=` the G03 test fails; with the replay branch removed the D-A3-5 test fails. `support.status.supertest.spec.ts` is listed in `test-manifest/355-support-status.txt` and runs against the CI database; it was type-checked but not run locally (no database here). `bun run typecheck` (sources and specs) is clean.
+
 Deferred after A3: operator transitions, operator replies and the triage queue (they need the operator identity), the reopen button on `/support/{id}` (a B slice after B2), grants and context data (G06, aligned with FEAT-SEC-02), and attachments (G05).
 
 ## WHERE (key files)
