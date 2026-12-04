@@ -1,0 +1,2 @@
+# Claim evidence checklist (FEAT-CLM-02)
+bun test ./src/claim-evidence/claim-evidence.unit.spec.ts && bun test ./src/claim-evidence/claim-evidence-scope.unit.spec.ts && bun test ./src/claim-evidence/claim-evidence.supertest.spec.ts

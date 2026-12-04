@@ -1,3 +1,4 @@
+import { parseCanonicalChoice, type CanonicalChoice } from '../addresses/canonical-address';
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 
 export const FEE_PAYERS = ['SHOP', 'RECIPIENT', 'OTHER'] as const;
@@ -102,6 +103,14 @@ class Reader {
   }
 }
 
+type AddressFields = {
+  line1: string;
+  province: string;
+  district: string;
+  ward: string;
+  canonical?: CanonicalChoice;
+};
+
 function parcelInput(r: Reader, raw: unknown) {
   if (!Array.isArray(raw) || raw.length !== 1)
     r.fail('parcels', 'Cần đúng một kiện hàng', missing(raw));
@@ -138,13 +147,22 @@ function itemsInput(r: Reader, raw: unknown) {
 
 /**
  * Parses an order body and returns every field error instead of throwing, so FEAT-SRC-03 validation
- * can report them as blocking issues. The address stays as typed; canonical matching is a later slice.
+ * can report them as blocking issues. The address text stays as typed; `address.canonical` is the
+ * candidate the user confirmed, checked against that text on save (FEAT-ADR-01 D12).
  */
 export function parseManualOrder(raw: unknown) {
   const r = new Reader();
   const body = r.object(raw, 'body', TOP);
   const recipient = r.object(body.recipient, 'recipient', ['name', 'phone']);
-  const address = r.object(body.address, 'address', ['line1', 'province', 'district', 'ward']);
+  const address = r.object(body.address, 'address', [
+    'line1',
+    'province',
+    'district',
+    'ward',
+    'canonical',
+  ]);
+  const canonical = parseCanonicalChoice(address.canonical, 'address.canonical');
+  r.errors.push(...canonical.errors);
   const phone = typeof recipient.phone === 'string' ? recipient.phone.replace(/[\s.-]/g, '') : '';
   const fee_payer = FEE_PAYERS.find((payer) => payer === body.fee_payer);
   if (!fee_payer) r.fail('fee_payer', 'Chọn SHOP, RECIPIENT hoặc OTHER', missing(body.fee_payer));
@@ -164,7 +182,9 @@ export function parseManualOrder(raw: unknown) {
       province: r.text(address.province, 'address.province', 128, undefined, true),
       district: r.text(address.district, 'address.district', 128, undefined, true),
       ward: r.text(address.ward, 'address.ward', 128, undefined, true),
-    },
+      // Present only when sent, so request and payload hashes of bodies without it stay unchanged.
+      ...(canonical.choice ? { canonical: canonical.choice } : {}),
+    } as AddressFields,
     items: itemsInput(r, body.items),
     parcel: parcelInput(r, body.parcels),
     expected_cod_vnd: r.int(body.expected_cod_vnd, 'expected_cod_vnd', 0),
@@ -182,6 +202,45 @@ export function manualOrderInput(raw: unknown) {
 }
 
 export type ManualOrderInput = ReturnType<typeof manualOrderInput>;
+
+/** FEAT-SRC-03 D2: the prohibited-goods acknowledgement; only the JSON value true satisfies it. */
+export const PROHIBITED_GOODS_ACK = 'prohibited_goods_acknowledged';
+export const ACK_REQUIRED_MESSAGE = 'Xác nhận hàng gửi không thuộc danh mục hàng cấm';
+
+/** Splits the acknowledgement off an order body; the rest parses as a FEAT-SRC-01 order. */
+export function splitAcknowledgement(raw: unknown): { body: unknown; acknowledged: boolean } {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    return { body: raw, acknowledged: false };
+  const body = new Map(Object.entries(raw));
+  const acknowledged = body.get(PROHIBITED_GOODS_ACK) === true;
+  body.delete(PROHIBITED_GOODS_ACK);
+  return { body: Object.fromEntries(body), acknowledged };
+}
+
+/** The field error of a missing or non-true acknowledgement (FEAT-SRC-03 D10). */
+export const ACK_REQUIRED_ERROR: CanonicalFieldError = Object.freeze({
+  field: PROHIBITED_GOODS_ACK,
+  code: 'PROHIBITED_GOODS_ACK_REQUIRED',
+  message: ACK_REQUIRED_MESSAGE,
+});
+
+/**
+ * FEAT-SRC-03 A2 (D10): POST /orders runs the same parser plus the acknowledgement. A body with field
+ * errors is refused here with the acknowledgement error among them. A body whose only problem is the
+ * acknowledgement returns `acknowledged: false`, so create can check the sender origin first and report
+ * its errors in the same 400, as validate does. OMS ingestion keeps `manualOrderInput`.
+ */
+export function createOrderInput(raw: unknown): { input: ManualOrderInput; acknowledged: boolean } {
+  const { body, acknowledged } = splitAcknowledgement(raw);
+  const { input, errors } = parseManualOrder(body);
+  if (errors.length) throw invalid(acknowledged ? errors : [...errors, { ...ACK_REQUIRED_ERROR }]);
+  return { input, acknowledged };
+}
+
+/** The canonical 400 for a list of order field errors. */
+export function orderFieldErrors(fields: CanonicalFieldError[]) {
+  return invalid(fields);
+}
 
 function invalid(fields: CanonicalFieldError[]) {
   return new CanonicalApiException(
