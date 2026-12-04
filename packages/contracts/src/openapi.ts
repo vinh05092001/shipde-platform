@@ -3081,10 +3081,45 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-IMP-05 A2. Bank statement imports of the session shop, newest revision first, with their stored counts, status, file hash and rule versions; issues are read per import. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and a shop session. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listBankStatementImports'];
     put?: never;
     /** @description FEAT-IMP-05. Validates a bank statement CSV (template v1) for the session shop and stages its transactions with line lineage: row number, redacted raw payload and hash per line, amounts in integer VND. A transaction id already staged with the same content is a duplicate (warning); with other content it blocks the import. Outbound counterparty names and free-text descriptions are never stored outside the private raw file; inbound names are masked. Any blocking line issue makes the whole import BLOCKED; nothing is promoted. The same file returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
     post: operations['importBankStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-statements/imports/{import_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-05 A2. One bank statement import as the upload answered it, with the issues of its first 100 lines that have any. Malformed, unknown and other-shop ids return the same 404. Takes no query parameter. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and a shop session. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['getBankStatementImport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bank-statements/imports/{import_id}/lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-05 A2. Stored lines of one bank statement import in row order, with masked fields only: integer VND, the stored instant, the masked inbound counterparty, the redacted raw cells (never an outbound name or a description), raw and canonical hashes and every issue of the line. Filters combine with AND: line status, direction, and an issue code the line carries. Malformed, unknown and other-shop ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and a shop session. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listBankStatementImportLines'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6831,6 +6866,79 @@ export interface components {
     };
     BankStatementImportResponse: {
       data: components['schemas']['BankStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description A stored bank statement import without its issues (FEAT-IMP-05 A2). */
+    BankStatementImportSummary: {
+      /** Format: uuid */
+      id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      file_name: string;
+      file_size_bytes: number;
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      line_count: number;
+      error_line_count: number;
+      warning_line_count: number;
+      duplicate_line_count: number;
+      candidate_line_count: number;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    BankStatementImportListResponse: {
+      data: {
+        items: components['schemas']['BankStatementImportSummary'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    BankStatementLineIssue: {
+      field: string;
+      code: string;
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+    };
+    BankStatementLine: {
+      row_number: number;
+      /** @enum {string} */
+      status: 'VALID' | 'WARNING' | 'ERROR';
+      transaction_id: string | null;
+      /**
+       * Format: date-time
+       * @description The stored UTC instant to the millisecond; finer digits stay in raw_payload.
+       */
+      posted_at: string | null;
+      amount_vnd: number | null;
+      /** @enum {string|null} */
+      direction: 'CREDIT' | 'DEBIT' | null;
+      /** @description Kept exactly as written, surrounding spaces included. */
+      transfer_reference: string | null;
+      /** @description Only on CREDIT lines; the first character of each word plus ***. */
+      counterparty_name_masked: string | null;
+      is_duplicate: boolean;
+      raw_sha256: string;
+      canonical_sha256: string | null;
+      /** @description The line's template cells after redaction: the inbound name masked, the outbound name empty, no description. */
+      raw_payload: {
+        [key: string]: string;
+      };
+      /** @description Every stored issue of the line; empty on a VALID line. */
+      issues: components['schemas']['BankStatementLineIssue'][];
+    };
+    BankStatementLineListResponse: {
+      data: {
+        /** Format: uuid */
+        import_id: string;
+        items: components['schemas']['BankStatementLine'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
       meta: components['schemas']['Meta'];
     };
     BankExactMatchBatch: {
@@ -16404,6 +16512,35 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listBankStatementImports: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of imports */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   importBankStatement: {
     parameters: {
       query?: never;
@@ -16440,6 +16577,69 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getBankStatementImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The import */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listBankStatementImportLines: {
+    parameters: {
+      query?: {
+        status?: 'VALID' | 'WARNING' | 'ERROR';
+        direction?: 'CREDIT' | 'DEBIT';
+        issue_code?: string;
+        limit?: number;
+        /** @description next_cursor of the previous page of the same listing; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of lines */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

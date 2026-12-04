@@ -6673,6 +6673,48 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /bank-statements/imports:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankStatementImports
+      description: >-
+        FEAT-IMP-05 A2. Bank statement imports of the session shop, newest revision first, with
+        their stored counts, status, file hash and rule versions; issues are read per import.
+        Every query parameter may appear at most once; an unknown or repeated parameter is 400.
+        Requires reconciliation:import_settlement_bank and a shop session. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of imports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementImportListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: importBankStatement
@@ -6712,6 +6754,108 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getBankStatementImport
+      description: >-
+        FEAT-IMP-05 A2. One bank statement import as the upload answered it, with the issues of its
+        first 100 lines that have any. Malformed, unknown and other-shop ids return the same 404.
+        Takes no query parameter. Every query parameter may appear at most once; an unknown or repeated parameter is 400.
+        Requires reconciliation:import_settlement_bank and a shop session. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/lines:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankStatementImportLines
+      description: >-
+        FEAT-IMP-05 A2. Stored lines of one bank statement import in row order, with masked fields
+        only: integer VND, the stored instant, the masked inbound counterparty, the redacted raw
+        cells (never an outbound name or a description), raw and canonical hashes and every issue of
+        the line. Filters combine with AND: line status, direction, and an issue code the line
+        carries. Malformed, unknown and other-shop ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400.
+        Requires reconciliation:import_settlement_bank and a shop session. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [VALID, WARNING, ERROR]
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [CREDIT, DEBIT]
+        - name: issue_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankStatementLineListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -14653,6 +14797,161 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankStatementImportSummary:
+      type: object
+      additionalProperties: false
+      description: A stored bank statement import without its issues (FEAT-IMP-05 A2).
+      # prettier-ignore
+      required: [id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, duplicate_line_count, candidate_line_count, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        duplicate_line_count:
+          type: integer
+          minimum: 0
+        candidate_line_count:
+          type: integer
+          minimum: 0
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    BankStatementImportListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/BankStatementImportSummary'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankStatementLineIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code, severity]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    BankStatementLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, status, transaction_id, posted_at, amount_vnd, direction, transfer_reference, counterparty_name_masked, is_duplicate, raw_sha256, canonical_sha256, raw_payload, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING, ERROR]
+        transaction_id:
+          type: [string, 'null']
+        posted_at:
+          type: [string, 'null']
+          format: date-time
+          description: The stored UTC instant to the millisecond; finer digits stay in raw_payload.
+        amount_vnd:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 999999999999
+        direction:
+          type: [string, 'null']
+          enum: [CREDIT, DEBIT, null]
+        transfer_reference:
+          type: [string, 'null']
+          description: Kept exactly as written, surrounding spaces included.
+        counterparty_name_masked:
+          type: [string, 'null']
+          description: Only on CREDIT lines; the first character of each word plus ***.
+        is_duplicate:
+          type: boolean
+        raw_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        canonical_sha256:
+          type: [string, 'null']
+          pattern: '^[0-9a-f]{64}$'
+        raw_payload:
+          type: object
+          description: >-
+            The line's template cells after redaction: the inbound name masked, the outbound name
+            empty, no description.
+          additionalProperties:
+            type: string
+        issues:
+          type: array
+          description: Every stored issue of the line; empty on a VALID line.
+          items:
+            $ref: '#/components/schemas/BankStatementLineIssue'
+    BankStatementLineListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/BankStatementLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
     BankExactMatchBatch:

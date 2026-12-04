@@ -1368,6 +1368,12 @@ export type BankStatementImportInput = components['schemas']['BankStatementImpor
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];
 export type BankStatementIssue = components['schemas']['BankStatementIssue'];
+export type BankStatementImportSummary = components['schemas']['BankStatementImportSummary'];
+export type BankStatementImportListResponse =
+  components['schemas']['BankStatementImportListResponse'];
+export type BankStatementLine = components['schemas']['BankStatementLine'];
+export type BankStatementLineIssue = components['schemas']['BankStatementLineIssue'];
+export type BankStatementLineListResponse = components['schemas']['BankStatementLineListResponse'];
 export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
