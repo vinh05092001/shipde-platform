@@ -7,7 +7,7 @@ function outcomeNote(result: ImportResult): string {
   switch (result.status) {
     case 'UPLOADED':
     case 'VALIDATING':
-      return 'Hệ thống đang kiểm tra từng dòng; trạng thái mới nhất hiện trong lịch sử nhập bên dưới, chi tiết lượt nhập sẽ có ở bản phát hành sau.';
+      return 'Hệ thống đang kiểm tra từng dòng; bấm "Xem chi tiết" ở lịch sử nhập bên dưới để theo dõi và làm mới kết quả.';
     case 'BLOCKED':
       return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
     case 'STAGED':
@@ -20,6 +20,26 @@ function outcomeNote(result: ImportResult): string {
   }
 }
 
+/** The four validation counts of an import (the upload answer and the detail, Slice B1c). */
+export function ImportCounts({ result, testId }: { result: ImportResult; testId?: string }) {
+  const counts: Array<[string, number]> = [
+    ['Tổng số dòng', result.total_rows],
+    ['Hợp lệ', result.valid_rows],
+    ['Lỗi chặn', result.error_rows],
+    ['Cảnh báo', result.warning_rows],
+  ];
+  return (
+    <dl data-testid={testId} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {counts.map(([label, value]) => (
+        <div key={label} className="border-l border-[var(--border-subtle)] pl-3">
+          <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+          <dd className="text-base font-semibold tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function ImportResultSummary({
   result,
   duplicate,
@@ -28,12 +48,6 @@ export function ImportResultSummary({
   duplicate: boolean;
 }) {
   const meta = IMPORT_STATUS_META[result.status];
-  const counts: Array<[string, number]> = [
-    ['Tổng số dòng', result.total_rows],
-    ['Hợp lệ', result.valid_rows],
-    ['Lỗi chặn', result.error_rows],
-    ['Cảnh báo', result.warning_rows],
-  ];
   return (
     <section
       aria-labelledby="import-result-heading"
@@ -54,14 +68,7 @@ export function ImportResultSummary({
           ? 'Tệp này đã được tải lên trước đó; đang hiển thị kết quả của lượt nhập hiện có.'
           : 'Đã tiếp nhận tệp CSV chi nhánh.'}
       </p>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {counts.map(([label, value]) => (
-          <div key={label} className="border-l border-[var(--border-subtle)] pl-3">
-            <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
-            <dd className="text-base font-semibold tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <ImportCounts result={result} />
       <p data-testid="import-result-note" className="text-sm">
         {outcomeNote(result)}
       </p>

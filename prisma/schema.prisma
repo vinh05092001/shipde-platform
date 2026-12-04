@@ -177,6 +177,7 @@ model Merchant {
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
   claim_submissions ClaimSubmission[]
+  recommendation_weight_versions RecommendationWeightVersion[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
@@ -2484,6 +2485,23 @@ model ClaimPolicyVersion {
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")
+}
+
+/// FEAT-SEL-02 A1: versioned shop weights for ranking carrier options. Whole percents adding to 100.
+model RecommendationWeightVersion {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  version            Int
+  cost_weight        Int
+  speed_weight       Int
+  reliability_weight Int
+  created_by         String   @db.Uuid
+  created_at         DateTime @default(now()) @db.Timestamptz
+
+  merchant           Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, version])
+  @@map("recommendation_weight_versions")
 }
 
 // FEAT-SET-02: versioned minimum remittance threshold per carrier account (account level, never
