@@ -1,4 +1,5 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
+import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
@@ -11,7 +12,7 @@ import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
 @Module({
-  imports: [PrismaModule, RbacModule, SessionModule],
+  imports: [PrismaModule, RbacModule, SessionModule, CarrierAddressMappingModule],
   controllers: [LiveQuotesController, QuoteComparisonController, RoutingDecisionController],
   providers: [
     LiveQuotesService,
