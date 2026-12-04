@@ -2944,6 +2944,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/{return_id}/direct-evidence': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Capture direct return evidence (FEAT-RET-04)
+     * @description Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct evidence of the return. The server fixes the waybill (the return's tracking code), the actor, the capture time and the SHA-256 of the stored bytes; the body carries the media only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    post: operations['captureReturnDirectEvidence'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-health': {
     parameters: {
       query?: never;
@@ -7417,6 +7437,44 @@ export interface components {
       data: components['schemas']['FormattedAttachment'];
       meta: {
         correlation_id?: string;
+      };
+    };
+    CaptureReturnEvidenceRequest: {
+      file_name: string;
+      /** @enum {string} */
+      mime_type: 'image/png';
+      /** @description Base64 of the original PNG bytes */
+      content_base64: string;
+      /** @description Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH */
+      checksum_sha256?: string;
+    };
+    ReturnDirectEvidence: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      return_id: string;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-06 attachment holding the original bytes
+       */
+      attachment_id: string;
+      /** @description The return's tracking code at capture */
+      waybill: string;
+      /** Format: uuid */
+      actor_user_id: string;
+      /** Format: date-time */
+      server_captured_at: string;
+      checksum_sha256: string;
+      file_size: number;
+      /** @enum {string} */
+      mime_type: 'image/png';
+    };
+    ReturnDirectEvidenceResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnDirectEvidence'];
+      meta: {
+        correlation_id: string;
       };
     };
     UploadAttachmentRequest: {
@@ -13292,6 +13350,43 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  captureReturnDirectEvidence: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT. */
+        'Idempotency-Key'?: string;
+      };
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureReturnEvidenceRequest'];
+      };
+    };
+    responses: {
+      /** @description Evidence captured, or the stored evidence of a replayed key */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnDirectEvidenceResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
