@@ -5836,7 +5836,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getRoleDashboard
-      summary: Read today's source-order counts for the caller's role dashboard
+      summary: Read today's order, exception and return counts for the caller's role dashboard
       description: >-
         FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
         grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
@@ -5845,8 +5845,12 @@ paths:
         than meta.evaluated_at is never counted. Only orders the caller may read
         are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
         otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
-        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
-        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions
+        section is filled only when the same live permission set holds shipment:track_exceptions,
+        and the returns section only with shipment:receive_return; otherwise it is null and not
+        read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch
+        and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request
+        with a body gets 400 VALIDATION_ERROR.
       responses:
         '200':
           description: Today's counts inside the caller's scope
@@ -7384,6 +7388,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettlementBatchWaybillListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down:
+    get:
+      tags: [Reconciliation]
+      operationId: getSettlementLineDrillDown
+      description: >-
+        FEAT-REP-01 A2. One member line of a settlement batch with the source it came from: the
+        summary exactly as listSettlementBatchWaybills shows it, the net rule FEAT-BAT-01/D16 with
+        the fee components the carrier reported, the staged statement row (row number, status,
+        batch reference, row SHA-256) and the imported file revision with its promotion and held
+        raw file. The raw carrier payload, row issues, storage path and file name are never
+        returned. A period outside the actor's carrier-account or warehouse grants, another
+        shop's period, batch or line, a batch of another period or a line of another batch is
+        404. Any query parameter is 400 on query. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: lineId
+          in: path
+          required: true
+          description: Settlement line id in that batch; a malformed or foreign id is 404.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The line with its rule, source row and file evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementLineDrillDownResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -9402,6 +9459,97 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/validation/issues:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementValidationIssues
+      summary: Page the issue lines of one carrier statement import's validation report
+      description: >-
+        FEAT-IMP-02 A2, read-only. The stored lines that carry at least one issue, in row order,
+        each with its row number, status and only the issues that match every given filter
+        (severity, field and code combine with AND on the same issue). No stored value or raw cell
+        is returned. Every query parameter may appear at most once; an unknown or repeated
+        parameter or a value outside its set is 400. Requires reconciliation:import_settlement_bank;
+        the session, grant and carrier account scope are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. A line on the page whose stored issues
+        are not what the import writes is 500, never a partial page. Responses are Cache-Control
+        private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [BLOCKING, WARNING]
+        - name: field
+          in: query
+          description: A field the import validation reports issues on.
+          schema:
+            type: string
+            enum:
+              - row_structure
+              - waybill
+              - source_order_id
+              - batch_ref
+              - reported_on
+              - cod_vnd
+              - fee_base_vnd
+              - fee_surcharge_vnd
+              - fee_cod_vnd
+              - fee_insurance_vnd
+              - fee_return_vnd
+              - fee_vat_vnd
+              - charged_weight_g
+              - batch_total_cod_vnd
+              - batch_total_fee_vnd
+        - name: code
+          in: query
+          schema:
+            type: string
+            enum:
+              - REQUIRED
+              - INVALID_FORMAT
+              - INVALID_DATE
+              - INVALID_AMOUNT
+              - INVALID_WEIGHT
+              - EXTRA_COLUMNS
+              - BATCH_TOTAL_INCONSISTENT
+              - DATA_INCOMPLETE
+              - DUPLICATE_WAYBILL
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing (same import and filters); any
+            other value is 400 INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of issue lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/weight-findings:
     post:
       tags: [Reconciliation]
@@ -9511,6 +9659,62 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementWaybillMatches
+      description: >-
+        FEAT-MAT-01 C1. The stored waybill match results (matchCarrierStatementWaybills) of one
+        STAGED statement import, one per line in row order, one page at a time. Each item carries the
+        normalized waybill, the rule, the status, the reason and the matched shipment id; the
+        shipment id is null with shipment_in_scope false when the matched shipment is outside the
+        caller's order read scope. An import not matched yet is an empty page. Nothing is decided or
+        written. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Every query parameter may appear at most once;
+        an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the
+        carrier account scope. The request takes no body (400, answered after 401/403). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of the stored per-line results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillMatchLineResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: matchCarrierStatementWaybills
@@ -19106,6 +19310,45 @@ components:
           $ref: '#/components/schemas/CarrierStatementValidation'
         meta:
           $ref: '#/components/schemas/Meta'
+    CarrierStatementValidationIssueLine:
+      type: object
+      additionalProperties: false
+      required: [row_number, status, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [WARNING, ERROR]
+        issues:
+          type: array
+          description: The line's issues that match every filter, in stored order.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementValidationIssueListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
     WeightFinding:
       type: object
       additionalProperties: false
@@ -19303,6 +19546,64 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/StatementWaybillMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StatementWaybillMatchLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, rule, status, reason, shipment_id, shipment_in_scope]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+          description: The normalized waybill of the line (normalization version of the run).
+        rule:
+          type: string
+          enum: [PRIMARY_EXACT, SECONDARY_EXACT]
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+        reason:
+          type: [string, 'null']
+          enum: [NO_CANDIDATE, NO_SOURCE_ORDER_ID, AMBIGUOUS_CANDIDATES, null]
+          description: Null when MATCHED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The matched shipment; null when the line is not MATCHED or the shipment is outside the
+            caller's order read scope.
+        shipment_in_scope:
+          type: boolean
+          description: False only when a matched shipment is withheld as outside the caller's scope.
+    StatementWaybillMatchLinePage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StatementWaybillMatchLine'
+        next_cursor:
+          type: [string, 'null']
+    StatementWaybillMatchLineResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillMatchLinePage'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
@@ -20090,6 +20391,138 @@ components:
           $ref: '#/components/schemas/CodDrillDown'
         meta:
           type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementLineDrillDownRule:
+      type: object
+      additionalProperties: false
+      required: [rule_id, fee_components]
+      properties:
+        rule_id:
+          type: string
+          const: FEAT-BAT-01/D16
+          description: The line net rule, net_vnd = cod_vnd - fee_total_vnd (FEAT-BAT-01 D16).
+        fee_components:
+          type: object
+          additionalProperties: false
+          description: >-
+            Fees the carrier reported on the source row, integer VND as reported (not re-added);
+            null when the carrier left a component out.
+          # prettier-ignore
+          required: [base_vnd, surcharge_vnd, cod_fee_vnd, insurance_vnd, return_vnd, vat_vnd, total_vnd]
+          properties:
+            base_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            surcharge_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            cod_fee_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            insurance_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            return_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            vat_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            total_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+    SettlementLineDrillDownSource:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_line_id, row_number, line_status, waybill, source_order_id, batch_ref, reported_on, row_sha256]
+      properties:
+        import_line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+          description: Row of the staged statement import the line was promoted from.
+        line_status:
+          type: string
+          description: Staged validation status of the row.
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        row_sha256:
+          type: string
+          description: SHA-256 of the raw row as imported.
+    SettlementLineDrillDownFile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, import_status, file_sha256, mapping_version, normalization_version, imported_at, promoted_at, raw_source_file_id]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+        import_status:
+          type: string
+        file_sha256:
+          type: string
+          description: SHA-256 of the imported statement file.
+        mapping_version:
+          type: integer
+        normalization_version:
+          type: integer
+        imported_at:
+          type: string
+          format: date-time
+        promoted_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the import was promoted into batches; null when no promotion is recorded.
+        raw_source_file_id:
+          type: [string, 'null']
+          format: uuid
+          description: The held raw source file (FEAT-IMP-01) of the same checksum; null when none is held.
+    SettlementLineDrillDown:
+      type: object
+      additionalProperties: false
+      required: [summary, rule, source_line, file]
+      properties:
+        summary:
+          $ref: '#/components/schemas/SettlementBatchWaybill'
+        rule:
+          $ref: '#/components/schemas/SettlementLineDrillDownRule'
+        source_line:
+          $ref: '#/components/schemas/SettlementLineDrillDownSource'
+        file:
+          $ref: '#/components/schemas/SettlementLineDrillDownFile'
+    SettlementLineDrillDownResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementLineDrillDown'
+        meta:
+          type: object
+          additionalProperties: false
           required: [correlation_id]
           properties:
             correlation_id:
@@ -21664,7 +22097,7 @@ components:
     RoleDashboard:
       type: object
       additionalProperties: false
-      required: [business_date, time_zone, scope, orders]
+      required: [business_date, time_zone, scope, orders, exceptions, returns]
       properties:
         business_date:
           type: string
@@ -21685,6 +22118,52 @@ components:
               type: integer
               minimum: 0
               description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+        exceptions:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardExceptions'
+            - type: 'null'
+          description: Null without shipment:track_exceptions.
+        returns:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardReturns'
+            - type: 'null'
+          description: Null without shipment:receive_return.
+    RoleDashboardExceptions:
+      type: object
+      additionalProperties: false
+      description: The shop's exception cases inside the caller's scope, as the exception workbox lists them.
+      required: [open, overdue, due_soon, opened_today]
+      properties:
+        open:
+          type: integer
+          minimum: 0
+          description: Cases not RESCUED, RETURNED or UNRESOLVED.
+        overdue:
+          type: integer
+          minimum: 0
+          description: Open cases whose deadline_at is at or before meta.evaluated_at.
+        due_soon:
+          type: integer
+          minimum: 0
+          description: Open cases due after meta.evaluated_at and at most 4 hours later.
+        opened_today:
+          type: integer
+          minimum: 0
+          description: Cases of any status created from 00:00 of business_date up to meta.evaluated_at.
+    RoleDashboardReturns:
+      type: object
+      additionalProperties: false
+      description: Returns inside the caller's scope.
+      required: [expected, received_today]
+      properties:
+        expected:
+          type: integer
+          minimum: 0
+          description: The expected-returns queue total (RETURNING or RETURNED, not yet received).
+        received_today:
+          type: integer
+          minimum: 0
+          description: Return records received from 00:00 of business_date up to meta.evaluated_at.
     RoleDashboardResponse:
       type: object
       additionalProperties: false
