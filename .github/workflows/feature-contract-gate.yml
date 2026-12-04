@@ -5,6 +5,12 @@ on:
     types: [opened, edited, synchronize, reopened, ready_for_review]
   merge_group:
 
+# Cancel a superseded run on the same pull request. Every push and merge-queue run gets its own
+# group (run_id), so it is never held or cancelled (TASK-AI-278).
+concurrency:
+  group: feature-contract-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
