@@ -75,7 +75,7 @@ Out of scope: carrier label retrieval, PDF/ZPL bytes, paper size and printer pre
 
 Slice B (SCR-LABEL-01 for one shipment, D9) allowed paths: `apps/web/src/features/labels/**`, `apps/web/src/app/shipments/[id]/label/page.tsx`, `apps/web/src/tests/shipment-label.test.ts`, `apps/web/e2e/shipment-label.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. No API, contract, schema or web config change; the merged tracking modules are imported, not edited. Out of scope for B: bulk print at `/shipments/labels`, the print/reprint audit call and reprint reason (FEAT-LBL-02 screen slice), a link from the shipment detail screen.
 
-Slice A2 (carrier label port, D10) allowed paths: `apps/api/src/labels/{label-carrier-gateway,label-carrier,label.service,label-view,labels.module}.ts`, `apps/api/src/labels/label-carrier.unit.spec.ts`, the fixture of `apps/api/src/labels/label.unit.spec.ts`, `apps/api/test-manifest/875-shipment-carrier-label.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and its TRACEABILITY row. Out of scope for A2: any real carrier adapter, the carrier document on SCR-LABEL-01, carrier labels in bulk print, PDF/ZPL generation by Ship Dễ.
+Slice A2 (carrier label port, D10) allowed paths: `apps/api/src/labels/{label-carrier-gateway,label-carrier,label.service,label-view,labels.module}.ts`, `apps/api/src/labels/label-carrier.unit.spec.ts`, `apps/api/src/labels/label.unit-support.ts` (the A1 unit fixture moved out of `label.unit.spec.ts` so both specs share it), `apps/api/test-manifest/875-shipment-carrier-label.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and its TRACEABILITY row. Out of scope for A2: any real carrier adapter, the carrier document on SCR-LABEL-01, carrier labels in bulk print, PDF/ZPL generation by Ship Dễ.
 
 ## Business rules and edge cases
 
@@ -94,6 +94,9 @@ Operation `getShipmentLabel` gains its description, responses (200/400/401/403/4
 - `apps/api/src/labels/label.service.ts:91` — live actor, scope, tracking-status gate, order and sender reads, clock.
 - `apps/api/src/labels/label-view.ts` — status gate, sender check, safe COD and the label view.
 - `apps/api/src/tracking/tracking-path-guard.ts`, `tracking-body-guard.ts` — `/label` added to the route patterns.
+- `apps/api/src/labels/label-carrier-gateway.ts` — A2 port, unconfirmed binding and the answer normaliser (D10).
+- `apps/api/src/labels/label-carrier.ts` — A2 carrier choice in the snapshot and the bounded call after it.
+- `apps/api/src/labels/label.service.ts` — A2 wiring: carrier document or the normalized fallback.
 
 ## Acceptance matrix
 
@@ -129,7 +132,7 @@ No UI in A1. Slice B ships SCR-LABEL-01 for one shipment (D9) with loading (skel
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Slice B: SCR-LABEL-01 (D9) with decoder and barcode unit tests and stubbed interaction tests.
-- [ ] T06 — Slice A2: carrier label port, capability gate, normalised answer and fallback (D10) with unit tests.
+- [x] T06 — Slice A2: carrier label port, capability gate, normalised answer and fallback (D10) with unit tests.
 
 ## Constitution check
 
@@ -153,6 +156,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/l
 | AC-LBL-01-01…05 | `apps/api/src/labels/label.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/870-shipment-label.txt` for the isolated gate. |
 | AC-LBL-01-06…08 | `apps/web/src/tests/shipment-label.test.ts` | Slice B. GREEN: 7 of 7 pass with `bun test` (Code 128 B table, parity and check symbol; closed decoder with 24 off-contract cases; 409 reasons; status-line decisions with a fetch stub; stale-session settle). The merged tracking suite still passes. |
 | AC-LBL-01-06…08 | `apps/web/e2e/shipment-label.interactions.spec.ts` | Slice B. Stubbed Playwright interaction spec (render, print stylesheet, reload, four 409 reasons, 403, 404, 401, replaced session, 503 and off-contract retry); not run locally (no Playwright by rule), runs in CI. |
+| AC-LBL-01-10 | `apps/api/src/labels/label-carrier.unit.spec.ts` | Slice A2. RED with the waybill check removed from the normaliser: an answer for another tracking code was returned as CARRIER (2 cases failed). GREEN: pass. |
+| AC-LBL-01-09…11 | `apps/api/src/labels/label-carrier.unit.spec.ts` | Slice A2. GREEN: 7 of 7 pass with `bun test` (carrier answer and request, call after the snapshot; default binding, no environment and refused capability make no call; throw, rejection and unusable answers fall back with a data-free log; deadline aborts the call; 17 normaliser cases; refused reads never reach the carrier). The A1, print and validity unit suites still pass (30 of 30). Listed in `apps/api/test-manifest/875-shipment-carrier-label.txt`. |
 
 ## Verification commands
 
