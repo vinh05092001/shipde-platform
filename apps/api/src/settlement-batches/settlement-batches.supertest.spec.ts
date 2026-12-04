@@ -36,6 +36,7 @@ async function session(
       password_hash: 'fixture',
       role,
       status: 'active',
+      // FEAT-BAT-01 D13: the batch list applies account and warehouse grants; all accounts here.
       store_scopes: ['*'],
       warehouse_scopes: warehouses,
       carrier_account_scopes: carrierAccounts,

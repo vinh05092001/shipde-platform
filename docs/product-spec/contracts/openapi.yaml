@@ -3319,6 +3319,77 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /raw-imports/{id}/supersede:
+    post:
+      tags: [Imports]
+      operationId: supersedeRawImport
+      description: >-
+        FEAT-IMP-01 Slice A3. Replaces the current raw statement file {id} with an already uploaded
+        corrected file of the same tenant and source type (D15). The stored files never change; an
+        append-only link gives the replacement the next revision of the lineage and writes one
+        RAW_IMPORT_SUPERSEDED audit row. Requires reconciliation:import_settlement_bank; the body is
+        read only after 401/403. The exact link sent again answers 200 with replayed true and writes
+        nothing. A foreign, missing, malformed or undecodable ID on either side returns 404
+        RAW_IMPORT_NOT_FOUND. Conflicts (409): RAW_IMPORT_SOURCE_TYPE_MISMATCH,
+        RAW_IMPORT_ALREADY_SUPERSEDED, RAW_IMPORT_ALREADY_IN_LINEAGE, RAW_IMPORT_LINEAGE_FULL (100
+        revisions) and retryable RAW_IMPORT_LINEAGE_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RawImportSupersedeInput'
+      responses:
+        '200':
+          description: The same link was already recorded (replay)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '201':
+          description: Superseded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+  /raw-imports/{id}/lineage:
+    get:
+      tags: [Imports]
+      operationId: getRawImportLineage
+      description: >-
+        FEAT-IMP-01 Slice A3. The revision of raw statement file {id} and its whole lineage, oldest
+        first (D16). A file never replaced is revision 1 and current. A superseded file stays
+        readable and downloadable. A foreign, missing, malformed or undecodable ID returns 404
+        RAW_IMPORT_NOT_FOUND; a request body is ignored.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Lineage of the file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportLineageResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
@@ -6073,11 +6144,13 @@ paths:
       description: >-
         FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its
         independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit.
+        FEAT-BAT-01 A2: `totals` covers every batch of the period, not only the page; a period
+        whose carrier account is outside the caller's account and warehouse grants is 404.
       parameters:
         - name: id
           in: path
           required: true
-          description: Settlement period id; a malformed or foreign id is 404.
+          description: Settlement period id; a malformed, foreign or ungranted id is 404.
           schema:
             type: string
         - name: page
@@ -6091,7 +6164,7 @@ paths:
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: Settlement batches of the period
+          description: Settlement batches of the period with the period's control totals
           content:
             application/json:
               schema:
@@ -8775,7 +8848,11 @@ paths:
         UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older
         case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours,
         else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and
-        carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier,
+        warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope;
+        each key at most once; a min above its max is 400 naming the max field. failed_attempts
+        counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping
+        version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count.
       parameters:
         - name: page
           in: query
@@ -8794,6 +8871,50 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/ExceptionCaseStatus'
+        - name: carrier_code
+          in: query
+          description: The shipment's carrier.
+          schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        - name: warehouse_id
+          in: query
+          description: >-
+            Lowercase id of a warehouse row; matches cases storing that id or the row's code (a code
+            equal to another row's id does not match).
+          schema: { type: string, format: uuid }
+        - name: assigned_to
+          in: query
+          description: A user id, or UNASSIGNED for cases nobody owns.
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { type: string, enum: [UNASSIGNED] }
+        - name: due_state
+          in: query
+          schema: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        - name: min_age_hours
+          in: query
+          description: Cases at least this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: max_age_hours
+          in: query
+          description: Cases at most this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: cod_min
+          in: query
+          description: Shipment COD at least this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: cod_max
+          in: query
+          description: Shipment COD at most this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: min_attempts
+          in: query
+          description: At least this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+        - name: max_attempts
+          in: query
+          description: At most this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
       responses:
         '200':
           description: One page of the exception workbox in the caller's scope
@@ -13881,6 +14002,13 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: >-
+            FEAT-BAT-01 A2. Waybills the carrier statement says the batch covers. Optional; absent
+            is stored as not stated (null), never as 0.
+          type: integer
+          minimum: 0
+          maximum: 1000000
     SettlementBatchTransferInput:
       type: object
       additionalProperties: false
@@ -13903,7 +14031,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
       properties:
         id:
           type: string
@@ -13920,6 +14048,11 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: Waybills the carrier stated for the batch; null when not stated.
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 1000000
         carrier_transfer_status:
           type: string
           enum: [NOT_REPORTED, REPORTED]
@@ -13956,7 +14089,7 @@ components:
     SettlementBatchListResponse:
       type: object
       additionalProperties: false
-      required: [data, meta]
+      required: [data, meta, totals]
       properties:
         data:
           type: array
@@ -13977,6 +14110,42 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+        totals:
+          $ref: '#/components/schemas/SettlementBatchPeriodTotals'
+    SettlementBatchPeriodTotals:
+      description: >-
+        FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing
+        waybill count or bank observation is counted separately, never added as 0.
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [batch_count, carrier_reported_amount_vnd, carrier_reported_waybill_count, batches_without_waybill_count, bank_received_amount_vnd, batches_without_bank_data]
+      properties:
+        batch_count:
+          type: integer
+          minimum: 0
+        carrier_reported_amount_vnd:
+          description: Sum of the batches' carrier-reported amounts, integer VND.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: Sum of the stated waybill counts.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        batches_without_waybill_count:
+          type: integer
+          minimum: 0
+        bank_received_amount_vnd:
+          description: Sum of the bank totals recorded for the batches, integer VND.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        batches_without_bank_data:
+          description: Batches whose bank status is NO_DATA.
+          type: integer
+          minimum: 0
     BankMatchSuggestionCandidate:
       type: object
       additionalProperties: false
@@ -17071,6 +17240,64 @@ components:
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         uploaded_by_user_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
+    RawImportRevision:
+      type: object
+      additionalProperties: false
+      required:
+        [raw_import_id, revision, supersedes_raw_import_id, superseded_by_raw_import_id, linked_by_user_id, linked_at]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        supersedes_raw_import_id: { type: [string, 'null'], format: uuid }
+        superseded_by_raw_import_id: { type: [string, 'null'], format: uuid }
+        linked_by_user_id: { type: [string, 'null'], format: uuid }
+        linked_at: { type: [string, 'null'], format: date-time }
+    RawImportLineage:
+      type: object
+      additionalProperties: false
+      required: [lineage_id, source_type, current_raw_import_id, revisions]
+      properties:
+        lineage_id: { type: string, format: uuid, description: The first file of the chain (revision 1). }
+        source_type: { $ref: '#/components/schemas/RawSourceType' }
+        current_raw_import_id: { type: string, format: uuid }
+        revisions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/RawImportRevision' }
+    RawImportLineageView:
+      type: object
+      additionalProperties: false
+      required: [raw_import_id, revision, is_current, lineage]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        is_current: { type: boolean }
+        lineage: { $ref: '#/components/schemas/RawImportLineage' }
+    RawImportLineageResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RawImportLineageView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    RawImportSupersedeInput:
+      type: object
+      additionalProperties: false
+      required: [replacement_raw_import_id]
+      properties:
+        replacement_raw_import_id: { type: string, format: uuid }
+    RawImportSupersedeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/RawImportLineageView'
+            - type: object
+              required: [replayed]
+              properties:
+                replayed: { type: boolean }
+        meta: { $ref: '#/components/schemas/Meta' }
     RawImportUploadResponse:
       type: object
       required: [data, meta]
@@ -17318,6 +17545,7 @@ components:
           priority_score,
           deadline_at,
           due_state,
+          failed_attempts,
           created_at,
         ]
       properties:
@@ -17362,6 +17590,12 @@ components:
           description: Score stored by exception detection; shown, not used for ordering in A1.
         deadline_at: { type: string, format: date-time }
         due_state: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        failed_attempts:
+          type: integer
+          minimum: 0
+          description: >-
+            Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping
+            version in force at each event; unmapped raw statuses never count.
         created_at: { type: string, format: date-time }
     ExceptionWorkboxResponse:
       type: object
