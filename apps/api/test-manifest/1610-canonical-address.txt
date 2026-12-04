@@ -1,0 +1,10 @@
+# Canonical address on save (FEAT-ADR-01 A2)
+bun test ./src/addresses/canonical-address.unit.spec.ts
+bun test ./src/addresses/canonical-address.supertest.spec.ts
+bun test ./src/addresses/canonical-address.races.unit.spec.ts
+bun test ./src/warehouses/warehouse-default-lock.unit.spec.ts
+bun test ./src/addresses/canonical-address.lock-order.unit.spec.ts
+bun test ./src/addresses/reference-hold.integration.spec.ts
+bun test ./src/addresses/reference-hold.unit.spec.ts
+bun test ./src/addresses/reference-deadlock.unit.spec.ts
+bun test ./src/addresses/create-replay.unit.spec.ts
