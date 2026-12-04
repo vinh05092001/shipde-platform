@@ -47,6 +47,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
+import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
@@ -57,6 +58,7 @@ import { SettlementPeriodsModule } from './settlement-periods/settlement-periods
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
+import { ManualMatchModule } from './manual-matching/manual-match.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
@@ -74,6 +76,7 @@ import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 
@@ -111,6 +114,7 @@ import { BillingModule } from './billing/billing.module';
     CodLedgerModule,
     ReturnCustodyModule,
     CodDashboardModule,
+    AuditDashboardModule,
     SupportModule,
     CarrierIsolationModule,
     QuotesModule,
@@ -123,6 +127,7 @@ import { BillingModule } from './billing/billing.module';
     SettlementBatchesModule,
     AdminJobsModule,
     CarrierStatementsModule,
+    ManualMatchModule,
     OrdersModule,
     SourceOrderImportsModule,
     DraftsModule,
@@ -144,6 +149,7 @@ import { BillingModule } from './billing/billing.module';
     ClaimEvidenceModule,
     LabelsModule,
     TrackingPollModule,
+    ReportsModule,
     ClaimSubmissionsModule,
     BillingModule,
   ],

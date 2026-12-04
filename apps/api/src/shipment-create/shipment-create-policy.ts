@@ -133,6 +133,7 @@ export function commandView(command: ShipmentCreateCommand): CommandView {
     status: command.status as CommandStatus,
     attempt: command.attempt,
     waybill_code: command.waybill_code,
+    shipment_id: command.shipment_id,
     failure_code: command.failure_code as CommandView['failure_code'],
     next_action: nextAction(command),
     created_at: command.created_at.toISOString(),
