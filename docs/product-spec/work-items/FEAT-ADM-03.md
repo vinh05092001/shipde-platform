@@ -147,7 +147,7 @@ Slice B (SCR-AUDIT-01): loading, empty, filtered-empty, forbidden, session lapse
 - [x] T03 — Implement the route, projection and contract; unit rows GREEN.
 - [x] T04 — A2: D8–D9, AC-10…15, tests RED then GREEN.
 - [x] T05a — B screen (D10, AC-16) with stubbed-transport browser evidence (`apps/web/e2e/audit-log.interactions.spec.ts`) and decoder unit tests.
-- [ ] T05 — A3: D11, AC-17…20, tests RED then GREEN.
+- [x] T05 — A3: D11, AC-17…20, unit tests RED then GREEN; the HTTP + PostgreSQL row runs in the isolated gate.
 
 ## Constitution check
 
@@ -224,6 +224,15 @@ Slice B review round 2 (Codex, head `e41d947f`): CHANGES_REQUIRED, one P1, fixed
 | P1 resubmitting the same filter (or the same after trimming) kept the old page, cursor and any first-page 400 alert, because the load key did not change | `useAuditLog` owns the applied filters and a submission counter in the load key; `apply` (Lọc, Enter, Xóa bộ lọc) and `refresh` always increment it, so every accepted submit renders empty and loading at once and requests a fresh first page (D10.5). | Interactions "resubmitting the same filter / the same filter after trimming after Tải thêm drops page 2 and its cursor" and "resubmitting a refused filter clears the alert and asks again": RED `audit-loading` not visible (3 failed; the Clear guard passed). GREEN: queries `[{limit}, Branch, Branch+c1, Branch, Branch+c1]` and `[{limit}, Branch, Branch]`. |
 
 Slice B round 3: pending.
+
+Slice A3 writer receipt, 2026-12-04, from `apps/api`: `bun test ./src/audit-log/support-audit-log.unit.spec.ts` (3 pass); the A1 and A2 unit specs still pass (14 pass in all).
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-ADM-03-17 | `support-audit-log.unit.spec.ts` | RED with the client correlation ID stored unchecked: the non-UUID case wrote `0909123456`. GREEN: pass; steps `session, user, consent, page, audit` in that order. |
+| AC-ADM-03-18 | `support-audit-log.unit.spec.ts` | RED with the consent check bypassed: "no grant" served a page. GREEN: pass. |
+| AC-ADM-03-19 | `support-audit-log.supertest.spec.ts` | Written and type-checked with a temporary tsconfig, not run locally (no private database by rule). The isolated gate and CI run it via manifest 1665. |
+| AC-ADM-03-20 | `support-audit-log.unit.spec.ts` | RED with the drain path limited to `/api/v1/audit-logs`: the operator path did not match. GREEN: pass. |
 
 Non-blocking P2s left for a later slice: add `merchant_id` to the in-transaction session read and apply the custom-role scope rule to owners (defence in depth; the guard already binds the session to the merchant); cap or limit by method the pre-auth GET-body drain (no memory growth, bounded by the server request timeout).
 
