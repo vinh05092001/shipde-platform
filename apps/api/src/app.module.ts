@@ -33,6 +33,7 @@ import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
+import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
@@ -123,6 +124,7 @@ import { BillingModule } from './billing/billing.module';
     AdminJobsModule,
     CarrierStatementsModule,
     OrdersModule,
+    SourceOrderImportsModule,
     DraftsModule,
     AddressesModule,
     SettlementThresholdsModule,
