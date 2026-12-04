@@ -1377,6 +1377,7 @@ model PickupRequest {
   carrier_account CarrierAccount      @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   warehouse       Warehouse           @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   items           PickupRequestItem[]
+  handovers       PickupHandover[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, idempotency_key])
@@ -1399,6 +1400,43 @@ model PickupRequestItem {
   @@unique([pickup_request_id, shipment_id])
   @@index([merchant_id, shipment_id])
   @@map("pickup_request_items")
+}
+
+/// FEAT-PUP-02: the one handover of a pickup request: the parcels the courier took against the
+/// shipments the request expected. Missing shipments are released from the request.
+model PickupHandover {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  pickup_request_id String   @unique @db.Uuid
+  status            String   @db.VarChar(16)
+  expected_count    Int
+  handed_over_count Int
+  idempotency_key   String   @db.VarChar(128)
+  request_hash      String   @db.Char(64)
+  recorded_by       String   @db.Uuid
+  recorded_at       DateTime @default(now()) @db.Timestamptz
+
+  request PickupRequest        @relation(fields: [pickup_request_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  items   PickupHandoverItem[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, idempotency_key])
+  @@map("pickup_handovers")
+}
+
+/// One expected shipment of a handover and whether the courier took it.
+model PickupHandoverItem {
+  id          String @id @default(uuid()) @db.Uuid
+  merchant_id String @db.Uuid
+  handover_id String @db.Uuid
+  shipment_id String @db.Uuid
+  outcome     String @db.VarChar(16)
+
+  handover PickupHandover @relation(fields: [handover_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment Shipment       @relation(fields: [shipment_id], references: [id], onDelete: NoAction)
+
+  @@unique([handover_id, shipment_id])
+  @@map("pickup_handover_items")
 }
 
 // FEAT-QTE-03: immutable snapshot of the chosen carrier quote, its exact request and response
@@ -1597,6 +1635,7 @@ model Shipment {
   discrepancies        Discrepancy[]
   claims               Claim[]
   pickup_items         PickupRequestItem[]
+  handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
