@@ -75,7 +75,7 @@ New operations `carryFindingCaseForward` and `listFindingCasePeriods` with schem
 - `apps/api/src/finding-cases/case-periods.service.ts:104` — the case of a visible finding under FEAT-CAS-01's scope rules.
 - `apps/api/src/finding-cases/case-periods.ts:34` — period format, the forward window and the Vietnam month.
 - `apps/api/src/finding-cases/case-period-guard.ts:69` — body refusal and undecodable-segment rewrite before routing.
-- `prisma/migrations/20261205100000_feat_cas_04_finding_case_periods/migration.sql:6` — table, unique and composite keys, CHECK.
+- `prisma/migrations/20261206100000_feat_cas_04_finding_case_periods/migration.sql:6` — table, unique and composite keys, CHECK.
 
 ## Acceptance matrix
 
