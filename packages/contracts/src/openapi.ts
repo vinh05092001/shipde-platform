@@ -2889,6 +2889,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statement-lines/{line_id}/matches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-MAT-03. Manually links one carrier statement line of the session shop to one shipment of the same shop and carrier account, with a required reason, and writes one audit row. Only lines of a STAGED import without a blocking issue can be linked (409 LINE_NOT_MATCHABLE); a line holds at most one active link (409 LINE_ALREADY_LINKED for another shipment, 200 replay for the same shipment). A missing, foreign or out-of-scope line is 404; a shipment that is missing, foreign, of another carrier account or outside the caller's branch/warehouse scope is 400 shipment_id NOT_FOUND. Requires reconciliation:run_review_audit. */
+    post: operations['linkStatementLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statement-line-matches/{match_id}/unlink': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-MAT-03. Ends a manual link with a required reason and writes one audit row; the match is kept as history with who, when and why. Unlinking an already unlinked match returns the stored unlink. A missing, foreign or out-of-scope match is 404. Requires reconciliation:run_review_audit. */
+    post: operations['unlinkStatementLineMatch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports/{id}/validation': {
     parameters: {
       query?: never;
@@ -6083,6 +6117,44 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementLineLinkInput: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control characters other than tab and line breaks. */
+      reason: string;
+    };
+    CarrierStatementLineUnlinkInput: {
+      /** @description Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control characters other than tab and line breaks. */
+      reason: string;
+    };
+    CarrierStatementLineMatch: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      status: 'LINKED' | 'UNLINKED';
+      link_reason: string;
+      /** Format: uuid */
+      linked_by: string;
+      /** Format: date-time */
+      linked_at: string;
+      unlink_reason: string | null;
+      /** Format: uuid */
+      unlinked_by: string | null;
+      /** Format: date-time */
+      unlinked_at: string | null;
+    };
+    CarrierStatementLineMatchResponse: {
+      data: components['schemas']['CarrierStatementLineMatch'];
       meta: components['schemas']['Meta'];
     };
     LateDeliveryFinding: {
@@ -14229,6 +14301,83 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  linkStatementLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierStatementLineLinkInput'];
+      };
+    };
+    responses: {
+      /** @description The line is already linked to this shipment; the stored link is returned */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementLineMatchResponse'];
+        };
+      };
+      /** @description Link created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementLineMatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  unlinkStatementLineMatch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        match_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierStatementLineUnlinkInput'];
+      };
+    };
+    responses: {
+      /** @description The match, now UNLINKED */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementLineMatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

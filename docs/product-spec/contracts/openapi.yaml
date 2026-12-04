@@ -6379,6 +6379,106 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statement-lines/{line_id}/matches:
+    post:
+      tags: [Reconciliation]
+      operationId: linkStatementLine
+      description: >-
+        FEAT-MAT-03. Manually links one carrier statement line of the session shop to one shipment
+        of the same shop and carrier account, with a required reason, and writes one audit row.
+        Only lines of a STAGED import without a blocking issue can be linked (409
+        LINE_NOT_MATCHABLE); a line holds at most one active link (409 LINE_ALREADY_LINKED for
+        another shipment, 200 replay for the same shipment). A missing, foreign or out-of-scope line
+        is 404; a shipment that is missing, foreign, of another carrier account or outside the
+        caller's branch/warehouse scope is 400 shipment_id NOT_FOUND. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: line_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementLineLinkInput'
+      responses:
+        '200':
+          description: The line is already linked to this shipment; the stored link is returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '201':
+          description: Link created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statement-line-matches/{match_id}/unlink:
+    post:
+      tags: [Reconciliation]
+      operationId: unlinkStatementLineMatch
+      description: >-
+        FEAT-MAT-03. Ends a manual link with a required reason and writes one audit row; the match
+        is kept as history with who, when and why. Unlinking an already unlinked match returns the
+        stored unlink. A missing, foreign or out-of-scope match is 404. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementLineUnlinkInput'
+      responses:
+        '200':
+          description: The match, now UNLINKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/validation:
     get:
       tags: [Reconciliation]
@@ -12750,6 +12850,82 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementImport'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementLineLinkInput:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, reason]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: >-
+            Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control
+            characters other than tab and line breaks.
+    CarrierStatementLineUnlinkInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: >-
+            Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control
+            characters other than tab and line breaks.
+    CarrierStatementLineMatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, line_id, import_id, carrier_account_id, shipment_id, status, link_reason, linked_by, linked_at, unlink_reason, unlinked_by, unlinked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        line_id:
+          type: string
+          format: uuid
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [LINKED, UNLINKED]
+        link_reason:
+          type: string
+        linked_by:
+          type: string
+          format: uuid
+        linked_at:
+          type: string
+          format: date-time
+        unlink_reason:
+          type: [string, 'null']
+        unlinked_by:
+          type: [string, 'null']
+          format: uuid
+        unlinked_at:
+          type: [string, 'null']
+          format: date-time
+    CarrierStatementLineMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementLineMatch'
         meta:
           $ref: '#/components/schemas/Meta'
     LateDeliveryFinding:
