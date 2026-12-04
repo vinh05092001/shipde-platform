@@ -83,6 +83,14 @@ export async function loadImportAccess(token: string): Promise<ImportAccess> {
   return granted ? { answer: 'allowed' } : { answer: 'forbidden' };
 }
 
+/** One ImportSummary as a history item (also each detail revision); null when off-contract. */
+export function decodeHistoryItem(raw: unknown): ImportHistoryItem | null {
+  const result = decodeImportResult(raw);
+  if (!result || !isRecord(raw)) return null;
+  // decodeImportResult has already checked id (UUID) and created_at (RFC 3339).
+  return Object.freeze({ ...result, id: raw.id as string, created_at: raw.created_at as string });
+}
+
 /** ListImportsResponse, decoded strictly (D-B1b-3): any off-contract item fails the answer. */
 export function decodeImportList(body: unknown): ImportHistoryItem[] | null {
   if (!isRecord(body) || body.success !== true || !Array.isArray(body.data)) return null;
@@ -90,12 +98,9 @@ export function decodeImportList(body: unknown): ImportHistoryItem[] | null {
   if (!meta || typeof meta.correlation_id !== 'string' || !isCount(meta.total)) return null;
   const items: ImportHistoryItem[] = [];
   for (const raw of body.data) {
-    const result = decodeImportResult(raw);
-    if (!result || !isRecord(raw)) return null;
-    // decodeImportResult has already checked id (UUID) and created_at (RFC 3339).
-    items.push(
-      Object.freeze({ ...result, id: raw.id as string, created_at: raw.created_at as string })
-    );
+    const item = decodeHistoryItem(raw);
+    if (!item) return null;
+    items.push(item);
   }
   return items;
 }

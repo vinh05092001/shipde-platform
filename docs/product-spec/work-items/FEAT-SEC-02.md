@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Support access is a deliberate hole in tenant isolation; consent that cannot be withdrawn, never ends or leaves no trace would let Ship Dễ staff read a shop's data without its knowledge. |
-| Allowed paths | `apps/api/src/support-access/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206122000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/support-access/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-sec-02-a1` |
 | Implementation checkout | `.worktrees/sec02-a1` from main `2c1042bb`. |
@@ -73,7 +73,7 @@ New table `support_access_grants` (additive migration, index `(merchant_id, gran
 - `apps/api/src/support-access/support-access.input.ts:37` — strict flat JSON reader and body validation.
 - `apps/api/src/support-access/support-access-body-parser.ts:65` — route-scoped body reader.
 - `apps/api/src/support-access/support-access.filter.ts:39` — catch-all canonical error envelope.
-- `prisma/migrations/20261206122000_feat_sec_02_support_access_grants/migration.sql:3` — table, index, CHECK constraints.
+- `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/migration.sql:3` — table, index, CHECK constraints.
 
 ## Acceptance matrix
 
