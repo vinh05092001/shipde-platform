@@ -1,0 +1,2 @@
+# Carrier accounts A2b: test consumer policy, legacy migration and truthful onboarding (FEAT-CAR-02)
+bun test ./src/carrier-accounts/connect-policy.unit.spec.ts && bun test ./src/carrier-accounts/legacy-accounts.unit.spec.ts && bun test ./src/onboarding/onboarding-carrier-evidence.unit.spec.ts && bun test ./src/carrier-accounts/carrier-accounts-a2b.supertest.spec.ts

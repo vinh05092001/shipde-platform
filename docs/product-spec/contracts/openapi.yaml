@@ -282,6 +282,56 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}/status:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    patch:
+      tags: [Support]
+      operationId: changeSupportRequestStatus
+      summary: Reopen a resolved ticket belonging to the authenticated shop
+      description: >-
+        FEAT-SUP-01 A3. Requires support:request_transition. A shop may only move RESOLVED to OPEN, within
+        14 days of resolved_at; the reason is stored as a shop reply and never audited. version must be the
+        ticket's current version. Resending the same version and reason after a lost answer returns the
+        original outcome without writing. Operator transitions follow in a later slice. Responses are sent
+        with Cache-Control private, no-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportStatusChange' }
+      responses:
+        '200':
+          description: Ticket reopened, or the original reopen replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportStatusChanged' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400':
+          description: VALIDATION_ERROR for a malformed body, INVALID_STATUS_TRANSITION for any change other than RESOLVED to OPEN
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            CONCURRENT_MODIFICATION when version is not the ticket's, SUPPORT_REOPEN_WINDOW_EXPIRED 14 days after
+            resolution, IDEMPOTENCY_CONFLICT when this version was already reopened with another reason
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -3319,6 +3369,77 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /raw-imports/{id}/supersede:
+    post:
+      tags: [Imports]
+      operationId: supersedeRawImport
+      description: >-
+        FEAT-IMP-01 Slice A3. Replaces the current raw statement file {id} with an already uploaded
+        corrected file of the same tenant and source type (D15). The stored files never change; an
+        append-only link gives the replacement the next revision of the lineage and writes one
+        RAW_IMPORT_SUPERSEDED audit row. Requires reconciliation:import_settlement_bank; the body is
+        read only after 401/403. The exact link sent again answers 200 with replayed true and writes
+        nothing. A foreign, missing, malformed or undecodable ID on either side returns 404
+        RAW_IMPORT_NOT_FOUND. Conflicts (409): RAW_IMPORT_SOURCE_TYPE_MISMATCH,
+        RAW_IMPORT_ALREADY_SUPERSEDED, RAW_IMPORT_ALREADY_IN_LINEAGE, RAW_IMPORT_LINEAGE_FULL (100
+        revisions) and retryable RAW_IMPORT_LINEAGE_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RawImportSupersedeInput'
+      responses:
+        '200':
+          description: The same link was already recorded (replay)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '201':
+          description: Superseded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+  /raw-imports/{id}/lineage:
+    get:
+      tags: [Imports]
+      operationId: getRawImportLineage
+      description: >-
+        FEAT-IMP-01 Slice A3. The revision of raw statement file {id} and its whole lineage, oldest
+        first (D16). A file never replaced is revision 1 and current. A superseded file stays
+        readable and downloadable. A foreign, missing, malformed or undecodable ID returns 404
+        RAW_IMPORT_NOT_FOUND; a request body is ignored.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Lineage of the file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportLineageResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
@@ -3852,6 +3973,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}/condition:
+    post:
+      tags: [Tracking]
+      operationId: recordReturnCondition
+      summary: Record the condition checklist of a scanned return (FEAT-RET-03)
+      description: >-
+        Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's
+        shipment; tenant-wide search does not grant it. The receipt must be a scanned return record of
+        the session shop; foreign, unknown, unscanned or malformed ids return the same 404. A receipt
+        has one checklist: a later one returns 409 CONDITION_ALREADY_RECORDED with the check_id. The
+        same Idempotency-Key and answers return the same checklist (201); the key with other answers
+        or another receipt returns 409 IDEMPOTENCY_CONFLICT. The expected quantity is the order's item
+        count when the order shipped as one parcel, otherwise null (result UNVERIFIED). An empty
+        parcel must count 0 and a count of 0 must be EMPTY. A malformed or duplicate-key JSON body or a
+        number with a fraction or exponent is 400, a body over 4 KiB 413 and a body that is not
+        uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable).
+        Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnConditionInput'
+      responses:
+        '201':
+          description: Checklist recorded, or the checklist this key already recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionChecklistEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist;
+            IDEMPOTENCY_CONFLICT for a reused key with other answers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipping-options/comparison:
     post:
       tags: [Shipping]
@@ -4075,6 +4253,73 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/bulk-create-jobs:
+    post:
+      tags: [Shipping]
+      operationId: startShipmentBulkCreateJob
+      summary: Send up to 100 shipment drafts to the carrier as a background job (FEAT-SHP-03 A2)
+      description: >-
+        Requires shipment:create_update. The body and its checks are bulkCreateShipmentsFromDrafts'
+        with up to 100 rows; a malformed row or a draft listed twice is a 400 and nothing runs.
+        Otherwise the answer is a 202 with the job; its rows then run in the background, each as the
+        FEAT-SHP-02 create command under its own key, and each answered row is stored with the same
+        per-row outcome as the synchronous route. One Idempotency-Key names one job of this shop and
+        user: repeating it with the same rows returns the job and, when the job stalled or finished
+        with NOT_CONFIRMED rows, runs again only the rows without a confirmed answer (a replay of
+        their commands, never a second booking). Other rows or another user are IDEMPOTENCY_CONFLICT.
+        Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentBulkCreateJobInput'
+      responses:
+        '202':
+          description: The job, running or already finished
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentBulkCreateJobEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT for a reused key with other rows or from another user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/bulk-create-jobs/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getShipmentBulkCreateJob
+      summary: Read a bulk create job's progress and stored per-row report (FEAT-SHP-03 A2)
+      description: >-
+        Requires shipment:create_update. Only the user who started the job, in the same shop, can
+        read it; any other id is 404. STALLED means the job has not moved for 120 seconds: repeat the
+        start request with the same key and rows to resume it. Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Job progress and the rows answered so far, in row order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentBulkCreateJobEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
   /shipment-drafts/{id}:
     get:
@@ -4961,6 +5206,41 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listShipmentFindings
+      summary: List every audit finding recorded for one waybill, each with its rule and evidence
+      description: >-
+        FEAT-AUD-07 A1, read-only. Requires reconciliation:run_review_audit (platform sessions are
+        refused); the session, permission and branch/warehouse grants are re-read in one snapshot.
+        A shipment is visible tenant-wide (Owner or search:tenant_wide) or when every branch or
+        warehouse it names is granted; one naming neither is visible tenant-wide only. Foreign,
+        missing, out-of-scope and malformed ids return the same 404. A waybill has zero to many
+        findings, oldest first (created_at, then id), at most 200 listed; finding_count is the
+        total. Each finding names its rule and the evidence that explains it: the expected figure
+        from the shipment and the observed figure from the cited carrier statement row of this shop
+        and waybill (else the shipment record). Responses are Cache-Control private, no-store and
+        carry no ETag. A request body is discarded unread.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The waybill's findings (possibly none)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentFindingsResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /reports/dashboard:
     get:
       tags: [Reports]
@@ -5301,6 +5581,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShipmentTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /findings/{id}/case:
+    post:
+      tags: [Reconciliation]
+      operationId: openFindingCase
+      summary: Open the one case of a finding, or return the case it already has
+      description: >-
+        FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and
+        branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are
+        locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a
+        SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open
+        returns 200 with the existing case. The finding must be in the caller's branch and
+        warehouse scope; search:tenant_wide does not widen this write. Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body
+        (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable).
+        An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding already had this case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '201':
+          description: Case opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Reconciliation]
+      operationId: getFindingCase
+      summary: Read the case of a finding
+      description: >-
+        FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The
+        finding must be visible under the order read rule (tenant-wide for the Owner or
+        search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a
+        case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR).
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding's case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -5903,11 +6261,13 @@ paths:
       description: >-
         FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its
         independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit.
+        FEAT-BAT-01 A2: `totals` covers every batch of the period, not only the page; a period
+        whose carrier account is outside the caller's account and warehouse grants is 404.
       parameters:
         - name: id
           in: path
           required: true
-          description: Settlement period id; a malformed or foreign id is 404.
+          description: Settlement period id; a malformed, foreign or ungranted id is 404.
           schema:
             type: string
         - name: page
@@ -5921,7 +6281,7 @@ paths:
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: Settlement batches of the period
+          description: Settlement batches of the period with the period's control totals
           content:
             application/json:
               schema:
@@ -8487,7 +8847,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Upload attachment (FEAT-COM-06)
-      description: Upload one PNG as evidence for a return in the current merchant and actor scope.
+      description: Upload one PNG, JPEG or WebP image as evidence for a return in the current merchant and actor scope. The file name extension must match the media type and the content must pass that format's signature gate; any other media type, including PDF, is rejected with INVALID_FILE_TYPE.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -8622,7 +8982,11 @@ paths:
         UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older
         case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours,
         else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and
-        carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier,
+        warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope;
+        each key at most once; a min above its max is 400 naming the max field. failed_attempts
+        counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping
+        version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count.
       parameters:
         - name: page
           in: query
@@ -8641,6 +9005,50 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/ExceptionCaseStatus'
+        - name: carrier_code
+          in: query
+          description: The shipment's carrier.
+          schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        - name: warehouse_id
+          in: query
+          description: >-
+            Lowercase id of a warehouse row; matches cases storing that id or the row's code (a code
+            equal to another row's id does not match).
+          schema: { type: string, format: uuid }
+        - name: assigned_to
+          in: query
+          description: A user id, or UNASSIGNED for cases nobody owns.
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { type: string, enum: [UNASSIGNED] }
+        - name: due_state
+          in: query
+          schema: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        - name: min_age_hours
+          in: query
+          description: Cases at least this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: max_age_hours
+          in: query
+          description: Cases at most this many whole hours old (since created_at).
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: cod_min
+          in: query
+          description: Shipment COD at least this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: cod_max
+          in: query
+          description: Shipment COD at most this many VND.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: min_attempts
+          in: query
+          description: At least this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+        - name: max_attempts
+          in: query
+          description: At most this many failed delivery attempts.
+          schema: { type: integer, minimum: 0, maximum: 1000 }
       responses:
         '200':
           description: One page of the exception workbox in the caller's scope
@@ -9406,7 +9814,7 @@ components:
             context_id: { type: string, format: uuid, description: Must belong to the authenticated shop. }
     SupportRequestSummary:
       type: object
-      required: [id, merchant_id, creator_id, subject, status, version, context_type, context_id, created_at, updated_at]
+      required: [id, merchant_id, creator_id, subject, status, version, context_type, context_id, created_at, updated_at, resolved_at]
       properties:
         id: { type: string, format: uuid }
         merchant_id: { type: string, format: uuid }
@@ -9418,6 +9826,24 @@ components:
         context_id: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time, description: 'When the ticket was resolved; null unless RESOLVED.' }
+    SupportStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status, version, reason]
+      properties:
+        status: { $ref: '#/components/schemas/SupportStatus' }
+        version: { type: integer, minimum: 1, description: The version the caller last read. }
+        reason: { type: string, minLength: 1, maxLength: 5000, description: 'Unicode code points after NFC; must not be blank. Stored as a shop reply.' }
+    SupportStatusChanged:
+      type: object
+      required: [id, status, version, resolved_at, reply_id]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [OPEN] }
+        version: { type: integer }
+        resolved_at: { type: 'null' }
+        reply_id: { type: string, format: uuid, description: The shop reply that holds the reason. }
     SupportReplyCreate:
       type: object
       additionalProperties: false
@@ -12292,7 +12718,7 @@ components:
     SourceOrder:
       type: object
       # prettier-ignore
-      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked]
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked, shipping_status, shipping_status_at]
       properties:
         id:
           type: string
@@ -12300,6 +12726,18 @@ components:
         source_system:
           type: string
           description: MANUAL for orders created here. Imported orders keep their source.
+        shipping_status:
+          description: >-
+            FEAT-SHP-06 D15. The canonical shipping status a Ship Dễ command last synced to this
+            order; null when none has. A carrier-confirmed cancel of the order's last live shipment
+            writes CANCELLED; a waybill linked to the order afterwards clears it.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+        shipping_status_at:
+          type: [string, 'null']
+          format: date-time
+          description: When shipping_status was synced; null with it.
         source_order_code:
           type: string
         warehouse_id:
@@ -12608,6 +13046,113 @@ components:
                 receipt_id:
                   type: string
                   format: uuid
+    ReturnConditionInput:
+      type: object
+      additionalProperties: false
+      required: [package, seal, item, received_quantity, damage]
+      properties:
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+          description: Outer packaging.
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+          description: Seal or tamper tape; NONE when the parcel carries no seal.
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+          description: Whether the goods inside are the goods shipped.
+        received_quantity:
+          type: integer
+          minimum: 0
+          maximum: 99999
+          description: Units counted in the parcel; 0 exactly when item is EMPTY.
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+          description: Damage to the goods themselves.
+    ReturnConditionChecklist:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, receipt_id, shipment_id, waybill, package, seal, item, damage, quantity, outcome, issues, checked_at, checked_by]
+      properties:
+        id:
+          type: string
+          format: uuid
+        receipt_id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        waybill:
+          type: string
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+        quantity:
+          type: object
+          additionalProperties: false
+          required: [received, expected, result]
+          properties:
+            received:
+              type: integer
+            expected:
+              type: [integer, 'null']
+              description: Order item count when the order shipped as one parcel; null when unknown.
+            result:
+              type: string
+              enum: [MATCH, SHORT, OVER, UNVERIFIED]
+        outcome:
+          type: string
+          enum: [OK, ISSUE]
+        issues:
+          type: array
+          items:
+            type: string
+            # prettier-ignore
+            enum: [PACKAGE_DAMAGED, SEAL_BROKEN, WRONG_ITEM, EMPTY_PARCEL, QUANTITY_SHORT, QUANTITY_OVER, GOODS_DAMAGED]
+        checked_at:
+          type: string
+          format: date-time
+          description: Server time the checklist was recorded.
+        checked_by:
+          type: string
+          format: uuid
+          description: User who recorded the checklist.
+    ReturnConditionChecklistEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnConditionChecklist'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ReturnConditionConflictError:
+      description: 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                check_id:
+                  type: string
+                  format: uuid
     ShipmentDraftExistsError:
       description: 409 on create. SHIPMENT_DRAFT_EXISTS carries draft_id when the open draft is known.
       allOf:
@@ -12790,7 +13335,7 @@ components:
       # prettier-ignore
       required: [total, created, create_failed, outcome_unknown, creating, rejected, not_confirmed]
       properties:
-        total: { type: integer, minimum: 1, maximum: 20 }
+        total: { type: integer, minimum: 1, maximum: 100 }
         created: { type: integer, minimum: 0 }
         create_failed: { type: integer, minimum: 0 }
         outcome_unknown: { type: integer, minimum: 0 }
@@ -12804,7 +13349,7 @@ components:
           description: The row's create command in its current state.
           required: [index, draft_id, outcome, command, error]
           properties:
-            index: { type: integer, minimum: 0, maximum: 19 }
+            index: { type: integer, minimum: 0, maximum: 99 }
             draft_id: { type: string, format: uuid }
             outcome: { type: string, enum: [COMMAND] }
             command: { $ref: '#/components/schemas/ShipmentCreateCommand' }
@@ -12819,7 +13364,7 @@ components:
             the grant was lost), whose carrier outcome may be booked.
           required: [index, draft_id, outcome, command, error]
           properties:
-            index: { type: integer, minimum: 0, maximum: 19 }
+            index: { type: integer, minimum: 0, maximum: 99 }
             draft_id: { type: string, format: uuid }
             outcome: { type: string, enum: [REJECTED, NOT_CONFIRMED] }
             command: { type: 'null' }
@@ -12860,6 +13405,69 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: The draft's current version on VERSION_CONFLICT when it was read.
+    ShipmentBulkCreateJobInput:
+      type: object
+      additionalProperties: false
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Each draft at most once.
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRowInput'
+    ShipmentBulkCreateJobEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentBulkCreateJob'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentBulkCreateJob:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [job_id, status, next_action, progress, summary, rows, created_at, completed_at]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RUNNING, STALLED, COMPLETED]
+          description: STALLED is a running job with no progress for 120 seconds.
+        next_action:
+          type: [string, 'null']
+          enum: [POLL, REPEAT_BATCH, null]
+          description: >-
+            POLL while running; REPEAT_BATCH when stalled or finished with NOT_CONFIRMED rows (repeat
+            the start request with the same key and rows); null when every row is answered.
+        progress:
+          type: object
+          additionalProperties: false
+          required: [processed, total]
+          properties:
+            processed: { type: integer, minimum: 0, maximum: 100 }
+            total: { type: integer, minimum: 1, maximum: 100 }
+        summary:
+          description: Counts of the rows answered so far; null before the first row is answered.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentBulkCreateSummary'
+            - type: 'null'
+        rows:
+          type: array
+          maxItems: 100
+          description: The stored answer of every row answered so far, in row order.
+          items:
+            $ref: '#/components/schemas/ShipmentBulkCreateRow'
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, 'null']
+          format: date-time
     ShipmentCreateCommandEnvelope:
       type: object
       required: [data, meta]
@@ -13621,6 +14229,13 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: >-
+            FEAT-BAT-01 A2. Waybills the carrier statement says the batch covers. Optional; absent
+            is stored as not stated (null), never as 0.
+          type: integer
+          minimum: 0
+          maximum: 1000000
     SettlementBatchTransferInput:
       type: object
       additionalProperties: false
@@ -13643,7 +14258,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
       properties:
         id:
           type: string
@@ -13660,6 +14275,11 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: Waybills the carrier stated for the batch; null when not stated.
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 1000000
         carrier_transfer_status:
           type: string
           enum: [NOT_REPORTED, REPORTED]
@@ -13696,7 +14316,7 @@ components:
     SettlementBatchListResponse:
       type: object
       additionalProperties: false
-      required: [data, meta]
+      required: [data, meta, totals]
       properties:
         data:
           type: array
@@ -13717,6 +14337,42 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+        totals:
+          $ref: '#/components/schemas/SettlementBatchPeriodTotals'
+    SettlementBatchPeriodTotals:
+      description: >-
+        FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing
+        waybill count or bank observation is counted separately, never added as 0.
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [batch_count, carrier_reported_amount_vnd, carrier_reported_waybill_count, batches_without_waybill_count, bank_received_amount_vnd, batches_without_bank_data]
+      properties:
+        batch_count:
+          type: integer
+          minimum: 0
+        carrier_reported_amount_vnd:
+          description: Sum of the batches' carrier-reported amounts, integer VND.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        carrier_reported_waybill_count:
+          description: Sum of the stated waybill counts.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        batches_without_waybill_count:
+          type: integer
+          minimum: 0
+        bank_received_amount_vnd:
+          description: Sum of the bank totals recorded for the batches, integer VND.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        batches_without_bank_data:
+          description: Batches whose bank status is NO_DATA.
+          type: integer
+          minimum: 0
     BankMatchSuggestionCandidate:
       type: object
       additionalProperties: false
@@ -15814,6 +16470,130 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    AuditFindingRuleCode:
+      type: string
+      enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+    AuditFindingStatus:
+      type: string
+      enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
+    AuditFindingMetric:
+      type: string
+      enum: [WEIGHT_G, FEE_VND, COD_VND, STATEMENT_ROW]
+      description: >-
+        What expected and observed measure: grams for WEIGHT_G, integer VND for FEE_VND and
+        COD_VND; STATEMENT_ROW findings (a waybill missing from statements) carry no figures.
+    AuditFindingRule:
+      type: object
+      additionalProperties: false
+      required: [code, title, description]
+      properties:
+        code:
+          $ref: '#/components/schemas/AuditFindingRuleCode'
+        title:
+          type: string
+        description:
+          type: string
+    AuditFindingStatementRow:
+      type: object
+      additionalProperties: false
+      required: [statement_id, line_number, fee_type]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        line_number:
+          type: integer
+        fee_type:
+          type: string
+    AuditFindingEvidence:
+      type: object
+      additionalProperties: false
+      required: [metric, expected, observed, observed_source, statement_row]
+      properties:
+        metric:
+          $ref: '#/components/schemas/AuditFindingMetric'
+        expected:
+          type: [integer, 'null']
+          minimum: 0
+          description: >-
+            The shipment's own figure (declared weight, quoted fee or COD amount); null when the
+            rule has none (D4_DUPLICATE, D7_MISSING).
+        observed:
+          type: [integer, 'null']
+          minimum: 0
+          description: >-
+            The carrier figure from the cited statement row, else the one stored on the shipment;
+            null when neither exists.
+        observed_source:
+          type: [string, 'null']
+          enum: [STATEMENT_ROW, SHIPMENT, null]
+        statement_row:
+          description: >-
+            The carrier statement row the finding cites, only when it belongs to this shop and is
+            matched to (or carries the tracking code of) this waybill; otherwise null.
+          oneOf:
+            - $ref: '#/components/schemas/AuditFindingStatementRow'
+            - type: 'null'
+    AuditFinding:
+      type: object
+      additionalProperties: false
+      required: [finding_id, rule, status, amount_vnd, created_at, resolved_at, evidence]
+      properties:
+        finding_id:
+          type: string
+          format: uuid
+        rule:
+          $ref: '#/components/schemas/AuditFindingRule'
+        status:
+          $ref: '#/components/schemas/AuditFindingStatus'
+        amount_vnd:
+          type: integer
+          description: Recorded difference in integer VND (may be negative).
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: [string, 'null']
+          format: date-time
+        evidence:
+          $ref: '#/components/schemas/AuditFindingEvidence'
+    ShipmentFindings:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, tracking_code, order_code, carrier_code, finding_count, findings_truncated, findings]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        order_code:
+          type: string
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        finding_count:
+          type: integer
+          minimum: 0
+        findings_truncated:
+          type: boolean
+          description: True when finding_count exceeds the 200 findings listed.
+        findings:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AuditFinding'
+    ShipmentFindingsResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentFindings'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     AuditDiscrepancyType:
       type: string
       enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
@@ -16796,6 +17576,64 @@ components:
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         uploaded_by_user_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
+    RawImportRevision:
+      type: object
+      additionalProperties: false
+      required:
+        [raw_import_id, revision, supersedes_raw_import_id, superseded_by_raw_import_id, linked_by_user_id, linked_at]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        supersedes_raw_import_id: { type: [string, 'null'], format: uuid }
+        superseded_by_raw_import_id: { type: [string, 'null'], format: uuid }
+        linked_by_user_id: { type: [string, 'null'], format: uuid }
+        linked_at: { type: [string, 'null'], format: date-time }
+    RawImportLineage:
+      type: object
+      additionalProperties: false
+      required: [lineage_id, source_type, current_raw_import_id, revisions]
+      properties:
+        lineage_id: { type: string, format: uuid, description: The first file of the chain (revision 1). }
+        source_type: { $ref: '#/components/schemas/RawSourceType' }
+        current_raw_import_id: { type: string, format: uuid }
+        revisions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/RawImportRevision' }
+    RawImportLineageView:
+      type: object
+      additionalProperties: false
+      required: [raw_import_id, revision, is_current, lineage]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        is_current: { type: boolean }
+        lineage: { $ref: '#/components/schemas/RawImportLineage' }
+    RawImportLineageResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RawImportLineageView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    RawImportSupersedeInput:
+      type: object
+      additionalProperties: false
+      required: [replacement_raw_import_id]
+      properties:
+        replacement_raw_import_id: { type: string, format: uuid }
+    RawImportSupersedeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/RawImportLineageView'
+            - type: object
+              required: [replayed]
+              properties:
+                replayed: { type: boolean }
+        meta: { $ref: '#/components/schemas/Meta' }
     RawImportUploadResponse:
       type: object
       required: [data, meta]
@@ -17043,6 +17881,7 @@ components:
           priority_score,
           deadline_at,
           due_state,
+          failed_attempts,
           created_at,
         ]
       properties:
@@ -17087,6 +17926,12 @@ components:
           description: Score stored by exception detection; shown, not used for ordering in A1.
         deadline_at: { type: string, format: date-time }
         due_state: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        failed_attempts:
+          type: integer
+          minimum: 0
+          description: >-
+            Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping
+            version in force at each event; unmapped raw statuses never count.
         created_at: { type: string, format: date-time }
     ExceptionWorkboxResponse:
       type: object
@@ -17933,6 +18778,62 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    FindingCase:
+      type: object
+      additionalProperties: false
+      required: [id, finding_id, status, suspected_vnd, opened_by, opened_at, finding]
+      properties:
+        id:
+          type: string
+          format: uuid
+        finding_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
+        suspected_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Suspected amount in integer VND, taken from the finding when the case opened.
+        opened_by:
+          type: string
+          format: uuid
+        opened_at:
+          type: string
+          format: date-time
+        finding:
+          type: object
+          additionalProperties: false
+          required: [type, status, tracking_code, shipment_id]
+          properties:
+            type:
+              type: string
+              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING, R1_RETURN_GOODS]
+            status:
+              type: string
+              enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
+            tracking_code:
+              type: string
+            shipment_id:
+              type: string
+              format: uuid
+    FindingCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCase'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     BillableEventsRecordResult:
       type: object
       additionalProperties: false
@@ -20391,7 +21292,8 @@ components:
           type: string
         mime_type:
           type: string
-          enum: [image/png]
+          enum: [image/png, image/jpeg, image/webp]
+          description: Compared after trimming and lower-casing; stored in canonical form.
         content_base64:
           type: string
         checksum_sha256:

@@ -81,12 +81,14 @@ const isNullableString = (v: unknown) => v === null || typeof v === 'string';
 
 const ITEM_KEYS = (
   'id shipment_id tracking_code carrier_code shipment_status exception_type status cod_amount ' +
-  'assigned_to warehouse_id branch_id priority_score deadline_at due_state created_at'
+  'assigned_to warehouse_id branch_id priority_score deadline_at due_state failed_attempts ' +
+  'created_at'
 ).split(' ');
 
 /**
  * ExceptionWorkItem exactly as OpenAPI publishes it (D11): closed (`additionalProperties: false`),
- * every key required; uuid and date-time formats, enums and `cod_amount` minimum 0 are enforced;
+ * every key required; uuid and date-time formats, enums, and `cod_amount` and `failed_attempts`
+ * (Slice A2, D15) minimum 0 are enforced;
  * plain strings (`tracking_code`, `warehouse_id`, `branch_id`) have no length or pattern rule, so
  * '' is valid. `cod_amount` must also be a safe integer: a larger JSON integer cannot be read back
  * exactly, and money is never shown rounded. The filter checks only test that the answer belongs
@@ -114,6 +116,8 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     Number.isInteger(v.priority_score) &&
     isTimestamp(v.deadline_at) &&
     oneOf(DUE_STATES, v.due_state) &&
+    Number.isSafeInteger(v.failed_attempts) &&
+    (v.failed_attempts as number) >= 0 &&
     isTimestamp(v.created_at)
   );
 }
