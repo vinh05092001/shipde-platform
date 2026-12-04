@@ -89,6 +89,12 @@ async function runAuthSupertestSuite() {
     PASSWORD_RESET_TTL_SECONDS: 3600,
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: 'test-key-32-chars',
+    MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
+    ALLOWED_IMPORT_MIME_TYPES: ['text/csv', 'text/plain'],
+    MALWARE_SCANNER_ENABLED: false,
+    MAX_ATTACHMENT_SIZE_BYTES: 10 * 1024 * 1024,
+    ATTACHMENT_DEFAULT_RETENTION_DAYS: 90,
+    BULK_ACTION_MAX_ITEMS: 100,
   };
 
   const mockDeliveryAdapter = new MockVerificationDeliveryAdapter();
@@ -1047,7 +1053,7 @@ async function runAuthSupertestSuite() {
       .send({ token: resetToken21d, password: 'weakpass', password_confirm: 'weakpass' })
       .expect(400);
     assert.strictEqual(res21d.body.error.code, 'VALIDATION_ERROR');
-    const weakField = res21d.body.error.fields?.find((f) => f.code === 'WEAK_PASSWORD');
+    const weakField = res21d.body.error.fields?.find((f: any) => f.code === 'WEAK_PASSWORD');
     assert.ok(weakField, 'Expected WEAK_PASSWORD field error');
     console.log('  PASS: Weak password rejected with 400 VALIDATION_ERROR WEAK_PASSWORD');
 
@@ -1070,6 +1076,7 @@ async function runAuthSupertestSuite() {
     rateLimitService.clear();
     await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
     const expiredMsg = mockDeliveryAdapter.getLastMessage();
+    assert.ok(expiredMsg);
     const expiredToken = new URL(expiredMsg.link!).searchParams.get('token')!;
 
     const dbToken = await prisma.passwordResetToken.findFirst({
@@ -1100,6 +1107,7 @@ async function runAuthSupertestSuite() {
       rateLimitService.clear();
       await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
       const raceMsg = mockDeliveryAdapter.getLastMessage();
+      assert.ok(raceMsg);
       const raceToken = new URL(raceMsg.link!).searchParams.get('token')!;
 
       const [resRace1, resRace2] = await Promise.all([
