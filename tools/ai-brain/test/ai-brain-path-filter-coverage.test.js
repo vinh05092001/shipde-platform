@@ -4,8 +4,13 @@
 // changes, so every repository file the suites read or assert by path has to be
 // watched. Otherwise a PR that renames such a file (and updates its callers)
 // skips the suite that would catch the stale reference. This test derives the
-// files the suites depend on and fails when either path filter misses one, so a
+// files the suites depend on and fails when the main-push filter misses one, so a
 // new dependency cannot be added without widening the filter.
+//
+// TASK-AI-278: feature PRs no longer run the suite. The pull_request filter is the
+// push filter minus the feature files listed in MAIN_ONLY (and with the delivery
+// register excluded by a negated pattern); a feature change that breaks a suite
+// is caught by the run on the push to main.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -51,6 +56,24 @@ const FIXTURE_ONLY = new Set([
   'tools/k6/run-health-smoke.sh', // task-ai-232: temp-repo fixture
 ]);
 
+// Patterns the push-to-main filter watches and the pull_request filter leaves out:
+// files feature PRs routinely change. Each still triggers AI Brain on main.
+const MAIN_ONLY = [
+  'apps/*/package.json', // dependency changes still trigger PRs through bun.lock
+  'packages/*/package.json',
+  'packages/testkit/src/**',
+  'packages/contracts/src/openapi.ts',
+  'packages/config/src/telemetry.ts',
+  'apps/api/src/main.ts',
+  'apps/web/e2e/a11y.spec.ts',
+  'apps/worker/src/dispatcher/outbox.dispatcher.ts',
+  'docs/product-spec/contracts/openapi.yaml',
+  'apps/worker/src/queue/smoke.worker.ts',
+  'prisma/schema.prisma',
+];
+// Negated pull_request patterns (files inside a watched tree that feature PRs change).
+const PR_EXCLUDED = ['!docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv'];
+
 function filterLists() {
   const text = fs.readFileSync(path.join(root, WORKFLOW), 'utf8');
   const onBlock = text.slice(0, text.search(/^permissions:|^jobs:/m));
@@ -88,6 +111,21 @@ function globToRegExp(glob) {
     else out += c.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
   }
   return new RegExp('^' + out + '$');
+}
+
+// GitHub paths semantics: patterns apply in order, a '!' pattern excludes what earlier
+// patterns included, and the last matching pattern decides.
+function matcher(globs) {
+  const rules = globs.map((g) =>
+    g.startsWith('!')
+      ? { neg: true, re: globToRegExp(g.slice(1)) }
+      : { neg: false, re: globToRegExp(g) }
+  );
+  return (rel) => {
+    let hit = false;
+    for (const r of rules) if (r.re.test(rel)) hit = !r.neg;
+    return hit;
+  };
 }
 
 function trackedFiles() {
@@ -145,10 +183,41 @@ function referencedFiles(tracked) {
   return refs;
 }
 
-test('TASK-AI-270: the pull_request and push path filters are identical', () => {
+test('TASK-AI-278: pull_request watches the push filter minus MAIN_ONLY and the register', () => {
   const lists = filterLists();
   assert.ok(lists.pull_request && lists.pull_request.length > 0, 'pull_request paths');
-  assert.deepEqual(lists.push, lists.pull_request);
+  assert.ok(lists.push && lists.push.length > 0, 'push paths');
+  assert.ok(!lists.push.some((g) => g.startsWith('!')), 'push filter has no exclusions');
+  const prPositive = lists.pull_request.filter((g) => !g.startsWith('!'));
+  const prNegative = lists.pull_request.filter((g) => g.startsWith('!'));
+  assert.deepEqual(
+    prPositive,
+    lists.push.filter((g) => !MAIN_ONLY.includes(g)),
+    'pull_request = push filter minus MAIN_ONLY, same order'
+  );
+  for (const g of MAIN_ONLY) assert.ok(lists.push.includes(g), g + ' is watched on main');
+  assert.deepEqual(prNegative, PR_EXCLUDED);
+  const pr = matcher(lists.pull_request);
+  const push = matcher(lists.push);
+  const register = 'docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv';
+  assert.equal(pr(register), false, 'feature PRs that only add a register row skip AI Brain');
+  assert.equal(push(register), true, 'register changes run AI Brain on main');
+  assert.equal(pr('docs/product-spec/docs/10-ai-collaboration/WORKER-PLAYBOOK.md'), true);
+  assert.equal(pr('tools/ai-brain/brain.js'), true);
+  assert.equal(pr('packages/contracts/src/openapi.ts'), false);
+});
+
+test('TASK-AI-278: one AI Brain run per pull request or branch', () => {
+  const text = fs.readFileSync(path.join(root, WORKFLOW), 'utf8');
+  const block = [
+    'concurrency:',
+    '  group: ai-brain-' + '$' + '{{ github.event.pull_request.number || github.ref }}',
+    '  cancel-in-progress: true',
+  ].join('\n');
+  assert.ok(
+    text.replace(/\r\n/g, '\n').includes('\n' + block + '\n'),
+    'top-level concurrency block'
+  );
 });
 
 test('TASK-AI-270 mq2: every repository file the AI Brain suites read by path is watched', () => {
@@ -159,11 +228,18 @@ test('TASK-AI-270 mq2: every repository file the AI Brain suites read by path is
     refs.has('apps/worker/src/queue/smoke.worker.ts'),
     'derivation finds the Group 7 caller paths'
   );
-  for (const [event, globs] of Object.entries(lists)) {
-    const patterns = globs.map(globToRegExp);
-    const missing = [...refs]
-      .filter(([rel]) => !patterns.some((p) => p.test(rel)))
-      .map(([rel, from]) => rel + ' (read by ' + from + ')');
-    assert.deepEqual(missing, [], event + ' paths miss files the suites depend on');
-  }
+  // Every file a suite reads triggers AI Brain on the push to main.
+  const push = matcher(lists.push);
+  const missing = [...refs]
+    .filter(([rel]) => !push(rel))
+    .map(([rel, from]) => rel + ' (read by ' + from + ')');
+  assert.deepEqual(missing, [], 'push paths miss files the suites depend on');
+  // On pull requests, only MAIN_ONLY files and the excluded register may go unwatched.
+  const pr = matcher(lists.pull_request);
+  const mainOnly = matcher(MAIN_ONLY);
+  const excluded = PR_EXCLUDED.map((g) => g.slice(1));
+  const prMissing = [...refs]
+    .filter(([rel]) => !pr(rel) && !mainOnly(rel) && !excluded.includes(rel))
+    .map(([rel, from]) => rel + ' (read by ' + from + ')');
+  assert.deepEqual(prMissing, [], 'pull_request paths miss non-feature files the suites depend on');
 });
