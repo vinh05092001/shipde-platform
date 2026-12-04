@@ -22,6 +22,14 @@ export interface ProfileIssue {
   severity: Severity;
 }
 
+/** One data row as A2 stages it (D10): its template cells as written, valid values and issues. */
+export interface AnalysedRow {
+  row: number;
+  raw: Record<string, string>;
+  valid: Partial<Record<ColumnKey, string>>;
+  issues: ProfileIssue[];
+}
+
 export interface FieldMetric {
   field: ColumnKey;
   column_present: boolean;
@@ -90,6 +98,11 @@ function headerColumns(headers: string[]) {
  * completeness, row counts, the expected COD total of valid cells and the first issues in row order.
  */
 export function profileSourceOrders(text: string) {
+  return analyseSourceOrders(text).profile;
+}
+
+/** The A1 profile together with every analysed row, for staging (D9, D10). */
+export function analyseSourceOrders(text: string) {
   const parsed = readCsv(text);
   if (!parsed) fileError('INVALID_CSV');
   const { columns, seen } = headerColumns(parsed.headers);
@@ -103,6 +116,7 @@ export function profileSourceOrders(text: string) {
   );
   const firstRowOf = new Map<string, number>();
   const issues: ProfileIssue[] = [];
+  const analysed: AnalysedRow[] = [];
   let issueCount = 0;
   let errorRows = 0;
   let warningRows = 0;
@@ -111,11 +125,14 @@ export function profileSourceOrders(text: string) {
   parsed.rows.forEach((record, index) => {
     const row = parsed.rowNumbers[index] ?? index + 1;
     const cells: Cells = {};
+    const raw: Record<string, string> = {};
     let extra = false;
     for (const [name, value] of Object.entries(record)) {
       const key = columns.get(name);
-      if (key) cells[key] = value;
-      else if (value !== '') extra = true;
+      if (key) {
+        cells[key] = value;
+        raw[name] = value;
+      } else if (value !== '') extra = true;
     }
     const { issues: found, valid, invalid } = checkRow(cells);
     const rowIssues: ProfileIssue[] = found.map((i) => ({ row, ...i }));
@@ -137,12 +154,13 @@ export function profileSourceOrders(text: string) {
     else if (rowIssues.length > 0) warningRows++;
     issueCount += rowIssues.length;
     for (const issue of rowIssues) if (issues.length < MAX_LISTED_ISSUES) issues.push(issue);
+    analysed.push({ row, raw, valid, issues: rowIssues });
   });
 
   // 50 000 rows of at most 10 digits stay below 2^53; anything else is a defect, never a rounded total.
   if (!Number.isSafeInteger(codTotal)) throw new Error('Expected COD total is not a safe integer');
   const rowCount = parsed.rows.length;
-  return {
+  const profile = {
     template_version: TEMPLATE_VERSION,
     blocked: errorRows > 0,
     row_count: rowCount,
@@ -155,4 +173,5 @@ export function profileSourceOrders(text: string) {
     issues,
     issues_truncated: issueCount > issues.length,
   };
+  return { profile, rows: analysed };
 }
