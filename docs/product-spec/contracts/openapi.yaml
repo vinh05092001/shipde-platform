@@ -206,6 +206,82 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}/replies:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Support]
+      operationId: addSupportReply
+      summary: Post a shop reply on a ticket belonging to the authenticated shop
+      description: >-
+        Requires support:request_reply. A reply on WAITING_FOR_SHOP moves the ticket to IN_PROGRESS;
+        every reply increments version. The same user, ticket and key with the same message returns the
+        original reply. Responses are sent with Cache-Control private, no-store.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportReplyCreate' }
+      responses:
+        '201':
+          description: Reply created or replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportReply' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a
+            resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Support]
+      operationId: listSupportReplies
+      summary: Read the reply thread of a ticket belonging to the authenticated shop
+      description: Requires support:request_read. Oldest first. Unknown query parameters return 400.
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+      responses:
+        '200':
+          description: Replies in ascending creation order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportReply' } }
+                  meta:
+                    type: object
+                    required: [correlation_id, limit, offset]
+                    properties:
+                      correlation_id: { type: string }
+                      limit: { type: integer }
+                      offset: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -4240,6 +4316,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/labels/print:
+    post:
+      tags: [Shipping]
+      operationId: printShipmentLabels
+      summary: Print or reprint the labels of one or many shipments
+      description: >-
+        FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session,
+        permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct
+        shipment ids; each label is built exactly as getShipmentLabel builds it, in request order,
+        and the first shipment that cannot be printed decides the whole request (nothing is
+        recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field
+        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one
+        without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field
+        shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded
+        with the next print number of its shipment (1 is the first print; reprint is true after
+        that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested
+        one, else the sender warehouse's printer default, else A6; dpi and printer_name come from
+        the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS
+        (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one
+        over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentLabelPrintRequest'
+      responses:
+        '200':
+          description: Labels recorded as printed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentLabelPrintResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/redelivery:
     post:
       tags: [Shipping]
@@ -4292,7 +4417,7 @@ paths:
     get:
       tags: [Reconciliation]
       operationId: matchWaybill
-      summary: Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
+      summary: Exact match of one waybill, then of one source order id, within one carrier account (FEAT-MAT-01, FEAT-MAT-02)
       description: >-
         FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session,
         permission, account grants and branch/warehouse grants are re-read in one snapshot. The
@@ -4301,7 +4426,12 @@ paths:
         shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none
         is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A
         foreign, missing or out-of-scope account, and a match on a shipment outside the caller's
-        branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store
+        branch/warehouse scope, return the same 404. FEAT-MAT-02: only when the primary rule finds
+        nothing and source_order_id is given, the shipments of the same account whose order code is
+        exactly that id are candidates (rule SECONDARY_EXACT); exactly one is MATCHED, none is
+        NO_MATCH with reason NO_CANDIDATE, two or more (or more than 20) is AMBIGUOUS with reason
+        AMBIGUOUS_CANDIDATES. A primary AMBIGUOUS is never resolved by the secondary rule; a primary
+        NO_MATCH without source_order_id has reason NO_SOURCE_ORDER_ID. Responses are Cache-Control private, no-store
         and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed
         value gets 400 VALIDATION_ERROR without echoing the value.
       parameters:
@@ -4317,6 +4447,11 @@ paths:
             digit, after trimming surrounding whitespace. The 64-character limit applies to the
             trimmed value, so the schema sets no maxLength on the submitted value.
           schema: { type: string, minLength: 1 }
+        - name: source_order_id
+          in: query
+          required: false
+          description: FEAT-MAT-02. The shop's order code as the carrier reported it; 1-128 characters after trimming, no control character. Compared exactly (case kept).
+          schema: { type: string, minLength: 1, maxLength: 128 }
       responses:
         '200':
           description: Match decision for the waybill
@@ -6324,6 +6459,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /rates/versions/{id}/simulation:
+    get:
+      tags: [Rates]
+      operationId: simulateRateVersion
+      description: >-
+        FEAT-RATE-05 A1. Prices one worked example (zone, actual weight, optional box size) on one
+        rate version of the session shop inside the caller's carrier account grants and returns
+        every intermediate step together with the full version used, so the answer can be
+        recomputed by hand. Exact integer arithmetic; nothing is written. A simulation never
+        decides that a carrier charge is wrong (BR-RATE-01). Requires
+        reconciliation:view_contract_rates. A foreign, out-of-grant, unknown or malformed id is the
+        same 404 and is checked before the query; an unknown, repeated or non-decimal query value
+        is 400. A body sent with the read is drained, never parsed.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: zone
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/RateZone'
+        - name: actual_weight_g
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
+        - name: length_cm
+          in: query
+          description: With width_cm and height_cm, all three or none.
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: width_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: height_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        '200':
+          description: Worked example
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateSimulationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement-thresholds:
     get:
       tags: [Reconciliation]
@@ -7530,6 +7722,21 @@ components:
         context_id: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SupportReplyCreate:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 5000, description: 'Unicode code points after NFC; must not be blank.' }
+    SupportReply:
+      type: object
+      required: [id, request_id, author_role, message, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        request_id: { type: string, format: uuid }
+        author_role: { type: string, enum: [SHOP, SHIPDE_OPERATOR] }
+        message: { type: string }
+        created_at: { type: string, format: date-time }
     AdminCreateShopInput:
       type: object
       required:
@@ -12915,6 +13122,82 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RateSimulationInput:
+      type: object
+      additionalProperties: false
+      required: [zone, actual_weight_g, dimensions_cm]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        actual_weight_g: { type: integer, minimum: 0, maximum: 1000000 }
+        dimensions_cm:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [length, width, height]
+              properties:
+                length: { type: integer, minimum: 1, maximum: 1000 }
+                width: { type: integer, minimum: 1, maximum: 1000 }
+                height: { type: integer, minimum: 1, maximum: 1000 }
+            - type: 'null'
+    RateCalculation:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [outcome, incomplete_reason, volumetric_g, chargeable_g, rounded_g, bracket, extra_steps, fee_vnd, pre_tax_vnd, vat_vnd, total_vnd]
+      description: >-
+        volumetric_g = ceil(L x W x H x 1000 / divisor) (null without a divisor or box size);
+        chargeable_g = max(actual, volumetric); rounded_g = max(step, ceil(chargeable / step) x
+        step); fee = the bracket holding rounded_g, else the last bracket plus count started extra
+        steps. VAT on top: vat = round(fee x bps / 10000); VAT included: pre_tax = round(fee x
+        10000 / (10000 + bps)), vat = fee - pre_tax. DATA_INCOMPLETE carries no amount.
+      properties:
+        outcome:
+          type: string
+          enum: [CALCULATED, DATA_INCOMPLETE]
+        incomplete_reason:
+          type: [string, 'null']
+          enum: [ZONE_NOT_PRICED, ABOVE_LAST_BRACKET, AMOUNT_OUT_OF_RANGE, null]
+        volumetric_g: { type: [integer, 'null'], minimum: 0 }
+        chargeable_g: { type: integer, minimum: 0 }
+        rounded_g: { type: integer, minimum: 1 }
+        bracket:
+          oneOf:
+            - $ref: '#/components/schemas/RateBracket'
+            - type: 'null'
+        extra_steps:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [step_g, fee_vnd, count]
+              properties:
+                step_g: { type: integer, minimum: 1, maximum: 1000000 }
+                fee_vnd: { type: integer, minimum: 0, maximum: 1000000000 }
+                count: { type: integer, minimum: 1 }
+            - type: 'null'
+        fee_vnd: { type: [integer, 'null'], minimum: 0 }
+        pre_tax_vnd: { type: [integer, 'null'], minimum: 0 }
+        vat_vnd: { type: [integer, 'null'], minimum: 0 }
+        total_vnd: { type: [integer, 'null'], minimum: 0 }
+    RateSimulation:
+      type: object
+      additionalProperties: false
+      required: [rate_version, input, calculation]
+      properties:
+        rate_version:
+          $ref: '#/components/schemas/RateVersion'
+        input:
+          $ref: '#/components/schemas/RateSimulationInput'
+        calculation:
+          $ref: '#/components/schemas/RateCalculation'
+    RateSimulationResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateSimulation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
@@ -13400,19 +13683,33 @@ components:
           carrier_account_id,
           normalized_waybill,
           normalization_version,
+          source_order_id,
           rule,
           status,
+          reason,
           shipment,
         ]
       properties:
         carrier_account_id: { type: string, format: uuid }
         normalized_waybill: { type: string }
         normalization_version: { type: integer, enum: [1] }
-        rule: { type: string, enum: [PRIMARY_EXACT] }
+        source_order_id:
+          type: [string, 'null']
+          description: The trimmed source order id given, or null when none was given.
+        rule:
+          type: string
+          enum: [PRIMARY_EXACT, SECONDARY_EXACT]
+          description: The rule that decided. SECONDARY_EXACT only after a primary NO_MATCH.
         status:
           type: string
           enum: [MATCHED, NO_MATCH, AMBIGUOUS]
           description: Only MATCHED carries a shipment.
+        reason:
+          oneOf:
+            - type: 'null'
+            - type: string
+              enum: [NO_CANDIDATE, AMBIGUOUS_CANDIDATES, NO_SOURCE_ORDER_ID]
+          description: Null exactly when MATCHED; otherwise why the line stays unmatched.
         shipment:
           oneOf:
             - type: 'null'
@@ -13780,6 +14077,71 @@ components:
           properties:
             correlation_id: { type: string }
             generated_at: { type: string, format: date-time }
+    ShipmentLabelPrintRequest:
+      type: object
+      additionalProperties: false
+      required: [shipment_ids]
+      properties:
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        paper_size:
+          type: string
+          enum: [A6, A5, A4, K80]
+          description: Overrides the sender warehouse's printer default for every label.
+    ShipmentLabelPrintItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          print_number,
+          reprint,
+          paper_size,
+          paper_size_source,
+          dpi,
+          printer_name,
+          label,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        print_number: { type: integer, minimum: 1, description: 1 is the shipment's first print }
+        reprint: { type: boolean }
+        paper_size: { type: string, enum: [A6, A5, A4, K80] }
+        paper_size_source:
+          type: string
+          enum: [REQUEST, WAREHOUSE, DEFAULT]
+        dpi: { type: integer, enum: [203, 300] }
+        printer_name:
+          type: [string, 'null']
+          description: The sender warehouse's printer, if one is set
+        label:
+          $ref: '#/components/schemas/ShipmentLabel'
+    ShipmentLabelPrintResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items:
+              type: array
+              description: In request order
+              items:
+                $ref: '#/components/schemas/ShipmentLabelPrintItem'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, printed_at]
+          properties:
+            correlation_id: { type: string }
+            printed_at: { type: string, format: date-time }
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
