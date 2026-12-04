@@ -119,7 +119,7 @@ Status: IN_PROGRESS on `feat/feat-shp-02-a2`. Covers AC-SHP-02-09. Decided by Cl
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [x] T04 Isolated PostgreSQL run of the supertests (controller gate), cross-family review (A1 merged #789).
-- [ ] T05 A2 plan D11–D14, unit tests per rule, implementation, migration and contracts.
+- [x] T05 A2 plan D11–D14, unit tests per rule, implementation, migration and contracts.
 - [ ] T06 A2 HTTP + PostgreSQL supertest in the CI gate, cross-family review.
 
 ## Constitution check
@@ -143,6 +143,9 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SHP-02-02, 03, 04, 08 | `apps/api/src/shipment-create/shipment-create.unit.spec.ts` | RED (Claude, 2026-12-03): with NOT_FOUND always retried, a waybill-less success trusted and the JSON check disabled, 4 pass / 3 fail. GREEN: 7 pass / 0 fail. Round 1 repair: with `1.5` refused by the JSON check and the attempt cap ahead of the window, 5 pass / 2 fail; GREEN 7 / 0. Round 2 repair: with a fractional version coded `INVALID` and dispatch re-reading the lease after the claim, 7 pass / 2 fail; GREEN 9 / 0. |
 | AC-SHP-02-01, 02, 04 to 08 | `apps/api/src/shipment-create/shipment-create.supertest.spec.ts` | Written, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 | AC-SHP-02-03 | `apps/api/src/shipment-create/shipment-create-reconcile.supertest.spec.ts` | Written, not run by the author; isolated gate. Covers the stored 22-character status, a replay by a user without the account grant (400, no carrier call) and a warehouse-rebound account (manual, attempt unchanged). |
+
+| AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.unit.spec.ts`, `shipment-create-reconciler.unit.spec.ts` | RED (Claude, 2026-12-04): with materialisation disabled and the reconciler handing a verified not-found to a person, 7 pass / 3 fail. GREEN: 10 pass / 0 fail. |
+| AC-SHP-02-09 (A2) | `apps/api/src/shipment-create/shipment-create-a2.supertest.spec.ts` (manifest `712-shipment-create-a2.txt`) | Written, not run by the author (no local database); CI gate. Shipment row with waybill, notice once per attempt, manual settle with audit and replay, NOT_CREATED, 404/403 guards, background FOUND. |
 
 Review rounds: round 1 (`9d611c74`) CHANGES_REQUIRED, fixed in `c0f5a483`. Round 2 (`c0f5a483`) CHANGES_REQUIRED: P0 a replay whose lease expired between the claim and dispatch reached reconciliation without the grant check (fixed: dispatch follows the claim's granted decision); P1 a fractional `version` returned field code `INVALID` (fixed: `NON_INTEGER_NUMBER`, unit + supertest). Round 3: pending.
 

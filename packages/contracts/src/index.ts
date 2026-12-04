@@ -1188,6 +1188,7 @@ export type ShipmentWaybillLinkInput = components['schemas']['ShipmentWaybillLin
 export type ShipmentWaybillLinkEnvelope = components['schemas']['ShipmentWaybillLinkEnvelope'];
 export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
 export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
+export type ShipmentCreateSettleInput = components['schemas']['ShipmentCreateSettleInput'];
 export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
 export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
 export type ShipmentBulkCreateInput = components['schemas']['ShipmentBulkCreateInput'];

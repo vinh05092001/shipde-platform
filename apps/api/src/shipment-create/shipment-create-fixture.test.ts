@@ -223,6 +223,13 @@ export async function createHarness(t: TestContext) {
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-02 A2 manual settle of a command that waits for a person.
+      settle: (id: string, body: object) =>
+        http()
+          .post(`${route}/${id}/create/reconcile`)
+          .set('Authorization', auth)
+          .type('application/json')
+          .send(body),
       // FEAT-SHP-03 bulk create; a string body is sent as raw JSON text.
       bulk: (body: object | string, k?: string) => {
         const req = http()
