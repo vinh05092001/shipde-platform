@@ -88,7 +88,7 @@ test('AC-QTE-01-01 a slow account times out alone while the others answer in par
   assert.equal(byId(results, fast.id).availability, 'AVAILABLE');
   assert.equal(byId(results, fast.id).latency_ms, 100);
   assert.deepEqual(byId(results, fast.id).options, [
-    { service_code: 'STANDARD', total_fee_vnd: 32000, expires_at: null },
+    { service_code: 'STANDARD', total_fee_vnd: 32000, expires_at: null, sla_days: null },
   ]);
   assert.deepEqual(
     { ...byId(results, slow.id), carrier_account_id: '' },
