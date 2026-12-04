@@ -1,0 +1,2 @@
+# FEAT-MAT-01 A2 Statement line waybill matching
+bun test ./src/waybill-matching/statement-match.unit.spec.ts && bun test ./src/waybill-matching/statement-match.supertest.spec.ts

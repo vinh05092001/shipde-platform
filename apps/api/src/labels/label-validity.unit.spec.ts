@@ -51,6 +51,8 @@ function fakeTx(existingVoid = false) {
     shipment: {
       updateMany: async () => (writes.push('shipment'), { count: 1 }),
       findFirst: async () => ({ ...waybill }),
+      // FEAT-SHP-06 A2 source sync: another live shipment keeps the order, so it writes nothing.
+      count: async () => 1,
     },
     shipmentEvent: { create: async () => writes.push('event') },
     shipmentLabelVoid: {

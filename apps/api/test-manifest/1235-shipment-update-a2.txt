@@ -1,0 +1,4 @@
+# FEAT-SHP-05 Slice A2 Reconcile unknown updates and statuses after CREATED
+bun test ./src/shipment-update/shipment-update-reconcile.unit.spec.ts
+bun test ./src/shipment-update/shipment-update-reconciler.unit.spec.ts
+bun test ./src/shipment-update/shipment-update-stage.unit.spec.ts
