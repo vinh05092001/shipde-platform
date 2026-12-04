@@ -159,7 +159,7 @@ export class FindingCasesService {
    * that names neither origin opens only for a tenant-wide reader granted every branch and warehouse.
    * Foreign, missing, out-of-scope and malformed ids are the same 404.
    */
-  private async visibleFinding(
+  async visibleFinding(
     tx: Tx,
     live: LiveActor,
     findingId: string,
