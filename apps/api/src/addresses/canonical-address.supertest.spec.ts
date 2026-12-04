@@ -173,6 +173,7 @@ describe('FEAT-ADR-01 A2 confirmed canonical address on save', () => {
     parcels: [{ weight_gram: 500, declared_value_vnd: 100000 }],
     expected_cod_vnd: 0,
     fee_payer: 'SHOP',
+    prohibited_goods_acknowledged: true,
   });
   const fields = (res: request.Response) =>
     (res.body.error.fields as { field: string; code: string }[]).map((f) => `${f.field}:${f.code}`);
@@ -239,10 +240,7 @@ describe('FEAT-ADR-01 A2 confirmed canonical address on save', () => {
     assert.equal(wrong.status, 400);
     assert.deepEqual(fields(wrong), ['address.canonical:NOT_A_CANDIDATE']);
     const check = await shop
-      .post('/api/v1/orders/validate', {
-        ...orderBody(warehouseId, 'An Khánh'),
-        prohibited_goods_acknowledged: true,
-      })
+      .post('/api/v1/orders/validate', orderBody(warehouseId, 'An Khánh'))
       .expect(200);
     assert.deepEqual(
       check.body.data.blocking.map((i: { field: string; code: string }) => `${i.field}:${i.code}`),

@@ -123,7 +123,7 @@ const order = (ward: string, canonical?: unknown) => ({
   prohibited_goods_acknowledged: true,
 });
 
-/** The create (and OMS) body: the order fields without the validation acknowledgement. */
+/** The OMS body: the order fields without the create acknowledgement. */
 function oms(canonical: unknown) {
   const { prohibited_goods_acknowledged: _ack, ...fields } = order('Bến Nghé', canonical);
   return fields;
@@ -133,7 +133,7 @@ test('D12.6/D12.8: create and validate read the reference on their own transacti
   const pool = onePool();
   const reads = { detail: async () => ({ data: { id: 'o1' } }) } as unknown as OrdersReadService;
   const create = new OrdersCreateService(pool.db, rbac, reads, pool.store);
-  await create.create(owner, oms(undefined), 'key-0000000000000001', 'c1');
+  await create.create(owner, order('Bến Nghé'), 'key-0000000000000001', 'c1');
   assert.equal(pool.created[0]?.recipient_ward_code, '26740');
   assert.equal(pool.created[0]?.recipient_address_reference, VERSION.label);
 

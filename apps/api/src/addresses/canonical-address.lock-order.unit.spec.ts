@@ -157,6 +157,7 @@ const orderBody = (canonical: unknown) => ({
   parcels: [{ weight_gram: 500, declared_value_vnd: 1 }],
   expected_cod_vnd: 0,
   fee_payer: 'SHOP',
+  prohibited_goods_acknowledged: true,
 });
 const reads = { detail: async () => ({ data: { id: 'o1' } }) } as unknown as OrdersReadService;
 
@@ -288,7 +289,7 @@ test('order validate reports after the actor lock, reading the reference on tx',
   const db = database('actor-lock');
   const result = await new OrdersValidateService(db.prisma, db.rbac, db.store).validate(
     owner,
-    { ...orderBody(V1_CHOICE), prohibited_goods_acknowledged: true },
+    orderBody(V1_CHOICE),
     'c9'
   );
   assertOrder(db.log, ['actor-lock'], false);

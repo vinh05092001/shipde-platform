@@ -11,7 +11,14 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { ORDER_CREATE, inScopeSnapshot, orderScopes, orderWritable } from './order-scope';
+import {
+  ORDER_CREATE,
+  ORDER_VIEW,
+  inScopeSnapshot,
+  orderScopes,
+  orderWritable,
+} from './order-scope';
+import { similarOrderExists } from './order-similar';
 import {
   ISSUE_MESSAGES,
   issue,
@@ -20,6 +27,7 @@ import {
   type IssueCode,
   type LocalChecks,
 } from './order-validation';
+import { PII_UNMASK } from './order-view';
 
 function forbidden(code: string, message: string): never {
   throw new CanonicalApiException(403, code, message);
@@ -49,8 +57,10 @@ export class OrdersValidateService {
         if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(ORDER_CREATE))
           forbidden('FORBIDDEN_PERMISSION_REQUIRED', 'Bạn không có quyền tạo đơn hàng');
         const blocking = [...local.blocking];
+        const warnings = [...local.warnings];
+        const scopes = await orderScopes(tx, actorSnapshot, permSet);
         const writable = await this.origin(tx, merchant_id, local, blocking, async (origin) =>
-          orderWritable(await orderScopes(tx, actorSnapshot, permSet), origin)
+          orderWritable(scopes, origin)
         );
         if (writable && !local.failed.has('source_order_code')) {
           const taken = await tx.order.findFirst({
@@ -59,8 +69,18 @@ export class OrdersValidateService {
           });
           if (taken) blocking.push(issue('source_order_code', 'DUPLICATE_ORDER_CODE'));
         }
+        // D11: a similar recent order warns only an actor who may read orders and see recipient
+        // phones unmasked (pii:unmask), since a match confirms a stored phone; only orders inside the
+        // read scope count, and like the code lookup it needs an origin the actor may write to.
+        const { failed, input } = local;
+        const comparable = !failed.has('recipient.phone') && !failed.has('expected_cod_vnd');
+        if (writable && comparable && permSet.has(ORDER_VIEW) && permSet.has(PII_UNMASK)) {
+          const match = { phone: input.recipient.phone, cod_vnd: input.expected_cod_vnd };
+          if (await similarOrderExists(tx, merchant_id, match, scopes))
+            warnings.push(issue('recipient.phone', 'POSSIBLE_DUPLICATE'));
+        }
         await this.address(tx, local, blocking);
-        return validationResult(blocking, local.warnings);
+        return validationResult(blocking, warnings);
       },
       // A reference read still aborted on the last snapshot is the retryable 503 (D12.8).
       referenceUnavailable

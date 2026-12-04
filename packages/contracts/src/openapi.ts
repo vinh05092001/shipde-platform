@@ -98,6 +98,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/support/requests/{id}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Read the reply thread of a ticket belonging to the authenticated shop
+     * @description Requires support:request_read. Oldest first. Unknown query parameters return 400.
+     */
+    get: operations['listSupportReplies'];
+    put?: never;
+    /**
+     * Post a shop reply on a ticket belonging to the authenticated shop
+     * @description Requires support:request_reply. A reply on WAITING_FOR_SHOP moves the ticket to IN_PROGRESS; every reply increments version. The same user, ticket and key with the same message returns the original reply. Responses are sent with Cache-Control private, no-store.
+     */
+    post: operations['addSupportReply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/drafts/{form_key}': {
     parameters: {
       query?: never;
@@ -1502,6 +1528,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/credential/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and moves the account to TESTING until a connection test verifies it. Requires a built-in owner with connect permission and fresh MFA. The same Idempotency-Key and body replay the original result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING, ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope. */
+    post: operations['rotateCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/credential/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA. Repeating the call on a revoked account changes nothing and returns the same state. */
+    post: operations['revokeCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/carrier-catalog/revisions': {
     parameters: {
       query?: never;
@@ -1718,7 +1778,7 @@ export interface paths {
     put?: never;
     /**
      * Create a manual source order for the authenticated shop (FEAT-SRC-01)
-     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address text is stored as entered. FEAT-ADR-01 A2: the text is matched against the active reference version. One candidate is stored as its canonical codes; several are refused with 400 VALIDATION_ERROR (address.canonical / CONFIRMATION_REQUIRED) unless address.canonical names one of them; no match stores the text only. A choice for an older version is REFERENCE_CHANGED and one that is not a candidate for the text is NOT_A_CANDIDATE. A 503 SERVICE_UNAVAILABLE (retryable) means the reference data could not be read. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+     * @description Requires order:view_create and a warehouse (and optional branch) grant over the sender warehouse; tenant-wide search does not grant a write. The address text is stored as entered. FEAT-ADR-01 A2: the text is matched against the active reference version. One candidate is stored as its canonical codes; several are refused with 400 VALIDATION_ERROR (address.canonical / CONFIRMATION_REQUIRED) unless address.canonical names one of them; no match stores the text only. A choice for an older version is REFERENCE_CHANGED and one that is not a candidate for the text is NOT_A_CANDIDATE. A 503 SERVICE_UNAVAILABLE (retryable) means the reference data could not be read. Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the same envelope. One Idempotency-Key names one order of this shop; repeating it with the same body returns that order, with another body IDEMPOTENCY_CONFLICT. Since FEAT-SRC-03 Slice A2 the body must carry prohibited_goods_acknowledged true; the acknowledging user and time are stored on the order and in its audit entry.
      */
     post: operations['createOrder'];
     delete?: never;
@@ -1738,7 +1798,7 @@ export interface paths {
     put?: never;
     /**
      * Check a source order body without saving it (FEAT-SRC-03)
-     * @description Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and invalid values, the prohibited-goods acknowledgement and a source_order_code already used in the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the field and a code, never the submitted value. Permission, scope, sender origin and the duplicate lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an unsupported charset 415, all in the canonical envelope.
+     * @description Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and invalid values, the prohibited-goods acknowledgement and a source_order_code already used in the shop as blocking issues, and missing parcel dimensions as a warning. A caller who also holds order:view and pii:unmask is warned with POSSIBLE_DUPLICATE when an order inside their read scope with the same recipient phone and COD was created in the last 24 hours. An issue names the field and a code, never the submitted value. Permission, scope, sender origin and the duplicate lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for an origin the caller may write to. Malformed JSON returns 400, an oversized body 413 and an unsupported charset 415, all in the canonical envelope.
      */
     post: operations['validateOrder'];
     delete?: never;
@@ -2076,6 +2136,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/labels/print': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Print or reprint the labels of one or many shipments
+     * @description FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session, permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct shipment ids; each label is built exactly as getShipmentLabel builds it, in request order, and the first shipment that cannot be printed decides the whole request (nothing is recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded with the next print number of its shipment (1 is the first print; reprint is true after that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested one, else the sender warehouse's printer default, else A6; dpi and printer_name come from the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['printShipmentLabels'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/redelivery': {
     parameters: {
       query?: never;
@@ -2120,8 +2200,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Primary exact match of one waybill within one carrier account (FEAT-MAT-01)
-     * @description FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session, permission, account grants and branch/warehouse grants are re-read in one snapshot. The waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased) and compared with the shipments of the given carrier account only, never another account or shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A foreign, missing or out-of-scope account, and a match on a shipment outside the caller's branch/warehouse scope, return the same 404. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
+     * Exact match of one waybill, then of one source order id, within one carrier account (FEAT-MAT-01, FEAT-MAT-02)
+     * @description FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session, permission, account grants and branch/warehouse grants are re-read in one snapshot. The waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased) and compared with the shipments of the given carrier account only, never another account or shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A foreign, missing or out-of-scope account, and a match on a shipment outside the caller's branch/warehouse scope, return the same 404. FEAT-MAT-02: only when the primary rule finds nothing and source_order_id is given, the shipments of the same account whose order code is exactly that id are candidates (rule SECONDARY_EXACT); exactly one is MATCHED, none is NO_MATCH with reason NO_CANDIDATE, two or more (or more than 20) is AMBIGUOUS with reason AMBIGUOUS_CANDIDATES. A primary AMBIGUOUS is never resolved by the secondary rule; a primary NO_MATCH without source_order_id has reason NO_SOURCE_ORDER_ID. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
      */
     get: operations['matchWaybill'];
     put?: never;
@@ -3396,6 +3476,21 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    SupportReplyCreate: {
+      /** @description Unicode code points after NFC; must not be blank. */
+      message: string;
+    };
+    SupportReply: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      request_id: string;
+      /** @enum {string} */
+      author_role: 'SHOP' | 'SHIPDE_OPERATOR';
+      message: string;
+      /** Format: date-time */
+      created_at: string;
+    };
     AdminCreateShopInput: {
       merchant_name: string;
       full_name?: string;
@@ -4354,6 +4449,26 @@ export interface components {
       catalog_revision: string;
       data: components['schemas']['CompatibilityMappingResponse'][];
     };
+    CarrierCredentialRotateInput: {
+      credential: {
+        token: string;
+      };
+    };
+    CarrierCredentialLifecycleResult: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description Account state committed by the command.
+       * @enum {string}
+       */
+      status: 'TESTING' | 'REVOKED';
+      /** @description Current credential version number; null once the credential is revoked. */
+      credential_version: number | null;
+    };
+    CarrierCredentialLifecycleResponse: {
+      data: components['schemas']['CarrierCredentialLifecycleResult'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierCatalogRevisionSummary: {
       catalog_revision: string;
       /** @description True for the revision tenant catalog reads currently serve. */
@@ -4554,19 +4669,8 @@ export interface components {
       warehouse_id: string;
       /** Format: uuid */
       branch_id?: string | null;
-      recipient: {
-        name: string;
-        /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
-        phone: string;
-      };
-      /** @description Text is stored as entered; canonical codes are decided on save (FEAT-ADR-01 A2). */
-      address: {
-        canonical?: components['schemas']['CanonicalAddressChoice'];
-        line1: string;
-        province: string;
-        district: string;
-        ward: string;
-      };
+      recipient: components['schemas']['SourceOrderRecipientInput'];
+      address: components['schemas']['SourceOrderAddressInput'];
       items: components['schemas']['SourceOrderItemInput'][];
       expected_cod_vnd: number;
       fee_payer: components['schemas']['FeePayer'];
@@ -4604,6 +4708,43 @@ export interface components {
       parcels: components['schemas']['ParcelInput'][];
       note?: string | null;
     };
+    /** @description FEAT-SRC-03 Slice A2. The SourceOrderInput fields plus the prohibited-goods acknowledgement, which must be the JSON value true. Absent, false or any other value is a 400 VALIDATION_ERROR whose fields include prohibited_goods_acknowledged with code PROHIBITED_GOODS_ACK_REQUIRED, reported together with every other field error, including a missing sender warehouse or branch (NOT_FOUND); nothing is stored. */
+    SourceOrderCreateInput: {
+      /** @description Unique within the shop across all sources. */
+      source_order_code: string;
+      /**
+       * Format: uuid
+       * @description Active sender warehouse of the shop.
+       */
+      warehouse_id: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      recipient: components['schemas']['SourceOrderRecipientInput'];
+      address: components['schemas']['SourceOrderAddressInput'];
+      items: components['schemas']['SourceOrderItemInput'][];
+      expected_cod_vnd: number;
+      fee_payer: components['schemas']['FeePayer'];
+      parcels: components['schemas']['ParcelInput'][];
+      note?: string | null;
+      /**
+       * @description The operator declares the items are not prohibited goods; stored with user and time.
+       * @constant
+       */
+      prohibited_goods_acknowledged: true;
+    };
+    SourceOrderRecipientInput: {
+      name: string;
+      /** @description Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed. */
+      phone: string;
+    };
+    /** @description Text is stored as entered; canonical codes are decided on save (FEAT-ADR-01 A2). */
+    SourceOrderAddressInput: {
+      canonical?: components['schemas']['CanonicalAddressChoice'];
+      line1: string;
+      province: string;
+      district: string;
+      ward: string;
+    };
     /** @enum {string} */
     FeePayer: 'SHOP' | 'RECIPIENT' | 'OTHER';
     SourceOrderItemInput: {
@@ -4629,7 +4770,7 @@ export interface components {
     OrderValidationIssue: {
       /** @description Field path such as recipient.phone or parcels[0]. Never the submitted value. */
       field: string;
-      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED, DUPLICATE_ORDER_CODE, CONFIRMATION_REQUIRED, NOT_A_CANDIDATE or REFERENCE_CHANGED (FEAT-ADR-01 A2) when blocking; DIMENSIONS_MISSING as a warning. */
+      /** @description REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED, DUPLICATE_ORDER_CODE, CONFIRMATION_REQUIRED, NOT_A_CANDIDATE or REFERENCE_CHANGED (FEAT-ADR-01 A2) when blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning. */
       code: string;
       message: string;
     };
@@ -6397,13 +6538,20 @@ export interface components {
       normalized_waybill: string;
       /** @enum {integer} */
       normalization_version: 1;
-      /** @enum {string} */
-      rule: 'PRIMARY_EXACT';
+      /** @description The trimmed source order id given, or null when none was given. */
+      source_order_id: string | null;
+      /**
+       * @description The rule that decided. SECONDARY_EXACT only after a primary NO_MATCH.
+       * @enum {string}
+       */
+      rule: 'PRIMARY_EXACT' | 'SECONDARY_EXACT';
       /**
        * @description Only MATCHED carries a shipment.
        * @enum {string}
        */
       status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+      /** @description Null exactly when MATCHED; otherwise why the line stays unmatched. */
+      reason: null | ('NO_CANDIDATE' | 'AMBIGUOUS_CANDIDATES' | 'NO_SOURCE_ORDER_ID');
       shipment: null | {
         /** Format: uuid */
         id: string;
@@ -6643,6 +6791,41 @@ export interface components {
         correlation_id: string;
         /** Format: date-time */
         generated_at: string;
+      };
+    };
+    ShipmentLabelPrintRequest: {
+      shipment_ids: string[];
+      /**
+       * @description Overrides the sender warehouse's printer default for every label.
+       * @enum {string}
+       */
+      paper_size?: 'A6' | 'A5' | 'A4' | 'K80';
+    };
+    ShipmentLabelPrintItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description 1 is the shipment's first print */
+      print_number: number;
+      reprint: boolean;
+      /** @enum {string} */
+      paper_size: 'A6' | 'A5' | 'A4' | 'K80';
+      /** @enum {string} */
+      paper_size_source: 'REQUEST' | 'WAREHOUSE' | 'DEFAULT';
+      /** @enum {integer} */
+      dpi: 203 | 300;
+      /** @description The sender warehouse's printer, if one is set */
+      printer_name: string | null;
+      label: components['schemas']['ShipmentLabel'];
+    };
+    ShipmentLabelPrintResponse: {
+      data: {
+        /** @description In request order */
+        items: components['schemas']['ShipmentLabelPrintItem'][];
+      };
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        printed_at: string;
       };
     };
     LivenessResponse: {
@@ -7848,6 +8031,97 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+    };
+  };
+  listSupportReplies: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Replies in ascending creation order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportReply'][];
+            meta: {
+              correlation_id: string;
+              limit: number;
+              offset: number;
+            };
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  addSupportReply: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupportReplyCreate'];
+      };
+    };
+    responses: {
+      /** @description Reply created or replayed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SupportReply'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getFormDraft: {
@@ -10211,6 +10485,72 @@ export interface operations {
       403: components['responses']['Error'];
     };
   };
+  rotateCarrierCredential: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCredentialRotateInput'];
+      };
+    };
+    responses: {
+      /** @description Committed credential state of the account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeCarrierCredential: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Committed credential state of the account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listAdminCarrierCatalogRevisions: {
     parameters: {
       query?: never;
@@ -10750,7 +11090,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['SourceOrderInput'];
+        'application/json': components['schemas']['SourceOrderCreateInput'];
       };
     };
     responses: {
@@ -11446,6 +11786,38 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  printShipmentLabels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShipmentLabelPrintRequest'];
+      };
+    };
+    responses: {
+      /** @description Labels recorded as printed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentLabelPrintResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   requestRedelivery: {
     parameters: {
       query?: never;
@@ -11496,6 +11868,8 @@ export interface operations {
         carrier_account_id: string;
         /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming surrounding whitespace. The 64-character limit applies to the trimmed value, so the schema sets no maxLength on the submitted value. */
         waybill: string;
+        /** @description FEAT-MAT-02. The shop's order code as the carrier reported it; 1-128 characters after trimming, no control character. Compared exactly (case kept). */
+        source_order_id?: string;
       };
       header?: never;
       path?: never;

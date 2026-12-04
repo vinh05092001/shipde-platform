@@ -155,6 +155,7 @@ const body = (note: string | null = null) => ({
   parcels: [{ weight_gram: 500, declared_value_vnd: 1 }],
   expected_cod_vnd: 0,
   fee_payer: 'SHOP',
+  prohibited_goods_acknowledged: true,
   note,
 });
 const KEY = 'key-0000000000000007';

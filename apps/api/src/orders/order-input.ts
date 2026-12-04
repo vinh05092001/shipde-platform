@@ -203,6 +203,45 @@ export function manualOrderInput(raw: unknown) {
 
 export type ManualOrderInput = ReturnType<typeof manualOrderInput>;
 
+/** FEAT-SRC-03 D2: the prohibited-goods acknowledgement; only the JSON value true satisfies it. */
+export const PROHIBITED_GOODS_ACK = 'prohibited_goods_acknowledged';
+export const ACK_REQUIRED_MESSAGE = 'Xác nhận hàng gửi không thuộc danh mục hàng cấm';
+
+/** Splits the acknowledgement off an order body; the rest parses as a FEAT-SRC-01 order. */
+export function splitAcknowledgement(raw: unknown): { body: unknown; acknowledged: boolean } {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw))
+    return { body: raw, acknowledged: false };
+  const body = new Map(Object.entries(raw));
+  const acknowledged = body.get(PROHIBITED_GOODS_ACK) === true;
+  body.delete(PROHIBITED_GOODS_ACK);
+  return { body: Object.fromEntries(body), acknowledged };
+}
+
+/** The field error of a missing or non-true acknowledgement (FEAT-SRC-03 D10). */
+export const ACK_REQUIRED_ERROR: CanonicalFieldError = Object.freeze({
+  field: PROHIBITED_GOODS_ACK,
+  code: 'PROHIBITED_GOODS_ACK_REQUIRED',
+  message: ACK_REQUIRED_MESSAGE,
+});
+
+/**
+ * FEAT-SRC-03 A2 (D10): POST /orders runs the same parser plus the acknowledgement. A body with field
+ * errors is refused here with the acknowledgement error among them. A body whose only problem is the
+ * acknowledgement returns `acknowledged: false`, so create can check the sender origin first and report
+ * its errors in the same 400, as validate does. OMS ingestion keeps `manualOrderInput`.
+ */
+export function createOrderInput(raw: unknown): { input: ManualOrderInput; acknowledged: boolean } {
+  const { body, acknowledged } = splitAcknowledgement(raw);
+  const { input, errors } = parseManualOrder(body);
+  if (errors.length) throw invalid(acknowledged ? errors : [...errors, { ...ACK_REQUIRED_ERROR }]);
+  return { input, acknowledged };
+}
+
+/** The canonical 400 for a list of order field errors. */
+export function orderFieldErrors(fields: CanonicalFieldError[]) {
+  return invalid(fields);
+}
+
 function invalid(fields: CanonicalFieldError[]) {
   return new CanonicalApiException(
     400,

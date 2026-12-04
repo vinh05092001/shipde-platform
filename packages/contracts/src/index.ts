@@ -1166,6 +1166,7 @@ export const BranchErrorCode = {
 export type BranchErrorCode = (typeof BranchErrorCode)[keyof typeof BranchErrorCode];
 
 export type SourceOrderInput = components['schemas']['SourceOrderInput'];
+export type SourceOrderCreateInput = components['schemas']['SourceOrderCreateInput'];
 export type SourceOrder = components['schemas']['SourceOrder'];
 export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
@@ -1398,6 +1399,9 @@ export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
+export type ShipmentLabelPrintRequest = components['schemas']['ShipmentLabelPrintRequest'];
+export type ShipmentLabelPrintItem = components['schemas']['ShipmentLabelPrintItem'];
+export type ShipmentLabelPrintResponse = components['schemas']['ShipmentLabelPrintResponse'];
 export type ShipmentCancelInput = components['schemas']['ShipmentCancelInput'];
 export type ShipmentCancelResponse = components['schemas']['ShipmentCancelResponse'];
 export type BillableEventsRecordResult = components['schemas']['BillableEventsRecordResult'];
