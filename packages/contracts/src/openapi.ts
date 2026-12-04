@@ -2630,6 +2630,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/late-delivery-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the import's carrier account and waybill and measures its tracked transit time, from the first IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives. Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause evidence exists yet, and it carries no money. A shipment that is not DELIVERED is NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored, immutable result per reference; the first request for a reference runs the check (201) and later requests with the same reference return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no other query parameter or body is accepted (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementLateDelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/claims/{id}/tracking-events': {
     parameters: {
       query?: never;
@@ -5444,6 +5461,63 @@ export interface components {
     };
     CarrierStatementImportResponse: {
       data: components['schemas']['CarrierStatementImport'];
+      meta: components['schemas']['Meta'];
+    };
+    LateDeliveryFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'LATE_SUSPECTED';
+      /** @enum {string} */
+      evidence_level: 'SUSPECTED';
+      /**
+       * Format: date-time
+       * @description The first IN_TRANSIT tracking event.
+       */
+      picked_up_at: string;
+      /**
+       * Format: date-time
+       * @description The first DELIVERED tracking event.
+       */
+      delivered_at: string;
+      /** @description Whole minutes from picked_up_at to delivered_at. */
+      transit_minutes: number;
+      /** @description Transit minutes beyond the reference; a suspicion only, no money. */
+      over_minutes: number;
+      /** @description OUT_FOR_DELIVERY tracking events; a possible cause, not verified. */
+      delivery_attempts: number;
+    };
+    LateDeliveryCheckCounts: {
+      ON_TIME: number;
+      LATE_SUSPECTED: number;
+      NOT_DELIVERED: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    LateDeliveryCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      reference_hours: number;
+      /** @enum {string} */
+      evidence_level: 'SUSPECTED';
+      /** @description Evidence that would be needed before any result could be verified. */
+      unverified_evidence: ('DELIVERY_POLICY' | 'DELAY_CAUSE')[];
+      line_count: number;
+      counts: components['schemas']['LateDeliveryCheckCounts'];
+      /** @description The first 100 LATE_SUSPECTED results, in row order. */
+      findings: components['schemas']['LateDeliveryFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    LateDeliveryCheckResponse: {
+      data: components['schemas']['LateDeliveryCheck'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementImportSummary: {
@@ -12530,6 +12604,47 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkCarrierStatementLateDelivery: {
+    parameters: {
+      query: {
+        /** @description Reference transit time in whole hours (not a verified carrier policy). */
+        reference_hours: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run for this reference; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
