@@ -775,6 +775,7 @@ model RawSourceFile {
   superseded_links    RawSourceFileRevision[] @relation("RawRevisionSupersedes")
   lineage_links       RawSourceFileRevision[] @relation("RawRevisionLineage")
   statement_promotions CarrierStatementPromotion[]
+  bank_promotions      BankStatementPromotion[]
 
   @@unique([merchant_id, source_type, sha256])
   @@unique([id, merchant_id, source_type])
@@ -2599,8 +2600,9 @@ model BankStatementImport {
   created_by            String   @db.Uuid
   created_at            DateTime @default(now()) @db.Timestamptz
 
-  merchant Merchant                  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
-  lines    BankStatementImportLine[]
+  merchant  Merchant                  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  lines     BankStatementImportLine[]
+  promotion BankStatementPromotion?
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, revision])
@@ -2630,11 +2632,60 @@ model BankStatementImportLine {
   allocations     BankAllocation[]
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
+  bank_transaction BankTransaction?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, transaction_id])
   @@map("bank_statement_import_lines")
+}
+
+// FEAT-IMP-05 A3 (D21): one promotion per STAGED bank statement import, with actor, time, counts
+// and the FEAT-IMP-01 raw source file of the same checksum when one is held.
+model BankStatementPromotion {
+  id                       String   @id @default(uuid()) @db.Uuid
+  merchant_id              String   @db.Uuid
+  import_id                String   @db.Uuid
+  raw_source_file_id       String?  @db.Uuid
+  transaction_count        Int
+  credit_transaction_count Int
+  debit_transaction_count  Int
+  duplicate_line_count     Int
+  promoted_by              String   @db.Uuid
+  promoted_at              DateTime @db.Timestamptz
+
+  import       BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  source_file  RawSourceFile?      @relation(fields: [merchant_id, raw_source_file_id], references: [merchant_id, id], onDelete: NoAction)
+  transactions BankTransaction[]
+
+  @@unique([import_id, merchant_id])
+  @@map("bank_statement_promotions")
+}
+
+// FEAT-IMP-05 A3 (D19): one promoted bank transaction per shop and transaction id, copied from its
+// staged line (lineage: import, line, row), integer VND, masked inbound name only.
+model BankTransaction {
+  id                       String   @id @default(uuid()) @db.Uuid
+  merchant_id              String   @db.Uuid
+  transaction_id           String   @db.VarChar(128)
+  posted_at                DateTime @db.Timestamptz
+  amount_vnd               BigInt
+  direction                String   @db.VarChar(8)
+  transfer_reference       String?  @db.VarChar(140)
+  counterparty_name_masked String?  @db.VarChar(1024)
+  canonical_sha256         String   @db.Char(64)
+  import_id                String   @db.Uuid
+  line_id                  String   @db.Uuid
+  row_number               Int
+  promoted_at              DateTime @db.Timestamptz
+
+  promotion BankStatementPromotion  @relation(fields: [import_id, merchant_id], references: [import_id, merchant_id], onDelete: Cascade)
+  line      BankStatementImportLine @relation(fields: [line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([merchant_id, transaction_id])
+  @@unique([line_id, merchant_id])
+  @@index([import_id, row_number])
+  @@map("bank_transactions")
 }
 
 // ----------------------------------------------------------------------------
