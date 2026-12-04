@@ -6617,6 +6617,60 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/waybills:
+    get:
+      tags: [Reconciliation]
+      operationId: listSettlementBatchWaybills
+      description: >-
+        FEAT-BAT-01 A3. Member waybills of a settlement batch (the settlement lines promoted from
+        a carrier statement), ordered by statement row, each with COD, fee total and net. totals
+        cover every line of the batch on every page and flag whether the line net sum equals the
+        batch control amount (MATCHED, MISMATCH or NO_LINES). A period outside the actor's
+        carrier-account or warehouse grants, another shop's period or batch, or a batch of
+        another period is 404. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Member waybills of the batch with whole-batch line totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchWaybillListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/close:
     post:
       tags: [Reconciliation]
@@ -14925,6 +14979,106 @@ components:
           description: Batches whose bank status is NO_DATA.
           type: integer
           minimum: 0
+    SettlementBatchWaybill:
+      type: object
+      additionalProperties: false
+      required: [id, row_number, waybill, cod_vnd, fee_total_vnd, net_vnd]
+      properties:
+        id:
+          type: string
+          format: uuid
+        row_number:
+          description: Row of the carrier statement import the line was promoted from.
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        cod_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        fee_total_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        net_vnd:
+          description: cod_vnd minus fee_total_vnd; negative when the fee exceeds the COD.
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+    SettlementBatchWaybillTotals:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [line_count, cod_vnd, fee_total_vnd, net_vnd, carrier_reported_amount_vnd, difference_vnd, control_status, carrier_reported_waybill_count, waybill_count_status]
+      properties:
+        line_count:
+          type: integer
+          minimum: 0
+        cod_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        fee_total_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        net_vnd:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        carrier_reported_amount_vnd:
+          description: The batch control amount.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        difference_vnd:
+          description: net_vnd minus carrier_reported_amount_vnd; 0 exactly when MATCHED.
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        control_status:
+          description: >-
+            MATCHED when net_vnd equals carrier_reported_amount_vnd, MISMATCH when it differs,
+            NO_LINES when the batch has no member line (difference_vnd is then minus the amount).
+          type: string
+          enum: [MATCHED, MISMATCH, NO_LINES]
+        carrier_reported_waybill_count:
+          description: The waybill count the carrier stated for the batch; null when not stated.
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 1000000
+        waybill_count_status:
+          description: >-
+            NOT_STATED when no count was stated, MATCHED when it equals line_count, else MISMATCH.
+          type: string
+          enum: [MATCHED, MISMATCH, NOT_STATED]
+    SettlementBatchWaybillListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, totals, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementBatchWaybill'
+        totals:
+          $ref: '#/components/schemas/SettlementBatchWaybillTotals'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     BankMatchSuggestionCandidate:
       type: object
       additionalProperties: false
