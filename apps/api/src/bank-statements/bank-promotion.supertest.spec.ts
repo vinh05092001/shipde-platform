@@ -141,7 +141,7 @@ after(async () => {
       // them with NO ACTION, so promotions and raw files go first in one purge transaction.
       const where = { merchant_id: { in: [shop, other] } };
       await db.$transaction(async (tx) => {
-        await tx.$queryRawUnsafe(`SELECT set_config('shipde.raw_import_purge', 'on', true)`);
+        await tx.$queryRaw`SELECT set_config('shipde.raw_import_purge', 'on', true)`;
         await tx.bankStatementPromotion.deleteMany({ where });
         await tx.rawSourceFile.deleteMany({ where });
       });
