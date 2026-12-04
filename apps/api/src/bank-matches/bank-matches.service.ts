@@ -82,17 +82,15 @@ export class BankMatchesService {
             transaction_id: r.transaction_id!,
             transfer_reference: r.transfer_reference!,
           }));
+          const ids = candidates.map((c) => c.transaction_id);
           const decisions = decideExactMatches(
             candidates,
             await this.batches(tx, merchantId, [
               ...new Set(rows.map((r) => r.transfer_reference!)),
             ]),
             await this.accountsInScope(tx, actor),
-            await this.matchedTransactions(
-              tx,
-              merchantId,
-              candidates.map((c) => c.transaction_id)
-            )
+            await this.matchedTransactions(tx, merchantId, ids),
+            await this.unlinkedTransactions(tx, merchantId, ids)
           );
           const created = decisions.filter((d) => d.outcome === 'MATCHED');
           if (created.length) {
@@ -211,5 +209,18 @@ export class BankMatchesService {
       for (const r of rows) matched.add(r.transaction_id);
     }
     return matched;
+  }
+
+  /** A2 D15: transactions a person unlinked; the run never links them again. */
+  private async unlinkedTransactions(tx: Tx, merchantId: string, ids: string[]) {
+    const unlinked = new Set<string>();
+    for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+      const rows = await tx.bankReferenceUnlink.findMany({
+        where: { merchant_id: merchantId, transaction_id: { in: ids.slice(i, i + LOOKUP_CHUNK) } },
+        select: { transaction_id: true },
+      });
+      for (const r of rows) unlinked.add(r.transaction_id);
+    }
+    return unlinked;
   }
 }
