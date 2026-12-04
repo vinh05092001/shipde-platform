@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
+import { ClaimEvidencePanel } from '../claim-evidence/ClaimEvidencePanel';
 import { ClaimTrackingPanel } from '../claim-tracking/ClaimTrackingPanel';
 import { ClaimSubmitPanel } from './ClaimSubmitPanel';
 import {
@@ -28,8 +29,9 @@ export function SignedOutClaim({ claimId }: { claimId: string }) {
 }
 
 /**
- * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9): the submission section and the carrier
- * tracking section (FEAT-CLM-04 Slice B1, D14). Deadline and evidence wait for their read APIs.
+ * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9): the submission section, the evidence
+ * section (FEAT-CLM-02 Slice B, D11) and the carrier tracking section (FEAT-CLM-04 Slice B1, D14).
+ * The deadline waits for its read API.
  */
 export function ClaimCaseScreen({ claimId }: { claimId: string }) {
   const { token, isHydrating, logout } = useAuth();
@@ -56,6 +58,12 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
         <>
           <ClaimSubmitPanel
             key={`${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimEvidencePanel
+            key={`evidence:${token}:${claimId}`}
             token={token}
             claimId={claimId}
             onSessionInvalid={onSessionInvalid}
