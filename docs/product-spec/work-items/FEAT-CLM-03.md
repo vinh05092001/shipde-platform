@@ -143,7 +143,7 @@ No UI in A1. Slice B (D9-D13) adds the confirm dialog to SCR-CASE-01 at `/claims
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [ ] T05 — A2: D14–D16, gate tests (RED then GREEN), screen states.
+- [x] T05 — A2: D14–D16, gate tests (RED then GREEN), screen states.
 
 ## Constitution check
 
@@ -168,6 +168,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-03-08…15 | `apps/web/src/tests/claim-submit-outcome.test.ts`, `claim-submit-request.test.ts`, `claim-submit-view.test.ts` (`bun test`, auto-discovered by `scripts/run-unit-tests.mjs`) | GREEN: 7, 7 and 6 of 6 pass. Off-contract 200 bodies (extra keys, wrong claim id, wrong enums, impossible date) are the retry state; server text never appears in an outcome. |
 | AC-CLM-03-08…15 | `apps/web/e2e/claim-submit.interactions.spec.ts` (Playwright, stubbed HTTP, axe on the open dialog) | Written and type-checked, not run locally (no Playwright locally by rule); runs in CI's interactions suite. |
 | AC-CLM-03-01…06 | `apps/api/src/claim-submissions/claim-submissions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1180-claim-submission.txt` for the isolated gate. |
+| AC-CLM-03-16, 17 (A2) | `apps/api/src/claim-submissions/claim-submissions.unit.spec.ts`, `claim-submission-gate.unit.spec.ts` (`bun test`) | RED (Claude, 2026-12-04) with the service not calling the checklist: 9 pass / 3 fail (the three A2 tests: a policy-less claim and an incomplete one were submitted, the audit had no policy). GREEN: 12 of 12 and 1 of 1. CLM-02 unit files unchanged: 20 of 20 with the extracted `assemble`. |
+| AC-CLM-03-18 (A2) | `apps/web/src/tests/claim-submit-outcome.test.ts`, `claim-submit-view.test.ts`, `claim-submit-request.test.ts` | GREEN 20 of 20. |
+| AC-CLM-03-16, 17 (A2) | `apps/api/src/claim-submissions/claim-submissions.supertest.spec.ts` | Written and spec-typechecked, not run locally (no database by rule). Fixtures now seed an approved GHN LOST policy requiring DELIVERY_PROOF and a DELIVERED event, so the A1 rows still submit. |
 
 ## Verification commands
 
