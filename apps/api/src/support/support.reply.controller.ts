@@ -20,7 +20,7 @@ import { SessionGuard } from '../session/session.guard';
 import { SupportReplyService } from './support.reply.service';
 import { SupportThreadFilter } from './support-thread.filter';
 
-type ShopSession = {
+export type ShopSession = {
   merchantId: string;
   userId: string;
   sessionId: string;
@@ -28,7 +28,7 @@ type ShopSession = {
 };
 
 /** Written with res.end and `private, no-store`, so Express adds no ETag and 304 cannot occur. */
-function send(res: Response, status: number, body: unknown) {
+export function send(res: Response, status: number, body: unknown) {
   res
     .status(status)
     .setHeader('Cache-Control', 'private, no-store')
