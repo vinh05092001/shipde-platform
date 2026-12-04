@@ -3,6 +3,7 @@ import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
@@ -117,6 +118,9 @@ export function applyBodyParsers(
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
+  // FEAT-BNK-03 bank allocation: set aside unread like FEAT-IMP-05; the controller reads it after
+  // the guards and the shop check (D7): canonical 400/413 and exact integer amounts (D3).
+  registerAllocationBodyParser(app);
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
