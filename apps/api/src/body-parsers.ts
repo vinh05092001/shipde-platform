@@ -12,6 +12,7 @@ import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
+import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
@@ -99,6 +100,7 @@ import {
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
@@ -129,6 +131,7 @@ export function applyBodyParsers(
   registerRedeliveryParsers(app);
   registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
+  registerSuggestionRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);

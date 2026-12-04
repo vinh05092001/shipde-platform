@@ -2792,6 +2792,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-statements/imports/{import_id}/match-suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BNK-02 A1. Suggests carrier settlement batches for the inbound transactions of one STAGED bank statement import of the session shop. A batch of a STAGED carrier statement for an account in the caller's scope is suggested when its net transfer (COD minus fees) equals the amount exactly and the transaction was posted (Vietnam date) on the batch's last reported day or up to 14 days later; a payer name whose masked initials name the carrier raises the confidence. A batch whose reference equals the transfer reference exactly is left to the exact-reference match. Suggestions are read-only: nothing is linked until a person confirms one. Takes no body. Requires reconciliation:allocate_bank_receipt. */
+    get: operations['listBankMatchSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/bank-statements/imports': {
     parameters: {
       query?: never;
@@ -6142,6 +6159,64 @@ export interface components {
         page: number;
         page_size: number;
       };
+    };
+    BankMatchSuggestionCandidate: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * Format: uuid
+       * @description The latest STAGED carrier statement revision that carries the batch.
+       */
+      carrier_statement_import_id: string;
+      batch_ref: string;
+      /**
+       * Format: date
+       * @description The latest reported_on of the batch's lines.
+       */
+      batch_date: string;
+      days_after_batch: number;
+      /**
+       * @description UNKNOWN when the transaction has no masked payer name.
+       * @enum {string}
+       */
+      counterparty: 'MATCH' | 'NO_MATCH' | 'UNKNOWN';
+      /**
+       * @description HIGH when the payer name matches the carrier as well as amount and date.
+       * @enum {string}
+       */
+      confidence: 'HIGH' | 'MEDIUM';
+    };
+    BankMatchSuggestionLine: {
+      row_number: number;
+      transaction_id: string;
+      /** Format: date-time */
+      posted_at: string;
+      amount_vnd: number;
+      counterparty_name_masked: string | null;
+      /** @description Best first (confidence, then fewest days after the batch). */
+      candidates: components['schemas']['BankMatchSuggestionCandidate'][];
+      candidates_truncated: boolean;
+    };
+    BankMatchSuggestionList: {
+      /** Format: uuid */
+      import_id: string;
+      /**
+       * @description A suggestion is never a link; a person must confirm it.
+       * @constant
+       */
+      requires_confirmation: true;
+      /** @description Inbound, non-error, non-duplicate lines of the import. */
+      eligible_line_count: number;
+      suggested_line_count: number;
+      /** @description The first 100 lines with at least one candidate, in row order. */
+      lines: components['schemas']['BankMatchSuggestionLine'][];
+      lines_truncated: boolean;
+    };
+    BankMatchSuggestionListResponse: {
+      data: components['schemas']['BankMatchSuggestionList'];
+      meta: components['schemas']['Meta'];
     };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
@@ -14698,6 +14773,36 @@ export interface operations {
     requestBody?: never;
     responses: {
       202: components['responses']['CommandAccepted'];
+    };
+  };
+  listBankMatchSuggestions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Suggestions to confirm for the import's eligible inbound transactions */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankMatchSuggestionListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   importBankStatement: {

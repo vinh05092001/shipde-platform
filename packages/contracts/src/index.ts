@@ -1336,6 +1336,11 @@ export type SearchErrorCode = (typeof SearchErrorCode)[keyof typeof SearchErrorC
 export type SearchResultItem = components['schemas']['SearchResultItem'];
 export type SearchResponseData = components['schemas']['SearchResponseData'];
 export type SearchResponse = components['schemas']['SearchResponse'];
+export type BankMatchSuggestionCandidate = components['schemas']['BankMatchSuggestionCandidate'];
+export type BankMatchSuggestionLine = components['schemas']['BankMatchSuggestionLine'];
+export type BankMatchSuggestionList = components['schemas']['BankMatchSuggestionList'];
+export type BankMatchSuggestionListResponse =
+  components['schemas']['BankMatchSuggestionListResponse'];
 export type BankStatementImportInput = components['schemas']['BankStatementImportInput'];
 export type BankStatementImport = components['schemas']['BankStatementImport'];
 export type BankStatementImportResponse = components['schemas']['BankStatementImportResponse'];

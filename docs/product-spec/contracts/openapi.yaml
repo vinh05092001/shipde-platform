@@ -5923,6 +5923,52 @@ paths:
       responses:
         '202':
           $ref: '#/components/responses/CommandAccepted'
+  /bank-statements/imports/{import_id}/match-suggestions:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankMatchSuggestions
+      description: >-
+        FEAT-BNK-02 A1. Suggests carrier settlement batches for the inbound transactions of one STAGED
+        bank statement import of the session shop. A batch of a STAGED carrier statement for an account
+        in the caller's scope is suggested when its net transfer (COD minus fees) equals the amount
+        exactly and the transaction was posted (Vietnam date) on the batch's last reported day or up to
+        14 days later; a payer name whose masked initials name the carrier raises the confidence. A
+        batch whose reference equals the transfer reference exactly is left to the exact-reference
+        match. Suggestions are read-only: nothing is linked until a person confirms one. Takes no
+        body. Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Suggestions to confirm for the import's eligible inbound transactions
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankMatchSuggestionListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /bank-statements/imports:
     post:
       tags: [Reconciliation]
@@ -13036,6 +13082,110 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    BankMatchSuggestionCandidate:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, carrier_statement_import_id, batch_ref, batch_date, days_after_batch, counterparty, confidence]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The latest STAGED carrier statement revision that carries the batch.
+        batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+        batch_date:
+          type: string
+          format: date
+          description: The latest reported_on of the batch's lines.
+        days_after_batch:
+          type: integer
+          minimum: 0
+          maximum: 14
+        counterparty:
+          type: string
+          enum: [MATCH, NO_MATCH, UNKNOWN]
+          description: UNKNOWN when the transaction has no masked payer name.
+        confidence:
+          type: string
+          enum: [HIGH, MEDIUM]
+          description: HIGH when the payer name matches the carrier as well as amount and date.
+    BankMatchSuggestionLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, transaction_id, posted_at, amount_vnd, counterparty_name_masked, candidates, candidates_truncated]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        transaction_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        posted_at:
+          type: string
+          format: date-time
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        counterparty_name_masked:
+          type: [string, 'null']
+        candidates:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Best first (confidence, then fewest days after the batch).
+          items:
+            $ref: '#/components/schemas/BankMatchSuggestionCandidate'
+        candidates_truncated:
+          type: boolean
+    BankMatchSuggestionList:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, requires_confirmation, eligible_line_count, suggested_line_count, lines, lines_truncated]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        requires_confirmation:
+          type: boolean
+          const: true
+          description: A suggestion is never a link; a person must confirm it.
+        eligible_line_count:
+          type: integer
+          minimum: 0
+          description: Inbound, non-error, non-duplicate lines of the import.
+        suggested_line_count:
+          type: integer
+          minimum: 0
+        lines:
+          type: array
+          maxItems: 100
+          description: The first 100 lines with at least one candidate, in row order.
+          items:
+            $ref: '#/components/schemas/BankMatchSuggestionLine'
+        lines_truncated:
+          type: boolean
+    BankMatchSuggestionListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankMatchSuggestionList'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankStatementImportInput:
       type: object
       additionalProperties: false
