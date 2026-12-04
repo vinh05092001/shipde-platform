@@ -988,6 +988,8 @@ export interface CreateExportJobResponse {
 
 export type ExportJobResponse = CreateExportJobResponse;
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
+export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
 export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
@@ -1321,6 +1323,11 @@ export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
 export type BankExactMatchRun = components['schemas']['BankExactMatchRun'];
 export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRunResponse'];
+
+// FEAT-BNK-03: confirmed bank line to carrier batch allocations.
+export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
+export type BankAllocation = components['schemas']['BankAllocation'];
+export type BankAllocationResponse = components['schemas']['BankAllocationResponse'];
 export type SettlementPolicy = components['schemas']['SettlementPolicy'];
 export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
 export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
@@ -1366,6 +1373,9 @@ export type CarrierStatementLineListResponse =
 export type WeightFinding = components['schemas']['WeightFinding'];
 export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
+export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
+export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
+export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
 export type CarrierStatementDeductionEntry =

@@ -2472,6 +2472,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/bank-allocations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. */
+    post: operations['allocateBankLine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/batches/{id}/bank-allocations': {
     parameters: {
       query?: never;
@@ -2584,6 +2601,23 @@ export interface paths {
     put?: never;
     /** @description FEAT-IMP-04. Validates a carrier statement CSV (template v1) for one carrier account of the session shop and stages it with line lineage: raw payload, hash and row number per line, fee components and batch control totals in integer VND. Any blocking line issue or unmatched batch total makes the whole import BLOCKED; nothing is promoted to settlement data. The same file for the same account returns the stored import with 200. Requires reconciliation:import_settlement_bank. */
     post: operations['importCarrierStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{id}/late-delivery-findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the import's carrier account and waybill and measures its tracked transit time, from the first IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives. Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause evidence exists yet, and it carries no money. A shipment that is not DELIVERED is NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored, immutable result per reference; the first request for a reference runs the check (201) and later requests with the same reference return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no other query parameter or body is accepted (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    post: operations['checkCarrierStatementLateDelivery'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2864,6 +2898,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{id}/submit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names (tenant-wide search does not grant a write). The body must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key for the same claim replays the recorded submission (meta.replayed true); for another claim it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409 CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or CLAIM_INCOMPLETE. Automatic submission is not offered. */
+    post: operations['submitClaim'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/issue-cases': {
     parameters: {
       query?: never;
@@ -2898,6 +2949,26 @@ export interface paths {
      * @description Upload one PNG as evidence for a return in the current merchant and actor scope.
      */
     post: operations['uploadAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/{return_id}/direct-evidence': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Capture direct return evidence (FEAT-RET-04)
+     * @description Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct evidence of the return. The server fixes the waybill (the return's tracking code), the actor, the capture time and the SHA-256 of the stored bytes; the body carries the media only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    post: operations['captureReturnDirectEvidence'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5206,6 +5277,53 @@ export interface components {
       data: components['schemas']['BankExactMatchRun'];
       meta: components['schemas']['Meta'];
     };
+    BankLineAllocationInput: {
+      /**
+       * Format: uuid
+       * @description A line of a FEAT-IMP-05 bank statement import of the session shop.
+       */
+      bank_line_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @description The carrier statement's batch reference, compared exactly. */
+      batch_ref: string;
+      /** @description Whole VND written as a plain integer literal (no fraction or exponent). */
+      amount_vnd: number;
+    };
+    BankAllocation: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      transaction_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      batch_ref: string;
+      /**
+       * Format: uuid
+       * @description The carrier statement revision whose batch net was checked.
+       */
+      carrier_statement_import_id: string;
+      amount_vnd: number;
+      /** Format: uuid */
+      allocated_by: string;
+      /** Format: date-time */
+      created_at: string;
+      line_amount_vnd: number;
+      /** @description Allocated from the bank line to every batch, this link included. */
+      line_allocated_vnd: number;
+      line_remaining_vnd: number;
+      /** @description COD minus fees of the batch in its latest STAGED revision; may be zero or less. */
+      batch_net_vnd: number;
+      /** @description Allocated to the batch from every bank line, this link included. */
+      batch_allocated_vnd: number;
+      /** @description Negative only when a later carrier revision lowered the batch net. */
+      batch_remaining_vnd: number;
+    };
+    BankAllocationResponse: {
+      data: components['schemas']['BankAllocation'];
+      meta: components['schemas']['Meta'];
+    };
     BankAllocationInput: {
       /** Format: uuid */
       bank_transaction_id: string;
@@ -5423,6 +5541,63 @@ export interface components {
       data: components['schemas']['CarrierStatementImport'];
       meta: components['schemas']['Meta'];
     };
+    LateDeliveryFinding: {
+      row_number: number;
+      waybill: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @enum {string} */
+      outcome: 'LATE_SUSPECTED';
+      /** @enum {string} */
+      evidence_level: 'SUSPECTED';
+      /**
+       * Format: date-time
+       * @description The first IN_TRANSIT tracking event.
+       */
+      picked_up_at: string;
+      /**
+       * Format: date-time
+       * @description The first DELIVERED tracking event.
+       */
+      delivered_at: string;
+      /** @description Whole minutes from picked_up_at to delivered_at. */
+      transit_minutes: number;
+      /** @description Transit minutes beyond the reference; a suspicion only, no money. */
+      over_minutes: number;
+      /** @description OUT_FOR_DELIVERY tracking events; a possible cause, not verified. */
+      delivery_attempts: number;
+    };
+    LateDeliveryCheckCounts: {
+      ON_TIME: number;
+      LATE_SUSPECTED: number;
+      NOT_DELIVERED: number;
+      NO_SHIPMENT: number;
+      UNVERIFIABLE: number;
+    };
+    LateDeliveryCheck: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      reference_hours: number;
+      /** @enum {string} */
+      evidence_level: 'SUSPECTED';
+      /** @description Evidence that would be needed before any result could be verified. */
+      unverified_evidence: ('DELIVERY_POLICY' | 'DELAY_CAUSE')[];
+      line_count: number;
+      counts: components['schemas']['LateDeliveryCheckCounts'];
+      /** @description The first 100 LATE_SUSPECTED results, in row order. */
+      findings: components['schemas']['LateDeliveryFinding'][];
+      findings_truncated: boolean;
+      /** Format: uuid */
+      checked_by: string;
+      /** Format: date-time */
+      checked_at: string;
+    };
+    LateDeliveryCheckResponse: {
+      data: components['schemas']['LateDeliveryCheck'];
+      meta: components['schemas']['Meta'];
+    };
     CarrierStatementImportSummary: {
       /** Format: uuid */
       id: string;
@@ -5613,6 +5788,33 @@ export interface components {
     ClaimPolicyResponse: {
       data: components['schemas']['ClaimPolicy'];
       meta: components['schemas']['Meta'];
+    };
+    ClaimSubmitInput: {
+      /** @constant */
+      confirm: true;
+    };
+    ClaimSubmission: {
+      /** Format: uuid */
+      submission_id: string;
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      claim_status: 'SUBMITTED';
+      /** @enum {string} */
+      mode: 'CONFIRMED';
+      /** @enum {string} */
+      carrier_status: 'MANUAL_REQUIRED';
+      /** Format: uuid */
+      submitted_by: string;
+      /** Format: date-time */
+      submitted_at: string;
+    };
+    ClaimSubmissionResponse: {
+      data: components['schemas']['ClaimSubmission'];
+      meta: {
+        correlation_id: string;
+        replayed: boolean;
+      };
     };
     /**
      * @description AWAITING_CARRIER_REPORT when no exact-matched statement row holds the shipment; MULTIPLE_STATEMENTS when rows come from more than one statement (needs review); otherwise the reported amount compared with the expected amount.
@@ -7325,6 +7527,44 @@ export interface components {
       data: components['schemas']['FormattedAttachment'];
       meta: {
         correlation_id?: string;
+      };
+    };
+    CaptureReturnEvidenceRequest: {
+      file_name: string;
+      /** @enum {string} */
+      mime_type: 'image/png';
+      /** @description Base64 of the original PNG bytes */
+      content_base64: string;
+      /** @description Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH */
+      checksum_sha256?: string;
+    };
+    ReturnDirectEvidence: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      return_id: string;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-06 attachment holding the original bytes
+       */
+      attachment_id: string;
+      /** @description The return's tracking code at capture */
+      waybill: string;
+      /** Format: uuid */
+      actor_user_id: string;
+      /** Format: date-time */
+      server_captured_at: string;
+      checksum_sha256: string;
+      file_size: number;
+      /** @enum {string} */
+      mime_type: 'image/png';
+    };
+    ReturnDirectEvidenceResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnDirectEvidence'];
+      meta: {
+        correlation_id: string;
       };
     };
     UploadAttachmentRequest: {
@@ -12025,6 +12265,55 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  allocateBankLine: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankLineAllocationInput'];
+      };
+    };
+    responses: {
+      /** @description The same link with the same amount already exists */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationResponse'];
+        };
+      };
+      /** @description Allocation confirmed */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankAllocationResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   allocateBankTransaction: {
     parameters: {
       query?: never;
@@ -12457,6 +12746,47 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkCarrierStatementLateDelivery: {
+    parameters: {
+      query: {
+        /** @description Reference transit time in whole hours (not a verified carrier policy). */
+        reference_hours: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The check had already run for this reference; the stored results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      /** @description The check ran and its results were stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LateDeliveryCheckResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -13045,6 +13375,42 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  submitClaim: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimSubmitInput'];
+      };
+    };
+    responses: {
+      /** @description Claim submitted, or the recorded submission replayed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimSubmissionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   openReturnIssueCase: {
     parameters: {
       query?: never;
@@ -13117,6 +13483,43 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  captureReturnDirectEvidence: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT. */
+        'Idempotency-Key'?: string;
+      };
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CaptureReturnEvidenceRequest'];
+      };
+    };
+    responses: {
+      /** @description Evidence captured, or the stored evidence of a replayed key */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnDirectEvidenceResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

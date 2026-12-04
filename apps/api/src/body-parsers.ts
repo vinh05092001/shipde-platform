@@ -3,6 +3,7 @@ import { registerAddressBodyParser } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { uploadBodyLimit } from './attachments/attachments.dto';
+import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerBankStatementBodyParser } from './bank-statements/bank-statement-body-parser';
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
@@ -10,6 +11,7 @@ import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerDuplicateDeductionGuard } from './carrier-statements/duplicate-deduction-guard';
+import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
@@ -19,6 +21,7 @@ import {
   registerClaimPolicyBodyParser,
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
+import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
@@ -35,6 +38,7 @@ import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
+import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
@@ -47,9 +51,10 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
  * recovery read (FEAT-AVL-02 D7), the body-free duplicate deduction read (FEAT-AUD-05 D7), the
- * body-free bank exact-match command (FEAT-BNK-01 D10), waybill link (FEAT-SHP-04 D7), the raw
- * import id (FEAT-IMP-01 D13) and the settlement policy id guard (FEAT-SET-01, an undecodable
- * policy id gets the canonical 404), then every route-scoped reader
+ * body-free bank exact-match command (FEAT-BNK-01 D10), waybill
+ * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
+ * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
+ * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -59,7 +64,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * path guard and reader FEAT-CLM-04 D7), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
  * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
- * read (FEAT-BIL-02), then the global JSON parser.
+ * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
+ * undecodable import id), then the global JSON parser.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
@@ -79,6 +85,7 @@ export function applyBodyParsers(
   registerRecoveryPathGuard(app);
   registerDuplicateDeductionGuard(app);
   registerExactMatchRouteGuard(app);
+  registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
@@ -105,6 +112,7 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
@@ -113,8 +121,12 @@ export function applyBodyParsers(
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);
+  // FEAT-BNK-03 bank allocation: set aside unread like FEAT-IMP-05; the controller reads it after
+  // the guards and the shop check (D7): canonical 400/413 and exact integer amounts (D3).
+  registerAllocationBodyParser(app);
   registerWeightCheckGuard(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
+  registerLateDeliveryGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
