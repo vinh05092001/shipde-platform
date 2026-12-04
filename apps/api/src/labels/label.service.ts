@@ -2,7 +2,13 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
-import { inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from '../orders/order-scope';
+import {
+  inScopeSnapshot,
+  orderInScope,
+  orderOrigin,
+  orderScopes,
+  type OrderScopes,
+} from '../orders/order-scope';
 import { PII_UNMASK } from '../orders/order-view';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -55,6 +61,9 @@ const SENDER_SELECT = {
   ward: true,
   district: true,
   city: true,
+  printer_paper_size: true,
+  printer_dpi: true,
+  printer_name: true,
 } as const;
 
 /** FEAT-LBL-01 A1: one shipment's approved normalized label, read in one snapshot. */
@@ -96,48 +105,65 @@ export class LabelService {
       LABEL_PERMISSION,
       DENIED
     );
-    const merchant_id = actor.merchantId;
-    const shipment =
-      isUuid(id) &&
-      (await tx.shipment.findFirst({
-        where: { id: id.toLowerCase(), merchant_id },
-        select: SHIPMENT_SELECT,
-      }));
-    if (!shipment) return null;
-    // D7: the merged order read rule on the shipment's own branch and warehouse.
     const scopes = await orderScopes(tx, actor, permissions);
-    const origin = await orderOrigin(tx, merchant_id, shipment);
-    if (!orderInScope(scopes, origin)) return null;
-    // D4: the status /tracking reports (latest event, else the stored row) and the stored row
-    // must both allow a label; the event table has no tenant column, the join pins it to the shop.
-    const latest = await tx.shipmentEvent.findFirst({
-      where: { shipment_id: shipment.id, shipment: { merchant_id } },
-      orderBy: EVENT_ORDER,
-      select: EVENT_SELECT,
-    });
-    const status = currentState(shipment.current_status, latest ?? undefined).status;
-    assertLabelStatus(status, shipment.current_status);
-    const order = await tx.order.findFirst({
-      where: { id: shipment.order_id, merchant_id },
-      select: ORDER_SELECT,
-    });
-    if (!order) return null;
-    // D5: the sender is the warehouse row the shipment's stored id or code resolves to.
-    const sender = origin.warehouse_id
-      ? await tx.warehouse.findFirst({
-          where: { id: origin.warehouse_id, merchant_id },
-          select: SENDER_SELECT,
-        })
-      : null;
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
-    return {
-      view: labelView(
-        { ...shipment, current_status: status },
-        order,
-        assertSender(sender),
-        permissions.has(PII_UNMASK)
-      ),
-      generated_at: now.toISOString(),
-    };
+    const label = await loadLabel(tx, actor.merchantId, scopes, permissions.has(PII_UNMASK), id);
+    if (!label) return null;
+    return { view: label.view, generated_at: await dbNow(tx) };
   }
+}
+
+/** The database clock, so every timestamp of one snapshot agrees. */
+export async function dbNow(tx: Prisma.TransactionClient) {
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+  return now.toISOString();
+}
+
+/**
+ * One shipment's label in the caller's snapshot, or null when the id is malformed, foreign, missing
+ * or out of scope. Shared by the read (FEAT-LBL-01) and print (FEAT-LBL-02); the sender row also
+ * carries its warehouse's printer defaults.
+ */
+export async function loadLabel(
+  tx: Prisma.TransactionClient,
+  merchant_id: string,
+  scopes: OrderScopes,
+  unmask: boolean,
+  id: string
+) {
+  const shipment =
+    isUuid(id) &&
+    (await tx.shipment.findFirst({
+      where: { id: id.toLowerCase(), merchant_id },
+      select: SHIPMENT_SELECT,
+    }));
+  if (!shipment) return null;
+  // D7: the merged order read rule on the shipment's own branch and warehouse.
+  const origin = await orderOrigin(tx, merchant_id, shipment);
+  if (!orderInScope(scopes, origin)) return null;
+  // D4: the status /tracking reports (latest event, else the stored row) and the stored row
+  // must both allow a label; the event table has no tenant column, the join pins it to the shop.
+  const latest = await tx.shipmentEvent.findFirst({
+    where: { shipment_id: shipment.id, shipment: { merchant_id } },
+    orderBy: EVENT_ORDER,
+    select: EVENT_SELECT,
+  });
+  const status = currentState(shipment.current_status, latest ?? undefined).status;
+  assertLabelStatus(status, shipment.current_status);
+  const order = await tx.order.findFirst({
+    where: { id: shipment.order_id, merchant_id },
+    select: ORDER_SELECT,
+  });
+  if (!order) return null;
+  // D5: the sender is the warehouse row the shipment's stored id or code resolves to.
+  const sender = origin.warehouse_id
+    ? await tx.warehouse.findFirst({
+        where: { id: origin.warehouse_id, merchant_id },
+        select: SENDER_SELECT,
+      })
+    : null;
+  const checked = assertSender(sender);
+  return {
+    view: labelView({ ...shipment, current_status: status }, order, checked, unmask),
+    sender: checked,
+  };
 }
