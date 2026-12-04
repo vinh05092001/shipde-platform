@@ -89,6 +89,9 @@ A2 adds `listReturnIssueCases` and `getReturnIssueCase` with schemas `ReturnIssu
 - `apps/api/src/return-issues/return-issue-body-parser.ts:31` — strict reader that records an unreadable body, and the undecodable id.
 - `apps/api/src/return-issues/return-issue-evidence.ts:46` — BR-COM06-05 per-attachment scope filter for the evidence query.
 - `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/migration.sql:6` — enum value, table, CHECKs, trigger.
+- `apps/web/src/features/return-issues/issue-cases-api.ts` — B: strict list and open decoders, status-to-kind mapping, requests.
+- `apps/web/src/features/return-issues/useReturnIssues.ts` — B: session check of every answer and the frozen open command.
+- `apps/web/src/features/return-issues/ReturnIssuePanel.tsx` — B: access check and the screen states of D13–D15.
 
 ## Acceptance matrix
 
@@ -132,7 +135,7 @@ Slice B (D12–D16) implements the issue step on the returns tab: checking acces
 - [x] T05 — Write the A2 tests; implement the reads and contract; unit rows GREEN with causal RED.
 - [ ] T06 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 - [x] T07 — Record D12–D16 and the B matrix (AC-RET-06-14…17).
-- [ ] T08 — Write the B unit tests; implement the panel, client and decoders; unit rows GREEN.
+- [x] T08 — Write the B unit tests; implement the panel, client and decoders; unit rows GREEN.
 
 ## Constitution check
 
@@ -161,6 +164,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-06-12 | `return-issue-read.unit.spec.ts` | A2 RED with the BR-COM06-05 `AND: scope` removed from the evidence query: a reader granted only `warehouse` saw the `restricted` attachments. GREEN: they are neither listed nor counted; a wildcard reader sees all. |
 | AC-RET-06-13 | `return-issue-read-http.unit.spec.ts` | A2 RED with the `GET` rewrite disabled: `%FF` reached the route undecoded. GREEN: return and case ids map to `invalid` in origin form, the query is kept, a `GET` body is left to the global parser. |
 | AC-RET-06-09…13 | both A2 unit files, with the A1 unit files | GREEN: `bun test` 19 of 19 pass (6 A2, 13 A1 after the shared `authorizeReturn` refactor). |
+| AC-RET-06-14 | `apps/web/src/tests/return-issue-decode.test.ts` | B RED with the `return_id` check removed from the list decoder: a case of another return was accepted. GREEN: refused whole. |
+| AC-RET-06-15…17 | `apps/web/src/tests/return-issue-requests.test.ts` | B RED with `unavailable` removed from the unknown-outcome rule: a lost answer dropped the command. GREEN: the command stays for a resend. |
+| AC-RET-06-14…17 | both B files | GREEN: `bun test` 8 of 8 pass (from `apps/web`). |
 | AC-RET-06-09, 10, 11 | `return-issue-read.supertest.spec.ts` | Written, not run locally (no database by rule). Listed in `apps/api/test-manifest/1285-return-issue-read.txt` for the isolated gate. |
 
 ## Verification commands
