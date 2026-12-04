@@ -139,7 +139,7 @@ test('FEAT-PUP-02 pickup handover over HTTP + PostgreSQL', async (t) => {
         request_hash: createHash('sha256').update(randomUUID()).digest('hex'),
         created_by: randomUUID(),
         items: {
-          create: shipment_ids.map((shipment_id) => ({ merchant_id: s.merchantId, shipment_id })),
+          create: shipment_ids.map((shipment_id) => ({ shipment_id })),
         },
       },
     });
