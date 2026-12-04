@@ -10,6 +10,7 @@ import { registerCredentialBodyParser } from './carrier-credentials/credential-b
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
+import { registerClaimDeadlineRecordHttp } from './claim-deadlines/claim-deadline-record-http';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
@@ -81,6 +82,8 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The claim deadline record command (FEAT-CLM-01 A2 D14) rewrites an undecodable claim id and sets
+ * any body aside unread, refused only after 401/403.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -128,6 +131,7 @@ export function applyBodyParsers(
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
   registerClaimDeadlineBodyGuard(app);
+  registerClaimDeadlineRecordHttp(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON

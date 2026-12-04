@@ -102,7 +102,11 @@ New read operation `getClaimDeadline` (`GET /claims/deadline`) and schemas `Clai
 - `apps/api/src/claim-deadlines/claim-deadlines.service.ts:39` — snapshot, approved effective version, trigger check (D1, D2, D7).
 - `apps/api/src/claim-deadlines/claim-deadlines.controller.ts:27` — route, guards, no-store 200.
 - `apps/api/src/claim-deadlines/claim-deadline-body-guard.ts:25` — GET body refusal (D6).
-- `docs/product-spec/contracts/openapi.yaml` — `/claims/deadline` and `ClaimDeadline*` schemas.
+- `docs/product-spec/contracts/openapi.yaml` — `/claims/deadline`, `/claims/{id}/deadline` and `ClaimDeadline*` schemas.
+- `apps/api/src/claim-deadlines/claim-deadline-triggers.ts` — trigger instants from records and version choice (A2 D10, D11).
+- `apps/api/src/claim-deadlines/claim-deadline-record.service.ts` — locks, scope, store, audit, expired flag (A2 D9, D12, D13).
+- `apps/api/src/claim-deadlines/claim-deadline-record-http.ts` — id rewrite and body refusal after the guards (A2 D14).
+- `prisma/migrations/20261205130000_feat_clm_01_claim_deadline_record/migration.sql` — claim deadline source columns (A2 D12).
 
 ## Golden examples
 
@@ -150,8 +154,8 @@ Coverage: a range 2026-12-01…2026-12-31 holds 2026-12-01 and 2026-12-31 but no
 - [x] T02 — Write the golden and unit specs and observe RED (modules missing).
 - [x] T03 — Implement the module and contract; golden and unit rows GREEN; causal RED per key rule.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [ ] T05 — A2: record D9–D14 and AC-06…10 (this plan commit).
-- [ ] T06 — A2: migration, record command, contract, unit specs GREEN; HTTP + PostgreSQL spec written for the gate.
+- [x] T05 — A2: record D9–D14 and AC-06…10 (this plan commit).
+- [x] T06 — A2: migration, record command, contract, unit specs GREEN; HTTP + PostgreSQL spec written for the gate.
 
 ## Author checklist
 
@@ -185,6 +189,10 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-deadli
 | AC-CLM-01-03 | `claim-deadlines.unit.spec.ts` | RED with the trigger check removed: the mismatch test fails. GREEN: pass. |
 | AC-CLM-01-04 | `claim-deadlines.unit.spec.ts` | RED with the carrier membership check replaced by a truthiness check: `constructor` is accepted. GREEN: pass. |
 | AC-CLM-01-02, 04, 05 | `claim-deadlines.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run with an injected DATABASE_URL in the isolated gate. |
+| AC-CLM-01-06, 07, 09 | `claim-deadline-triggers.unit.spec.ts` (`bun test`) | GREEN 4/4. |
+| AC-CLM-01-07…10 | `claim-deadline-record.unit.spec.ts` (`bun test`) | GREEN 6/6. RED with the `APPROVED` filter removed from the record service: the AC-07 test fails (1 fail). |
+| AC-CLM-01-10 | `claim-deadline-record-http.unit.spec.ts` (`bun test`) | GREEN 3/3. |
+| AC-CLM-01-07…10 | `claim-deadline-record.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); manifest `795-claim-deadline-record.txt`. |
 
 ## Slice A2 — record a claim's deadline
 

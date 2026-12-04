@@ -67,7 +67,7 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /** D1: a write needs a warehouse or branch grant; tenant-wide search never grants one. */
-function writable(scopes: OrderScopes, origin: OrderOrigin): boolean {
+export function writable(scopes: OrderScopes, origin: OrderOrigin): boolean {
   if (scopes.branches.all && scopes.warehouses.all) return true;
   return orderInScope({ ...scopes, tenantWide: false }, origin);
 }
