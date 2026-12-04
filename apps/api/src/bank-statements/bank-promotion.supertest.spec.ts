@@ -136,7 +136,17 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) {
+      // Raw files are immutable outside the approved purge flag (IMP-01), and promotions hold
+      // them with NO ACTION, so promotions and raw files go first in one purge transaction.
+      const where = { merchant_id: { in: [shop, other] } };
+      await db.$transaction(async (tx) => {
+        await tx.$queryRawUnsafe(`SELECT set_config('shipde.raw_import_purge', 'on', true)`);
+        await tx.bankStatementPromotion.deleteMany({ where });
+        await tx.rawSourceFile.deleteMany({ where });
+      });
+      await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    }
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
