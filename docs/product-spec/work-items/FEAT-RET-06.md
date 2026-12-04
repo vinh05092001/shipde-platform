@@ -13,9 +13,9 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The case and its discrepancy back a carrier claim (FEAT-CLM). A case on another shop's or warehouse's return, a case that names the wrong waybill or evidence, a duplicate case or one that can be altered later weakens or corrupts a claim. No money moves (the discrepancy amount stays 0) and no carrier is called. |
-| Allowed paths | `apps/api/src/return-issues/**`, `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1280-return-issue-case.txt`, `apps/api/test-manifest/1285-return-issue-read.txt` (A2), `apps/web/src/features/return-issues/**`, `apps/web/src/app/page.tsx` (one panel on the returns tab) and `apps/web/src/tests/return-issue-*.test.ts` (B), `prisma/schema.prisma` (`ReturnIssueCase`, its back-relations and the `R1_RETURN_GOODS` discrepancy type), `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-issues/**`, `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1280-return-issue-case.txt`, `apps/api/test-manifest/1285-return-issue-read.txt` (A2), `apps/web/src/features/return-issues/**`, `apps/web/src/app/page.tsx` (one panel on the returns tab), `apps/web/src/tests/return-issue-*.test.ts`, `apps/web/e2e/return-issue*.ts` and `apps/web/e2e/openapi-response.ts` (reads `const` and `nullable`) (B), `prisma/schema.prisma` (`ReturnIssueCase`, its back-relations and the `R1_RETURN_GOODS` discrepancy type), `prisma/migrations/20261204180000_feat_ret_06_return_issue_cases/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-06-b` (Slice B; A1 merged #859/#881, A2 merged #895) |
+| Branch | `feat/feat-ret-06-b` |
 | Implementation checkout | B: `.worktrees/ret06b`, from `origin/main` `3459fa0b`. A2: `.worktrees/ret06a2`, from `origin/main` `69a06880`. A1: `.worktrees/ret06`, from `68f2e76d`. |
 | Pull Request | A1 merged (#859, #881). A2 merged (#895). B pending: proposed title `[FEAT-RET-06] Slice B: open and view a return's issue cases from the returns tab`. |
 
@@ -41,7 +41,7 @@ A return is a `return_records` row of the shop; its `tracking_code` is the waybi
 
 ## Decisions and clarification markers
 
-D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D16 on 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D17 on 2026-12-04, under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
 
 1. **D1 — A1 is the open command.** `POST /api/v1/returns/{return_id}/issue-cases` (operation `openReturnIssueCase`), `return_id` being the return record UUID. Listing, closing and SCR-RET-01 are later slices.
 2. **D2 — The client names the issue only.** The body is exactly `{ "issue_type": "MISSING_ITEM" | "WRONG_ITEM" | "DAMAGED" }`. Any other key (waybill, shipment, evidence, actor, time, amount, scope) is 400 `UNKNOWN_FIELD`; a missing type is `REQUIRED`; any other value is `INVALID_VALUE` and is never quoted back. No free text in A1, so nothing personal reaches the case or its audit.
@@ -60,6 +60,7 @@ D1–D7 were taken by the author (Claude) on 2026-12-03 and D8–D16 on 2026-12-
 14. **D14 — B: view.** Loading a return calls `listReturnIssueCases` and shows each case (issue type, waybill, opened time, discrepancy status and amount in VND, evidence count and each evidence's type, size, SHA-256, status and upload time). The answer is decoded strictly against `ReturnIssueCaseListResponse` (closed objects, at most three cases, every case of the requested return, enums, UUIDs, timestamps); anything else is the unavailable state. States: checking access, loading, empty (no case yet), forbidden (403), not found (404: unknown, other shop or malformed, one message), unavailable (5xx, network or off-contract, with the lookup code and a retry), success. Server text is never shown; only our copy and the correlation id.
 15. **D15 — B: open.** The operator picks MISSING_ITEM, WRONG_ITEM or DAMAGED and opens the case; the body is exactly `{"issue_type": ...}`. 201 says a case was opened, 200 says the case already existed (no second discrepancy) and both reload the list. 409 explains the known code (`RETURN_NOT_RECEIVED`, `WAYBILL_MISSING`, `EVIDENCE_REQUIRED`, `ISSUE_CASE_CONFLICT` retryable); 400/413 settle as rejected. A 5xx, a network failure or an off-contract answer leaves the outcome unknown: the command (return id and type) is kept frozen and the resend button sends exactly it, which is safe because a repeat returns the stored case (D4). No Idempotency-Key: the return and issue type are the natural key.
 16. **D16 — B: session.** A 401 on any call signs out (`logout`) and shows nothing from the answer. An answer that arrives after the stored session changed (another tab signed in or out) is dropped and shows only "session changed". The panel is keyed by the session token, so another session starts empty; nothing is written to browser storage.
+17. **D17 — B: contract text fix and stub checks.** The A2 `ReturnIssueCaseEvidence.status` description was an unquoted flow-style string containing commas, so YAML cut it after `(ACTIVE` and added two empty keys (`ARCHIVED`, `DELETED)`); B quotes it (no shape change; one generated comment line changes). The browser suites check every stub against the contract with `e2e/openapi-response.ts`, which now reads `const` and the OpenAPI 3.0 `nullable` this contract uses.
 
 ## Author boundary and scope
 
@@ -67,9 +68,9 @@ In scope: `openReturnIssueCase`; the `return_issue_cases` table and the `R1_RETU
 
 A2 in scope: `listReturnIssueCases`, `getReturnIssueCase`, the `ReturnIssueCaseDetail` schemas, the `GET` id rewrite, unit and HTTP + PostgreSQL tests. No migration.
 
-B in scope: the issue step on the returns tab (D12–D16): view a return's cases and open one, with strict decoders and unit tests. No API, contract or migration change.
+B in scope: the issue step on the returns tab (D12–D17): view a return's cases and open one, with strict decoders, unit tests and a stubbed browser interaction suite. No API shape or migration change; one contract description is quoted (D17).
 
-Out of scope: closing or resolving cases (A1, A2, B); valuing the discrepancy; building the claim package (FEAT-CLM); a free-text note; the receipt flow, checklist, camera capture and a return lookup by waybill (FEAT-RET-01…03); a stubbed browser interaction suite for the panel (later slice B2).
+Out of scope: closing or resolving cases (A1, A2, B); valuing the discrepancy; building the claim package (FEAT-CLM); a free-text note; the receipt flow, checklist, camera capture and a return lookup by waybill (FEAT-RET-01…03, later slice B2).
 
 ## Business rules and edge cases
 
@@ -110,10 +111,10 @@ A2 adds `listReturnIssueCases` and `getReturnIssueCase` with schemas `ReturnIssu
 | AC-RET-06-11 | A2. No permission; malformed, unknown or other-shop return; ungranted scope; no session. | 403 before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; 401. | unit + integration |
 | AC-RET-06-12 | A2. A case whose evidence includes an attachment in a warehouse outside the reader's grants. | That evidence is neither listed nor counted; a wildcard reader sees all of it; a reader who sees none gets an empty list. | unit |
 | AC-RET-06-13 | A2. `GET` with `%FF` as return or case id. | The reader rewrites it to the fixed unknown id in origin form and does not read the body; the answer is the canonical 404. | unit |
-| AC-RET-06-14 | B. The returns tab loads a return's cases: a published list; a list with an extra key, a case of another return, four cases, a bad enum or evidence item. | Cases shown in order with discrepancy and evidence metadata; every off-contract answer is the unavailable state, nothing from it shown. | unit (web) |
-| AC-RET-06-15 | B. List and open answer 401, 403, 404, 409 with each known and an unknown code, 400, 413, 5xx, a network failure. | Session, forbidden, not found, conflict with the known code only, rejected, unavailable; server text never reaches the error; the correlation id is kept. | unit (web) |
-| AC-RET-06-16 | B. Open DAMAGED: 201 new case, 200 stored case (also with no evidence id in scope), a return id that is not a UUID. | 201 is "opened", 200 is "already open"; the body sent is exactly `{"issue_type":"DAMAGED"}` with the session token; a non-UUID id is refused before any request. | unit (web) |
-| AC-RET-06-17 | B. An unknown open outcome; an answer after the stored session changed. | The command stays frozen and a resend sends the same return and type; the late answer is dropped as "session changed". | unit (web) |
+| AC-RET-06-14 | B. The returns tab loads a return's cases: a published list; a list with an extra key, a case of another return, four cases, a bad enum or evidence item. | Cases shown in order with discrepancy and evidence metadata; every off-contract answer is the unavailable state, nothing from it shown. | unit (web) + browser (stubbed) |
+| AC-RET-06-15 | B. List and open answer 401, 403, 404, 409 with each known and an unknown code, 400, 413, 5xx, a network failure. | Session, forbidden, not found, conflict with the known code only, rejected, unavailable; server text never reaches the error; the correlation id is kept. | unit (web) + browser (stubbed) |
+| AC-RET-06-16 | B. Open DAMAGED: 201 new case, 200 stored case (also with no evidence id in scope), a return id that is not a UUID. | 201 is "opened", 200 is "already open"; the body sent is exactly `{"issue_type":"DAMAGED"}` with the session token; a non-UUID id is refused before any request. | unit (web) + browser (stubbed) |
+| AC-RET-06-17 | B. An unknown open outcome; an answer after the stored session changed. | The command stays frozen and a resend sends the same return and type; the late answer is dropped as "session changed". | unit (web) + browser (stubbed) |
 
 ## UI states
 
@@ -125,8 +126,8 @@ Slice B (D12–D16) implements the issue step on the returns tab: checking acces
 |---|---|
 | A1 — Open (this branch) | Open command, case table and discrepancy type, commit-time authorization, contract, AC-01…08. About 600 hand-written production lines (module 521, migration and schema 76, wiring 6) plus 93 OpenAPI and generated contract lines. |
 | A2 — Read (this branch) | List and show a return's cases with their discrepancy and evidence (D8–D11, AC-09…13). No migration. |
-| B — Screen (this branch) | Issue step on SCR-RET-01: view and open a return's cases from the returns tab (D12–D16, AC-14…17). No API change. |
-| B2 — Interactions | Stubbed browser interaction suite for the panel; return lookup by waybill once FEAT-RET-01…03 ship. |
+| B — Screen (this branch) | Issue step on SCR-RET-01: view and open a return's cases from the returns tab, with unit and stubbed browser tests (D12–D17, AC-14…17). No API shape change. |
+| B2 — Lookup | Return lookup by waybill once FEAT-RET-01…03 ship. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
@@ -136,6 +137,8 @@ Slice B (D12–D16) implements the issue step on the returns tab: checking acces
 - [ ] T06 — Run the A2 HTTP + PostgreSQL suite in the isolated gate.
 - [x] T07 — Record D12–D16 and the B matrix (AC-RET-06-14…17).
 - [x] T08 — Write the B unit tests; implement the panel, client and decoders; unit rows GREEN.
+- [x] T09 — Write the stubbed browser suites `e2e/return-issue*.interactions.spec.ts` (each step waits for the previous answer on screen).
+- [ ] T10 — Run the B browser suites in CI (`test:a11y` runs every `e2e/*.spec.ts`; no local browser run).
 
 ## Constitution check
 
@@ -167,6 +170,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-06-14 | `apps/web/src/tests/return-issue-decode.test.ts` | B RED with the `return_id` check removed from the list decoder: a case of another return was accepted. GREEN: refused whole. |
 | AC-RET-06-15…17 | `apps/web/src/tests/return-issue-requests.test.ts` | B RED with `unavailable` removed from the unknown-outcome rule: a lost answer dropped the command. GREEN: the command stays for a resend. |
 | AC-RET-06-14…17 | both B files | GREEN: `bun test` 8 of 8 pass (from `apps/web`). |
+| AC-RET-06-14…17 | `e2e/return-issue.interactions.spec.ts`, `e2e/return-issue-errors.interactions.spec.ts` | Written; typecheck and lint pass; stubs checked against the contract with `contractErrors` (all published answers clean under `bun`). Browser run in CI only (no local Playwright by rule). |
 | AC-RET-06-09, 10, 11 | `return-issue-read.supertest.spec.ts` | Written, not run locally (no database by rule). Listed in `apps/api/test-manifest/1285-return-issue-read.txt` for the isolated gate. |
 
 ## Verification commands
@@ -203,4 +207,4 @@ git diff --check
 
 ## Residual limitations
 
-Cases cannot be closed or valued (A1, A2); A2 lists and shows them. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
+Cases cannot be closed or valued (A1, A2, B); A2 lists and shows them and B shows them on the returns tab. B takes the return record id as a pasted UUID until a return lookup ships (B2); its browser suites run only in CI. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
