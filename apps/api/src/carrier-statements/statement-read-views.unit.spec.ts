@@ -200,7 +200,10 @@ test('AC-IMP-04-12 JSONB text is read without rounding: a fraction or exponent f
   const hidden = ['1.00000000000000001', '1.0', '1e2', '1E+2', '-0', '9007199254740993'];
   for (const literal of hidden) {
     const batches = text.replace(/"cod_total_vnd":\d+/, `"cod_total_vnd":${literal}`);
-    internal(() => importSummary({ ...row, batches: storedJson(batches) }), `batches ${literal}`);
+    internal(
+      () => importSummary({ ...row, batches: storedJson(batches) as typeof row.batches }),
+      `batches ${literal}`
+    );
     const tx = fakeTx([{ id: IMPORT, merchant_id: SHOP, batches }]);
     const read = async () => (await withImportJson(tx, SHOP, [row])).map(importSummary);
     await assert.rejects(read, isInternal, `loaded batches ${literal}`);
@@ -259,7 +262,7 @@ test('AC-IMP-04-12 the JSONB text reads bind the merchant next to the entity id'
   const issues = JSON.stringify(warn.issues);
   const raw = JSON.stringify(warn.raw_payload);
   const importRows = [{ id: IMPORT, merchant_id: SHOP, batches }];
-  const lineRows = [{ import_id: IMPORT, merchant_id: SHOP, ...warn, issues, raw_payload: raw }];
+  const lineRows = [{ ...warn, issues, raw_payload: raw }];
   const sql: string[] = [];
   // Given the owner's merchant id, both reads return the stored text.
   const [own] = await withImportJson(tenantTx(importRows, sql), SHOP, [row]);

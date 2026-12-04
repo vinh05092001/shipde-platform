@@ -230,7 +230,10 @@ async function throughChain(method: string, headers: Record<string, string>, bod
   const adapter = new ExpressAdapter();
   const app = {
     use: (...args: unknown[]) => adapter.use(...args),
-    useBodyParser: (type: string, options: object) => adapter.useBodyParser(type, false, options),
+    useBodyParser: (
+      type: Parameters<ExpressAdapter['useBodyParser']>[0],
+      options: Parameters<ExpressAdapter['useBodyParser']>[2]
+    ) => adapter.useBodyParser(type, false, options),
   };
   applyBodyParsers(app as never, 1024 * 1024);
   adapter.use((req: any, res: any) =>
