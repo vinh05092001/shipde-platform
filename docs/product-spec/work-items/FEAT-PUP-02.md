@@ -118,7 +118,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-PUP-02-01…04, 06, 07 | `apps/api/src/pickup-requests/pickup-handover.unit.spec.ts` | RED (Claude, 2026-12-03), one mutation at a time: missing-shipment release removed → 5 pass / 1 fail (AC-01); NOT_IN_REQUEST check removed → 5 / 1 (AC-03); one-handover check removed → 5 / 1 (AC-02); write-scope check removed → 5 / 1 (AC-06); due check removed → 5 / 1 (AC-03). GREEN: 6 pass / 0 fail. The FEAT-PUP-01 unit spec stays 10 / 0. |
-| AC-PUP-02-08 | `apps/web/src/tests/pickup-handover.test.ts`, `apps/web/e2e/pickup-handover.interactions.spec.ts` | Slice B: pending implementation. |
+| AC-PUP-02-08 | `apps/web/src/tests/pickup-handover.test.ts` (`bun test ./src/tests/pickup-handover.test.ts` from apps/web) | Slice B RED (Claude, 2026-12-04), one mutation at a time: `keepsKey` always true → 5 pass / 1 fail; handed-over count check removed → 5 / 1; request-id match removed → 5 / 1. GREEN: 6 pass / 0 fail. |
+| AC-PUP-02-08 | `apps/web/e2e/pickup-handover.interactions.spec.ts` | Written and type-checked, not run by the author (no local Playwright by rule); runs in CI `test:interactions`. |
 | AC-PUP-02-01…03, 05…07 | `apps/api/src/pickup-requests/pickup-handover.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Review log
