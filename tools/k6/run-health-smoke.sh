@@ -4,7 +4,7 @@
 set -euo pipefail
 PORT="${SHIPDE_K6_PORT:-3300}"
 cd "$(dirname "$0")/../.."
-PORT="$PORT" NODE_ENV=test LOG_LEVEL=warn node --env-file=.env.example --env-file-if-exists=/dev/null apps/api/dist/main.js > k6-api.log 2>&1 &
+PORT="$PORT" NODE_ENV=test LOG_LEVEL=warn bun --env-file=.env.example apps/api/dist/main.js > k6-api.log 2>&1 &
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do

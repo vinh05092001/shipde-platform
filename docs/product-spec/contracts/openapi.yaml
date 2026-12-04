@@ -27,6 +27,7 @@ tags:
   - name: Attachments
   - name: Drafts
   - name: Admin
+  - name: Billing
 paths:
   /exports:
     post:
@@ -205,6 +206,82 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /support/requests/{id}/replies:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Support]
+      operationId: addSupportReply
+      summary: Post a shop reply on a ticket belonging to the authenticated shop
+      description: >-
+        Requires support:request_reply. A reply on WAITING_FOR_SHOP moves the ticket to IN_PROGRESS;
+        every reply increments version. The same user, ticket and key with the same message returns the
+        original reply. Responses are sent with Cache-Control private, no-store.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportReplyCreate' }
+      responses:
+        '201':
+          description: Reply created or replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/SupportReply' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing ticket or one belonging to another shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT when the key was used with another message, SUPPORT_REQUEST_RESOLVED on a
+            resolved ticket, CONCURRENT_MODIFICATION (retryable) when a concurrent write wins twice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Support]
+      operationId: listSupportReplies
+      summary: Read the reply thread of a ticket belonging to the authenticated shop
+      description: Requires support:request_read. Oldest first. Unknown query parameters return 400.
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+      responses:
+        '200':
+          description: Replies in ascending creation order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/SupportReply' } }
+                  meta:
+                    type: object
+                    required: [correlation_id, limit, offset]
+                    properties:
+                      correlation_id: { type: string }
+                      limit: { type: integer }
+                      offset: { type: integer }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /drafts/{form_key}:
     parameters:
       - in: path
@@ -2701,6 +2778,83 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/rotate:
+    post:
+      tags: [Carriers]
+      operationId: rotateCarrierCredential
+      description: >-
+        FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and
+        moves the account to TESTING until a connection test verifies it. Requires a built-in owner
+        with connect permission and fresh MFA. The same Idempotency-Key and body replay the original
+        result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING,
+        ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409
+        CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not
+        UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCredentialRotateInput'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/revoke:
+    post:
+      tags: [Carriers]
+      operationId: revokeCarrierCredential
+      description: >-
+        FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to
+        the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA.
+        Repeating the call on a revoked account changes nothing and returns the same state.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/carrier-catalog/revisions:
     get:
       tags: [Carrier Catalog]
@@ -3294,7 +3448,9 @@ paths:
         Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body
         returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the
         same envelope. One Idempotency-Key names one order of this shop; repeating it
-        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT.
+        with the same body returns that order, with another body IDEMPOTENCY_CONFLICT. Since
+        FEAT-SRC-03 Slice A2 the body must carry prohibited_goods_acknowledged true; the acknowledging
+        user and time are stored on the order and in its audit entry.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -3302,7 +3458,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SourceOrderInput'
+              $ref: '#/components/schemas/SourceOrderCreateInput'
       responses:
         '201':
           description: Source order created or replayed
@@ -3336,7 +3492,9 @@ paths:
       description: >-
         Requires order:view_create, as createOrder does, and no order or audit data is written. Reports required and
         invalid values, the prohibited-goods acknowledgement and a source_order_code already used in
-        the shop as blocking issues, and missing parcel dimensions as a warning. An issue names the
+        the shop as blocking issues, and missing parcel dimensions as a warning. A caller who also
+        holds order:view and pii:unmask is warned with POSSIBLE_DUPLICATE when an order inside their read scope with
+        the same recipient phone and COD was created in the last 24 hours. An issue names the
         field and a code, never the submitted value. Permission, scope, sender origin and the duplicate
         lookup are read from one consistent snapshot. A sender warehouse or branch outside the caller's
         write scope returns 403 SCOPE_FORBIDDEN as createOrder does; the duplicate lookup runs only for
@@ -3468,6 +3626,68 @@ paths:
           description: Routing decision persisted
         '409':
           $ref: '#/components/responses/Error'
+  /shipping-options/live-quotes:
+    post:
+      tags: [Shipping]
+      operationId: getLiveQuotes
+      description: >-
+        FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope
+        for a quote at once, each with its own timeout, so one slow carrier never delays the others'
+        answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A
+        read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts
+        outside the caller's tenant or scope, including any named in account_ids, are silently
+        absent. The body must be uncompressed application/json of at most 16 KiB: a malformed,
+        empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413
+        PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller
+        runs (body reader, session and permission guards) keep their own status and code
+        regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler.
+        The quote budget (default 8 s) is measured from request receipt, before the body is read,
+        and bounds the eligibility transaction and the carrier fan-out; body reading and the guards
+        count against it but cannot be interrupted. When the guards allow the request, the handler
+        validates the body first (400 VALIDATION_ERROR whatever the time left); if the budget is
+        then spent (nothing left), it answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier call. A
+        non-4xx failure of the eligibility transaction is the same 503 once that transaction's own
+        timeout or the receipt deadline has passed, or when it stems from an expired transaction;
+        any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the
+        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: One result per eligible account, in account creation order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveQuoteResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            Errors raised before the controller runs (body reader, session and permission guards)
+            keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is
+            only produced by the quote handler. SERVICE_UNAVAILABLE: the permission catalog is
+            initializing, or a guard's permission read failed (at any elapsed time), or the
+            eligibility transaction failed with a non-4xx error (database or driver error included)
+            before its own timeout and the receipt deadline. QUOTE_BUDGET_EXHAUSTED (retryable):
+            the guards allowed the request and the body was valid but the budget, measured from
+            receipt before the body is read, was spent (nothing left); or the eligibility
+            transaction failed with a non-4xx error once its timeout or the receipt deadline had
+            passed, or because it expired. No carrier is called in either case.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -4038,6 +4258,55 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/labels/print:
+    post:
+      tags: [Shipping]
+      operationId: printShipmentLabels
+      summary: Print or reprint the labels of one or many shipments
+      description: >-
+        FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session,
+        permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct
+        shipment ids; each label is built exactly as getShipmentLabel builds it, in request order,
+        and the first shipment that cannot be printed decides the whole request (nothing is
+        recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field
+        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one
+        without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field
+        shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded
+        with the next print number of its shipment (1 is the first print; reprint is true after
+        that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested
+        one, else the sender warehouse's printer default, else A6; dpi and printer_name come from
+        the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS
+        (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one
+        over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentLabelPrintRequest'
+      responses:
+        '200':
+          description: Labels recorded as printed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentLabelPrintResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/redelivery:
     post:
       tags: [Shipping]
@@ -4074,6 +4343,64 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShipmentTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: matchWaybill
+      summary: Exact match of one waybill, then of one source order id, within one carrier account (FEAT-MAT-01, FEAT-MAT-02)
+      description: >-
+        FEAT-MAT-01 A1, read-only. Requires reconciliation:run_review_audit; the session,
+        permission, account grants and branch/warehouse grants are re-read in one snapshot. The
+        waybill is normalized (version 1: surrounding whitespace dropped, ASCII letters upper-cased)
+        and compared with the shipments of the given carrier account only, never another account or
+        shop. Exactly one shipment whose stored code normalizes to the same value is MATCHED; none
+        is NO_MATCH; two or more (or more than 20 candidates) is AMBIGUOUS with no shipment. A
+        foreign, missing or out-of-scope account, and a match on a shipment outside the caller's
+        branch/warehouse scope, return the same 404. FEAT-MAT-02: only when the primary rule finds
+        nothing and source_order_id is given, the shipments of the same account whose order code is
+        exactly that id are candidates (rule SECONDARY_EXACT); exactly one is MATCHED, none is
+        NO_MATCH with reason NO_CANDIDATE, two or more (or more than 20) is AMBIGUOUS with reason
+        AMBIGUOUS_CANDIDATES. A primary AMBIGUOUS is never resolved by the secondary rule; a primary
+        NO_MATCH without source_order_id has reason NO_SOURCE_ORDER_ID. Responses are Cache-Control private, no-store
+        and carry no ETag. A request with a body, an unknown or repeated parameter, or a malformed
+        value gets 400 VALIDATION_ERROR without echoing the value.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: waybill
+          in: query
+          required: true
+          description: >-
+            1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or
+            digit, after trimming surrounding whitespace. The 64-character limit applies to the
+            trimmed value, so the schema sets no maxLength on the submitted value.
+          schema: { type: string, minLength: 1 }
+        - name: source_order_id
+          in: query
+          required: false
+          description: FEAT-MAT-02. The shop's order code as the carrier reported it; 1-128 characters after trimming, no control character. Compared exactly (case kept).
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        '200':
+          description: Match decision for the waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaybillMatchResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -4171,6 +4498,171 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /findings/{id}/case:
+    post:
+      tags: [Reconciliation]
+      operationId: openFindingCase
+      summary: Open the one case of a finding, or return the case it already has
+      description: >-
+        FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and
+        branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are
+        locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a
+        SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open
+        returns 200 with the existing case. The finding must be in the caller's branch and
+        warehouse scope; search:tenant_wide does not widen this write. Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body
+        (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable).
+        An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding already had this case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '201':
+          description: Case opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    get:
+      tags: [Reconciliation]
+      operationId: getFindingCase
+      summary: Read the case of a finding
+      description: >-
+        FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The
+        finding must be visible under the order read rule (tenant-wide for the Owner or
+        search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing,
+        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a
+        case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR).
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The finding's case
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /findings/{id}/case/money:
+    patch:
+      tags: [Reconciliation]
+      operationId: updateFindingCaseMoney
+      summary: Record the verified or accepted amount of a case
+      description: >-
+        FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
+        session, user, permissions and grants are re-read in one RepeatableRead snapshot after the
+        actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in
+        the body is set to its own amount and no level is derived from another; suspected_vnd is not
+        writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here:
+        naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
+        does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
+        RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
+        CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
+        1024 bytes without repeated keys, and every amount an integer literal; otherwise 400
+        VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing.
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseMoneyUpdate'
+      responses:
+        '200':
+          description: The case with its money levels
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /billing/carrier-statements/{id}/billable-events:
+    post:
+      tags: [Billing]
+      operationId: recordBillableEvents
+      summary: Record one billable event per waybill from a concluded carrier statement audit
+      description: >-
+        FEAT-BIL-01 A1. Requires reconciliation:run_review_audit; the session, permission and
+        branch/warehouse grants are re-checked under row locks. The statement must be RECONCILED or
+        CLOSED (else 409 CONFLICT). Each waybill (the matched shipment's tracking code) with an
+        exactly matched row on a shipment of the same shop and carrier account gets one event, keyed
+        by shop + carrier account + waybill; a waybill already billed from any statement is never
+        billed again. Fuzzy, ambiguous and unmatched rows are not billable. Repeating the command
+        records nothing new and returns the same counts with recorded 0. No body is accepted (400).
+        Foreign, missing, out-of-scope and malformed ids return the same 404. Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The statement's billing state after the command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillableEventsRecordResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /tracking/status-mappings/resolve:
     get:
       tags: [Tracking]
@@ -4236,6 +4728,61 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /billing/usage-statement:
+    get:
+      tags: [Billing]
+      operationId: getUsageStatement
+      summary: Read the shop's usage statement for one month, one explained line per ledger entry
+      description: >-
+        FEAT-BIL-02 A1. Requires reconciliation:run_review_audit and a shop-wide reader (the system
+        Owner, search:tenant_wide, or grants on every branch and every warehouse); anyone else gets
+        403. The session, permission and grants are re-read in the same snapshot as the ledger.
+        `period` is a calendar month in Vietnam time (UTC+07:00). The ledger holds every billable
+        event recorded in the period (kind CHARGE, +1 unit, reason FIRST_CONCLUSIVE_AUDIT) and every
+        adjustment made in it (WAIVER -1 or REINSTATEMENT +1 unit, with its reason), ordered by
+        occurred_at then id; each line repeats the charge's evidence (statement, row, line number
+        while the row exists, shipment and billing time). Totals cover the whole period; lines are
+        paged. No body is accepted (400). Responses are Cache-Control private, no-store and carry
+        no ETag.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])$'
+            example: '2026-12'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The usage statement of the period
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageStatementResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -4477,37 +5024,65 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /findings/{id}/case:
-    post:
+  /audit-periods:
+    get:
       tags: [Reconciliation]
-      operationId: openFindingCase
-      summary: Open the one case of a finding, or return the case it already has
+      operationId: listAuditPeriods
       description: >-
-        FEAT-CAS-01 A1. Requires reconciliation:run_review_audit; the session, user, permission and
-        branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are
-        locked. Each finding has exactly one case (BR-CAS-01): the first open returns 201 with a
-        SUSPECTED case whose suspected_vnd is the finding amount in integer VND; any later open
-        returns 200 with the existing case. The finding must be in the caller's branch and
-        warehouse scope; search:tenant_wide does not widen this write. Foreign, missing,
-        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND. The request takes no body
-        (400 VALIDATION_ERROR). A concurrent open that loses twice returns 409 CONFLICT (retryable).
-        An amount outside 0..9007199254740991 fails closed with a non-retryable 500. Responses are
-        Cache-Control private, no-store and carry no ETag.
+        FEAT-BAT-01. Settlement periods of the session shop, latest period_start first. Requires
+        reconciliation:run_review_audit.
       parameters:
-        - $ref: '#/components/parameters/Id'
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: The finding already had this case
+          description: Settlement periods in the session shop
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FindingCaseResponse'
+                $ref: '#/components/schemas/SettlementPeriodListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: createAuditPeriod
+      description: >-
+        FEAT-BAT-01. Opens a settlement period (inclusive dates, at most 366 days) for a carrier
+        account of the session shop. Periods of one account never overlap (409 PERIOD_OVERLAP); a
+        foreign or unknown account is 404. Requires reconciliation:run_review_audit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditPeriodInput'
+      responses:
         '201':
-          description: Case opened
+          description: Period opened
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FindingCaseResponse'
+                $ref: '#/components/schemas/SettlementPeriodResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -4518,31 +5093,40 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
-        '500':
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches:
     get:
       tags: [Reconciliation]
-      operationId: getFindingCase
-      summary: Read the case of a finding
+      operationId: listSettlementBatches
       description: >-
-        FEAT-CAS-01 A1, read-only. Requires reconciliation:run_review_audit; the session, user,
-        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot. The
-        finding must be visible under the order read rule (tenant-wide for the Owner or
-        search:tenant_wide, else every branch or warehouse it names is granted). Foreign, missing,
-        out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a
-        case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR).
-        Responses are Cache-Control private, no-store and carry no ETag.
+        FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its
+        independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit.
       parameters:
-        - $ref: '#/components/parameters/Id'
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Page number, 1-based.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: The finding's case
+          description: Settlement batches of the period
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FindingCaseResponse'
+                $ref: '#/components/schemas/SettlementBatchListResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -4551,43 +5135,40 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /findings/{id}/case/money:
-    patch:
+    post:
       tags: [Reconciliation]
-      operationId: updateFindingCaseMoney
-      summary: Record the verified or accepted amount of a case
+      operationId: createSettlementBatch
       description: >-
-        FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the
-        session, user, permissions and grants are re-read in one RepeatableRead snapshot after the
-        actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in
-        the body is set to its own amount and no level is derived from another; suspected_vnd is not
-        writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here:
-        naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
-        does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
-        RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
-        CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
-        1024 bytes without repeated keys, and every amount an integer literal; otherwise 400
-        VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing.
-        Responses are Cache-Control private, no-store and carry no ETag.
+        FEAT-BAT-02. Registers a carrier batch with its control amount in an open period:
+        carrier_transfer_status NOT_REPORTED and bank_status NO_DATA. A batch reference is unique per
+        carrier account (409 BATCH_EXISTS); a closed period is 409 PERIOD_CLOSED. Requires
+        reconciliation:import_settlement_bank.
       parameters:
-        - $ref: '#/components/parameters/Id'
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/FindingCaseMoneyUpdate'
+              $ref: '#/components/schemas/SettlementBatchInput'
       responses:
-        '200':
-          description: The case with its money levels
+        '201':
+          description: Batch registered
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FindingCaseResponse'
+                $ref: '#/components/schemas/SettlementBatchResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -4604,19 +5185,185 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /audit-periods:
+  /audit-periods/{id}/settlement-batches/{batchId}/carrier-transfer:
     post:
       tags: [Reconciliation]
-      operationId: createAuditPeriod
+      operationId: reportSettlementBatchTransfer
+      description: >-
+        FEAT-BAT-02. Carrier dimension only: NOT_REPORTED to REPORTED with the report day; the bank
+        status is not changed. The same day again returns the batch unchanged; another day is 409
+        ALREADY_REPORTED. Requires reconciliation:import_settlement_bank.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AuditPeriodInput'
+              $ref: '#/components/schemas/SettlementBatchTransferInput'
       responses:
-        '201':
-          description: Period created
+        '200':
+          description: Carrier transfer recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/bank-match:
+    post:
+      tags: [Reconciliation]
+      operationId: recordSettlementBatchBankMatch
+      description: >-
+        FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED;
+        otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd,
+        whatever the carrier transfer status. The carrier status is not changed. Requires
+        reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchBankMatchInput'
+      responses:
+        '200':
+          description: Bank match recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementBatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/close:
+    post:
+      tags: [Reconciliation]
+      operationId: closeAuditPeriod
+      description: >-
+        FEAT-BAT-03. Closes an OPEN settlement period of the session shop (409 PERIOD_CLOSED when it
+        is already closed). The same Idempotency-Key with the same command returns the first answer;
+        with another command it is 409 IDEMPOTENCY_CONFLICT. A foreign, unknown or malformed id is
+        404. Requires reconciliation:run_review_audit. The body is absent or an empty object.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Period closed, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /audit-periods/{id}/reopen:
+    post:
+      tags: [Reconciliation]
+      operationId: reopenAuditPeriod
+      description: >-
+        FEAT-BAT-03. Reopens a CLOSED settlement period of the session shop with a reason code and a
+        note (409 PERIOD_NOT_CLOSED when it is open). Idempotency and 404 as for close. Requires the
+        finance approver grant reconciliation:approve_rate_policy.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditPeriodReopenInput'
+      responses:
+        '200':
+          description: Period reopened, or the stored answer to the same command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementPeriodResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/runs:
     post:
       tags: [Reconciliation]
@@ -4708,6 +5455,61 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-allocations:
+    post:
+      tags: [Reconciliation]
+      operationId: allocateBankLine
+      description: >-
+        FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT
+        line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of
+        the carrier account's latest STAGED carrier statement revision that carries it. A line may be
+        split across batches and a batch paid by several lines; each link keeps its own amount in
+        integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a
+        batch never exceeds its net transfer (COD minus fees). The same link with the same amount
+        returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
+        reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
+        found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankLineAllocationInput'
+      responses:
+        '200':
+          description: The same link with the same amount already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '201':
+          description: Allocation confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
+            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5069,6 +5871,55 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
   /carrier-statements/imports:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImports
+      description: >-
+        FEAT-IMP-04 A2. Statement imports of one carrier account of the session shop, newest
+        revision first, with their batch control totals and line counts. An unknown, foreign or
+        out-of-scope account is 400 carrier_account_id NOT_FOUND. Every query parameter may appear
+        at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of imports
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: importCarrierStatement
@@ -5107,6 +5958,66 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/late-delivery-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementLateDelivery
+      description: >-
+        FEAT-AUD-06 A1. For every line of a STAGED statement import, finds the shipment matched on the
+        import's carrier account and waybill and measures its tracked transit time, from the first
+        IN_TRANSIT event to the first DELIVERED event, against the reference_hours the caller gives.
+        Longer than the reference is a late-delivery candidate (LATE_SUSPECTED, BR-AUD-05): always
+        evidence_level SUSPECTED, never verified, because no approved delivery policy or delay-cause
+        evidence exists yet, and it carries no money. A shipment that is not DELIVERED is
+        NOT_DELIVERED; missing or contradictory tracking is UNVERIFIABLE. Each line gets one stored,
+        immutable result per reference; the first request for a reference runs the check (201) and
+        later requests with the same reference return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. reference_hours is required, given once, and no
+        other query parameter or body is accepted (400). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reference_hours
+          in: query
+          required: true
+          description: Reference transit time in whole hours (not a verified carrier policy).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 720
+      responses:
+        '200':
+          description: The check had already run for this reference; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5157,6 +6068,109 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementImport
+      description: >-
+        FEAT-IMP-04 A2. One statement import with its batches and the issues of its first 100 lines
+        that have any, as the upload answered it. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Takes no query parameter. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/lines:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementImportLines
+      description: >-
+        FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in
+        integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with
+        AND: line status, exact batch reference, and an issue code the line carries. Malformed,
+        unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may
+        appear at most once; an unknown or repeated parameter is 400. Requires
+        reconciliation:import_settlement_bank and the carrier account scope. The request takes no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [VALID, WARNING, ERROR]
+        - name: batch_ref
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        - name: issue_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5514,6 +6528,63 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /rates/versions/{id}/simulation:
+    get:
+      tags: [Rates]
+      operationId: simulateRateVersion
+      description: >-
+        FEAT-RATE-05 A1. Prices one worked example (zone, actual weight, optional box size) on one
+        rate version of the session shop inside the caller's carrier account grants and returns
+        every intermediate step together with the full version used, so the answer can be
+        recomputed by hand. Exact integer arithmetic; nothing is written. A simulation never
+        decides that a carrier charge is wrong (BR-RATE-01). Requires
+        reconciliation:view_contract_rates. A foreign, out-of-grant, unknown or malformed id is the
+        same 404 and is checked before the query; an unknown, repeated or non-decimal query value
+        is 400. A body sent with the read is drained, never parsed.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: zone
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/RateZone'
+        - name: actual_weight_g
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0, maximum: 1000000 }
+        - name: length_cm
+          in: query
+          description: With width_cm and height_cm, all three or none.
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: width_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: height_cm
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+      responses:
+        '200':
+          description: Worked example
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateSimulationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement-thresholds:
     get:
       tags: [Reconciliation]
@@ -5710,6 +6781,53 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/submit:
+    post:
+      tags: [Claims]
+      operationId: submitClaim
+      description: >-
+        FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires
+        claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any
+        branch or warehouse the claim names (tenant-wide search does not grant a write). The body
+        must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is
+        recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key
+        for the same claim replays the recorded submission (meta.replayed true); for another claim
+        it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409
+        CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a
+        requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or
+        CLAIM_INCOMPLETE. Automatic submission is not offered.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimSubmitInput'
+      responses:
+        '200':
+          description: Claim submitted, or the recorded submission replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimSubmissionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /returns/{return_id}/issue-cases:
     post:
       tags: [Attachments]
@@ -5802,6 +6920,58 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/{return_id}/direct-evidence:
+    post:
+      tags: [Attachments]
+      summary: Capture direct return evidence (FEAT-RET-04)
+      description: >-
+        Stores one original PNG privately through the FEAT-COM-06 upload and records it as direct
+        evidence of the return. The server fixes the waybill (the return's tracking code), the
+        actor, the capture time and the SHA-256 of the stored bytes; the body carries the media
+        only. Requires shipment:receive_return or iam:shop_config and the return's warehouse or
+        branch scope. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: captureReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Replaying the same request returns the stored evidence. Reusing the key for another request returns IDEMPOTENCY_CONFLICT.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureReturnEvidenceRequest'
+      responses:
+        '201':
+          description: Evidence captured, or the stored evidence of a replayed key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -6608,6 +7778,21 @@ components:
         context_id: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SupportReplyCreate:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 5000, description: 'Unicode code points after NFC; must not be blank.' }
+    SupportReply:
+      type: object
+      required: [id, request_id, author_role, message, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        request_id: { type: string, format: uuid }
+        author_role: { type: string, enum: [SHOP, SHIPDE_OPERATOR] }
+        message: { type: string }
+        created_at: { type: string, format: date-time }
     AdminCreateShopInput:
       type: object
       required:
@@ -8428,6 +9613,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCredentialRotateInput:
+      type: object
+      required: [credential]
+      additionalProperties: false
+      properties:
+        credential:
+          type: object
+          writeOnly: true
+          additionalProperties: false
+          required: [token]
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 4096
+              writeOnly: true
+    CarrierCredentialLifecycleResult:
+      type: object
+      additionalProperties: false
+      required: [id, status, credential_version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [TESTING, REVOKED]
+          description: Account state committed by the command.
+        credential_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: Current credential version number; null once the credential is revoked.
+    CarrierCredentialLifecycleResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCredentialLifecycleResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCatalogRevisionSummary:
       type: object
       additionalProperties: false
@@ -8589,6 +9814,94 @@ components:
             $ref: '#/components/schemas/CarrierAccountSummary'
         meta:
           $ref: '#/components/schemas/Meta'
+    AdministrativeCodes:
+      type: object
+      additionalProperties: false
+      required: [province_code, district_code, ward_code]
+      properties:
+        province_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        district_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        ward_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    LiveQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [origin, destination, parcel, cod_amount_vnd]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+    LiveQuoteOption:
+      type: object
+      additionalProperties: false
+      required: [service_code, total_fee_vnd, expires_at]
+      properties:
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    LiveQuoteResult:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, availability, reason_code, latency_ms, options]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        availability:
+          type: string
+          enum: [AVAILABLE, UNSUPPORTED, UNKNOWN_ERROR, ACCOUNT_ACTION_REQUIRED]
+        reason_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,32}$'
+          description: >-
+            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE
+            for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise.
+        latency_ms: { type: integer, minimum: 0 }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/LiveQuoteOption' }
+    LiveQuoteResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated:
+              type: boolean
+              description: True when more than 25 accounts were eligible and only the first 25 were asked.
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
       type: string
       enum: [CLOSED, OPEN, HALF_OPEN]
@@ -8711,34 +10024,9 @@ components:
           type: [string, 'null']
           format: uuid
         recipient:
-          type: object
-          additionalProperties: false
-          required: [name, phone]
-          properties:
-            name:
-              type: string
-              maxLength: 255
-            phone:
-              type: string
-              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+          $ref: '#/components/schemas/SourceOrderRecipientInput'
         address:
-          type: object
-          additionalProperties: false
-          required: [line1, province, district, ward]
-          description: Stored as entered. Canonical matching is a later slice.
-          properties:
-            line1:
-              type: string
-              maxLength: 500
-            province:
-              type: string
-              maxLength: 128
-            district:
-              type: string
-              maxLength: 128
-            ward:
-              type: string
-              maxLength: 128
+          $ref: '#/components/schemas/SourceOrderAddressInput'
         items:
           type: array
           minItems: 1
@@ -8760,6 +10048,87 @@ components:
         note:
           type: [string, 'null']
           maxLength: 500
+    SourceOrderCreateInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        FEAT-SRC-03 Slice A2. The SourceOrderInput fields plus the prohibited-goods acknowledgement,
+        which must be the JSON value true. Absent, false or any other value is a 400 VALIDATION_ERROR
+        whose fields include prohibited_goods_acknowledged with code PROHIBITED_GOODS_ACK_REQUIRED,
+        reported together with every other field error, including a missing sender warehouse or
+        branch (NOT_FOUND); nothing is stored.
+      # prettier-ignore
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, prohibited_goods_acknowledged]
+      properties:
+        source_order_code:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
+        warehouse_id:
+          type: string
+          format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          $ref: '#/components/schemas/SourceOrderRecipientInput'
+        address:
+          $ref: '#/components/schemas/SourceOrderAddressInput'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+        prohibited_goods_acknowledged:
+          type: boolean
+          const: true
+          description: The operator declares the items are not prohibited goods; stored with user and time.
+    SourceOrderRecipientInput:
+      type: object
+      additionalProperties: false
+      required: [name, phone]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        phone:
+          type: string
+          description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+    SourceOrderAddressInput:
+      type: object
+      additionalProperties: false
+      required: [line1, province, district, ward]
+      description: Stored as entered. Canonical matching is a later slice.
+      properties:
+        line1:
+          type: string
+          maxLength: 500
+        province:
+          type: string
+          maxLength: 128
+        district:
+          type: string
+          maxLength: 128
+        ward:
+          type: string
+          maxLength: 128
     FeePayer:
       type: string
       enum: [SHOP, RECIPIENT, OTHER]
@@ -8826,7 +10195,7 @@ components:
           type: string
           description: >-
             REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when
-            blocking; DIMENSIONS_MISSING as a warning.
+            blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning.
         message:
           type: string
     OrderValidation:
@@ -9738,6 +11107,7 @@ components:
                 type: string
     AuditPeriodInput:
       type: object
+      additionalProperties: false
       required: [carrier_account_id, period_start, period_end]
       properties:
         carrier_account_id:
@@ -9749,6 +11119,201 @@ components:
         period_end:
           type: string
           format: date
+          description: Inclusive; not before period_start and at most 365 days after it.
+    SettlementPeriod:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, period_start, period_end, status, closed_at, closed_by, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [OPEN, CLOSED]
+        closed_at:
+          type: [string, 'null']
+          format: date-time
+          description: Set while CLOSED; null while OPEN (a reopen clears it).
+        closed_by:
+          type: [string, 'null']
+          format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    AuditPeriodReopenInput:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [LATE_CARRIER_DATA, BANK_CORRECTION, AUDIT_CORRECTION, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Not blank, no control characters; at most 500 code points after NFC.
+    SettlementPeriodResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementPeriodListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementPeriod'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+    SettlementBatchInput:
+      type: object
+      additionalProperties: false
+      required: [external_batch_ref, carrier_reported_amount_vnd]
+      properties:
+        external_batch_ref:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+        carrier_reported_amount_vnd:
+          description: Integer VND; a fraction or exponent literal is 400.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    SettlementBatchTransferInput:
+      type: object
+      additionalProperties: false
+      required: [reported_on]
+      properties:
+        reported_on:
+          type: string
+          format: date
+    SettlementBatchBankMatchInput:
+      type: object
+      additionalProperties: false
+      required: [received_amount_vnd]
+      properties:
+        received_amount_vnd:
+          description: Integer VND the bank shows received for the batch; 0 means nothing matched.
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    SettlementBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        external_batch_ref:
+          type: string
+        carrier_reported_amount_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        carrier_transfer_status:
+          type: string
+          enum: [NOT_REPORTED, REPORTED]
+        carrier_reported_on:
+          type: [string, 'null']
+          format: date
+        bank_status:
+          type: string
+          enum: [NO_DATA, UNMATCHED, MATCHED_FULL, RECEIVED_SHORT, RECEIVED_OVER]
+        bank_received_amount_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    SettlementBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementBatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementBatchListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettlementBatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     BankStatementImportInput:
       type: object
       additionalProperties: false
@@ -9929,6 +11494,102 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankExactMatchRun'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankLineAllocationInput:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, carrier_account_id, batch_ref, amount_vnd]
+      properties:
+        bank_line_id:
+          type: string
+          format: uuid
+          description: A line of a FEAT-IMP-05 bank statement import of the session shop.
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+          description: The carrier statement's batch reference, compared exactly.
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Whole VND written as a plain integer literal (no fraction or exponent).
+    BankAllocation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bank_line_id
+        - transaction_id
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - amount_vnd
+        - allocated_by
+        - created_at
+        - line_amount_vnd
+        - line_allocated_vnd
+        - line_remaining_vnd
+        - batch_net_vnd
+        - batch_allocated_vnd
+        - batch_remaining_vnd
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_line_id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        batch_ref:
+          type: string
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The carrier statement revision whose batch net was checked.
+        amount_vnd:
+          type: integer
+          minimum: 1
+        allocated_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        line_amount_vnd:
+          type: integer
+          minimum: 1
+        line_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated from the bank line to every batch, this link included.
+        line_remaining_vnd:
+          type: integer
+          minimum: 0
+        batch_net_vnd:
+          type: integer
+          description: COD minus fees of the batch in its latest STAGED revision; may be zero or less.
+        batch_allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Allocated to the batch from every bank line, this link included.
+        batch_remaining_vnd:
+          type: integer
+          description: Negative only when a later carrier revision lowered the batch net.
+    BankAllocationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankAllocation'
         meta:
           $ref: '#/components/schemas/Meta'
     BankAllocationInput:
@@ -10374,6 +12035,291 @@ components:
           $ref: '#/components/schemas/CarrierStatementImport'
         meta:
           $ref: '#/components/schemas/Meta'
+    LateDeliveryFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, outcome, evidence_level, picked_up_at, delivered_at, transit_minutes, over_minutes, delivery_attempts]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [LATE_SUSPECTED]
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        picked_up_at:
+          type: string
+          format: date-time
+          description: The first IN_TRANSIT tracking event.
+        delivered_at:
+          type: string
+          format: date-time
+          description: The first DELIVERED tracking event.
+        transit_minutes:
+          type: integer
+          minimum: 0
+          description: Whole minutes from picked_up_at to delivered_at.
+        over_minutes:
+          type: integer
+          minimum: 1
+          description: Transit minutes beyond the reference; a suspicion only, no money.
+        delivery_attempts:
+          type: integer
+          minimum: 0
+          description: OUT_FOR_DELIVERY tracking events; a possible cause, not verified.
+    LateDeliveryCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [ON_TIME, LATE_SUSPECTED, NOT_DELIVERED, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        ON_TIME:
+          type: integer
+          minimum: 0
+        LATE_SUSPECTED:
+          type: integer
+          minimum: 0
+        NOT_DELIVERED:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    LateDeliveryCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, reference_hours, evidence_level, unverified_evidence, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        reference_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+        evidence_level:
+          type: string
+          enum: [SUSPECTED]
+        unverified_evidence:
+          type: array
+          description: Evidence that would be needed before any result could be verified.
+          items:
+            type: string
+            enum: [DELIVERY_POLICY, DELAY_CAUSE]
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/LateDeliveryCheckCounts'
+        findings:
+          type: array
+          description: The first 100 LATE_SUSPECTED results, in row order.
+          items:
+            $ref: '#/components/schemas/LateDeliveryFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    LateDeliveryCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/LateDeliveryCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementImportSummary:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, revision, status, file_name, file_size_bytes, file_sha256, mapping_version, normalization_version, line_count, error_line_count, warning_line_count, batches, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+          minimum: 1
+        file_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        mapping_version:
+          type: integer
+          minimum: 1
+        normalization_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        error_line_count:
+          type: integer
+          minimum: 0
+        warning_line_count:
+          type: integer
+          minimum: 0
+        batches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierStatementBatch'
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    CarrierStatementImportListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementImportSummary'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementLineIssue:
+      type: object
+      additionalProperties: false
+      required: [field, code, severity]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        severity:
+          type: string
+          enum: [BLOCKING, WARNING]
+    CarrierStatementLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, status, waybill, source_order_id, batch_ref, reported_on, cod_vnd, fee_base_vnd, fee_surcharge_vnd, fee_cod_vnd, fee_insurance_vnd, fee_return_vnd, fee_vat_vnd, fee_total_vnd, charged_weight_g, raw_sha256, raw_payload, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [VALID, WARNING, ERROR]
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_base_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_surcharge_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_insurance_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_return_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_vat_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        fee_total_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        charged_weight_g:
+          type: [integer, 'null']
+          minimum: 0
+        raw_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        raw_payload:
+          type: object
+          description: The line's cells as read from the file, by header name.
+          additionalProperties:
+            type: string
+        issues:
+          type: array
+          description: Every stored issue of the line; empty on a VALID line.
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementLineListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
     WeightFinding:
       type: object
       additionalProperties: false
@@ -10527,6 +12473,41 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimSubmitInput:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          const: true
+    ClaimSubmission:
+      type: object
+      additionalProperties: false
+      required:
+        [submission_id, claim_id, claim_status, mode, carrier_status, submitted_by, submitted_at]
+      properties:
+        submission_id: { type: string, format: uuid }
+        claim_id: { type: string, format: uuid }
+        claim_status: { type: string, enum: [SUBMITTED] }
+        mode: { type: string, enum: [CONFIRMED] }
+        carrier_status: { type: string, enum: [MANUAL_REQUIRED] }
+        submitted_by: { type: string, format: uuid }
+        submitted_at: { type: string, format: date-time }
+    ClaimSubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimSubmission'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id: { type: string }
+            replayed: { type: boolean }
     CodLedgerState:
       type: string
       enum: [AWAITING_CARRIER_REPORT, MATCHED, SHORT, OVER, MULTIPLE_STATEMENTS]
@@ -11197,6 +13178,82 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    RateSimulationInput:
+      type: object
+      additionalProperties: false
+      required: [zone, actual_weight_g, dimensions_cm]
+      properties:
+        zone:
+          $ref: '#/components/schemas/RateZone'
+        actual_weight_g: { type: integer, minimum: 0, maximum: 1000000 }
+        dimensions_cm:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [length, width, height]
+              properties:
+                length: { type: integer, minimum: 1, maximum: 1000 }
+                width: { type: integer, minimum: 1, maximum: 1000 }
+                height: { type: integer, minimum: 1, maximum: 1000 }
+            - type: 'null'
+    RateCalculation:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [outcome, incomplete_reason, volumetric_g, chargeable_g, rounded_g, bracket, extra_steps, fee_vnd, pre_tax_vnd, vat_vnd, total_vnd]
+      description: >-
+        volumetric_g = ceil(L x W x H x 1000 / divisor) (null without a divisor or box size);
+        chargeable_g = max(actual, volumetric); rounded_g = max(step, ceil(chargeable / step) x
+        step); fee = the bracket holding rounded_g, else the last bracket plus count started extra
+        steps. VAT on top: vat = round(fee x bps / 10000); VAT included: pre_tax = round(fee x
+        10000 / (10000 + bps)), vat = fee - pre_tax. DATA_INCOMPLETE carries no amount.
+      properties:
+        outcome:
+          type: string
+          enum: [CALCULATED, DATA_INCOMPLETE]
+        incomplete_reason:
+          type: [string, 'null']
+          enum: [ZONE_NOT_PRICED, ABOVE_LAST_BRACKET, AMOUNT_OUT_OF_RANGE, null]
+        volumetric_g: { type: [integer, 'null'], minimum: 0 }
+        chargeable_g: { type: integer, minimum: 0 }
+        rounded_g: { type: integer, minimum: 1 }
+        bracket:
+          oneOf:
+            - $ref: '#/components/schemas/RateBracket'
+            - type: 'null'
+        extra_steps:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [step_g, fee_vnd, count]
+              properties:
+                step_g: { type: integer, minimum: 1, maximum: 1000000 }
+                fee_vnd: { type: integer, minimum: 0, maximum: 1000000000 }
+                count: { type: integer, minimum: 1 }
+            - type: 'null'
+        fee_vnd: { type: [integer, 'null'], minimum: 0 }
+        pre_tax_vnd: { type: [integer, 'null'], minimum: 0 }
+        vat_vnd: { type: [integer, 'null'], minimum: 0 }
+        total_vnd: { type: [integer, 'null'], minimum: 0 }
+    RateSimulation:
+      type: object
+      additionalProperties: false
+      required: [rate_version, input, calculation]
+      properties:
+        rate_version:
+          $ref: '#/components/schemas/RateVersion'
+        input:
+          $ref: '#/components/schemas/RateSimulationInput'
+        calculation:
+          $ref: '#/components/schemas/RateCalculation'
+    RateSimulationResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateSimulation'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
@@ -11674,6 +13731,69 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    WaybillMatch:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          carrier_account_id,
+          normalized_waybill,
+          normalization_version,
+          source_order_id,
+          rule,
+          status,
+          reason,
+          shipment,
+        ]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        normalized_waybill: { type: string }
+        normalization_version: { type: integer, enum: [1] }
+        source_order_id:
+          type: [string, 'null']
+          description: The trimmed source order id given, or null when none was given.
+        rule:
+          type: string
+          enum: [PRIMARY_EXACT, SECONDARY_EXACT]
+          description: The rule that decided. SECONDARY_EXACT only after a primary NO_MATCH.
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+          description: Only MATCHED carries a shipment.
+        reason:
+          oneOf:
+            - type: 'null'
+            - type: string
+              enum: [NO_CANDIDATE, AMBIGUOUS_CANDIDATES, NO_SOURCE_ORDER_ID]
+          description: Null exactly when MATCHED; otherwise why the line stays unmatched.
+        shipment:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, order_id, order_code, carrier_code, tracking_code, current_status]
+              properties:
+                id: { type: string, format: uuid }
+                order_id: { type: string, format: uuid }
+                order_code: { type: string }
+                carrier_code:
+                  $ref: '#/components/schemas/CarrierCode'
+                tracking_code: { type: string, description: The code as stored on the shipment. }
+                current_status:
+                  $ref: '#/components/schemas/ShipmentStatus'
+    WaybillMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/WaybillMatch'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false
@@ -11705,6 +13825,257 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    FindingCase:
+      type: object
+      additionalProperties: false
+      required: [id, finding_id, status, suspected_vnd, verified_vnd, accepted_vnd, received_vnd, opened_by, opened_at, finding]
+      properties:
+        id:
+          type: string
+          format: uuid
+        finding_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
+          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
+        suspected_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Suspected amount in integer VND, taken from the finding when the case opened.
+        verified_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Internally verified amount in integer VND; null until recorded. Not carrier accepted.
+        accepted_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid.
+        received_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence.
+        opened_by:
+          type: string
+          format: uuid
+        opened_at:
+          type: string
+          format: date-time
+        finding:
+          type: object
+          additionalProperties: false
+          required: [type, status, tracking_code, shipment_id]
+          properties:
+            type:
+              type: string
+              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING, R1_RETURN_GOODS]
+            status:
+              type: string
+              enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
+            tracking_code:
+              type: string
+            shipment_id:
+              type: string
+              format: uuid
+    FindingCaseMoneyUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer
+        literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs
+        bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED.
+      properties:
+        verified_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        accepted_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    FindingCaseResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCase'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    BillableEventsRecordResult:
+      type: object
+      additionalProperties: false
+      required:
+        [statement_id, billed_waybills, already_billed_waybills, not_billable_rows, recorded]
+      properties:
+        statement_id:
+          type: string
+          format: uuid
+        billed_waybills:
+          type: integer
+          minimum: 0
+          description: Waybills whose billable event was recorded from this statement
+        already_billed_waybills:
+          type: integer
+          minimum: 0
+          description: Billable waybills of this statement already billed from another statement
+        not_billable_rows:
+          type: integer
+          minimum: 0
+          description: Statement rows that are not an exact match on a shipment of this account
+        recorded:
+          type: integer
+          minimum: 0
+          description: Events recorded by this request; 0 when repeated
+    BillableEventsRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BillableEventsRecordResult'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    UsageStatementLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          kind,
+          id,
+          occurred_at,
+          units,
+          reason_code,
+          waybill,
+          carrier_account_id,
+          billable_event_id,
+          evidence,
+        ]
+      properties:
+        kind:
+          type: string
+          enum: [CHARGE, WAIVER, REINSTATEMENT]
+        id:
+          type: string
+          format: uuid
+          description: The billable event id for a CHARGE, the adjustment id otherwise
+        occurred_at:
+          type: string
+          format: date-time
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [FIRST_CONCLUSIVE_AUDIT, AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+          description: The charge this line is or adjusts
+        evidence:
+          type: object
+          additionalProperties: false
+          required: [statement_id, statement_row_id, line_number, shipment_id, billed_at]
+          properties:
+            statement_id:
+              type: string
+              format: uuid
+            statement_row_id:
+              type: string
+              format: uuid
+            line_number:
+              type: [integer, 'null']
+              description: Null once the evidence row no longer exists
+            shipment_id:
+              type: string
+              format: uuid
+            billed_at:
+              type: string
+              format: date-time
+              description: When the charge was recorded, possibly in an earlier period
+    UsageStatement:
+      type: object
+      additionalProperties: false
+      required: [period, timezone, period_start, period_end, totals, lines]
+      properties:
+        period:
+          type: string
+        timezone:
+          type: string
+          enum: [Asia/Ho_Chi_Minh]
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: Exclusive
+        totals:
+          type: object
+          additionalProperties: false
+          required: [charged_waybills, waived, reinstated, net_units]
+          properties:
+            charged_waybills:
+              type: integer
+              minimum: 0
+            waived:
+              type: integer
+              minimum: 0
+            reinstated:
+              type: integer
+              minimum: 0
+            net_units:
+              type: integer
+              description: charged_waybills - waived + reinstated; negative when older charges are waived
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageStatementLine'
+    UsageStatementResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/UsageStatement'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
+              description: Ledger lines in the period across all pages
     ShipmentCancelInput:
       type: object
       additionalProperties: false
@@ -11850,94 +14221,71 @@ components:
           properties:
             correlation_id: { type: string }
             generated_at: { type: string, format: date-time }
-    FindingCase:
+    ShipmentLabelPrintRequest:
       type: object
       additionalProperties: false
-      required: [id, finding_id, status, suspected_vnd, verified_vnd, accepted_vnd, received_vnd, opened_by, opened_at, finding]
+      required: [shipment_ids]
       properties:
-        id:
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        paper_size:
           type: string
-          format: uuid
-        finding_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-          description: Discrepancy-case state (STATE-MACHINES.md). A1 opens cases in SUSPECTED.
-          enum: [SUSPECTED, NEEDS_DATA, INTERNALLY_VERIFIED, DISMISSED, READY_TO_SUBMIT, SUBMITTED, CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL, CARRIER_REJECTED, SUPPLEMENTING, ACCEPTED_UNPAID, PARTIALLY_RECOVERED, RECOVERED_FULL, CLOSED_RECOVERED, CLOSED_UNRECOVERED]
-        suspected_vnd:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-          description: Suspected amount in integer VND, taken from the finding when the case opened.
-        verified_vnd:
-          type: [integer, 'null']
-          minimum: 0
-          maximum: 9007199254740991
-          description: FEAT-CAS-02. Internally verified amount in integer VND; null until recorded. Not carrier accepted.
-        accepted_vnd:
-          type: [integer, 'null']
-          minimum: 0
-          maximum: 9007199254740991
-          description: FEAT-CAS-02. Carrier accepted amount in integer VND; null until recorded. May be unpaid.
-        received_vnd:
-          type: [integer, 'null']
-          minimum: 0
-          maximum: 9007199254740991
-          description: FEAT-CAS-02. Amount actually received in integer VND, proven by bank/payment evidence (BR-BNK-04); null until a later slice records it from that evidence.
-        opened_by:
-          type: string
-          format: uuid
-        opened_at:
-          type: string
-          format: date-time
-        finding:
-          type: object
-          additionalProperties: false
-          required: [type, status, tracking_code, shipment_id]
-          properties:
-            type:
-              type: string
-              enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
-            status:
-              type: string
-              enum: [OPEN, CONFIRMED, DISPUTED, WAIVED, CARRIED_FORWARD, RESOLVED]
-            tracking_code:
-              type: string
-            shipment_id:
-              type: string
-              format: uuid
-    FindingCaseMoneyUpdate:
+          enum: [A6, A5, A4, K80]
+          description: Overrides the sender warehouse's printer default for every label.
+    ShipmentLabelPrintItem:
       type: object
       additionalProperties: false
-      minProperties: 1
-      description: >-
-        FEAT-CAS-02. Any non-empty subset of the two recordable money levels, each an integer
-        literal of VND in 0..9007199254740991. suspected_vnd is not writable; received_vnd needs
-        bank/payment evidence (BR-BNK-04) and is refused with EVIDENCE_REQUIRED.
+      required:
+        [
+          shipment_id,
+          print_number,
+          reprint,
+          paper_size,
+          paper_size_source,
+          dpi,
+          printer_name,
+          label,
+        ]
       properties:
-        verified_vnd:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        accepted_vnd:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-    FindingCaseResponse:
+        shipment_id: { type: string, format: uuid }
+        print_number: { type: integer, minimum: 1, description: 1 is the shipment's first print }
+        reprint: { type: boolean }
+        paper_size: { type: string, enum: [A6, A5, A4, K80] }
+        paper_size_source:
+          type: string
+          enum: [REQUEST, WAREHOUSE, DEFAULT]
+        dpi: { type: integer, enum: [203, 300] }
+        printer_name:
+          type: [string, 'null']
+          description: The sender warehouse's printer, if one is set
+        label:
+          $ref: '#/components/schemas/ShipmentLabel'
+    ShipmentLabelPrintResponse:
       type: object
       additionalProperties: false
       required: [data, meta]
       properties:
         data:
-          $ref: '#/components/schemas/FindingCase'
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items:
+              type: array
+              description: In request order
+              items:
+                $ref: '#/components/schemas/ShipmentLabelPrintItem'
         meta:
           type: object
           additionalProperties: false
-          required: [correlation_id]
+          required: [correlation_id, printed_at]
           properties:
-            correlation_id:
-              type: string
+            correlation_id: { type: string }
+            printed_at: { type: string, format: date-time }
     LivenessResponse:
       type: object
       required: [status, service, timestamp, correlationId]
@@ -13739,6 +16087,47 @@ components:
           properties:
             correlation_id:
               type: string
+    CaptureReturnEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [file_name, mime_type, content_base64]
+      properties:
+        file_name: { type: string, minLength: 1, maxLength: 255 }
+        mime_type: { type: string, enum: [image/png] }
+        content_base64: { type: string, minLength: 1, description: Base64 of the original PNG bytes }
+        checksum_sha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+          description: Optional; must equal the SHA-256 the server computes or 400 CHECKSUM_MISMATCH
+    ReturnDirectEvidence:
+      type: object
+      additionalProperties: false
+      required:
+        [id, return_id, attachment_id, waybill, actor_user_id, server_captured_at, checksum_sha256, file_size, mime_type]
+      properties:
+        id: { type: string, format: uuid }
+        return_id: { type: string, format: uuid }
+        attachment_id: { type: string, format: uuid, description: FEAT-COM-06 attachment holding the original bytes }
+        waybill: { type: string, minLength: 1, maxLength: 128, description: The return's tracking code at capture }
+        actor_user_id: { type: string, format: uuid }
+        server_captured_at: { type: string, format: date-time }
+        checksum_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_size: { type: integer, minimum: 1 }
+        mime_type: { type: string, enum: [image/png] }
+    ReturnDirectEvidenceResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     UploadAttachmentRequest:
       type: object
       required:

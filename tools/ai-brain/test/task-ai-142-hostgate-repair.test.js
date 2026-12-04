@@ -100,7 +100,7 @@ test('TASK-AI-142 (1): repair prompt only includes narrow tests for gate.failure
   // 2. Must narrow to the failing test and pattern
   assert.match(
     repairPromptSeen,
-    /node --test tools\/ai-brain\/test\/task-ai-142-hostgate-repair\.test\.js --test-name-pattern="unit test failure"/,
+    /bun test \.\/tools\/ai-brain\/test\/task-ai-142-hostgate-repair\.test\.js --test-name-pattern="unit test failure"/,
     'repair prompt must carry the narrow test command derived from gate.failures'
   );
   // 3. Command output in prompt must be truncated according to maxPromptCommandOutputChars
@@ -357,13 +357,13 @@ test('TASK-AI-142 (4): bare test name resolves to file from gate output and does
   // 1. Must NOT emit bare name pattern without a file argument
   assert.doesNotMatch(
     prompt,
-    /node\s+--test\s+--test-name-pattern/,
-    'must not emit node --test without a test file argument'
+    /(?:node\s+--test|bun\s+test)\s+--test-name-pattern/,
+    'must not emit a test run without a test file argument'
   );
   // 2. Must target the specific file resolved from the gate output
   assert.match(
     prompt,
-    /node --test tools\/ai-brain\/test\/task-target\.test\.js --test-name-pattern="bare failing test name"/,
+    /bun test \.\/tools\/ai-brain\/test\/task-target\.test\.js --test-name-pattern="bare failing test name"/,
     'must derive narrow command targeting the resolved test file'
   );
   // 3. Must not run the full suite verification command
@@ -471,7 +471,7 @@ test('TASK-AI-142 (8): shell injection strings and arbitrary commands are not em
   );
   assert.equal(
     narrowCommands[0],
-    'node --test tools/ai-brain/test/target.test.js --test-name-pattern="evil rm -rf PWN test"'
+    'bun test ./tools/ai-brain/test/target.test.js --test-name-pattern="evil rm -rf PWN test"'
   );
 
   const prompt = compilePrompt(item, {
@@ -485,6 +485,6 @@ test('TASK-AI-142 (8): shell injection strings and arbitrary commands are not em
   );
   assert.match(
     prompt,
-    /Tests: node --test tools\/ai-brain\/test\/target\.test\.js --test-name-pattern="evil rm -rf PWN test"/
+    /Tests: bun test \.\/tools\/ai-brain\/test\/target\.test\.js --test-name-pattern="evil rm -rf PWN test"/
   );
 });

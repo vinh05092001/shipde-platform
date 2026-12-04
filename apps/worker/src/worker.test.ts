@@ -570,7 +570,7 @@ async function runWorkerTests() {
         throw new Error('PostgreSQL and Redis must be reachable in CI environment');
       }
       console.warn(
-        `⚠️ Infrastructure not reachable (DB: ${dbStatus}, Redis: ${redisStatus}). Skipping live worker tests (run 'pnpm infra:up' to enable).`
+        `⚠️ Infrastructure not reachable (DB: ${dbStatus}, Redis: ${redisStatus}). Skipping live worker tests (run 'bun run infra:up' to enable).`
       );
       await redisService.onModuleDestroy();
       await prismaService.onModuleDestroy();

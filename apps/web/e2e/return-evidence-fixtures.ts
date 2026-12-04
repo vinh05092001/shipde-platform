@@ -129,7 +129,7 @@ let script: string;
 export function installHarness() {
   test.beforeAll(async () => {
     const require = createRequire(resolve('package.json'));
-    const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+    const { build } = require('esbuild');
     const bundle = await build({
       stdin: {
         contents: `import React from 'react';

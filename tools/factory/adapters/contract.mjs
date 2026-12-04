@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Contract test for a writer adapter's CLI, run before a pilot and weekly.
 //
 // The cheap check (always): the CLI starts inside the job host and reports a
