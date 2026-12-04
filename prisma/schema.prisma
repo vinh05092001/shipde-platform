@@ -2821,7 +2821,7 @@ model BillableEvent {
 }
 
 // FEAT-BIL-02 A1: a WAIVER (-1 unit) or REINSTATEMENT (+1 unit) of one billed waybill. The usage
-// statement reads it in the period of created_at; the command that writes it is Slice A2.
+// statement reads it in the period of created_at; Slice A2's command writes it.
 model BillingAdjustment {
   id                String   @id @default(uuid()) @db.Uuid
   merchant_id       String   @db.Uuid
@@ -2830,10 +2830,14 @@ model BillingAdjustment {
   reason_code       String   @db.VarChar(32) // AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION
   created_by        String   @db.Uuid
   created_at        DateTime @default(now()) @db.Timestamptz
+  // A2 D12: set together on every row the command writes (CHECK in the migration).
+  idempotency_key   String?  @db.VarChar(128)
+  request_hash      String?  @db.Char(64)
 
   merchant       Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   billable_event BillableEvent @relation(fields: [merchant_id, billable_event_id], references: [merchant_id, id], onDelete: NoAction)
 
+  @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, created_at])
   @@index([merchant_id, billable_event_id])
   @@map("billing_adjustments")
