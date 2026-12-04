@@ -2795,6 +2795,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{id}/validation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the staging validation report of one carrier statement import
+     * @description FEAT-IMP-02 A1, read-only. Requires reconciliation:import_settlement_bank; the session, grant and carrier account scope are re-read in one snapshot. Foreign, missing, out-of-scope and malformed ids return the same 404. Blocking and non-blocking (warning) issues are counted apart and grouped by field and code with their first row numbers; every stored line is accounted for against the counts recorded at import, and blank records skipped between data lines are counted. promotable is true only for a STAGED import with no blocking reason. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getCarrierStatementValidation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports/{id}/weight-findings': {
     parameters: {
       query?: never;
@@ -5906,6 +5926,62 @@ export interface components {
         /** @description Null on the final or empty page. */
         next_cursor: string | null;
       };
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementIssueGroup: {
+      /** @enum {string} */
+      severity: 'BLOCKING' | 'WARNING';
+      field: string;
+      code: string;
+      issue_count: number;
+      line_count: number;
+      /** @description The first row numbers (at most 5) that carry this issue, ascending. */
+      first_rows: number[];
+    };
+    CarrierStatementIssueTally: {
+      line_count: number;
+      issue_count: number;
+    };
+    CarrierStatementValidation: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      status: 'STAGED' | 'BLOCKED';
+      promotable: boolean;
+      blocking_reasons: (
+        | 'LINE_ERRORS'
+        | 'BATCH_MISMATCH'
+        | 'BATCH_UNVERIFIABLE'
+        | 'LINES_UNACCOUNTED'
+      )[];
+      lines: {
+        /** @description Lines recorded when the file was imported. */
+        declared: number;
+        stored: number;
+        valid: number;
+        warning: number;
+        error: number;
+        /** @description Blank records between data lines that the CSV reader skipped. */
+        blank_rows_skipped: number;
+        /** @description Every declared line is stored with the recorded status, and the ERROR lines are exactly the lines with a blocking issue. */
+        accounted: boolean;
+      };
+      batches: {
+        total: number;
+        matched: number;
+        mismatch: number;
+        unverifiable: number;
+      };
+      blocking: components['schemas']['CarrierStatementIssueTally'];
+      non_blocking: components['schemas']['CarrierStatementIssueTally'];
+      /** @description Every stored issue grouped by severity, field and code; blocking first. */
+      issues: components['schemas']['CarrierStatementIssueGroup'][];
+    };
+    CarrierStatementValidationResponse: {
+      data: components['schemas']['CarrierStatementValidation'];
       meta: components['schemas']['Meta'];
     };
     WeightFinding: {
@@ -13516,6 +13592,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CarrierStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierStatementValidation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Validation report */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementValidationResponse'];
         };
       };
       400: components['responses']['Error'];
