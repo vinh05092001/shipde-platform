@@ -16,7 +16,7 @@ function forbidden(message: string): never {
  * Every SessionGuard rule (ACTIVE, not revoked, absolute expiry and the inactivity limit), re-read
  * inside the caller's snapshot: the session can end between the guard and the transaction.
  */
-async function assertLiveSession(tx: Prisma.TransactionClient, actor: ActorContext) {
+export async function assertLiveSession(tx: Prisma.TransactionClient, actor: ActorContext) {
   const now = new Date();
   const live =
     actor.sessionId &&
@@ -70,7 +70,7 @@ export async function readTrackingActor(
   )
     return forbidden(deniedMessage);
   const live = { ...actor, role: user.role, customRoleId: user.custom_role_id ?? undefined };
-  const permissions = new Set(await rbac.getActorPermissions(live, tx));
+  const permissions = new Set(await rbac.getActorPermissions(live, tx, { tenantPinned: true }));
   if (!permissions.has(permission)) return forbidden(deniedMessage);
   return { actor: live, permissions };
 }
