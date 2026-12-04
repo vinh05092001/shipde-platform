@@ -1,0 +1,154 @@
+# FEAT-DASH-01 — Staff open the console and see today's real order workload for what they may see
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `FEAT-DASH-01` |
+| Feature ID | `FEAT-DASH-01` |
+| Status | `IN_PROGRESS` |
+| Delivery order | 123, S11, Reporting, billing and administration |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the source orders of `FEAT-SRC-01`/`FEAT-SRC-02` and their read scope rule (`apps/api/src/orders/order-scope.ts`), and the non-locking in-snapshot actor read of `FEAT-TRK-04`. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Difficulty | `L2` |
+| Reuse Decision | `IN_REPO` |
+| Risk | MEDIUM. A count that includes another shop's or an ungranted warehouse's orders leaks business volume; a wrong day boundary shows yesterday's work as today's. Read-only: no write, no external call, no money field. |
+| Allowed paths | `apps/api/src/reports/**`, the shop predicate on the expiry write in `apps/api/src/session/session.service.ts` (review mq3), one import line and one module entry in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the additive `orderOrigins` export in `apps/api/src/orders/order-scope.ts`, the optional denial message and the tenant-pinned permission re-read in `apps/api/src/tracking/tracking-actor.ts`, the opt-in `tenantPinned` option of `getActorPermissions` in `apps/api/src/rbac/rbac.service.ts` (default unchanged), the `hasBody` export in `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, fresh cross-family review of the exact implementation head |
+| Branch | `feat/feat-dash-01-a1-role-dashboard` |
+| Implementation checkout | `.worktrees/dash01` from main `2aaac0b7`. |
+| Pull Request | Pending. Proposed title `[FEAT-DASH-01] Slice A1: count today's and this week's source orders inside the caller's scope`. |
+
+## Business outcome
+
+When staff open Tổng quan (SCR-DASH-01), the first thing they need is how much work arrived today. Slice A1 gives the dashboard its first real metric: the number of source orders created today and in the last seven days, counted only over the orders the caller may read, so an owner sees the whole shop and a warehouse keeper sees only their warehouse. It replaces nothing yet; the prototype Control Tower keeps rendering until Slice B consumes this operation. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-DASH-01 Tổng quan theo vai trò](../docs/03-ux/INFORMATION-ARCHITECTURE.md)
+
+## Source references
+
+| Authority | Applies here |
+|---|---|
+| [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-DASH-01: role dashboard, today's work and outcome metrics. |
+| [Reports catalog](../docs/02-business/NOTIFICATIONS-REPORTS.md) | REP-OPS-01 shipment operations (created …); every summary supports drill-down to the underlying records (Slice B). |
+| [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) | View/create source order (order:view); permission evaluation includes tenant, branch and warehouse scope. |
+| [API conventions](../docs/05-api-integrations/INTERNAL-API.md) | `/reports` resource group: role-scoped summaries; timestamps ISO-8601 UTC. |
+| [Screens](../docs/03-ux/INFORMATION-ARCHITECTURE.md) | SCR-DASH-01 `/dashboard`, Tổng quan theo vai trò. |
+| [Architecture](../docs/06-architecture/SYSTEM-ARCHITECTURE.md) | Read models and dashboard summaries can be rebuilt from authoritative records: A1 counts live rows, no stored summary. |
+
+## Preconditions and dependencies
+
+`orders` (with `created_at`, `branch_id`, `warehouse_id` and the `(merchant_id, created_at)` index) is on main and is written by FEAT-SRC-01 manual create and FEAT-SRC-02 ingestion. Shipments, exceptions, returns and settlement data are not yet produced on main, so A1 counts orders only (real data only, no placeholder metric). No table, migration or event is added.
+
+## Decisions and clarification markers
+
+All decisions were taken by the author (Claude) on 2026-12-03 under the Operator's standing authorization; the reviewer may challenge any of them. No `[NEEDS CLARIFICATION]` marker remains.
+
+1. **D1 — A1 is one read.** `GET /api/v1/reports/dashboard` (`getRoleDashboard`) returns the orders section. Sections for shipments, exceptions, returns and money join as their features produce data; the SCR-DASH-01 screen is Slice B.
+2. **D2 — Business day.** The calendar day in `Asia/Ho_Chi_Minh` (fixed UTC+7, no daylight saving) that contains the database clock read in the same snapshot (`meta.evaluated_at`). "Today" runs from 00:00 of that day up to and including `evaluated_at`; "last 7 days" from 00:00 six days earlier up to and including `evaluated_at`. An order whose `created_at` is later than the evaluation instant (clock skew), even on the same day, is never counted (review round 1).
+3. **D3 — Permission.** `order:view` (the matrix "View/create source order" read, held by every shop role that sees orders). No new permission and no role change. Owners and holders of `search:tenant_wide` are tenant-wide (`scope: SHOP`); everyone else is `GRANTED`.
+4. **D4 — Session and snapshot.** The route has `RbacSeedGuard` and `SessionGuard` only (the shared `PermissionsGuard` reads the user and device session by id without a shop predicate, so it is not used here; review round 2). The controller takes the user, shop and session ids SessionGuard resolved, refuses a session without a shop with 403 before any read, and the service authorizes by reading, with ordinary reads in one RepeatableRead snapshot (`inScopeSnapshot`, retried on serialization failure), the session (ACTIVE, not revoked, absolute expiry and the shared inactivity limit), user, role, permissions and grants through the merged FEAT-TRK-04 reader (no `FOR UPDATE`, so a read never queues behind role administration). A session that ended in between gets 401 `SESSION_INVALID` with `next_action: LOGIN`; a missing permission gets 403 before any order is read.
+5. **D5 — Scope.** Exactly the merged order read rule: `orderScopes` and `orderInScope`, unchanged. A tenant-wide reader counts all of the shop's orders in the window. Anyone else counts per stored origin: the orders are grouped by `(branch_id, warehouse_id)` and each distinct reference is resolved by the new `orderOrigins`, which applies `orderOrigin`'s resolution (UUID to the row with that id, else the row with that code) in one read per dimension, then `orderInScope` decides. A reference no shop row matches stays unresolved: a specific grant never covers it, and a wildcard (`*`) grant on that dimension covers it, exactly as `getOrder` decides for the same order. The count deliberately keeps parity with the readable orders (a dashboard that disagreed with what the user can open would be wrong either way); changing the merged rule itself is outside this Work Item and would change FEAT-SRC-01 and FEAT-TRK-04 reads. Every query carries the session `merchant_id`, including the permission re-read: `readTrackingActor` now asks `RbacService.getActorPermissions` for a tenant-pinned user read (`tenantPinned`, review round 1), so the user row is read only inside the session shop. Review round 2: with `PermissionsGuard` removed from the route, no user or device session row is read before the shop-pinned reads in the snapshot, so a user moved from shop A to shop B with a live shop A session never has the shop B row read. Changing the shared `PermissionsGuard` is platform-wide and left to a separate follow-up.
+6. **D6 — Errors and caching.** Errors use the merged `/orders` catch-all filter (`OrderErrorFilter`). Every success is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body (any transfer coding, or a Content-Length that is not a decimal zero) is answered 400 `VALIDATION_ERROR` by a route-scoped guard registered in `applyBodyParsers` before the global JSON parser, without reading it.
+
+## Author boundary and scope
+
+In scope: `GET /api/v1/reports/dashboard`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+
+Out of scope: the SCR-DASH-01 screen and its drill-down links (Slice B); shipment, exception, return, settlement and money sections; per-role section selection beyond the order permission; branch or warehouse filters; caching or stored read models; exports.
+
+## Business rules and edge cases
+
+- The tenant comes only from the session; a platform admin and a session without a shop are refused.
+- An order naming neither branch nor warehouse is counted for tenant-wide readers only.
+- A user with an empty grant list counts zero, never the whole shop.
+- Midnight in Ho Chi Minh City (17:00 UTC) starts a new business day.
+
+## API, event and data impact
+
+New operation `getRoleDashboard` with schemas `RoleDashboard` and `RoleDashboardResponse` (closed objects), tag `Reports`; generated types exported from `@shipde/contracts`. Additive exports: `orderOrigins` in `order-scope.ts`, `hasBody` in the tracking body guard and an optional denial message parameter on `readTrackingActor` (tracking behaviour unchanged). No table, migration, event or change to another operation.
+
+## WHERE (key files)
+
+- `apps/api/src/reports/dashboard.controller.ts:26` — route, guards, permission and no-ETag response.
+- `apps/api/src/reports/dashboard.service.ts:27` — business day and half-open windows.
+- `apps/api/src/reports/dashboard.service.ts:54` — one snapshot: live actor, clock, scopes and the two counts.
+- `apps/api/src/reports/dashboard.service.ts:81` — scoped count by grouped origin.
+- `apps/api/src/orders/order-scope.ts:103` — `orderOrigins`, batched origin resolution.
+- `apps/api/src/reports/dashboard-body-guard.ts:15` — GET-with-body guard.
+- `apps/api/src/rbac/rbac.service.ts:709` — `getActorPermissions` with the opt-in `tenantPinned` user read.
+
+## Acceptance matrix
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-DASH-01-01 | A1. The owner reads the dashboard; orders exist today, three days ago and ten days ago. | 200; business_date is the Ho Chi Minh day of meta.evaluated_at; scope SHOP; created_today and created_last_7_days count every order of the shop in the half-open windows; no-store, no ETag, meta with correlation_id and evaluated_at. | unit + integration, HTTP + PostgreSQL |
+| AC-DASH-01-02 | A1. A warehouse-scoped user; orders stored at the granted warehouse by id and by code, another warehouse, no origin; another shop's owner. | scope GRANTED; only the granted warehouse's orders are counted; the other shop counts only its own orders. | unit + integration |
+| AC-DASH-01-03 | A1. No session, a role without order:view, a body on the GET, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN (no order read), 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | unit + integration |
+
+## UI states
+
+No UI in A1. SCR-DASH-01 (loading, empty, forbidden, session-ended and error states, drill-down to the order list) is Slice B and consumes this operation.
+
+## Slice plan and task breakdown
+
+| Slice | Deliverable |
+|---|---|
+| A1 — Today's order counts (this branch) | Read-only counts, contract, AC-01…03. About 320 production lines. |
+| A2 — More sections | Shipment, exception and return counts as FEAT-SHP/TRK/EXC/RET produce data, each under its own permission. |
+| B — Screen | SCR-DASH-01 panel in the console with real counts and drill-down. |
+
+- [x] T01 — Record D1–D6 and the A1 matrix.
+- [x] T02 — Write the A1 tests and observe RED on unit rows.
+- [x] T03 — Implement the module and contract; unit rows GREEN.
+- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+
+## Constitution check
+
+- [x] Every query filters by the session `merchant_id`; the client cannot supply a tenant.
+- [x] Session guard on the route and the permission check on shop-pinned reads in the snapshot; cross-tenant negative test.
+- [x] Nothing is written or logged; only counts are returned.
+- [x] No money field is returned; no external call.
+
+## Verify & RED
+
+Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-DASH-01-02 | `apps/api/src/reports/dashboard.unit.spec.ts` | RED with the `orderInScope` check removed from the grouped count: the warehouse user counted `{15, 22}` instead of `{5, 12}`. GREEN: pass. |
+| AC-DASH-01-03 | `apps/api/src/reports/dashboard.unit.spec.ts` | RED with the guard not registered in `applyBodyParsers`: no `dashboardBodyGuard` ran before the JSON parser. GREEN: pass. |
+| AC-DASH-01-01 | `apps/api/src/reports/dashboard.unit.spec.ts` | Review round 1: RED with today's window ending at next midnight instead of the snapshot clock. GREEN: both windows end at `evaluated_at`. |
+| AC-DASH-01-02 | `apps/api/src/reports/dashboard.unit.spec.ts` | Review round 1: RED with `readTrackingActor` calling `getActorPermissions` without `tenantPinned`: the permission re-read looked the user up by id alone. GREEN: every user read carries the session `merchant_id`; the real `RbacService` runs in the unit fixture. A wildcard grant counts the unresolved reference, as `getOrder` would allow it (parity test). |
+| AC-DASH-01-02 | `apps/api/src/reports/dashboard.unit.spec.ts` | Review round 2: RED with the round-1 controller (`PermissionsGuard` on the route, actor taken from it): the route test fails because the unpinned guard is registered and the controller has no actor without it. GREEN: the controller runs on SessionGuard's ids; every user and device session read carries the session `merchant_id`; a shopless session is 403 with no read. HTTP fixtures no longer fall into yesterday just after Ho Chi Minh midnight. |
+| AC-DASH-01-01…03 | `apps/api/src/reports/dashboard.unit.spec.ts` | GREEN: 9 of 9 pass (round 2). Round 1: 7 of 7 pass. RBAC unit suite 81 of 81. FEAT-TRK-04 and FEAT-SRC-01 unit suites still pass (14 of 14). |
+| AC-DASH-01-01…03 | `apps/api/src/reports/dashboard.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/820-role-dashboard.txt` for the isolated gate. |
+
+## Verification commands
+
+```sh
+python docs/product-spec/scripts/validate_docs.py
+node tools/ai-brain/validate-work-item.js --wi FEAT-DASH-01 --file docs/product-spec/work-items/FEAT-DASH-01.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
+pnpm contract:check
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts src/reports/dashboard.supertest.spec.ts
+pnpm ai:check
+git diff --check
+```
+
+## Author checklist, review record and receipt
+
+- [ ] Attach AC-to-test mapping, the isolated gate result for the HTTP suite and the `pnpm ai:check` summary.
+- [ ] Codex records an independent exact-head verdict. This document carries no approval.
+- [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+Review record:
+
+- Round 1 (`63349fbf`): CHANGES_REQUIRED, 3 P1, fixed in `ba100ce6` (see D2, D5).
+- Round 2 (`216571e5`): CHANGES_REQUIRED, 1 P1: the route's shared `PermissionsGuard` read the user and device session by id without a shop predicate. Fixed: the route drops `PermissionsGuard` and authorizes only through the shop-pinned snapshot reads (D4, D5); non-blocking: allowed paths now list `rbac.service.ts`, and HTTP fixtures stay inside today just after Ho Chi Minh midnight.
+- Round 3 (merge review mq3 at `c91ca824`): CHANGES_REQUIRED (1 × P1): `SessionGuard`'s expiry branch (`session.service.ts`, merged code the dashboard route runs) wrote the EXPIRED status by `id` and `status` only. Fix: `merchant_id: session.merchant_id` joins the same `where` (writer rule: shop predicate on every tenant-owned write). The existing session unit mocks do not assert the `where` shape; CI runs the session supertests.
+- Round 4: pending.
+
+## Residual limitations
+
+Only source orders are counted until shipment, exception and return data exist on main. A non-tenant-wide count groups the window's orders by origin in the database, so its cost grows with the number of distinct stored origins, not with orders. The HTTP + PostgreSQL suite was not executed locally.

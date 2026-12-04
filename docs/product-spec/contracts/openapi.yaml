@@ -2357,6 +2357,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /imports/source-orders/profile:
+    post:
+      tags: [Imports]
+      operationId: profileSourceOrderImport
+      summary: Profile a source-order CSV against the canonical template (FEAT-IMP-03 Slice A1)
+      description: >-
+        Requires a shop session with order:view_create. Reads the file against template v1 and returns
+        per-field completeness, row counts, the expected COD total of valid cells and the first 200
+        issues in row order; nothing is stored. An issue names the row, the field and a code, never the
+        submitted value. A file that is not template v1 (unreadable CSV, unknown, duplicate or missing
+        required column, no data row) returns 400 VALIDATION_ERROR with a content field code. A body that
+        is not text/csv (optionally charset=utf-8) or is compressed returns 415, invalid UTF-8 400, and a
+        file above the import size limit 413, all in the canonical envelope. Session and access are
+        decided first: 401 and 403 are answered before any problem with the body.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Profile of the file; blocked is true when any row has an ERROR issue
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderImportProfileEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /imports:
     get:
       tags: [Imports]
@@ -3744,6 +3787,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /shipping-options/routing-decision:
+    post:
+      tags: [Shipping]
+      operationId: decideRoute
+      description: >-
+        FEAT-SEL-03. Runs the compareQuotes read (same reader, guards, permission
+        shipment:quote_carrier, account scope, budget and errors) and applies the routing policy to
+        the options it judged bookable: only AVAILABLE options that have not expired when the last
+        carrier answered (BR-AVL-03). CHEAPEST, FASTEST and BALANCED select the option holding that
+        comparison badge and rank the rest with the same tie-breaks as the fallback chain; options
+        without an SLA come last under FASTEST and BALANCED. When options are eligible but none holds
+        the requested badge (only options without an SLA under FASTEST or BALANCED), the first option
+        of that order is selected with source FALLBACK and reason_code NO_BADGE_HOLDER, never POLICY.
+        An override naming one of those options
+        (account and exact service code) is selected instead; any other override is REJECTED with
+        OPTION_NOT_ELIGIBLE and the policy choice stands. With nothing eligible, selected is null and
+        reason_code NO_ELIGIBLE_OPTION. A read: no shipment is booked and nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoutingDecisionRequest'
+      responses:
+        '200':
+          description: The live-quote results plus the routing decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutingDecisionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -4143,6 +4232,55 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/create/reconcile:
+    post:
+      tags: [Shipping]
+      operationId: settleShipmentCreate
+      summary: Settle a create command that waits for manual reconciliation (FEAT-SHP-02 A2)
+      description: >-
+        Requires shipment:create_update and write scope over the source order; foreign, missing,
+        out-of-scope and malformed draft ids return the same 404. Only a command whose outcome is
+        unknown and that waits for a person (next_action MANUAL_RECONCILIATION) can be settled, at
+        the attempt the caller saw. outcome CREATED records the carrier's waybill_code and writes the
+        shipment (shipment_id); NOT_CREATED records CREATE_FAILED with failure_code
+        CONFIRMED_NOT_CREATED and frees the order for a new draft. Repeating a settle that already
+        produced the same result returns 200 with the command. The settle is audited with the acting
+        user. A body with a repeated key or a non-integer number literal is 400. Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentCreateSettleInput'
+      responses:
+        '200':
+          description: The settled create command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentCreateCommandEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            RECONCILIATION_NOT_REQUIRED when the draft has no command or the command does not wait
+            for a person; VERSION_CONFLICT (with current_attempt) when the command is at another
+            attempt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/update:
     post:
       tags: [Shipping]
@@ -4288,7 +4426,10 @@ paths:
         warehouse (tenant-wide search never grants it); a shipment the caller may read but not write
         is 403 SCOPE_FORBIDDEN. Foreign, missing, out-of-scope and malformed ids return the same 404.
         Only a DRAFT or PICKING shipment (before pickup) can be cancelled: CANCELLED is 409
-        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The carrier CANCEL
+        SHIPMENT_ALREADY_CANCELLED, any other status 409 SHIPMENT_NOT_CANCELLABLE. The shipment's
+        carrier account must hold permission profile ACTION (FEAT-CAR-03); an OBSERVE, legacy or
+        missing account is 409 CARRIER_ACTION_NOT_PERMITTED (next_action GRANT_CARRIER_ACTION) with nothing
+        recorded under the key, nothing sent and one CARRIER_ACTION_DENIED audit row. The carrier CANCEL
         capability decides before any call; when it is not confirmed for the account, or no carrier
         adapter is wired, the request is recorded MANUAL_REQUIRED and the shipment is left unchanged.
         Only a carrier-confirmed cancel moves the shipment to CANCELLED. A carrier call still running
@@ -4538,6 +4679,38 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getRoleDashboard
+      summary: Read today's source-order counts for the caller's role dashboard
+      description: >-
+        FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
+        grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
+        lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six
+        days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later
+        than meta.evaluated_at is never counted. Only orders the caller may read
+        are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
+        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      responses:
+        '200':
+          description: Today's counts inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleDashboardResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -5801,6 +5974,63 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /audit-dashboard:
+    get:
+      tags: [Reconciliation]
+      operationId: getAuditDashboard
+      description: >-
+        FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality,
+        shipment statuses, discrepancy findings by type and the four money levels (suspected,
+        verified, carrier accepted, bank received), each reported separately and never summed.
+        Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and
+        shipments follow the order branch and warehouse scopes, findings and claims count only when
+        their shipment belongs to the session shop, and data_quality is null for a scoped reader.
+        Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is
+        ignored.
+      responses:
+        '200':
+          description: Audit dashboard of the session shop
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDashboardResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR with field query for any query parameter; names and values are never
+            echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: >-
+            INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money sum
+            exceeds the safe integer range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: SERVICE_UNAVAILABLE when a dependency fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /returns/{return_id}/custody:
     get:
       tags: [Shipping]
@@ -6359,6 +6589,106 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statement-lines/{line_id}/matches:
+    post:
+      tags: [Reconciliation]
+      operationId: linkStatementLine
+      description: >-
+        FEAT-MAT-03. Manually links one carrier statement line of the session shop to one shipment
+        of the same shop and carrier account, with a required reason, and writes one audit row.
+        Only lines of a STAGED import without a blocking issue can be linked (409
+        LINE_NOT_MATCHABLE); a line holds at most one active link (409 LINE_ALREADY_LINKED for
+        another shipment, 200 replay for the same shipment). A missing, foreign or out-of-scope line
+        is 404; a shipment that is missing, foreign, of another carrier account or outside the
+        caller's branch/warehouse scope is 400 shipment_id NOT_FOUND. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: line_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementLineLinkInput'
+      responses:
+        '200':
+          description: The line is already linked to this shipment; the stored link is returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '201':
+          description: Link created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statement-line-matches/{match_id}/unlink:
+    post:
+      tags: [Reconciliation]
+      operationId: unlinkStatementLineMatch
+      description: >-
+        FEAT-MAT-03. Ends a manual link with a required reason and writes one audit row; the match
+        is kept as history with who, when and why. Unlinking an already unlinked match returns the
+        stored unlink. A missing, foreign or out-of-scope match is 404. Requires
+        reconciliation:run_review_audit.
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementLineUnlinkInput'
+      responses:
+        '200':
+          description: The match, now UNLINKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementLineMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/validation:
     get:
       tags: [Reconciliation]
@@ -6514,6 +6844,54 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/claims/effective:
+    get:
+      tags: [Claims]
+      operationId: getEffectiveClaimPolicy
+      description: >-
+        FEAT-CLP-01 A3. The session shop's APPROVED claim policy version for the carrier and claim
+        category whose inclusive effective range holds the local day `on` (default today in
+        Asia/Ho_Chi_Minh). Drafts, versions under review and rejected versions never count. None is
+        422 RULE_NOT_APPROVED; two approved versions on one day are 409 CONFLICT. Unknown or repeated
+        query keys are 400. Read-only. Requires reconciliation:view_contract_rates.
+      parameters:
+        - name: carrier_code
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCarrier'
+        - name: claim_category
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ClaimPolicyCategory'
+        - name: 'on'
+          in: query
+          description: Local calendar day (YYYY-MM-DD); defaults to today in Asia/Ho_Chi_Minh.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The approved version in force on that day
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPolicyEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -7726,6 +8104,36 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/tracking-reconciliation:
+    post:
+      tags: [Admin]
+      operationId: reconcileShopTracking
+      description: >-
+        FEAT-TRK-02 A2b. Reconciles one shop's carrier tracking now (runbook webhook backlog). Only an active PLATFORM_ADMIN user without a shop. The shop's waiting shipments whose last poll succeeded (or that were never polled), with no lease and not polled in the last 5 minutes, become due now; shipments backing off after a failure, deferred, FINAL or SKIPPED keep their schedule. One audit row (TRACKING_RECONCILIATION_REQUESTED) is written with that pull-forward before any carrier call; then the tracking poller runs for this shop only, with its fixed batch of 50, lease, account isolation and pre-call checks, and the answer is that run's outcome. Shipments beyond the batch are polled by the scheduled runs. The route reads no body. The shop id is checked after authorization; a non-UUID or unknown shop is 404 SHOP_NOT_FOUND. With no carrier tracking source configured the answer is 409 TRACKING_POLL_UNAVAILABLE and nothing is written. Responses carry Cache-Control private, no-store.
+      parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The reconciliation run's outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingReconciliationResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -10295,6 +10703,119 @@ components:
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
+    RoutingDecisionRequest:
+      type: object
+      additionalProperties: false
+      description: The LiveQuoteRequest body plus the routing policy and an optional override.
+      required: [origin, destination, parcel, cod_amount_vnd, strategy]
+      properties:
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        service_codes:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        account_ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { type: string, format: uuid }
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverride'
+            - type: 'null'
+    RoutingStrategy:
+      type: string
+      enum: [CHEAPEST, FASTEST, BALANCED]
+    RoutingOverride:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    RoutingOverrideOutcome:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, status, reason_code]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string }
+        status: { type: string, enum: [APPLIED, REJECTED] }
+        reason_code:
+          type: [string, 'null']
+          enum: [OPTION_NOT_ELIGIBLE, null]
+          description: OPTION_NOT_ELIGIBLE when the override names no AVAILABLE, unexpired option.
+    RoutingDecision:
+      type: object
+      additionalProperties: false
+      required: [strategy, source, selected, fallback, override, reason_code]
+      properties:
+        strategy: { $ref: '#/components/schemas/RoutingStrategy' }
+        source:
+          type: string
+          enum: [POLICY, FALLBACK, OVERRIDE, NONE]
+          description: >-
+            POLICY when the selection holds the requested SEL-01 badge; FALLBACK when options are
+            eligible but none holds it; OVERRIDE when an eligible override was applied; NONE when
+            nothing is eligible.
+        selected:
+          oneOf:
+            - $ref: '#/components/schemas/ComparedQuoteOption'
+            - type: 'null'
+        fallback:
+          type: array
+          description: Every other eligible option, in the order a booking falls back to them.
+          items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+        override:
+          oneOf:
+            - $ref: '#/components/schemas/RoutingOverrideOutcome'
+            - type: 'null'
+        reason_code:
+          type: [string, 'null']
+          enum: [NO_ELIGIBLE_OPTION, NO_BADGE_HOLDER, null]
+          description: >-
+            NO_ELIGIBLE_OPTION with source NONE; NO_BADGE_HOLDER with source FALLBACK; otherwise
+            null.
+    RoutingDecisionResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated, compared_at, decision]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated: { type: boolean }
+            compared_at:
+              type: string
+              format: date-time
+              description: Options expiring at or before this instant are not eligible.
+            decision: { $ref: '#/components/schemas/RoutingDecision' }
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
       type: string
       enum: [CLOSED, OPEN, HALF_OPEN]
@@ -11060,6 +11581,23 @@ components:
         carrier_account_id:
           type: string
           format: uuid
+    ShipmentCreateSettleInput:
+      type: object
+      additionalProperties: false
+      required: [attempt, outcome]
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: The command attempt being settled; it must be the current one.
+        outcome:
+          type: string
+          enum: [CREATED, NOT_CREATED]
+        waybill_code:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: The carrier's waybill; required for CREATED, absent or null for NOT_CREATED.
     ShipmentBulkCreateInput:
       type: object
       additionalProperties: false
@@ -11229,9 +11767,16 @@ components:
         waybill_code:
           type: [string, 'null']
           description: The carrier waybill; set exactly when status is CREATED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The shipment written when the command became CREATED (A2); null before, and when the
+            shop already had a shipment with that tracking code.
         failure_code:
           type: [string, 'null']
-          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+          description: CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, CONFIRMED_NOT_CREATED, null]
         next_action:
           type: [string, 'null']
           description: >-
@@ -12611,6 +13156,82 @@ components:
           $ref: '#/components/schemas/CarrierStatementImport'
         meta:
           $ref: '#/components/schemas/Meta'
+    CarrierStatementLineLinkInput:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, reason]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: >-
+            Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control
+            characters other than tab and line breaks.
+    CarrierStatementLineUnlinkInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: >-
+            Why the line is linked or unlinked; 3 to 500 characters after trimming (NFC), no control
+            characters other than tab and line breaks.
+    CarrierStatementLineMatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, line_id, import_id, carrier_account_id, shipment_id, status, link_reason, linked_by, linked_at, unlink_reason, unlinked_by, unlinked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        line_id:
+          type: string
+          format: uuid
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        shipment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [LINKED, UNLINKED]
+        link_reason:
+          type: string
+        linked_by:
+          type: string
+          format: uuid
+        linked_at:
+          type: string
+          format: date-time
+        unlink_reason:
+          type: [string, 'null']
+        unlinked_by:
+          type: [string, 'null']
+          format: uuid
+        unlinked_at:
+          type: [string, 'null']
+          format: date-time
+    CarrierStatementLineMatchResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementLineMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
     LateDeliveryFinding:
       type: object
       additionalProperties: false
@@ -13295,6 +13916,115 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    AuditDiscrepancyType:
+      type: string
+      enum: [D1_WEIGHT, D2_FREIGHT, D3_SURCHARGE, D4_DUPLICATE, D5_COD_MISMATCH, D6_OVERDUE_COD, D7_MISSING]
+    AuditMoneyLevel:
+      type: string
+      enum: [suspected, verified, carrier_accepted, bank_received]
+    AuditMoneyAmount:
+      type: object
+      additionalProperties: false
+      required: [count, amount_vnd]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        amount_vnd:
+          type: integer
+          minimum: 0
+          description: Sum of the positive amounts at this level, integer VND.
+    AuditDashboard:
+      type: object
+      additionalProperties: false
+      required: [data_quality, shipment_statuses, findings, money_levels]
+      properties:
+        data_quality:
+          description: >-
+            Statement data quality; null for a branch- or warehouse-scoped reader, because statement
+            rows and import lines belong to a carrier account, not to a branch or warehouse.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [statement_rows, import_lines]
+              properties:
+                statement_rows:
+                  type: object
+                  additionalProperties: false
+                  description: Statement rows of the shop's carrier statements by match status.
+                  required: [matched_exact, matched_fuzzy, unmatched, ambiguous]
+                  properties:
+                    matched_exact: { type: integer, minimum: 0 }
+                    matched_fuzzy: { type: integer, minimum: 0 }
+                    unmatched: { type: integer, minimum: 0 }
+                    ambiguous: { type: integer, minimum: 0 }
+                import_lines:
+                  type: object
+                  additionalProperties: false
+                  description: Stored carrier statement import lines (every revision) by line status.
+                  required: [valid, warning, error]
+                  properties:
+                    valid: { type: integer, minimum: 0 }
+                    warning: { type: integer, minimum: 0 }
+                    error: { type: integer, minimum: 0 }
+        shipment_statuses:
+          type: array
+          description: Every shipment status in a fixed order, zero counts included.
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, count]
+            properties:
+              status:
+                $ref: '#/components/schemas/ShipmentStatus'
+              count:
+                type: integer
+                minimum: 0
+        findings:
+          type: array
+          description: >-
+            Every discrepancy type in a fixed order. Open covers OPEN, CONFIRMED, DISPUTED and
+            CARRIED_FORWARD; closed covers WAIVED and RESOLVED.
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, open_count, closed_count]
+            properties:
+              type:
+                $ref: '#/components/schemas/AuditDiscrepancyType'
+              open_count:
+                type: integer
+                minimum: 0
+              closed_count:
+                type: integer
+                minimum: 0
+        money_levels:
+          type: object
+          additionalProperties: false
+          description: >-
+            The four money levels, separate and never summed. suspected: OPEN discrepancies;
+            verified: CONFIRMED, DISPUTED or CARRIED_FORWARD discrepancies; carrier_accepted:
+            accepted amounts of ACCEPTED or CLOSED claims; bank_received: recovered claim amounts.
+          required: [suspected, verified, carrier_accepted, bank_received]
+          properties:
+            suspected:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            verified:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            carrier_accepted:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+            bank_received:
+              $ref: '#/components/schemas/AuditMoneyAmount'
+    AuditDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditDashboard'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ReturnCustodyEvent:
       type: object
       additionalProperties: false
@@ -13554,6 +14284,21 @@ components:
           properties:
             correlation_id:
               type: string
+    ClaimPolicyEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimPolicy'
+        meta:
+          type: object
+          required: [correlation_id, effective_on]
+          properties:
+            correlation_id:
+              type: string
+            effective_on:
+              type: string
+              format: date
     ClaimPolicyListResponse:
       type: object
       required: [data, meta]
@@ -14113,6 +14858,77 @@ components:
       properties:
         correlation_id:
           type: string
+    SourceOrderImportField:
+      type: string
+      description: Template v1 canonical source-order column (FEAT-IMP-03 D3).
+      enum: [source_order_id, expected_cod_vnd, carrier_code, waybill, delivery_status, status_as_of, created_on, delivered_on, declared_weight_g, declared_value_vnd, fee_payer]
+    SourceOrderImportFieldMetric:
+      type: object
+      additionalProperties: false
+      required: [field, column_present, filled, missing, invalid]
+      properties:
+        field: { $ref: '#/components/schemas/SourceOrderImportField' }
+        column_present:
+          type: boolean
+          description: False when the file has no column for the field; every row then counts as missing.
+        filled: { type: integer, minimum: 0, description: Rows with a non-empty cell. }
+        missing: { type: integer, minimum: 0, description: Rows with an empty or absent cell. }
+        invalid: { type: integer, minimum: 0, description: Non-empty cells that fail the field format. }
+    SourceOrderImportIssue:
+      type: object
+      additionalProperties: false
+      required: [row, field, code, severity]
+      properties:
+        row: { type: integer, minimum: 1, description: Data record number after the header. }
+        field:
+          description: A template field, or row for a problem of the whole record.
+          oneOf:
+            - $ref: '#/components/schemas/SourceOrderImportField'
+            - { type: string, enum: [row] }
+        code:
+          type: string
+          description: >-
+            ERROR codes REQUIRED, INVALID, DUPLICATE (a source_order_id repeated in the file) and
+            EXTRA_CELLS; WARNING code DATA_INCOMPLETE.
+          enum: [REQUIRED, INVALID, DUPLICATE, EXTRA_CELLS, DATA_INCOMPLETE]
+        severity: { type: string, enum: [ERROR, WARNING] }
+    SourceOrderImportProfile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [file_sha256, file_bytes, template_version, blocked, row_count, valid_row_count, warning_row_count, error_row_count, expected_cod_total_vnd, fields, issue_count, issues, issues_truncated]
+      properties:
+        file_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        file_bytes: { type: integer, minimum: 0 }
+        template_version: { type: integer, enum: [1] }
+        blocked:
+          type: boolean
+          description: True when any row has an ERROR issue; such a file must not be promoted.
+        row_count: { type: integer, minimum: 1 }
+        valid_row_count: { type: integer, minimum: 0, description: Rows without any issue. }
+        warning_row_count: { type: integer, minimum: 0, description: Rows with warnings only. }
+        error_row_count: { type: integer, minimum: 0, description: Rows with at least one ERROR. }
+        expected_cod_total_vnd:
+          type: integer
+          minimum: 0
+          description: Sum in whole VND of every valid expected_cod_vnd cell.
+        fields:
+          type: array
+          description: One metric per template field, in template order.
+          items: { $ref: '#/components/schemas/SourceOrderImportFieldMetric' }
+        issue_count: { type: integer, minimum: 0 }
+        issues:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/SourceOrderImportIssue' }
+        issues_truncated: { type: boolean }
+    SourceOrderImportProfileEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SourceOrderImportProfile' }
+        meta: { $ref: '#/components/schemas/Meta' }
     CarrierHealth:
       type: object
       # prettier-ignore
@@ -14404,6 +15220,68 @@ components:
           properties:
             correlation_id:
               type: string
+    TrackingReconciliationResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [merchant_id, run_id, expedited, seeded, claimed, stored, unmapped, lost, outcomes]
+          properties:
+            merchant_id:
+              type: string
+              format: uuid
+            run_id:
+              type: string
+              format: uuid
+            expedited:
+              type: integer
+              minimum: 0
+              description: Waiting shipments made due now by this command.
+            seeded:
+              type: integer
+              minimum: 0
+              description: Moving shipments scheduled for the first time (history backfill).
+            claimed:
+              type: integer
+              minimum: 0
+              description: Shipments this run polled or skipped, at most 50.
+            stored:
+              type: integer
+              minimum: 0
+              description: New tracking events stored; a scan already stored is not counted.
+            unmapped:
+              type: integer
+              minimum: 0
+              description: Scans with a carrier status not yet mapped, counted and not stored.
+            lost:
+              type: integer
+              minimum: 0
+              description: Shipments whose lease another run took over; nothing of theirs was written.
+            outcomes:
+              type: object
+              additionalProperties: false
+              description: Shipments per poll outcome in this run.
+              properties:
+                SUCCEEDED: { type: integer, minimum: 0 }
+                FINAL: { type: integer, minimum: 0 }
+                SKIPPED: { type: integer, minimum: 0 }
+                NOT_FOUND: { type: integer, minimum: 0 }
+                REJECTED: { type: integer, minimum: 0 }
+                RATE_LIMITED: { type: integer, minimum: 0 }
+                UNAVAILABLE: { type: integer, minimum: 0 }
+                INVALID_RESPONSE: { type: integer, minimum: 0 }
+                TIMEOUT: { type: integer, minimum: 0 }
+                DEFERRED: { type: integer, minimum: 0 }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentStatus:
       type: string
       enum:
@@ -14487,6 +15365,44 @@ components:
             $ref: '#/components/schemas/ShipmentTrackingEvent'
         events_total: { type: integer, minimum: 0 }
         events_truncated: { type: boolean }
+    RoleDashboard:
+      type: object
+      additionalProperties: false
+      required: [business_date, time_zone, scope, orders]
+      properties:
+        business_date:
+          type: string
+          format: date
+          description: The calendar day in time_zone that contains meta.evaluated_at.
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope:
+          type: string
+          enum: [SHOP, GRANTED]
+          description: SHOP when every order of the shop is counted, GRANTED when only granted ones are.
+        orders:
+          type: object
+          additionalProperties: false
+          required: [created_today, created_last_7_days]
+          properties:
+            created_today: { type: integer, minimum: 0 }
+            created_last_7_days:
+              type: integer
+              minimum: 0
+              description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+    RoleDashboardResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RoleDashboard'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     ShipmentTrackingResponse:
       type: object
       required: [data, meta]

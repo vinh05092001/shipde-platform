@@ -25,14 +25,17 @@ import {
 } from './claim-policies/claim-policy-body-parser';
 import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
+import { registerAuditDashboardBodyDrain } from './audit-dashboard/audit-dashboard-body-drain';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
+import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
@@ -43,6 +46,7 @@ import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerReturnIssueBodyParser } from './return-issues/return-issue-body-parser';
 import { registerShipmentDraftPathGuard } from './shipment-drafts/shipment-draft-path-guard';
+import { registerSourceOrderProfileReader } from './source-order-imports/source-order-body-reader';
 import { registerReturnEvidenceBodyParser } from './return-evidence/return-evidence-body-parser';
 import { registerRecoveryPathGuard } from './shipping-recovery/recovery-path-guard';
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
@@ -50,6 +54,7 @@ import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-li
 import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
+import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
 import {
   registerClaimEvidenceBodyGuard,
@@ -73,16 +78,21 @@ import {
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
- * path guard and reader FEAT-CLM-04 D7 and claim deadline read FEAT-CLM-01), each answering malformed or oversized JSON with its
+ * path guard and reader FEAT-CLM-04 D7, claim deadline read FEAT-CLM-01 and the role dashboard read
+ * FEAT-DASH-01), each answering malformed or oversized JSON with its
  * canonical envelope, the body-free weight check (FEAT-AUD-04 D9, which also rewrites an
- * undecodable import id), the return issue case open (FEAT-RET-06) and the body-free usage statement
- * read (FEAT-BIL-02), and the body-free late-delivery check (FEAT-AUD-06 D10, which also rewrites an
- * undecodable import id), then the global JSON parser.
+ * undecodable import id), manual statement line link/unlink FEAT-MAT-03 with its path id rewrite,
+ * which records a body refusal for its controller to answer after the guards, the return issue
+ * case open (FEAT-RET-06), the body-free usage statement read (FEAT-BIL-02) and the body-free
+ * late-delivery check (FEAT-AUD-06 D10, which also rewrites an undecodable import id), then the
+ * global JSON parser.
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
+ * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -91,6 +101,7 @@ import {
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -120,10 +131,12 @@ export function applyBodyParsers(
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);
   registerReturnCustodyHttp(app);
+  registerAuditDashboardBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
+  registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
@@ -135,6 +148,8 @@ export function applyBodyParsers(
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatusResolveBodyGuard(app);
   registerTrackingBodyGuard(app);
+  registerDashboardBodyGuard(app);
+  registerSourceOrderProfileReader(app, importFileBytes);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
@@ -151,6 +166,7 @@ export function applyBodyParsers(
   // the guards and the shop check (D7): canonical 400/413 and exact integer amounts (D3).
   registerAllocationBodyParser(app);
   registerWeightCheckGuard(app);
+  registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
   registerLateDeliveryGuard(app);
