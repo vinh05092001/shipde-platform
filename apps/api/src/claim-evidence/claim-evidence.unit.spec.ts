@@ -79,7 +79,11 @@ test('AC-CLM-02-03 at most 20 sources per code, newest first, and the cut is rep
 test('AC-CLM-02-06 an undecodable id is rewritten before the routes and a GET body is refused', () => {
   const chain: unknown[][] = [];
   applyBodyParsers(
-    { use: (...a: unknown[]) => void chain.push(a), useBodyParser: () => 0 } as never,
+    {
+      set: () => undefined,
+      use: (...a: unknown[]) => void chain.push(a),
+      useBodyParser: () => 0,
+    } as never,
     1024
   );
   const names = chain.map((a) => (a[0] as { name?: string }).name);
