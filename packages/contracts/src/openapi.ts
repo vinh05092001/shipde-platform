@@ -4407,6 +4407,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/audit-logs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Ship Dễ support reads one shop's audit log inside the shop's consent (FEAT-ADM-03 A3)
+     * @description Only an active PLATFORM_ADMIN user without a shop, on a live session, and only while the shop holds a FEAT-SEC-02 support access grant that is neither withdrawn nor expired (any purpose). No grant, an expired or withdrawn grant, an unknown shop and a non-UUID shop ID all answer 403 SUPPORT_ACCESS_REQUIRED. Query parameters, projection, masking, paging and errors are those of listAuditLogs and are validated after the operator and consent checks. Each served page writes one `support_access.audit_log_read` row into the shop's own audit log naming the grant, its purpose and expiry, and the number of items served; refused or invalid requests write nothing. A withdrawal committed before the read is always honoured. Any request body is ignored. Responses are sent with `Cache-Control: private, no-store` and no ETag.
+     */
+    get: operations['listSupportAuditLogs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -20920,6 +20940,65 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listSupportAuditLogs: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Exclusive continuation for the same shop and filters. */
+        cursor?: string;
+        /** @description Exact recorded resource type, as in listAuditLogs. */
+        entity_type?: string;
+        /** @description Exact recorded action, as in listAuditLogs. */
+        action?: string;
+        /** @description Inclusive lower bound on the recorded time, as in listAuditLogs. */
+        from?: string;
+        /** @description Exclusive upper bound on the recorded time, as in listAuditLogs. */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of the shop's committed audit events; the read itself is recorded in the shop's log. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditLogListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description Not an active platform operator (FORBIDDEN), or the shop has no active support access grant (SUPPORT_ACCESS_REQUIRED). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "SUPPORT_ACCESS_REQUIRED",
+           *         "message": "Cửa hàng chưa cấp hoặc đã thu hồi quyền truy cập hỗ trợ",
+           *         "retryable": false
+           *       },
+           *       "meta": {
+           *         "correlation_id": "123e4567-e89b-12d3-a456-426614174000"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
