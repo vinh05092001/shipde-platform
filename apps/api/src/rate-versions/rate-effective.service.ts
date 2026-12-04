@@ -39,6 +39,28 @@ export function coverageOf(rows: CoveringRow[]): RateEffectiveVersion['version']
     : null;
 }
 
+/**
+ * The approved versions of one shop, account and service whose range holds `date` (YYYY-MM-DD).
+ * Both ends inclusive; an open end (null) covers every later date (FEAT-RATE-02 D2). Shared with
+ * FEAT-AUD-01 A2 so the expected fee selects exactly what this endpoint reports.
+ */
+export function approvedOn(
+  merchant_id: string,
+  carrier_account_id: string,
+  service_code: string,
+  date: string
+) {
+  const on = new Date(`${date}T00:00:00Z`);
+  return {
+    merchant_id,
+    carrier_account_id,
+    service_code,
+    status: EFFECTIVE_STATUS,
+    effective_from: { lte: on },
+    OR: [{ effective_to: null }, { effective_to: { gte: on } }],
+  };
+}
+
 /** FEAT-RATE-04 A1: which approved rate version of an account and service applies on a date. */
 @Injectable()
 export class RateEffectiveService {
@@ -64,17 +86,8 @@ export class RateEffectiveService {
           select: { id: true },
         });
         if (!account) notFound();
-        const on = new Date(`${q.date}T00:00:00Z`);
-        // Both ends inclusive; an open end (null) covers every later date (FEAT-RATE-02 D2).
         const rows = await tx.rateContractVersion.findMany({
-          where: {
-            merchant_id: actor.merchantId,
-            carrier_account_id: q.carrier_account_id,
-            service_code: q.service_code,
-            status: EFFECTIVE_STATUS,
-            effective_from: { lte: on },
-            OR: [{ effective_to: null }, { effective_to: { gte: on } }],
-          },
+          where: approvedOn(actor.merchantId, q.carrier_account_id, q.service_code, q.date),
           select: { id: true, version: true, effective_from: true, effective_to: true },
           orderBy: { version: 'desc' },
           take: 2,
