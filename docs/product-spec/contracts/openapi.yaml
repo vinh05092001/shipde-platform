@@ -4033,6 +4033,87 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /pickup-requests:
+    post:
+      tags: [Shipping]
+      operationId: createPickupRequest
+      summary: Request a pickup for a batch of shipments (FEAT-PUP-01)
+      description: >-
+        Requires shipment:print_handover, a warehouse (and branch) grant and a carrier-account grant
+        over every shipment; tenant-wide search does not grant a write. A replay is refused unless
+        the stored request's warehouse and carrier account are in scope too. One 400 lists every
+        invalid field; an unknown property is reported against body without its name. All shipments share one carrier account and one
+        pickup warehouse, await pickup and are in no open pickup request. The date lies between today
+        and today + 6 in Vietnam and the shift has not ended. One Idempotency-Key names one request of
+        this shop; repeating it with the same shipments, date and shift returns that request, with
+        another body IDEMPOTENCY_CONFLICT. A1 records the request as REQUESTED; nothing is sent to the
+        carrier yet. Unexpected failures return 500 INTERNAL_ERROR (retryable). Responses are not
+        cacheable.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PickupRequestCreateInput'
+      responses:
+        '201':
+          description: Pickup request recorded or replayed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            IDEMPOTENCY_CONFLICT for a reused key with another body; PICKUP_NOT_ALLOWED with one field
+            per shipment that is already requested or no longer awaits pickup; PICKUP_ALREADY_REQUESTED
+            when a concurrent request took a shipment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /pickup-requests/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getPickupRequest
+      summary: Read one pickup request with its shipments, window and status
+      description: >-
+        Requires shipment:print_handover and read scope over the pickup warehouse and its carrier
+        account (tenant-wide search widens reads). Foreign, missing,
+        malformed and out-of-scope ids return the same 404. A request body is refused with 400.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Pickup request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PickupRequestEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipment-drafts/{id}/waybill-link:
     post:
       tags: [Shipping]
@@ -5118,6 +5199,61 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /billing/adjustments:
+    post:
+      tags: [Billing]
+      operationId: adjustBillableEvent
+      summary: Waive or reinstate one billed waybill, once per Idempotency-Key
+      description: >-
+        FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system
+        Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body
+        is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a
+        REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same
+        Idempotency-Key and request return the stored adjustment with 200; the same key with another
+        request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is
+        not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and
+        appears in the usage statement of the month it was made. Responses are Cache-Control
+        private, no-store.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[!-~]{16,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingAdjustmentRequest'
+      responses:
+        '200':
+          description: Replay of the adjustment already made with this key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAdjustmentResponse'
+        '201':
+          description: The adjustment was made
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingAdjustmentResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement:
     get:
       tags: [Reconciliation]
@@ -5796,6 +5932,52 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /bank-allocations:
+    get:
+      tags: [Reconciliation]
+      operationId: listBankAllocations
+      description: >-
+        FEAT-BNK-03 A2. Lists the live allocations of one side of the many-to-many, oldest first, at
+        most 200 with has_more: a bank line (bank_line_id), or a carrier batch (carrier_account_id
+        with batch_ref, the account's latest STAGED carrier statement revision that carries it).
+        Exactly one selector. The line side counts every link of the line in its totals and lists
+        only links to carrier accounts inside the caller's grants; a DEBIT, ERROR or duplicate line
+        is 409 LINE_NOT_ELIGIBLE. The batch side answers an out-of-scope account and an unknown
+        reference with the same 404 and flags over_allocated when a later carrier revision lowered
+        the batch net below what is allocated. Requires reconciliation:allocate_bank_receipt.
+      parameters:
+        - name: bank_line_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: carrier_account_id
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: batch_ref
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$' }
+      responses:
+        '200':
+          description: The side's live links and totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: allocateBankLine
@@ -5840,6 +6022,56 @@ paths:
           description: >-
             IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
             BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-allocations/{id}/reverse:
+    post:
+      tags: [Reconciliation]
+      operationId: reverseBankAllocation
+      description: >-
+        FEAT-BNK-03 A2. A Finance approver reverses a confirmed allocation with a listed reason code
+        and a note: the link is kept, every field copied, as a reversal record and removed from the
+        live allocations, which frees its amount on both sides. Reversing the same link again with
+        the same reason code and note returns the stored reversal with 200; anything else is 409
+        ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver
+        grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants
+        is not found.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankAllocationReversalInput'
+      responses:
+        '200':
+          description: Reversed now, or the stored reversal of the same request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankAllocationReversalResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won.
           content:
             application/json:
               schema:
@@ -6401,6 +6633,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LateDeliveryCheckResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/cod-findings:
+    post:
+      tags: [Reconciliation]
+      operationId: checkCarrierStatementCod
+      description: >-
+        FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement
+        import with the expected source COD of the shipment matched on the import's carrier account
+        and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise
+        UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check
+        (201) and later requests return the stored results (200). Requires
+        reconciliation:run_review_audit and the order read scope over every matched shipment (403
+        otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a
+        BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The check had already run; the stored results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
+        '201':
+          description: The check ran and its results were stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodCheckResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -11924,6 +12203,81 @@ components:
         updated_at:
           type: string
           format: date-time
+    PickupRequestCreateInput:
+      type: object
+      additionalProperties: false
+      required: [shipment_ids, pickup_date, shift]
+      properties:
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        pickup_date:
+          type: string
+          format: date
+          description: Pickup date in Vietnam (UTC+7), today to today + 6
+        shift:
+          type: string
+          enum: [MORNING, AFTERNOON, EVENING]
+          description: MORNING 08:00-12:00, AFTERNOON 13:00-17:00, EVENING 18:00-21:00 Vietnam time
+    PickupRequestEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/PickupRequest'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    PickupRequest:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, status, carrier_account_id, carrier_code, warehouse_id, pickup_date, shift, window_start, window_end, shipment_ids, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [REQUESTED]
+        carrier_account_id:
+          type: string
+          format: uuid
+        carrier_code:
+          type: string
+          enum: [GHN, GHTK, VIETTEL_POST, JT]
+        warehouse_id:
+          type: string
+          format: uuid
+        pickup_date:
+          type: string
+          format: date
+        shift:
+          type: string
+          enum: [MORNING, AFTERNOON, EVENING]
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        shipment_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
     ShipmentDraftDiscardInput:
       type: object
       additionalProperties: false
@@ -12690,6 +13044,140 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/BankAllocation'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankAllocationLink:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bank_line_id
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - amount_vnd
+        - allocated_by
+        - created_at
+      properties:
+        id: { type: string, format: uuid }
+        bank_line_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        batch_ref: { type: string }
+        carrier_statement_import_id: { type: string, format: uuid }
+        amount_vnd: { type: integer, minimum: 1 }
+        allocated_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    BankAllocationLineTotals:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, transaction_id, amount_vnd, allocated_vnd, remaining_vnd]
+      properties:
+        bank_line_id: { type: string, format: uuid }
+        transaction_id: { type: [string, 'null'] }
+        amount_vnd: { type: integer, minimum: 1 }
+        allocated_vnd:
+          type: integer
+          minimum: 0
+          description: Every live link of the line, including links to accounts outside the caller's grants.
+        remaining_vnd: { type: integer, minimum: 0 }
+    BankAllocationBatchTotals:
+      type: object
+      additionalProperties: false
+      required:
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - net_vnd
+        - allocated_vnd
+        - remaining_vnd
+        - over_allocated
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        batch_ref: { type: string }
+        carrier_statement_import_id:
+          type: string
+          format: uuid
+          description: The latest STAGED carrier statement revision that carries the batch.
+        net_vnd: { type: integer, description: COD minus fees of that revision; may be zero or less. }
+        allocated_vnd: { type: integer, minimum: 0 }
+        remaining_vnd: { type: integer, description: Negative only when the batch is over-allocated. }
+        over_allocated:
+          type: boolean
+          description: True when a later carrier revision lowered the net below what is allocated.
+    BankAllocationList:
+      type: object
+      additionalProperties: false
+      required: [items, has_more, line, batch]
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/BankAllocationLink' }
+        has_more: { type: boolean }
+        line:
+          oneOf: [{ $ref: '#/components/schemas/BankAllocationLineTotals' }, { type: 'null' }]
+        batch:
+          oneOf: [{ $ref: '#/components/schemas/BankAllocationBatchTotals' }, { type: 'null' }]
+    BankAllocationListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankAllocationList'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    BankAllocationReversalInput:
+      type: object
+      additionalProperties: false
+      required: [reason_code, note]
+      properties:
+        reason_code:
+          type: string
+          enum: [WRONG_BATCH, WRONG_AMOUNT, WRONG_LINE, DUPLICATE, OTHER]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: NFC, not blank, no control characters. Kept in the reversal record, not the audit log.
+    BankAllocationReversal:
+      type: object
+      additionalProperties: false
+      required:
+        - allocation_id
+        - bank_line_id
+        - carrier_account_id
+        - batch_ref
+        - carrier_statement_import_id
+        - amount_vnd
+        - allocated_by
+        - allocated_at
+        - reversed_by
+        - reversed_at
+        - reason_code
+        - note
+      properties:
+        allocation_id: { type: string, format: uuid }
+        bank_line_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        batch_ref: { type: string }
+        carrier_statement_import_id: { type: string, format: uuid }
+        amount_vnd: { type: integer, minimum: 1 }
+        allocated_by: { type: string, format: uuid }
+        allocated_at: { type: string, format: date-time }
+        reversed_by: { type: string, format: uuid }
+        reversed_at: { type: string, format: date-time }
+        reason_code:
+          type: string
+          enum: [WRONG_BATCH, WRONG_AMOUNT, WRONG_LINE, DUPLICATE, OTHER]
+        note: { type: string }
+    BankAllocationReversalResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankAllocationReversal'
         meta:
           $ref: '#/components/schemas/Meta'
     BankAllocationInput:
@@ -13494,6 +13982,98 @@ components:
             next_cursor:
               type: [string, 'null']
               description: Null on the final or empty page.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CodFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: string
+          format: uuid
+        shipment_status:
+          type: string
+          enum: [DELIVERED, RETURNED, CANCELLED]
+        outcome:
+          type: string
+          enum: [COD_SHORT, COD_OVER]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        difference_vnd:
+          type: integer
+          description: Carrier COD minus expected COD, integer VND; negative when short.
+        suspected_amount_vnd:
+          type: integer
+          minimum: 1
+          description: The absolute difference, a suspected amount only (not verified or accepted).
+    CodCheckCounts:
+      type: object
+      additionalProperties: false
+      required: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+      properties:
+        MATCHED:
+          type: integer
+          minimum: 0
+        COD_SHORT:
+          type: integer
+          minimum: 0
+        COD_OVER:
+          type: integer
+          minimum: 0
+        NO_SHIPMENT:
+          type: integer
+          minimum: 0
+        UNVERIFIABLE:
+          type: integer
+          minimum: 0
+    CodCheck:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, line_count, counts, findings, findings_truncated, checked_by, checked_at]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        line_count:
+          type: integer
+          minimum: 1
+        counts:
+          $ref: '#/components/schemas/CodCheckCounts'
+        findings:
+          type: array
+          description: The first 100 COD_SHORT and COD_OVER results, in row order.
+          items:
+            $ref: '#/components/schemas/CodFinding'
+        findings_truncated:
+          type: boolean
+        checked_by:
+          type: string
+          format: uuid
+        checked_at:
+          type: string
+          format: date-time
+    CodCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodCheck'
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
@@ -16026,6 +16606,81 @@ components:
               type: integer
               minimum: 0
               description: Ledger lines in the period across all pages
+    BillingAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [billable_event_id, kind, reason_code]
+      properties:
+        billable_event_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [WAIVER, REINSTATEMENT]
+        reason_code:
+          type: string
+          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, CORRECTION]
+    BillingAdjustment:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          billable_event_id,
+          waybill,
+          carrier_account_id,
+          kind,
+          units,
+          reason_code,
+          created_by,
+          created_at,
+          charge_net_units,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        billable_event_id:
+          type: string
+          format: uuid
+        waybill:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [WAIVER, REINSTATEMENT]
+        units:
+          type: integer
+          enum: [-1, 1]
+        reason_code:
+          type: string
+          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION]
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        charge_net_units:
+          type: integer
+          enum: [0, 1]
+          description: The charge's net units after this adjustment
+    BillingAdjustmentResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BillingAdjustment'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     ShipmentCancelInput:
       type: object
       additionalProperties: false
