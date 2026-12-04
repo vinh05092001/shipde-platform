@@ -15,9 +15,9 @@
 | Risk | HIGH. A wrong match attaches one carrier's charge or COD to another parcel; a match across accounts or shops leaks or corrupts settlement data. A1 is read-only. A2 writes one immutable result row per statement line and one audit row; no carrier call. Slice B adds no API, table or contract change. |
 | Allowed paths | `apps/api/src/waybill-matching/**`, one import line in `apps/api/src/app.module.ts`, the body guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/890-waybill-matching.txt`, A2: `apps/api/test-manifest/1740-statement-waybill-matching.txt`, `prisma/schema.prisma` (one model and back-relations), `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/waybill-matching/**`, `apps/web/src/app/reconciliation/imports/[id]/waybill-matches/page.tsx`, `apps/web/src/tests/waybill-matching-decode.test.ts`, `apps/web/e2e/waybill-matching*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A1 `feat/feat-mat-01-a1-primary-exact-match` (merged, #851); A2 `feat/feat-mat-01-a2` (merged, #903); B `feat/feat-mat-01-b` |
+| Branch | `feat/feat-mat-01-b` |
 | Implementation checkout | A1 `.worktrees/mat01` from main `89fca20e`; A2 `.worktrees/mat01a2` from main `69a06880`; B `.worktrees/mat01b` from main `fd23f13d`. |
-| Pull Request | A1 #851 (merged). A2 #903 (merged). B pending, proposed title `[FEAT-MAT-01] Slice B: run waybill matching for a staged carrier statement from its screen and see the result counts`. |
+| Pull Request | A1 #851 (merged from `feat/feat-mat-01-a1-primary-exact-match`). A2 #903 (merged from `feat/feat-mat-01-a2`). B pending, proposed title `[FEAT-MAT-01] Slice B: run waybill matching for a staged carrier statement from its screen and see the result counts`. |
 
 ## Business outcome
 
