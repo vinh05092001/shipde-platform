@@ -247,10 +247,10 @@ test('AC-MAT-01-07 an accountant matches a staged statement once; one result per
     rows.map((r) => [r.row_number, r.waybill, r.status, r.reason, r.shipment_id, r.rule]),
     [
       [1, 'MAT1-ONE', 'MATCHED', null, matched, 'PRIMARY_EXACT'],
-      [2, 'MAT1-NONE', 'NO_MATCH', 'NO_CANDIDATE', null, 'PRIMARY_EXACT'],
+      [2, 'MAT1-NONE', 'NO_MATCH', 'NO_SOURCE_ORDER_ID', null, 'PRIMARY_EXACT'],
       [3, 'MAT1-TWIN', 'AMBIGUOUS', 'AMBIGUOUS_CANDIDATES', null, 'PRIMARY_EXACT'],
       // The same code on another account of the shop is never a candidate.
-      [4, 'MAT1-OTHER', 'NO_MATCH', 'NO_CANDIDATE', null, 'PRIMARY_EXACT'],
+      [4, 'MAT1-OTHER', 'NO_MATCH', 'NO_SOURCE_ORDER_ID', null, 'PRIMARY_EXACT'],
     ]
   );
   assert.ok(rows.every((r) => r.normalization_version === 1));
