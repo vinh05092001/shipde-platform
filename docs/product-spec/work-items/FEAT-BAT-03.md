@@ -130,6 +130,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-03-03 (grant scope) | same file | RED with the carrier-account scope check removed: a scoped accountant closed an ungranted account's period. GREEN: pass. |
 | AC-BAT-03-04 | same file | RED with the note length counted in UTF-16 units: the 500-emoji note was rejected. GREEN: pass. |
 | AC-BAT-03-02 (D4 persistence) | `packages/testkit/src/period-close-migration.test.ts` | Applies every migration in PGlite, then inserts transition rows. RED before the round-1 fix: `Missing expected rejection: reopen without a reason code` (`IN` over NULL is unknown and passes the CHECK). GREEN with `"reason_code" IS NOT NULL` in the REOPEN branch: pass. |
+| AC-BAT-03-05, AC-BAT-03-06 | `apps/api/src/settlement-periods/closed-period-guard.unit.spec.ts` (from `apps/api`: `bun test ./src/settlement-periods/closed-period-guard.unit.spec.ts`) | RED with both guard calls commented out: the CLOSED allocation and the CLOSED reversal resolved instead of rejecting (2 fail). GREEN: 3 pass. |
+| AC-BAT-03-07 | `apps/api/src/settlement-batches/settlement-batches.closed.unit.spec.ts` | Pins the existing FEAT-BAT-02 guard (no code change): 409 PERIOD_CLOSED under the period `FOR SHARE` lock for register, carrier transfer and bank match. GREEN: pass. |
 | AC-BAT-03-01…04 | `apps/api/src/settlement-periods/period-transitions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1170-settlement-period-close.txt`. |
 
 ## Verification commands
