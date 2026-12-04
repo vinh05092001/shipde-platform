@@ -22,9 +22,11 @@ import { WarehousesModule } from './warehouses/warehouses.module';
 import { ImportsModule } from './imports/imports.module';
 import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
+import { BankAllocationsModule } from './bank-allocations/bank-allocations.module';
 import { BankMatchesModule } from './bank-matches/bank-matches.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
+import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
 import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
@@ -36,6 +38,7 @@ import { SettlementPoliciesModule } from './settlement-policies/settlement-polic
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
@@ -67,6 +70,7 @@ import { TrackingModule } from './tracking/tracking.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
+import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 
 @Module({
@@ -85,14 +89,17 @@ import { BillingModule } from './billing/billing.module';
     RawImportsModule,
     ExportsModule,
     BankStatementsModule,
+    BankAllocationsModule,
     BankMatchesModule,
     AttachmentsModule,
+    ReturnEvidenceModule,
     ReturnIssueModule,
     OnboardingModule,
     SearchModule,
     CarrierCatalogModule,
     AdminCatalogModule,
     CarrierAccountsModule,
+    CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
     CarrierHealthModule,
@@ -129,6 +136,7 @@ import { BillingModule } from './billing/billing.module';
     WaybillMatchModule,
     LabelsModule,
     TrackingPollModule,
+    ClaimSubmissionsModule,
     BillingModule,
   ],
   controllers: [HealthController],

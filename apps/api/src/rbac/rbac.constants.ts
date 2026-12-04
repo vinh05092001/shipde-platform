@@ -179,6 +179,12 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Xem chi tiết đơn hàng gốc trong phạm vi được giao, không được tạo hay sửa đơn',
     category: 'ORDERS',
   },
+  {
+    code: 'support:request_reply',
+    name: 'Trả lời yêu cầu hỗ trợ',
+    description: 'Gửi trao đổi trong yêu cầu hỗ trợ của cửa hàng',
+    category: 'IAM',
+  },
   // RBAC matrix "Run/review audit" V (Ops manager): read audit results without running an audit.
   {
     code: 'reconciliation:view_audit',
@@ -210,6 +216,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
+      'support:request_reply',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view',
@@ -228,6 +235,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
+      'support:request_reply',
       'order:view',
       'order:view_create',
       'shipment:print_handover',
@@ -242,6 +250,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
+      'support:request_reply',
       // Finance is view-only on source orders (RBAC matrix "View/create source order": V).
       'order:view',
       'shipment:quote_carrier',
@@ -262,6 +271,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     permissions: [
       'support:request_read',
       'support:request_create',
+      'support:request_reply',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view',
