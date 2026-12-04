@@ -9,11 +9,22 @@ export interface QuoteAccount {
   environment: string | null;
 }
 
+/** Delivery promise in whole days, the FEAT-QTE-02 `sla_days` wire shape. */
+export interface SlaDays {
+  min_days: number;
+  max_days: number;
+}
+
 export interface CarrierQuoteOption {
   service_code: string;
   total_fee_vnd: number;
   expires_at: string | null;
+  /** Optional: an adapter that states no SLA leaves it out or null (FEAT-SEL-01 D2). */
+  sla_days?: SlaDays | null;
 }
+
+/** An option as the fan-out answers it: copied field by field, SLA always present. */
+export type QuotedOption = Required<CarrierQuoteOption>;
 
 /** What a carrier adapter may answer. Transport failures and timeouts are thrown or aborted. */
 export type CarrierQuoteOutcome =
