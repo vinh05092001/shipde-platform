@@ -157,7 +157,8 @@ function readBody(req: BodyRequest, res: ServerResponse, next: () => void): void
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser: the path guard first, then the
- * route-scoped reader for `POST /api/v1/claims/{id}/tracking-events`, which consumes the request
+ * route-scoped reader for `POST` and `GET /api/v1/claims/{id}/tracking-events` (A2 D9: the read
+ * takes no body, so a malformed one is the canonical 400), which consumes the request
  * so the global parser skips it. Malformed or oversized bodies get the canonical envelope.
  */
 export function registerClaimTrackingHttp(app: { use: (...args: any[]) => unknown }): void {
@@ -171,7 +172,7 @@ export function registerClaimTrackingHttp(app: { use: (...args: any[]) => unknow
     next: () => void
   ) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !PATH.test(pathname)) return next();
+    if ((req.method !== 'POST' && req.method !== 'GET') || !PATH.test(pathname)) return next();
     readBody(req, res, next);
   });
 }
