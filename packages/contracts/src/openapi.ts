@@ -1896,6 +1896,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/orders/{id}/quote-snapshots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
+     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+     */
+    post: operations['captureQuoteSnapshot'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/quote-snapshots/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one chosen-quote snapshot with its integrity check (FEAT-QTE-03 Slice A2)
+     * @description Requires order:view and the snapshot's order inside the caller's read scope. Both stored bodies are re-hashed on every read and integrity is VERIFIED or MISMATCH. Bodies are returned only to a caller holding pii:unmask, otherwise null; digests are always returned. A foreign, missing, malformed or out-of-scope id is the same 404.
+     */
+    get: operations['getQuoteSnapshot'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipment-drafts': {
     parameters: {
       query?: never;
@@ -4641,6 +4681,65 @@ export interface components {
         /** @description True when more than 25 accounts were eligible and only the first 25 were asked. */
         truncated: boolean;
       };
+      meta: components['schemas']['Meta'];
+    };
+    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service. */
+    QuoteSnapshotCaptureRequest: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+    };
+    QuoteSnapshotBody: {
+      /** @description The exact text exchanged with the carrier; null without pii:unmask. */
+      body: string | null;
+      sha256: string;
+    };
+    QuoteSnapshot: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      service_code: string;
+      request: components['schemas']['QuoteSnapshotBody'];
+      response: components['schemas']['QuoteSnapshotBody'];
+      /** @description The FEAT-QTE-02 normalized quote recomputed by the server (components, VAT, SLA, pickup window, expiry). */
+      normalized: Record<string, never>;
+      total_payable_vnd: number;
+      fee_catalog_revision: string;
+      adapter_version: string;
+      /** Format: date-time */
+      received_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** @enum {string} */
+      expiry_source: 'PROVIDER' | 'PLATFORM_POLICY';
+      /** Format: uuid */
+      captured_by: string;
+      /** Format: date-time */
+      captured_at: string;
+      /**
+       * @description Both stored bodies re-hashed on this read; MISMATCH means the evidence is not trusted.
+       * @enum {string}
+       */
+      integrity: 'VERIFIED' | 'MISMATCH';
+    };
+    QuoteSnapshotEnvelope: {
+      data: components['schemas']['QuoteSnapshot'];
       meta: components['schemas']['Meta'];
     };
     /** @enum {string} */
@@ -11440,6 +11539,79 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  captureQuoteSnapshot: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['QuoteSnapshotCaptureRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the snapshot already stored under this Idempotency-Key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      /** @description Snapshot recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      422: components['responses']['Error'];
+      500: components['responses']['Error'];
+      502: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getQuoteSnapshot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The snapshot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   listShipmentDraftsForOrder: {

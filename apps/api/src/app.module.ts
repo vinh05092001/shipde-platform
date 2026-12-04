@@ -48,6 +48,7 @@ import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { QuotesModule } from './quotes/quotes.module';
+import { QuoteSnapshotsModule } from './quote-snapshots/quote-snapshots.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
@@ -111,6 +112,7 @@ import { BillingModule } from './billing/billing.module';
     SupportModule,
     CarrierIsolationModule,
     QuotesModule,
+    QuoteSnapshotsModule,
     CarrierCapabilitiesModule,
     ClaimPoliciesModule,
     ClaimDeadlinesModule,

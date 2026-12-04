@@ -32,6 +32,7 @@ import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
+import { registerQuoteSelectionHttp } from './quote-snapshots/quote-selection-http';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerPeriodBodyParser } from './settlement-periods/period-body-parser';
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
@@ -81,6 +82,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * The tracking status resolve route takes no body and rejects one canonically (FEAT-TRK-03).
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The quote selection reader (FEAT-QTE-03 A2 D17) does the same and rewrites an undecodable order or snapshot id.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -115,6 +117,7 @@ export function applyBodyParsers(
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
   registerQuoteBodyParser(app);
+  registerQuoteSelectionHttp(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);

@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A snapshot that can be edited, that stores a carrier credential, or that belongs to another shop's order would make price disputes and carrier reconciliation untrustworthy. |
 | Allowed paths | A1: `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/705-quote-snapshot.txt`. A2: `apps/api/src/quote-snapshots/**`, `apps/api/src/app.module.ts` (module import), `apps/api/src/body-parsers.ts` (one reader), `apps/api/test-manifest/706-quote-selection.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. Both: this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-qte-03-a2` (A1 was `feat/feat-qte-03-a1-r2`, merged #825) |
+| Branch | `feat/feat-qte-03-a2` |
 | Implementation checkout | `.worktrees/qte03a2` from main `69a06880`. |
-| Pull Request | A1 #825 (merged). A2 pending, proposed title `[FEAT-QTE-03] Slice A2: an operator chooses a live carrier price for an order and it is kept as untouchable evidence`. |
+| Pull Request | A1 #825 (merged, branch `feat/feat-qte-03-a1-r2`). A2 pending, proposed title `[FEAT-QTE-03] Slice A2: an operator chooses a live carrier price for an order and it is kept as untouchable evidence`. |
 
 ## Business outcome
 
@@ -91,6 +91,11 @@ A2: `POST /api/v1/orders/{id}/quote-snapshots` and `GET /api/v1/quote-snapshots/
 - `apps/api/src/quote-snapshots/quote-evidence.ts` — body checks, credential scan, digests (D4, D5).
 - `apps/api/src/quote-snapshots/quote-snapshot.ts:98` — input checks and normalized recompute (D2, D3, D7).
 - `apps/api/src/quote-snapshots/quote-snapshots.service.ts:118` — record, replay, expiry, find, integrity (D8, D9).
+- `apps/api/src/quote-snapshots/quote-selection-input.ts` — selection body and capture key (D10).
+- `apps/api/src/quote-snapshots/quote-selection-access.ts` — permissions, order write scope, account scope, read scope (D11, D14).
+- `apps/api/src/quote-snapshots/quote-selection.service.ts` — carrier capture under the ceiling, outcome mapping, replay, PII view (D12, D13, D15).
+- `apps/api/src/quote-snapshots/quote-capture-client.ts` — capture seam and unconfigured binding (D12).
+- `apps/api/src/quote-snapshots/quote-selection-http.ts` — route-scoped reader and id rewrite (D17).
 
 ## Acceptance matrix
 
@@ -126,7 +131,7 @@ No UI in A1 or A2. The shipment and dispute screens show the snapshot in Slice B
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement migration, module and service; reach GREEN; check causal RED by mutation.
 - [x] T04 — Record D10–D17 and the A2 matrix.
-- [ ] T05 — Implement the A2 routes and tests; reach GREEN.
+- [x] T05 — Implement the A2 routes and tests; reach GREEN; check causal RED by mutation.
 
 ## Constitution check
 
@@ -147,6 +152,10 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/quote-snapsh
 | AC-QTE-03-05 | same file | RED by mutation: with integrity always VERIFIED, an altered body read as VERIFIED. GREEN restored. |
 | AC-QTE-03-01…05 | same file | GREEN: 6 of 6 pass. |
 | AC-QTE-03-06…07 | `apps/api/src/quote-snapshots/quote-snapshots.supertest.spec.ts` | Written and type-checked; runs in CI against PostgreSQL. |
+| AC-QTE-03-11, 12 | `apps/api/src/quote-snapshots/quote-selection-access.unit.spec.ts` | RED by mutation: with the permission check disabled, the Accountant selected and a reader without `order:view` read (2 of 2 fail). GREEN restored. |
+| AC-QTE-03-09 | `apps/api/src/quote-snapshots/quote-selection.unit.spec.ts` | RED by mutation: with a mismatched held snapshot treated as absent, the same key for another service asked the carrier again (1 fail). GREEN restored. |
+| AC-QTE-03-08…12 | `quote-selection.unit.spec.ts`, `quote-selection-access.unit.spec.ts` | GREEN: 6 of 6 pass (`bun test`). |
+| AC-QTE-03-13 | `apps/api/src/quote-snapshots/quote-selections.supertest.spec.ts` | Written and type-checked; runs in CI against PostgreSQL (manifest 706). |
 
 ## Verification commands
 
@@ -168,4 +177,4 @@ git diff --check
 
 ## Residual limitations
 
-Nothing records a snapshot in production until A2 wires the selection step after FEAT-QTE-01 merges. The service trusts the adapter to derive the option from the response body it hands over; it cannot check that link for an opaque provider format. Credential detection is by key name and Bearer/Basic values; a secret under an innocent key name is not detected, so adapter redaction (CAR-04) remains required. No purge job exists yet; deleting a shop with snapshots needs the purge flag.
+A2 wires the selection route, but the capture seam has no real adapter until CAR-04, so in production every selection answers 503 CARRIER_UNAVAILABLE and nothing is recorded. The selection's route and parcel come from the body (an order stores address names, not administrative codes); the carrier prices that route, and the snapshot keeps the exact request sent, so a mismatch with the order's address is visible in evidence but not refused. The service trusts the adapter to derive the option from the response body it hands over; it cannot check that link for an opaque provider format. Credential detection is by key name and Bearer/Basic values; a secret under an innocent key name is not detected, so adapter redaction (CAR-04) remains required. No purge job exists yet; deleting a shop with snapshots needs the purge flag.
