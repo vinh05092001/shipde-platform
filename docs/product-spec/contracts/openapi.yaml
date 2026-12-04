@@ -6268,6 +6268,49 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /returns/expected:
+    get:
+      tags: [Tracking]
+      operationId: listExpectedReturns
+      summary: List the shop's parcels on their way back that the warehouse has not received yet
+      description: >-
+        FEAT-RET-01 A1, read-only. Requires shipment:receive_return; the session, permission and
+        branch/warehouse grants are re-read in one snapshot before the query is validated. A
+        shipment is expected back when its canonical status is RETURNING or RETURNED and the shop
+        has no return record with received_at for it. A shipment is visible tenant-wide (Owner or
+        search:tenant_wide) or when every branch or warehouse it names is granted; one naming
+        neither is visible tenant-wide only. Order is oldest shipment first, then id.
+        returning_since is the occurred_at of the earliest RETURNING event, or null. Raw payloads,
+        recipient data and money are never returned. Unknown, repeated or malformed query keys
+        return 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no
+        ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the expected-returns queue in the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpectedReturnListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /billing/adjustments:
     post:
       tags: [Billing]
@@ -9382,6 +9425,66 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipping-options/recommendation-weights:
+    get:
+      tags: [Shipping]
+      operationId: getRecommendationWeights
+      description: >-
+        FEAT-SEL-02. The session shop's current recommendation weight profile, or the default
+        profile (version 0, source DEFAULT) when the shop has not saved one. Requires
+        shipment:quote_carrier. A request body is rejected. Sent with Cache-Control private,
+        no-store and no ETag.
+      responses:
+        '200':
+          description: Current recommendation weights of the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationWeightsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Shipping]
+      operationId: saveRecommendationWeights
+      description: >-
+        FEAT-SEL-02. Saves the next version of the shop's recommendation weights. Applies only when
+        expected_version equals the current version (0 before the first save); otherwise 409
+        CONFLICT and nothing is written. Requires iam:shop_config.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecommendationWeightsInput'
+      responses:
+        '201':
+          description: New weight version saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationWeightsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -19054,6 +19157,62 @@ components:
           $ref: '#/components/schemas/RateTestExampleList'
         meta:
           $ref: '#/components/schemas/Meta'
+    RecommendationWeight:
+      type: integer
+      minimum: 0
+      maximum: 100
+      description: Whole percent; the three weights add up to exactly 100.
+    RecommendationWeightsInput:
+      type: object
+      additionalProperties: false
+      required: [expected_version, cost_weight, speed_weight, reliability_weight]
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The version last read; 0 when the shop still uses the default profile.
+        cost_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+        speed_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+        reliability_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+    RecommendationWeights:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, version, source, cost_weight, speed_weight, reliability_weight, created_by, created_at]
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          minimum: 0
+        source:
+          type: string
+          enum: [DEFAULT, SHOP]
+        cost_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+        speed_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+        reliability_weight:
+          $ref: '#/components/schemas/RecommendationWeight'
+        created_by:
+          type: [string, 'null']
+          format: uuid
+        created_at:
+          type: [string, 'null']
+          format: date-time
+    RecommendationWeightsResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RecommendationWeights'
+        meta:
+          $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
       enum: [CARRIER_STATEMENT, BANK_STATEMENT]
@@ -20674,6 +20833,72 @@ components:
               type: integer
               minimum: 0
               description: Ledger lines in the period across all pages
+    ExpectedReturn:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          order_id,
+          order_code,
+          carrier_code,
+          tracking_code,
+          current_status,
+          warehouse_id,
+          branch_id,
+          returning_since,
+          return_record_id,
+          expected_return_at,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        tracking_code: { type: string }
+        current_status: { type: string, enum: [RETURNING, RETURNED] }
+        warehouse_id:
+          type: [string, 'null']
+          description: The warehouse reference stored on the shipment (row id or code).
+        branch_id:
+          type: [string, 'null']
+          description: The branch reference stored on the shipment (row id or code).
+        returning_since:
+          type: [string, 'null']
+          format: date-time
+          description: occurred_at of the earliest RETURNING event; null without one.
+        return_record_id:
+          type: [string, 'null']
+          format: uuid
+          description: The shop's not-yet-received return record, if one exists.
+        expected_return_at:
+          type: [string, 'null']
+          format: date-time
+    ExpectedReturnListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpectedReturn'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, page, page_size, total]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+            total:
+              type: integer
+              minimum: 0
     BillingAdjustmentRequest:
       type: object
       additionalProperties: false
