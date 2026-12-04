@@ -1462,6 +1462,9 @@ export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport']
 export type FeeDiscrepancyResponse = components['schemas']['FeeDiscrepancyResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
+export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
+export type WaybillProcessingStatusResponse =
+  components['schemas']['WaybillProcessingStatusResponse'];
 export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
 export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
 export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];

@@ -101,6 +101,8 @@ import {
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
+ * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
+ * body-free processing status read FEAT-MAT-04.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-BNK-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.

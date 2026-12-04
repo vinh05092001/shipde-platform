@@ -2446,6 +2446,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/waybill-processing-statuses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Processing status of one waybill of one carrier account (FEAT-MAT-04)
+     * @description FEAT-MAT-04 A1, read-only. Same permission (reconciliation:run_review_audit), snapshot, parameters, normalization, account and branch/warehouse scope rules as matchWaybill. The source side is the FEAT-MAT-01 primary exact rule over the account's shipments; the carrier side is the lines of the account's carrier statement imports (FEAT-IMP-04) that carry the normalized waybill. Exactly one status, first rule that applies: AMBIGUOUS when the exact rule is ambiguous; with a line of a STAGED statement, MATCHED when one shipment matches, else CARRIER_ONLY; with lines of BLOCKED statements only, DATA_INCOMPLETE; one shipment and no line, SOURCE_ONLY. A waybill neither side knows, a foreign, missing or out-of-scope account, and a matched shipment outside the caller's scope return the same 404. Responses are Cache-Control private, no-store and carry no ETag; a body, an unknown or repeated parameter or a malformed value gets 400 VALIDATION_ERROR without echoing the value.
+     */
+    get: operations['getWaybillProcessingStatus'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/claims/{id}/evidence': {
     parameters: {
       query?: never;
@@ -8202,6 +8222,43 @@ export interface components {
     };
     WaybillMatchResponse: {
       data: components['schemas']['WaybillMatch'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    WaybillProcessingStatus: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      normalized_waybill: string;
+      /** @enum {integer} */
+      normalization_version: 1;
+      /** @enum {string} */
+      status: 'MATCHED' | 'SOURCE_ONLY' | 'CARRIER_ONLY' | 'AMBIGUOUS' | 'DATA_INCOMPLETE';
+      /**
+       * @description The FEAT-MAT-01 primary exact rule over the account's shipments.
+       * @enum {string}
+       */
+      match_status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+      /** @description The one matched shipment when match_status is MATCHED, else null. */
+      shipment: null | {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        order_id: string;
+        order_code: string;
+        carrier_code: components['schemas']['CarrierCode'];
+        /** @description The code as stored on the shipment. */
+        tracking_code: string;
+        current_status: components['schemas']['ShipmentStatus'];
+      };
+      /** @description Statement lines of the account carrying the waybill, by import status. */
+      statement_lines: {
+        staged: number;
+        blocked: number;
+      };
+    };
+    WaybillProcessingStatusResponse: {
+      data: components['schemas']['WaybillProcessingStatus'];
       meta: {
         correlation_id: string;
       };
@@ -14155,6 +14212,36 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WaybillMatchResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getWaybillProcessingStatus: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        /** @description 1-64 characters of letters, digits, '.', '_', '/' or '-', starting with a letter or digit, after trimming surrounding whitespace. The 64-character limit applies to the trimmed value, so the schema sets no maxLength on the submitted value. */
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Processing status of the waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WaybillProcessingStatusResponse'];
         };
       };
       400: components['responses']['Error'];
