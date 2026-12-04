@@ -61,6 +61,7 @@ import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { ManualMatchModule } from './manual-matching/manual-match.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { PickupRequestsModule } from './pickup-requests/pickup-requests.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { ShipmentCreateModule } from './shipment-create/shipment-create.module';
@@ -137,6 +138,7 @@ import { BillingModule } from './billing/billing.module';
     SettlementThresholdsModule,
     AuditLogModule,
     ShipmentDraftsModule,
+    PickupRequestsModule,
     SettlementPoliciesModule,
     ShipmentCancelModule,
     ShipmentCreateModule,
