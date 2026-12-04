@@ -37,20 +37,30 @@ export function ShipmentDraftPage({ id }: { id: string }) {
       <h1 className="text-lg font-semibold text-[var(--text-primary)]">Chi tiết vận đơn</h1>
       {token ? (
         // Remounted per session, so nothing typed or locked in one session reaches another.
-        <DraftSection
-          key={token}
-          id={id}
-          token={token}
-          onExpired={onExpired}
-          action={(context) => (
-            <CreateSection
-              key={context.draft.id}
-              token={token}
-              onExpired={onExpired}
-              {...context}
-            />
-          )}
-        />
+        <>
+          <DraftSection
+            key={token}
+            id={id}
+            token={token}
+            onExpired={onExpired}
+            action={(context) => (
+              <CreateSection
+                key={context.draft.id}
+                token={token}
+                onExpired={onExpired}
+                {...context}
+              />
+            )}
+          />
+          {/* FEAT-SHP-04 Slice B (D10a): a waybill booked in the carrier portal or by hand. */}
+          <Link
+            className="btn-secondary self-start"
+            href={`/shipment-drafts/${encodeURIComponent(id)}/waybill-link`}
+            data-testid="draft-waybill-link"
+          >
+            Liên kết vận đơn đã tạo trên cổng hãng
+          </Link>
+        </>
       ) : (
         <div role="alert" data-testid="draft-signed-out" className="max-w-3xl space-y-2 text-sm">
           <p>Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Đăng nhập lại để sửa bản nháp.</p>
