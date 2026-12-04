@@ -3717,6 +3717,64 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    patch:
+      tags: [Orders]
+      operationId: updateOrder
+      summary: Edit a manual source order before shipment (FEAT-SRC-01 A3)
+      description: >-
+        Requires order:view_create and write scope over both the order's current and its new sender
+        warehouse and branch. The body replaces the order: every createOrder field, read by the same
+        rules (all field errors in one 400, nothing changed), plus `version`, the version the edit
+        started from. When another edit was saved since, the request returns 409 VERSION_CONFLICT
+        with current_version and nothing changes; a saved edit returns the order at the next version.
+        prohibited_goods_acknowledged must be true again and is stored with the editor and time; the
+        address is matched again as on create. A taken source_order_code is 409
+        DUPLICATE_ORDER_CODE. Orders ingested from an OMS, and orders with a shipment or a shipment
+        draft that is not CREATE_FAILED or DISCARDED, are 409 ORDER_NOT_EDITABLE. Foreign, missing,
+        malformed and out-of-scope ids return the same 404; an order the editor can read but not write
+        is 403 SCOPE_FORBIDDEN. One audit entry holds the order facts before and after and the names
+        of the changed fields, never recipient values. No Idempotency-Key: a repeated edit that was
+        already saved returns VERSION_CONFLICT, and the client reloads the order. An oversized body
+        returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, in the
+        same envelope. Errors are sent with Cache-Control private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceOrderUpdateInput'
+      responses:
+        '200':
+          description: Order saved at the next version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            VERSION_CONFLICT (with current_version when it was read) for a stale version;
+            ORDER_NOT_EDITABLE for an ingested or shipping order; DUPLICATE_ORDER_CODE for a taken
+            source_order_code
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceOrderVersionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /orders/{id}/shipping-options:
     post:
       tags: [Shipping]
@@ -4512,7 +4570,11 @@ paths:
           description: >-
             CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner
             confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily
-            unavailable. Nothing was sent and the draft is unchanged.
+            unavailable, CARRIER_ADDRESS_NOT_MAPPED (FEAT-ADR-02 D10) when the order's confirmed
+            recipient address has no identifier for the account's carrier: one field,
+            recipient_address.province, .district or .ward with NOT_MAPPED, or recipient_address
+            with NO_EFFECTIVE_VERSION or NOT_CONFIRMED (next_action CONFIRM_ADDRESS). Nothing was
+            sent and the draft is unchanged.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -7143,6 +7205,41 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /claims/{id}/tracking-events:
+    get:
+      tags: [Claims]
+      operationId: getClaimTracking
+      description: >-
+        FEAT-CLM-04 A2. A claim's tracking timeline: its current status, carrier reference, the
+        requested, carrier-accepted and received amounts (kept separate), its recorded steps oldest
+        first (at most 200, events_truncated when more exist), whole days since the submission and
+        since the last carrier response, and the accepted-but-unpaid state with its aging tier from
+        the governed age-escalation configuration (null when the claim is not accepted-but-unpaid).
+        Requires claim:verify_submit and the same scope as recordClaimTrackingEvent; malformed,
+        unknown, foreign and out-of-scope ids return the same 404. Takes no query parameter and no
+        body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The claim's tracking timeline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Claims]
       operationId: recordClaimTrackingEvent
@@ -7474,6 +7571,65 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/promotion:
+    post:
+      tags: [Reconciliation]
+      operationId: promoteCarrierStatementImport
+      description: >-
+        FEAT-IMP-04 A3. Promotes a STAGED carrier statement import into settlement batches and lines
+        of an OPEN audit period of the same carrier account: one batch per batch reference with the
+        control amount COD minus fees in integer VND, and one settlement line per statement line
+        with its import and row lineage. A batch reference already promoted from an older revision
+        is superseded (its lines replaced, its amount updated and its bank status recomputed from
+        the stored bank total). The raw source file (FEAT-IMP-01) with the same SHA-256 is linked
+        when held. The first request promotes (201); the same import with the same period returns
+        the stored result (200). Requires reconciliation:import_settlement_bank and the carrier
+        account and warehouse grants over the import's account; foreign, missing, malformed and
+        out-of-grant ids return the same 404, and a foreign, unknown or other-account period is 400
+        period_id NOT_FOUND. 409 IMPORT_NOT_STAGED, PERIOD_CLOSED, ALREADY_PROMOTED,
+        REVISION_SUPERSEDED, BATCH_EXISTS, BATCH_IN_OTHER_PERIOD and BATCH_NET_NEGATIVE write
+        nothing. Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierStatementPromotionRequest'
+      responses:
+        '200':
+          description: The import was already promoted into this period; the stored result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementPromotionResponse'
+        '201':
+          description: The import was promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementPromotionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -11516,8 +11672,11 @@ components:
           type: [string, 'null']
           pattern: '^[A-Za-z0-9_-]{1,32}$'
           description: >-
-            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE or ADAPTER_UNAVAILABLE
-            for UNKNOWN_ERROR; NO_MATCHING_SERVICE or the carrier reason otherwise.
+            Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE or
+            ADDRESS_MAPPING_UNAVAILABLE (no carrier address mapping version is effective) for
+            UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED,
+            DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier
+            (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason.
         latency_ms: { type: integer, minimum: 0 }
         options:
           type: array
@@ -11982,6 +12141,72 @@ components:
           type: boolean
           const: true
           description: The operator declares the items are not prohibited goods; stored with user and time.
+    SourceOrderUpdateInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        FEAT-SRC-01 A3. The SourceOrderCreateInput fields plus `version`, the order version the edit
+        started from. Exactly one parcel, as on create.
+      # prettier-ignore
+      required: [version, source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, prohibited_goods_acknowledged]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: The version returned by the read the edit started from.
+        source_order_code:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
+        warehouse_id:
+          type: string
+          format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          $ref: '#/components/schemas/SourceOrderRecipientInput'
+        address:
+          $ref: '#/components/schemas/SourceOrderAddressInput'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+        prohibited_goods_acknowledged:
+          type: boolean
+          const: true
+          description: Given again on every edit; stored with the editor and time.
+    SourceOrderVersionConflictError:
+      description: 409 on order edit; current_version is present on VERSION_CONFLICT when it was read.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                current_version:
+                  type: integer
+                  minimum: 1
     SourceOrderRecipientInput:
       type: object
       additionalProperties: false
@@ -12121,7 +12346,7 @@ components:
     SourceOrder:
       type: object
       # prettier-ignore
-      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, pii_masked]
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked]
       properties:
         id:
           type: string
@@ -12185,6 +12410,10 @@ components:
         created_at:
           type: string
           format: date-time
+        version:
+          type: integer
+          minimum: 1
+          description: Optimistic version; an edit sends it back (FEAT-SRC-01 A3).
         pii_masked:
           type: boolean
     SourceOrderListResponse:
@@ -14301,6 +14530,69 @@ components:
           properties:
             correlation_id: { type: string }
             replayed: { type: boolean }
+    ClaimAcceptedUnpaid:
+      type: object
+      additionalProperties: false
+      required: [accepted_at, days, aging_tier]
+      properties:
+        accepted_at: { type: [string, 'null'], format: date-time }
+        days: { type: [integer, 'null'], minimum: 0 }
+        aging_tier: { type: [integer, 'null'], minimum: 1 }
+    ClaimTracking:
+      type: object
+      additionalProperties: false
+      required:
+        - claim_id
+        - claim_status
+        - carrier_reference
+        - requested_amount
+        - accepted_amount
+        - recovered_amount
+        - as_of
+        - submitted_at
+        - days_since_submission
+        - last_response_at
+        - days_since_last_response
+        - accepted_unpaid
+        - events
+        - events_truncated
+      properties:
+        claim_id: { type: string, format: uuid }
+        claim_status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+        carrier_reference: { type: [string, 'null'] }
+        requested_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        accepted_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        recovered_amount: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        as_of: { type: string, format: date-time }
+        submitted_at: { type: [string, 'null'], format: date-time }
+        days_since_submission: { type: [integer, 'null'], minimum: 0 }
+        last_response_at: { type: [string, 'null'], format: date-time }
+        days_since_last_response: { type: [integer, 'null'], minimum: 0 }
+        accepted_unpaid:
+          oneOf:
+            - $ref: '#/components/schemas/ClaimAcceptedUnpaid'
+            - type: 'null'
+        events:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/ClaimTrackingEvent'
+        events_truncated: { type: boolean }
+    ClaimTrackingResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimTracking'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ClaimPolicyCarrier:
       type: string
       enum: [GHN, GHTK, VIETTEL_POST, JT]
@@ -15165,6 +15457,78 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/WeightCheck'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementPromotionRequest:
+      type: object
+      additionalProperties: false
+      required: [period_id]
+      properties:
+        period_id:
+          type: string
+          format: uuid
+    CarrierStatementPromotedBatch:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [settlement_batch_id, external_batch_ref, line_count, carrier_reported_amount_vnd, outcome, superseded_import_id]
+      properties:
+        settlement_batch_id:
+          type: string
+          format: uuid
+        external_batch_ref:
+          type: string
+          minLength: 1
+          maxLength: 64
+        line_count:
+          type: integer
+          minimum: 1
+        carrier_reported_amount_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        outcome:
+          type: string
+          enum: [CREATED, SUPERSEDED]
+        superseded_import_id:
+          type: [string, 'null']
+          format: uuid
+    CarrierStatementPromotion:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, period_id, raw_source_file_id, promoted_by, promoted_at, batches]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        period_id:
+          type: string
+          format: uuid
+        raw_source_file_id:
+          type: [string, 'null']
+          format: uuid
+        promoted_by:
+          type: string
+          format: uuid
+        promoted_at:
+          type: string
+          format: date-time
+        batches:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CarrierStatementPromotedBatch'
+    CarrierStatementPromotionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementPromotion'
         meta:
           $ref: '#/components/schemas/Meta'
     StatementWaybillMatch:
@@ -19841,7 +20205,7 @@ components:
         mime_type: { type: string }
         file_size: { type: integer, minimum: 0 }
         checksum_sha256: { type: string, description: Server SHA-256 of the stored bytes (FEAT-COM-06) }
-        status: { type: string, description: The attachment's current status (ACTIVE, ARCHIVED, DELETED) }
+        status: { type: string, description: "The attachment's current status: ACTIVE, ARCHIVED or DELETED" }
         uploaded_at: { type: string, format: date-time }
     ReturnIssueCaseDetail:
       type: object

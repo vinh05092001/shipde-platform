@@ -7,6 +7,7 @@ import { SessionModule } from '../session/session.module';
 import { OrderBodyErrorFilter } from './order-error.filter';
 import { OrdersController } from './orders.controller';
 import { OrdersCreateService } from './orders.create.service';
+import { OrdersEditService } from './orders.edit.service';
 import { OrdersListService } from './orders.list.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
@@ -22,6 +23,7 @@ import { OrdersValidateService } from './orders.validate.service';
     OrdersListService,
     OrdersValidateService,
     OrdersIngestService,
+    OrdersEditService,
     {
       provide: APP_FILTER,
       useFactory: (host: HttpAdapterHost) => new OrderBodyErrorFilter(host),

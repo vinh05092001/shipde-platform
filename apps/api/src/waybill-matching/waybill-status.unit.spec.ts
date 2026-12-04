@@ -96,7 +96,7 @@ async function status(run: Promise<unknown>) {
   return 200;
 }
 
-const query = { carrierAccountId: ACCOUNT, waybill: 'GHN1' };
+const query = { carrierAccountId: ACCOUNT, waybill: 'GHN1', sourceOrderId: null };
 
 test('AC-MAT-04-03 statement lines are counted for the session shop and the one account only', async () => {
   const f = fixture([row('a', 'GHN1')], { staged: 2, blocked: 1 });
