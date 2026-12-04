@@ -21,6 +21,7 @@ import {
   registerClaimPolicyReviewBodyParser,
 } from './claim-policies/claim-policy-body-parser';
 import { registerCarrierSwitchGuard } from './carrier-switch/carrier-switch-route-guard';
+import { registerClaimSubmitHttp } from './claim-submissions/claim-submission-http';
 import { registerClaimTrackingHttp } from './claim-tracking/claim-tracking-http';
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
@@ -49,10 +50,11 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
- * recovery read (FEAT-AVL-02 D7), the carrier switch plan read, which also refuses a GET body
- * (FEAT-SHP-07 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
- * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13) and the settlement policy id guard
- * (FEAT-SET-01, an undecodable policy id gets the canonical 404), then every route-scoped reader
+ * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
+ * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the settlement policy id guard
+ * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
+ * reader (FEAT-CLM-03 D7), then every route-scoped reader
+ * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
@@ -83,6 +85,7 @@ export function applyBodyParsers(
   registerRecoveryPathGuard(app);
   registerCarrierSwitchGuard(app);
   registerExactMatchRouteGuard(app);
+  registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
   registerWaybillLinkPathGuard(app);
   registerRawImportPathGuard(app);
