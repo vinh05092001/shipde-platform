@@ -107,7 +107,7 @@ No UI in A1. SCR-AUD-01 (Slice B) shows the state timeline of a waybill.
 | Slice | Deliverable |
 |---|---|
 | A1 — Re-evaluation engine and history (this branch) | AC-01…06. About 370 production lines. |
-| A2 — Scheduled sweep (branch `feat/feat-mis-02-a2`) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 230 production lines. |
+| A2 — Scheduled sweep (branch `feat/feat-mis-02-a2`) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 260 production lines. |
 | A3 — Triggers and route | Re-evaluate a shop's account right after statement promotion and policy approval (sweep `scope`), a waybill leaving DELIVERED, and the tenant-scoped history route with OpenAPI and HTTP + PostgreSQL tests. |
 | B — Timeline | SCR-AUD-01 state history of one waybill. |
 
@@ -139,6 +139,10 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-02-03 | same file | Round 1 (Codex P1): new test "a fact that changes while the statement line stays present is still recorded" RED at the head `8c8d13a4`: a corrected delivery time after `STATEMENT_RECEIVED` returned `UNCHANGED`. The existing AC-03 run had encoded the same bug (an exclusion change with the line present was dropped); its expectation now has the extra `STATEMENT_RECEIVED`/`DATA` entry plus an unchanged line run that appends nothing. GREEN after removing the early return. |
 | AC-MIS-02-01…04 | same file | GREEN: 5 of 5 pass. |
 | AC-MIS-02-05, 06 | `apps/api/src/missing-statements/missing-statement-history.integration.spec.ts` | Written and type-checked; not run locally (no shared database on this host). Runs in the isolated ai:check gate. |
+| AC-MIS-02-07 | `apps/api/src/missing-statements/missing-statement-sweep.unit.spec.ts` | RED by mutation: mapping two versions in force to no policy recorded NO_SETTLEMENT_POLICY instead of INVALID_SETTLEMENT_POLICY. GREEN restored. |
+| AC-MIS-02-09 | same file | RED by mutation: rethrowing a candidate failure stopped the batch. GREEN restored. |
+| AC-MIS-02-07…09 | same file | GREEN: 5 of 5 pass (`bun test ./src/missing-statements/missing-statement-sweep.unit.spec.ts` from `apps/api`). |
+| AC-MIS-02-10 | `apps/api/src/missing-statements/missing-statement-sweep.integration.spec.ts` | Written and type-checked; not run locally (no database on this host). Runs in CI. |
 
 ## Verification commands
 
