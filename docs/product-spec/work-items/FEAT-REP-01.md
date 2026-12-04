@@ -9,19 +9,21 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 127, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged COD ledger (`FEAT-COD-01`: `apps/api/src/cod-ledger/**`), the `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A drill-down that disagrees with its summary misleads a money decision; a leaked row exposes another shop's statement lines. |
-| Allowed paths | `apps/api/src/cod-drill-down/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1340-cod-drill-down.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | A2: `apps/api/src/batch-drill-down/**`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1345-batch-drill-down.txt`, the OpenAPI file and contracts below. A1: `apps/api/src/cod-drill-down/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1340-cod-drill-down.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-rep-01-a1` |
-| Implementation checkout | `.worktrees/rep01` from main `68f2e76d`. |
-| Pull Request | Pending. Proposed title `[FEAT-REP-01] Drill down from a COD ledger line to its statement rows, rule and file evidence`. |
+| Branch | A2 `feat/feat-rep-01-a2` (A1 `feat/feat-rep-01-a1`, merged as #817) |
+| Implementation checkout | A2 `.worktrees/rep01a2` from main `84761547`; A1 `.worktrees/rep01` from main `68f2e76d`. |
+| Pull Request | A1 #817 (merged). A2 pending, proposed title `[FEAT-REP-01] Slice A2: drill down from a settlement batch line to its statement row, net rule and file evidence`. |
 
 ## Business outcome
 
 Every report summary must lead to the records, calculation and source lineage behind it. A1 delivers that path for the first money summary on main, the COD ledger line: finance opens a SHORT or MULTIPLE_STATEMENTS line and sees which carrier statement rows produced it, which rule counted them, which rows were left out and in which imported file (by SHA-256 and line number) each row sits. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [Reports](../docs/02-business/NOTIFICATIONS-REPORTS.md)
+
+A2 does the same for the next money summary on main, the settlement batch (FEAT-BAT-01 A3 member waybills): finance opens one member line and sees the statement row it was promoted from, the fee components behind its net, and which imported file revision (by SHA-256) and which held raw file it came from.
 
 ## Source references
 
@@ -50,9 +52,20 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — One snapshot.** The FEAT-COD-01 D6 non-locking re-authorization, the ledger line, the rule counts and the rows are read in one RepeatableRead transaction, so the summary always equals the counted rows shown even while a statement lands.
 8. **D8 — Errors and caching.** The FEAT-COD-01 catch-all filter (canonical pass-through, 5xx to 503, non-HTTP to 500 with one class-name log). Any query parameter is 400 VALIDATION_ERROR on `query` without echo, decided from the raw request target as well as the parsed query (node:querystring keeps only the first 1000 `&` pieces, so a parameter after 1000 separators parses to `{}`); an empty query (`?`, `?&&`) sends no parameter. Responses are `Cache-Control: private, no-store` via `res.end` (no ETag, never 304). A route-scoped guard registered in `applyBodyParsers` turns an undecodable id (`%FF`) into a fixed unknown id, so guards answer 401/403 first and the service the canonical 404, and drains any body unread.
 
+### Slice A2 decisions (2026-12-04)
+
+9. **D9 — Settlement batch line, read-only.** `GET /api/v1/audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down` (`getSettlementLineDrillDown`). Of the summaries merged since A1, the settlement batch (FEAT-BAT-01 A3) is the one whose lines keep stored lineage to a source row (FEAT-IMP-04 A3 `settlement_lines.import_id, row_number`). No write, event, job or migration.
+10. **D10 — Same lines, same gate as the batch list.** Permission `reconciliation:run_review_audit`, platform sessions denied, and the FEAT-BAT-01 D18 carrier-account and warehouse grants re-read in the snapshot. The period must be the session shop's and inside the grants, the batch must be in that period and the line in that batch; anything else, malformed, unknown, foreign or out of grant, is the same 404 NOT_FOUND, checked only after the 403.
+11. **D11 — Summary equals the list row.** `summary` is built by the same `toWaybill` from the same stored line, so it is exactly the row `listSettlementBatchWaybills` shows.
+12. **D12 — Rule.** `rule.rule_id` is `FEAT-BAT-01/D16` (net is COD minus the fee total, the rule FEAT-IMP-04 sets the batch amount by), with the fee components the carrier reported on the source row (base, surcharge, COD fee, insurance, return, VAT, total; null when the carrier left one out). Components are shown as reported, not re-added.
+13. **D13 — Evidence, not payload.** The source row gives its import line id, row number, staged status, waybill, source order id, batch reference, reported day and the SHA-256 of the raw row. The file gives import id, revision, status, file SHA-256, mapping and normalization versions and import time; the promotion gives its time and the held raw source file id (FEAT-IMP-01), both null when absent. The raw payload, the row issues, the storage path and the file name are never returned.
+14. **D14 — One snapshot, existing reader.** Re-authorization, grants, period, batch, line, source row and promotion are read in one RepeatableRead transaction. The existing `/audit-periods` body reader already rewrites `%FF` and drains a GET body, so `body-parsers.ts` is unchanged; the FEAT-BAT-02 period error filter answers errors; any query parameter is 400 VALIDATION_ERROR on `query` without echo (A1's raw-target check); `Cache-Control: private, no-store`.
+
 ## Author boundary and scope
 
 In scope: the drill-down operation, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+
+A2 in scope: the settlement line drill-down, its OpenAPI and contract types, unit and HTTP tests. Later (A3): the missing-statement waybill (FEAT-MIS-01) drill-down to its milestones and policy version, the bank receipt/allocation drill-down (FEAT-BNK-01/03), and filter plus rule version on export.
 
 Out of scope: drill-downs for other reports; the bank leg (FEAT-COD-01 A2); exports with filters and rule version; the screen (Slice B); any write or carrier call.
 
@@ -64,7 +77,7 @@ Out of scope: drill-downs for other reports; the bank leg (FEAT-COD-01 A2); expo
 
 ## API, event and data impact
 
-New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `CodDrillDownRule`, `CodDrillDownEvidence`, `CodDrillDownSourceRow`, `CodDrillDown`, `CodDrillDownResponse` (reusing `CodLedgerEntry`); generated types exported from `@shipde/contracts`. No migration, event, job or change to an existing operation.
+New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `CodDrillDownRule`, `CodDrillDownEvidence`, `CodDrillDownSourceRow`, `CodDrillDown`, `CodDrillDownResponse` (reusing `CodLedgerEntry`); generated types exported from `@shipde/contracts`. No migration, event, job or change to an existing operation. A2: new operation `getSettlementLineDrillDown` and schemas `SettlementLineDrillDownRule`, `SettlementLineDrillDownSource`, `SettlementLineDrillDownFile`, `SettlementLineDrillDown`, `SettlementLineDrillDownResponse` (reusing `SettlementBatchWaybill`); no migration.
 
 ## WHERE (key files)
 
@@ -72,6 +85,9 @@ New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `Co
 - `apps/api/src/cod-drill-down/cod-drill-down.service.ts:36` — snapshot read: re-authorization, id check, scoped line, grouped sums, rule counts, rows.
 - `apps/api/src/cod-drill-down/cod-drill-down-view.ts:41` — source row with evidence and the rule (pure).
 - `apps/api/src/cod-drill-down/cod-drill-down-path-guard.ts:40` — undecodable id rewrite and GET body drain.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down.controller.ts:43` — route, guards, shop check, path ids, body problem, query rejection, no-store response.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down.service.ts:63` — snapshot read: re-authorization, grants, period, batch, line with source row, promotion.
+- A2 `apps/api/src/batch-drill-down/batch-drill-down-view.ts:62` — summary, rule with fee components, source row and file (pure).
 
 ## Acceptance matrix
 
@@ -82,6 +98,10 @@ New operation `getCodLedgerDrillDown` and schemas `CodDrillDownMatchStatus`, `Co
 | AC-REP-01-03 | A1. No session, a role without the permission, a malformed id without permission, an unknown and a non-ledger shipment, a query parameter. | 401 / 403 canonical (403 before the id check); 404 NOT_FOUND; 400 on `query` without echo. | unit + integration |
 | AC-REP-01-04 | A1. `%FF` and non-UUID ids; a warehouse-scoped reader. | Canonical 404; the scoped reader drills its warehouse line and gets 404 for a line without branch or warehouse. | unit + integration |
 | AC-REP-01-05 | A1. A GET with a malformed body; a revoked session. | Body ignored (200); 401 SESSION_INVALID with LOGIN; all `private, no-store`, no ETag. | integration |
+| AC-REP-01-06 | A2. A batch line promoted from row 7 of a held statement revision. | Summary equals the list row (COD, fee, net); rule FEAT-BAT-01/D16 with the reported fee components; source row with row number, status, batch reference and row SHA-256; file revision, status and SHA-256; promotion time and held file id; no raw payload, issues, storage path or file name. | unit + integration |
+| AC-REP-01-07 | A2. Another shop's period or batch, a batch of another period, a line of another batch, a period outside the carrier-account or warehouse grant. | The same 404 NOT_FOUND and no line or source row is read. | unit + integration |
+| AC-REP-01-08 | A2. A role without the permission (also with a malformed id), a platform session, a query parameter, `%FF` in the line id. | 403 before the id check; 400 on `query` without echo; canonical 404; `private, no-store`. | unit + integration |
+| AC-REP-01-09 | A2. A line whose import has no promotion record or no held raw file. | `promoted_at` and `raw_source_file_id` are null, everything else unchanged. | unit |
 
 ## UI states
 
@@ -92,13 +112,17 @@ No UI in A1. The ledger screen's per-line drill-down panel is Slice B and consum
 | Slice | Deliverable |
 |---|---|
 | A1 — COD ledger line drill-down (this branch) | Read API, contract, AC-01…05. About 330 production lines. |
-| A2 — Further summaries | Drill-down for the next report summaries as they land (missing settlement, batches), and filter/rule version on export. |
+| A2 — Settlement batch line (this branch) | Settlement line drill-down: summary, net rule with fee components, source row and file evidence. AC-06…09. |
+| A3 — Further summaries | Missing-statement waybill and bank receipt drill-downs, and filter/rule version on export. |
 | B — Screen | Drill-down panel on the ledger screen. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D9–D14 and AC-06…09.
+- [x] T06 — A2: tests, module and contract; unit rows GREEN.
+- [ ] T07 — A2: run the HTTP + PostgreSQL suite (manifest 1345) in the isolated gate.
 
 ## Constitution check
 
@@ -116,6 +140,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-REP-01-03 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | RED with the id check moved before re-authorization: a caller without the permission got 404 instead of 403. GREEN: pass. |
 | AC-REP-01-01, 04 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | GREEN: pass. |
 | AC-REP-01-05 | `apps/api/src/cod-drill-down/cod-drill-down.unit.spec.ts` | Round 1 fix. RED before the raw-target check: `?` + 1000 `&` + `merchant_id=m2` parsed to `{}` and the controller answered 200 (missing expected rejection). GREEN: 400 VALIDATION_ERROR; 6/6 pass. |
+| AC-REP-01-06…09 | `apps/api/src/batch-drill-down/batch-drill-down.unit.spec.ts` | A2. RED with the batch filter removed from the line read: AC-REP-01-07 "line of another batch" answered 200 instead of 404. GREEN: 4/4 pass (`bun test ./src/batch-drill-down/batch-drill-down.unit.spec.ts`). |
+| AC-REP-01-06…08 | `apps/api/src/batch-drill-down/batch-drill-down.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1345-batch-drill-down.txt` in the isolated gate. |
 | AC-REP-01-01…05 | `apps/api/src/cod-drill-down/cod-drill-down.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1340-cod-drill-down.txt` in the isolated gate. |
 
 ## Verification commands
@@ -139,7 +165,8 @@ git diff --check
 - [ ] Codex records an independent exact-head verdict. This document carries no approval.
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
 - Round 1 (Codex, `b9be6b29`): CHANGES_REQUIRED, one P1: query rejection relied on the parsed query, which drops keys past node:querystring's 1000-piece limit. Fixed: the controller also checks the raw request target (`sendsQueryParameter`), RED/GREEN above. Round 2: pending.
+- A2 CI fix (run 47366614721, head `dfd764ab`): the batch drill-down Supertest seed failed on `carrier_statement_import_lines_complete_check` (a VALID staged row must carry every fee component, summing to the total) because the fixture left surcharge, COD fee, insurance and return null; `before` aborted, the ids stayed undefined and every request was the canonical 404. Fixed in the fixture only: those components are reported as 0 and AC-REP-01-06 now asserts all seven components as reported (D12). Production code unchanged; null components stay covered by the unit spec.
 
 ## Residual limitations
 
-Only the COD ledger line drills down in A1. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
+Only the COD ledger line (A1) and the settlement batch line (A2) drill down; missing-statement and bank receipt drill-downs are A3. A2 shows fee components as reported and does not re-add them. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
