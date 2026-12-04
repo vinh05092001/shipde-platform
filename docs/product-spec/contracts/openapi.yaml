@@ -2172,6 +2172,8 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /warehouses/{id}:
     get:
       tags: [Warehouse]
@@ -2224,6 +2226,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
     delete:
       tags: [Warehouse]
@@ -3444,7 +3448,13 @@ paths:
       summary: Create a manual source order for the authenticated shop (FEAT-SRC-01)
       description: >-
         Requires order:view_create and a warehouse (and optional branch) grant over the sender
-        warehouse; tenant-wide search does not grant a write. The address is stored as entered.
+        warehouse; tenant-wide search does not grant a write. The address text is stored as entered.
+        FEAT-ADR-01 A2: the text is matched against the active reference version. One candidate is
+        stored as its canonical codes; several are refused with 400 VALIDATION_ERROR
+        (address.canonical / CONFIRMATION_REQUIRED) unless address.canonical names one of them; no
+        match stores the text only. A choice for an older version is REFERENCE_CHANGED and one that is
+        not a candidate for the text is NOT_A_CANDIDATE. A 503 SERVICE_UNAVAILABLE (retryable) means
+        the reference data could not be read.
         Any unexpected failure returns 500 INTERNAL_ERROR with meta.correlation_id. An oversized body
         returns 413 PAYLOAD_TOO_LARGE and an unsupported charset 415 UNSUPPORTED_MEDIA_TYPE, both in the
         same envelope. One Idempotency-Key names one order of this shop; repeating it
@@ -4492,6 +4502,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShipmentExpectedFeeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipments/{id}/fee-discrepancies:
+    get:
+      tags: [Reconciliation]
+      operationId: getShipmentFeeDiscrepancies
+      summary: Compare each fee component a carrier statement charged for one shipment with the expected fee
+      description: >-
+        FEAT-AUD-03 A1, read-only. Same permissions, snapshot, order read rule and audited 404 as
+        getShipmentExpectedFee; the shipment's carrier account must also be inside the actor's
+        carrier account grants, otherwise the same 404. Lines are the shop's lines (not ERROR) of
+        STAGED carrier statement imports on the shipment's carrier account whose normalized
+        waybill equals the tracking code, ordered by import revision then row number; at most 50
+        are returned (lines_truncated) and counts and suspected amounts cover the returned lines.
+        Each line compares FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN and VAT separately.
+        FREIGHT expects the getShipmentExpectedFee base freight computed with the weight the line
+        charged (else the shipment's own weight); RETURN expects 0 for a DELIVERED shipment; any
+        other component has no rule yet and is UNVERIFIABLE (NO_RULE). difference_vnd is charged
+        minus expected (integer VND). Overcharges and undercharges are summed separately, never
+        netted. authoritative is always false (BR-RATE-01): findings are suspected only.
+        Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets
+        400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Per-line, per-component fee comparison
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeeDiscrepancyResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -7732,6 +7783,19 @@ components:
         province: { type: string, minLength: 1, maxLength: 128, description: 'Free text such as "Tp HCM"; must not be blank.' }
         district: { type: string, minLength: 1, maxLength: 128, description: Optional; omit to search wards across the province. null is rejected. }
         ward: { type: string, minLength: 1, maxLength: 128, description: Optional; null is rejected. }
+    CanonicalAddressChoice:
+      type: object
+      additionalProperties: false
+      required: [reference_version, province_code]
+      description: >-
+        FEAT-ADR-01 A2. The candidate the user confirmed in the address preview, with the preview's
+        reference_version. On save the server matches the typed text again and accepts the choice only
+        when it is one of the candidates of the active version. Not accepted on /orders/ingestions.
+      properties:
+        reference_version: { type: string, minLength: 1, maxLength: 64, pattern: '^[!-~]+$' }
+        province_code: { type: string, pattern: '^[0-9]{2,5}$' }
+        district_code: { type: [string, 'null'], pattern: '^[0-9]{2,5}$' }
+        ward_code: { type: [string, 'null'], pattern: '^[0-9]{2,5}$' }
     AddressUnitRef:
       type: object
       additionalProperties: false
@@ -9146,6 +9210,13 @@ components:
           nullable: true
         address_json:
           type: object
+        canonical_address:
+          description: >-
+            FEAT-ADR-01 A2. Canonical codes of the pickup address (city, district, ward) and their
+            reference version; null when nothing was matched or confirmed.
+          oneOf:
+            - $ref: '#/components/schemas/CanonicalAddressChoice'
+            - type: 'null'
         use_different_return_address:
           type: boolean
         return_contact_name:
@@ -9249,6 +9320,15 @@ components:
           type: string
           maxLength: 32
           nullable: true
+        canonical_address:
+          description: >-
+            FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when
+            the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED);
+            one match is stored without it. On update the address is matched again only when this is
+            sent or the city, district or ward text changes.
+          oneOf:
+            - $ref: '#/components/schemas/CanonicalAddressChoice'
+            - type: 'null'
         use_different_return_address:
           type: boolean
         return_contact_name:
@@ -9344,6 +9424,15 @@ components:
           type: string
           maxLength: 32
           nullable: true
+        canonical_address:
+          description: >-
+            FEAT-ADR-01 A2. The candidate confirmed for city, district and ward. Required only when
+            the address matches several units (else 400 canonical_address / CONFIRMATION_REQUIRED);
+            one match is stored without it. On update the address is matched again only when this is
+            sent or the city, district or ward text changes.
+          oneOf:
+            - $ref: '#/components/schemas/CanonicalAddressChoice'
+            - type: 'null'
         use_different_return_address:
           type: boolean
         return_contact_name:
@@ -10282,6 +10371,78 @@ components:
         note:
           type: [string, 'null']
           maxLength: 500
+    IngestedOrderInput:
+      description: >-
+        One order as an OMS sends it (FEAT-SRC-02): the SourceOrderInput fields without
+        address.canonical. No user confirmed a candidate, so a row that carries the field, even as
+        null, is refused (FEAT-ADR-01 D12.5).
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [source_order_code, warehouse_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer]
+      properties:
+        source_order_code:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          description: Unique within the shop across all sources.
+        warehouse_id:
+          type: string
+          format: uuid
+          description: Active sender warehouse of the shop.
+        branch_id:
+          type: [string, 'null']
+          format: uuid
+        recipient:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name:
+              type: string
+              maxLength: 255
+            phone:
+              type: string
+              description: Vietnamese number with a 0 or +84 prefix. Spaces, dots and dashes are removed.
+        address:
+          type: object
+          additionalProperties: false
+          required: [line1, province, district, ward]
+          description: Text is stored as entered; an ingested order stores no canonical codes.
+          properties:
+            line1:
+              type: string
+              maxLength: 500
+            province:
+              type: string
+              maxLength: 128
+            district:
+              type: string
+              maxLength: 128
+            ward:
+              type: string
+              maxLength: 128
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SourceOrderItemInput'
+        expected_cod_vnd:
+          type: integer
+          minimum: 0
+        fee_payer:
+          $ref: '#/components/schemas/FeePayer'
+        parcels:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: FEAT-SRC-01 Slice A1 accepts exactly one parcel.
+          items:
+            $ref: '#/components/schemas/ParcelInput'
+        note:
+          type: [string, 'null']
+          maxLength: 500
     SourceOrderCreateInput:
       type: object
       additionalProperties: false
@@ -10349,8 +10510,10 @@ components:
       type: object
       additionalProperties: false
       required: [line1, province, district, ward]
-      description: Stored as entered. Canonical matching is a later slice.
+      description: Text is stored as entered; canonical codes are decided on save (FEAT-ADR-01 A2).
       properties:
+        canonical:
+          $ref: '#/components/schemas/CanonicalAddressChoice'
         line1:
           type: string
           maxLength: 500
@@ -10428,7 +10591,8 @@ components:
         code:
           type: string
           description: >-
-            REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED or DUPLICATE_ORDER_CODE when
+            REQUIRED, INVALID, NOT_FOUND, PROHIBITED_GOODS_ACK_REQUIRED, DUPLICATE_ORDER_CODE,
+            CONFIRMATION_REQUIRED, NOT_A_CANDIDATE or REFERENCE_CHANGED (FEAT-ADR-01 A2) when
             blocking; DIMENSIONS_MISSING or POSSIBLE_DUPLICATE (on recipient.phone) as a warning.
         message:
           type: string
@@ -10495,8 +10659,16 @@ components:
               description: Masked unless the reader holds pii:unmask.
         address:
           type: object
-          required: [line1, province, district, ward]
+          required: [line1, province, district, ward, canonical]
           properties:
+            canonical:
+              description: >-
+                Canonical codes stored on save with the reference version they come from; null when
+                the text matched nothing or only the built-in seed was active. Never rewritten when
+                another reference version is activated.
+              oneOf:
+                - $ref: '#/components/schemas/CanonicalAddressChoice'
+                - type: 'null'
             line1:
               type: string
               description: Three asterisks unless the reader holds pii:unmask.
@@ -11362,7 +11534,7 @@ components:
           pattern: '^[!-~]+$'
           description: The order's immutable id in the source system; visible ASCII only.
         order:
-          $ref: '#/components/schemas/SourceOrderInput'
+          $ref: '#/components/schemas/IngestedOrderInput'
     OrderIngestionEnvelope:
       type: object
       required: [data, meta]
@@ -14366,6 +14538,137 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ShipmentExpectedFee'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    FeeDiscrepancyReport:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          carrier_code,
+          tracking_code,
+          shipment_status,
+          authoritative,
+          lines,
+          lines_truncated,
+          counts,
+          suspected_overcharge_vnd,
+          suspected_undercharge_vnd,
+        ]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code: { type: string }
+        shipment_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        authoritative:
+          type: boolean
+          const: false
+        lines:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/FeeDiscrepancyLine'
+        lines_truncated: { type: boolean }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
+          properties:
+            MATCHED: { type: integer, minimum: 0 }
+            OVERCHARGED: { type: integer, minimum: 0 }
+            UNDERCHARGED: { type: integer, minimum: 0 }
+            UNVERIFIABLE: { type: integer, minimum: 0 }
+        suspected_overcharge_vnd: { type: integer, minimum: 0 }
+        suspected_undercharge_vnd: { type: integer, minimum: 0 }
+    FeeDiscrepancyLine:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          import_id,
+          import_revision,
+          row_number,
+          batch_ref,
+          reported_on,
+          charged_weight_g,
+          expected_fee,
+          components,
+        ]
+      properties:
+        import_id: { type: string, format: uuid }
+        import_revision: { type: integer, minimum: 1 }
+        row_number: { type: integer, minimum: 1 }
+        batch_ref: { type: [string, 'null'] }
+        reported_on:
+          type: [string, 'null']
+          format: date
+        charged_weight_g: { type: [integer, 'null'], minimum: 0 }
+        expected_fee:
+          type: object
+          additionalProperties: false
+          required: [status, reasons, weight_basis, chargeable_g]
+          properties:
+            status:
+              type: string
+              enum: [CALCULATED, DATA_INCOMPLETE, NO_RATE, RATE_AMBIGUOUS]
+            reasons:
+              type: array
+              items:
+                type: string
+                enum:
+                  [
+                    WEIGHT_MISSING,
+                    DIMENSIONS_INVALID,
+                    ROUTE_UNRESOLVED,
+                    NO_RATE_CARD,
+                    RATE_CARD_OVERLAP,
+                    RATE_CARD_INVALID,
+                    NO_TIER,
+                    TIER_OVERLAP,
+                    TIER_INVALID,
+                    TOO_MANY_TIERS,
+                  ]
+            weight_basis:
+              type: [string, 'null']
+              enum: [CARRIER_CHARGED, SHOP_DECLARED, VOLUMETRIC, null]
+            chargeable_g: { type: [integer, 'null'], minimum: 1 }
+        components:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [component, charged_vnd, expected_vnd, difference_vnd, outcome, reason]
+            properties:
+              component:
+                type: string
+                enum: [FREIGHT, SURCHARGE, COD_FEE, INSURANCE, RETURN, VAT]
+              charged_vnd: { type: [integer, 'null'], minimum: 0 }
+              expected_vnd: { type: [integer, 'null'], minimum: 0 }
+              difference_vnd: { type: [integer, 'null'] }
+              outcome:
+                type: string
+                enum: [MATCHED, OVERCHARGED, UNDERCHARGED, UNVERIFIABLE]
+              reason:
+                type: [string, 'null']
+                enum: [NOT_REPORTED, EXPECTED_FEE_UNAVAILABLE, NO_RULE, null]
+    FeeDiscrepancyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FeeDiscrepancyReport'
         meta:
           type: object
           required: [correlation_id, evaluated_at]
