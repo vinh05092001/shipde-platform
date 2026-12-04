@@ -99,6 +99,11 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     @Inject(TRACKING_SOURCE) private readonly source: TrackingSource
   ) {}
 
+  /** Whether any carrier is polled at all: false while no tracking source is bound (D12, D17). */
+  get polling(): boolean {
+    return this.source.carriers.some((code) => Object.hasOwn(CarrierCodeEnum, code));
+  }
+
   onModuleInit(): void {
     this.timer = setInterval(() => void this.tick(), RUN_INTERVAL_MS);
     this.timer.unref();

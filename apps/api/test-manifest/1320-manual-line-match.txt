@@ -1,0 +1,4 @@
+# FEAT-MAT-03 Manual statement line match
+bun test ./src/manual-matching/manual-match.unit.spec.ts
+bun test ./src/manual-matching/manual-match-http.unit.spec.ts
+bun test ./src/manual-matching/manual-match.supertest.spec.ts
