@@ -147,6 +147,7 @@ import {
  * FEAT-REP-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-AUD-07 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-05 adds its own route-scoped reader or guard in the same position.
+ * The recommendation weights reader (FEAT-SEL-02) also serves the routing policy (FEAT-SEL-03 A2).
  * FEAT-BNK-01 A2 adds its own route-scoped reader for the bank reference unlink in the same
  * position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset

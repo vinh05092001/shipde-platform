@@ -7,6 +7,9 @@ export type ComparisonBadge = 'CHEAPEST' | 'FASTEST' | 'BALANCED';
 /** D4: fixed equal weights (sum 100) until shop-configurable weights land with FEAT-SEL-02. */
 export const BALANCED_WEIGHTS = { price: 50, speed: 50 } as const;
 
+/** Non-negative price and speed weights; FEAT-SEL-03 D10 passes a shop's SEL-02 cost and speed. */
+export type BalancedWeights = { price: number; speed: number };
+
 /** D5: no carrier performance source is deployed (FEAT-DASH-02 is not on main). */
 export const HISTORY_UNAVAILABLE = {
   available: false,
@@ -82,7 +85,11 @@ const noSlaLast = (o: Candidate) => o.sla_days?.max_days ?? Number.POSITIVE_INFI
  * carrier answer order), so the answer is deterministic. Options without an SLA can be cheapest
  * but never fastest or balanced.
  */
-export function compareQuotes(results: AccountQuoteResult[], nowMs: number): QuoteComparison {
+export function compareQuotes(
+  results: AccountQuoteResult[],
+  nowMs: number,
+  weights: BalancedWeights = BALANCED_WEIGHTS
+): QuoteComparison {
   const candidates: Candidate[] = [];
   for (const r of results) {
     if (r.availability !== 'AVAILABLE') continue;
@@ -111,10 +118,15 @@ export function compareQuotes(results: AccountQuoteResult[], nowMs: number): Quo
       [fLow, fHigh] = [Math.min(fLow, c.total_fee_vnd), Math.max(fHigh, c.total_fee_vnd)];
       [dLow, dHigh] = [Math.min(dLow, c.sla_days.max_days), Math.max(dHigh, c.sla_days.max_days)];
     }
+    // FEAT-SEL-03 D10: weights are renormalised to 100 (exactly SEL-01's score at 50/50); with
+    // both at 0 the fixed equal weights apply.
+    const w = weights.price + weights.speed > 0 ? weights : BALANCED_WEIGHTS;
+    const k = 100 / (w.price + w.speed);
     for (const c of timed) {
       c.balanced_score = Math.round(
-        BALANCED_WEIGHTS.price * scale(c.total_fee_vnd, fLow, fHigh) +
-          BALANCED_WEIGHTS.speed * scale(c.sla_days.max_days, dLow, dHigh)
+        (w.price * scale(c.total_fee_vnd, fLow, fHigh) +
+          w.speed * scale(c.sla_days.max_days, dLow, dHigh)) *
+          k
       );
     }
   }

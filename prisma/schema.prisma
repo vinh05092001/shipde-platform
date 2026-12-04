@@ -180,6 +180,7 @@ model Merchant {
   claim_submissions ClaimSubmission[]
   support_access_grants SupportAccessGrant[]
   recommendation_weight_versions RecommendationWeightVersion[]
+  routing_policy_versions        RoutingPolicyVersion[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
@@ -2523,6 +2524,23 @@ model RecommendationWeightVersion {
 
   @@unique([merchant_id, version])
   @@map("recommendation_weight_versions")
+}
+
+// FEAT-SEL-03 A2: versioned auto-routing policy per shop (D7). Version 0, disabled BALANCED, is the
+// code default and never stored.
+model RoutingPolicyVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchant_id String   @db.Uuid
+  version     Int
+  enabled     Boolean
+  strategy    String
+  created_by  String   @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, version])
+  @@map("routing_policy_versions")
 }
 
 // FEAT-SET-02: versioned minimum remittance threshold per carrier account (account level, never
