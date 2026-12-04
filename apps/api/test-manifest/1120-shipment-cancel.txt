@@ -1,5 +1,5 @@
 # FEAT-SHP-06 Shipment cancel
-tsx --tsconfig tsconfig.json --test src/shipment-cancel/shipment-cancel.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/shipment-cancel/shipment-cancel.flight.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/shipment-cancel/shipment-cancel.lock.unit.spec.ts
-tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/shipment-cancel/shipment-cancel.supertest.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.flight.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.lock.unit.spec.ts
+bun test ./src/shipment-cancel/shipment-cancel.supertest.spec.ts

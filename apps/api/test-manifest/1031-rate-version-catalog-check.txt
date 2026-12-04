@@ -1,0 +1,2 @@
+# Rate version approval service catalog check (FEAT-RATE-03 A2)
+bun test ./src/rate-versions/rate-version-catalog.unit.spec.ts

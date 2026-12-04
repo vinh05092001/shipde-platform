@@ -9,6 +9,7 @@ import {
   ExportJobStatus,
   type CreateExportJobResponse,
   type ExportJobResponse,
+  type ExportJobListResponse,
 } from '@shipde/contracts';
 import { resolveExportJobTtlSeconds, resolveExportRuleVersion } from '@shipde/config';
 import { exportAudit } from './export-audit';
@@ -24,6 +25,8 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { assertWarehouseDownloadScope, redactWarehouseRowResults } from './warehouse-export.rows';
 import { auditCorrelationId } from '../audit/audit-correlation';
+import { readExportHistory } from './export-history';
+import type { ExportHistoryQuery } from './export-history.query';
 
 /** The capability each exportable resource requires, checked on create, inspect and download. */
 const EXPORT_PERMISSIONS: Record<string, string> = {
@@ -147,6 +150,35 @@ export class ExportsService {
     }
 
     return job;
+  }
+
+  /** Lists retained jobs for the resources the viewer can export now (D-A4-1). */
+  async listExportJobs(
+    merchantId: string,
+    actor: ActorContext,
+    query: ExportHistoryQuery,
+    correlationId: string
+  ): Promise<ExportJobListResponse> {
+    const resources: ExportResource[] = [];
+    for (const [resource, permission] of Object.entries(EXPORT_PERMISSIONS)) {
+      if (query.resource && query.resource !== resource) continue;
+      if (await this.rbacService.actorHasPermissions(actor, [permission]))
+        resources.push(resource as ExportResource);
+    }
+    if (resources.length === 0)
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        ExportErrorCode.FORBIDDEN,
+        'Tài khoản không có quyền xem lịch sử xuất dữ liệu cho tài nguyên này'
+      );
+    const hasPiiUnmask = await this.rbacService.actorHasPermissions(actor, ['pii:unmask']);
+    const data = await readExportHistory(
+      this.prisma,
+      merchantId,
+      { resources, hasPiiUnmask },
+      query
+    );
+    return { data, meta: { correlation_id: correlationId, timestamp: new Date().toISOString() } };
   }
 
   async getExportJob(

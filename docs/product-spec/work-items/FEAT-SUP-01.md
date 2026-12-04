@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order  | `29`, slice `S01`, Shared platform                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged); attachment and support-access boundaries governed by approved decisions G05–G07 (COM-06 private attachment contract, SEC-02 consent enforcement alignment) under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`                                                                                                                          |
-| Assigned author | `CODEX` (A1). Slice B1: `CLAUDE` (2026-12-02, under the Operator's standing authorization). |
+| Assigned author | `CODEX` (A1). Slice A2: `CLAUDE`. Slice B1: `CLAUDE` (2026-12-02, under the Operator's standing authorization). |
 | Difficulty | `L4` |
 | Reuse Decision | IN_REPO — COM-03-A1 merchant lock and replay-store pattern, RbacService, SessionGuard, AuditLog, redactSensitiveData and CanonicalApiException. |
 | Risk            | `HIGH` — tenant access, restricted files, support identity and consent                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` Slice B1: `apps/web/src/features/support/**`, `apps/web/src/app/support/**`, `apps/web/src/components/shell/navigation.ts` (one entry), `apps/web/e2e/support-request*.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `docs/product-spec/docs/00-control/TRACEABILITY.md` (this Work Item's row). |
-| Reviewer | Claude, independent cross-family review |
-| Branch | `feat/feat-sup-01-b1` |
-| Pull Request | A1 merged (#706). Slice B1 not yet opened; proposed title `[FEAT-SUP-01] Slice B1: shop users submit a support request and open it`. |
+| Allowed paths   | `apps/api/src/support/*`, `apps/api/src/app.module.ts`, `apps/api/package.json` (adds the support specs to `pnpm test` so CI runs them), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/src/rbac/rbac.dto.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `infra/docker/seed.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `apps/web/src/app/support/*`, `apps/web/src/components/support/*`, `apps/web/src/components/navigation/*`, `apps/web/e2e/support.spec.ts`, `docs/product-spec/work-items/FEAT-SUP-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/docs/00-control/BASELINE-AND-DECISIONS.md` Slice B1: `apps/web/src/features/support/**`, `apps/web/src/app/support/**`, `apps/web/src/components/shell/navigation.ts` (one entry), `apps/web/e2e/support-request*.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `docs/product-spec/docs/00-control/TRACEABILITY.md` (this Work Item's row). Slice A2: `apps/api/src/session/session.service.ts` (exports the inactivity limit only), `apps/api/src/addresses/address-body-parser.ts` and `apps/api/src/body-parsers.ts` (route-scoped JSON reader reuse), `docs/product-spec/docs/00-control/TRACEABILITY.md` (this Work Item's row). |
+| Reviewer | Slice A2: Codex, fresh cross-family review of the exact implementation head. Slice B1: Claude, independent cross-family review |
+| Branch | `feat/feat-sup-01-a3` |
+| Pull Request | A1 merged (#706). Slice B1 merged (#756). Slice A2 to be opened upon implementation. |
 
 Planning assessment: 2026-10-31. On 2026-10-31, the product owner (operator) APPROVED ALL recommended decisions G01–G09 as written. All former planning gaps have been converted into recorded decisions under `HUMAN-DECISION-FEAT-SUP-01-2026-10-31`. Product decisions are resolved; author handoff remains blocked until the inherited-content checks below pass and the planning PR receives an independent review PASS.
 
@@ -37,6 +37,58 @@ Operator assignment supersedes the historical planning handoff below. Codex (cod
 
 A2+ covers agent access and grants, replies, state changes, attachments and UI in separate PRs. AC-SUP-04/07/08/09/11/12/14 and the later portions of shared ACs remain open.
 
+## Current A2 author handoff (2026-12-02)
+
+Slice A2 is the shop side of the reply thread (UC-SUP-02, ST-SUP-01). Claude writes it in `.worktrees/sup01-a2` on `feat/feat-sup-01-a2` from `origin/main` `10c316ce`, and Codex reviews. A2 was chosen because it needs no unmerged feature and no web UI. Operator replies, status transitions, grants and context data need a Ship Dễ operator identity, which `RoleEnum` does not have yet. Attachments need the support staging and scan contract (G05) on top of COM-06. Each of those is a later slice.
+
+| A2 acceptance | Boundary and evidence |
+|---|---|
+| UC-SUP-02 / AC-SUP-03 | `POST /api/v1/support/requests/{id}/replies` stores a shop reply (`author_role` `SHOP`). `Idempotency-Key` is required. The same user, ticket, key and message replay the original reply. A different message returns 409 `IDEMPOTENCY_CONFLICT`. |
+| ST-SUP-01 / AC-SUP-04 (shop part) | A shop reply moves `WAITING_FOR_SHOP` to `IN_PROGRESS`. Every reply increments `version`. A `RESOLVED` ticket returns 409 `SUPPORT_REQUEST_RESOLVED` and writes nothing. |
+| AC-SUP-05 | `GET /api/v1/support/requests/{id}/replies` returns the thread oldest first. Both routes return 404 `RESOURCE_NOT_FOUND` for another shop's ticket. The denial is audited after the rollback. |
+| AC-SUP-06 | The write needs live `support:request_reply` and the read needs live `support:request_read`. `PLATFORM_ADMIN` is refused. An ended session returns 401 `SESSION_INVALID` with `next_action` `LOGIN`. |
+| AC-SUP-10 | `SUPPORT_REPLY_ADD` is written in the reply transaction with status, version and reply ID. The message text is never audited. |
+| AC-SUP-13 | One additive migration (`support_replies`). OpenAPI and generated types cover both routes. |
+
+**A2 decisions (controller authorization, recorded by the author).**
+
+- **D-A2-1 Reply receipt.** The reply row is its own idempotency receipt. It is unique on (ticket, author, key) and has no 24-hour expiry, because a reply is never deleted. The hash covers the NFC message without trimming. On a unique-index race the transaction is retried once and then replays. A second conflict returns 409 `CONCURRENT_MODIFICATION` (retryable).
+- **D-A2-2 Resolved tickets.** G03 reopens a ticket through a status change with a reason. A plain reply cannot reopen a ticket, so a `RESOLVED` ticket refuses replies with 409 `SUPPORT_REQUEST_RESOLVED`. The reopen route ships with transitions.
+- **D-A2-3 Version.** Each reply increments `version`. This lets a later status change based on an older read fail with `CONCURRENT_MODIFICATION`.
+- **D-A2-4 No attachments yet.** `attachment_ids` returns 400 until the attachment slice links staged files. The field is not silently ignored.
+- **D-A2-5 Consistency.** The write runs in one RepeatableRead transaction. `lockAndAuthorizeActor` comes first, then the session is re-read with every SessionGuard rule (including inactivity), then the ticket row is locked `FOR UPDATE`. The thread read uses ordinary reads in one RepeatableRead transaction (session, user, permissions, ticket and replies) and takes no locks.
+- **D-A2-6 Envelope.** The thread routes use a catch-all filter. A response is written with `res.end` and `Cache-Control: private, no-store`, so no ETag is set. A route-scoped body reader (64 KiB) keeps malformed and oversized bodies in the canonical envelope. Paging follows G08 (`limit` 1–100 with default 50, `offset` 0–100000). Any other query parameter returns 400.
+- **D-A2-7 Seeded capability.** `support:request_reply` is appended to the platform permissions, so seeded IDs do not move. The four non-owner shop system roles receive it, and OWNER receives every permission.
+
+## Slice A3 — a shop reopens a resolved support request (2026-12-04)
+
+Slice A3 is the shop part of the status route (ST-SUP-01, G03 reopen rule). Claude writes it in `.worktrees/sup01a3` on `feat/feat-sup-01-a3` from `origin/main` `9fd7da06`, and an independent Claude subagent reviews the exact head. A3 needs no unmerged Work Item: operator transitions, operator replies and grants still wait for a Ship Dễ operator identity (`RoleEnum` has none), and attachments wait for the G05 staging contract. Slice B2 (web list and reply box) is in flight separately and touches no API file. Allowed paths for A3: `apps/api/src/support/*`, `apps/api/src/addresses/address-body-parser.ts` (method parameter on the shared route reader), `apps/api/src/rbac/rbac.constants.ts`, `apps/api/test-manifest/*support*`, `prisma/schema.prisma`, one new `prisma/migrations/*` directory, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row.
+
+| A3 acceptance | Boundary and evidence |
+|---|---|
+| ST-SUP-01 / AC-SUP-04 (shop part) | `PATCH /api/v1/support/requests/{id}/status` with `{ "status": "OPEN", "version": n, "reason": "..." }` reopens a `RESOLVED` ticket within 14 days of `resolved_at`. The ticket becomes `OPEN`, `version` becomes n + 1 and `resolved_at` is cleared. Any other target, or a ticket that is not `RESOLVED`, returns 400 `INVALID_STATUS_TRANSITION` (this covers the shop's `OPEN` → `RESOLVED` skip). A version that is not the ticket's returns 409 `CONCURRENT_MODIFICATION`. After 14 days the request returns 409 `SUPPORT_REOPEN_WINDOW_EXPIRED`. |
+| UC-SUP-02 | The reason is stored as a shop reply on the thread, so the thread shows why the ticket was reopened. |
+| AC-SUP-05 | Another shop's ticket returns 404 `RESOURCE_NOT_FOUND`. The denial `SUPPORT_STATUS_DENIED` is audited after the rollback. |
+| AC-SUP-06 | The route needs live `support:request_transition`. `PLATFORM_ADMIN` is refused. An ended session returns 401 `SESSION_INVALID` with `next_action` `LOGIN`. |
+| AC-SUP-10 | `SUPPORT_STATUS_TRANSITION` is written in the same transaction with the old and new status and version, the reply ID and the correlation ID. The reason text is never audited. |
+| AC-SUP-13 | One additive migration adds the nullable `support_requests.resolved_at`. OpenAPI and generated types cover the route. |
+
+**A3 decisions (Claude, 2026-12-04, Operator's standing authorization; the Operator may override).**
+
+- **D-A3-1 Shop transitions.** A shop caller may only reopen (`RESOLVED` → `OPEN`). The other G03 transitions belong to `SHIPDE_OPERATOR` and ship with the operator identity. Until then, every other target returns 400 `INVALID_STATUS_TRANSITION`, which also covers a shop's attempt to skip `OPEN` → `RESOLVED`.
+- **D-A3-2 Check order.** The service first checks the session, user and live permission, then the body (400), then locks the ticket `FOR UPDATE` (404), then checks for a replay, then `version` (409), then the transition (400), then the 14-day window (409). A stale read is told to re-read before anything else.
+- **D-A3-3 Window.** The window is measured from the new `resolved_at`. Exactly 14 × 24 hours after it, the ticket is locked. A `RESOLVED` ticket without `resolved_at` fails closed as expired. Nothing resolves a ticket yet, and the operator resolve slice must set `resolved_at`.
+- **D-A3-4 Reason.** `reason` follows the reply rule (1–5000 code points after NFC, not blank). It is stored as a `SHOP` reply whose idempotency key is `support reopen v{n}`. That key contains a space, which a client key (visible ASCII without space) never contains, so it cannot collide with a client reply.
+- **D-A3-5 Replay.** If the same user resends the same `version` and reason after a lost answer, the stored reopen reply proves the first call. The request returns 200 with the original outcome (`OPEN`, n + 1) and writes nothing. A different reason for that version returns 409 `IDEMPOTENCY_CONFLICT`. `PATCH` needs no `Idempotency-Key`, because `version` already names the command.
+- **D-A3-6 Envelope and body.** The route reuses the thread filter and `Cache-Control: private, no-store`. The shared route-scoped reader gains a method parameter, so the `PATCH` body gets the same strict 64 KiB reading as replies. No new line is added to `body-parsers.ts`. A body with any key other than `status`, `version` and `reason` returns 400.
+- **D-A3-7 Seeded capability.** `support:request_transition` is appended to the platform permissions, so seeded IDs do not move. The four non-owner shop system roles receive it, and OWNER receives every permission.
+
+WHERE (A3): `apps/api/src/support/support.status.service.ts` (lock, replay, version, transition, window, reply, audit), `support.status.dto.ts` (strict body, reopen key, window), `support.status.controller.ts`, `support-not-found.ts` (the audited 404 now shared with the reply service), `support-body-parser.ts` (the `PATCH` reader), `prisma/migrations/20261205140000_feat_sup_01_a3/migration.sql`.
+
+Verify (A3), from `apps/api`: `bun test ./src/support/support.status.unit.spec.ts` (8 pass). RED, each mutation reverted afterwards: with the window compared as `<=` the G03 test fails; with the replay branch removed the D-A3-5 test fails. `support.status.supertest.spec.ts` is listed in `test-manifest/355-support-status.txt` and runs against the CI database; it was type-checked but not run locally (no database here). `bun run typecheck` (sources and specs) is clean.
+
+Deferred after A3: operator transitions, operator replies and the triage queue (they need the operator identity), the reopen button on `/support/{id}` (a B slice after B2), grants and context data (G06, aligned with FEAT-SEC-02), and attachments (G05).
+
 ## WHERE (key files)
 
 - `apps/api/src/support/support.create.service.ts:38` owns the merchant lock, transactional replay, context check, create and masked audit. The reference is `origin/feat/feat-com-03-a1-user-bulk:apps/api/src/bulk/bulk-batch.store.ts` at `b2b3cfa1`.
@@ -44,6 +96,7 @@ A2+ covers agent access and grants, replies, state changes, attachments and UI i
 - `apps/api/src/rbac/rbac.constants.ts:164` registers the two shop capabilities. Existing shop system roles receive them and custom roles retain their configured permission ceilings.
 - `prisma/schema.prisma:273` and `prisma/migrations/20261202120000_feat_sup_01_a1/migration.sql:4` define request and replay storage.
 - `docs/product-spec/contracts/openapi.yaml:26` defines the HTTP list and detail contracts.
+- A2: `apps/api/src/support/support.reply.service.ts` owns the reply transaction and thread read. `support-live-actor.ts` re-reads the session and actor, and `support-thread.filter.ts` writes the envelope. `prisma/migrations/20261203124300_feat_sup_01_a2/migration.sql` adds `support_replies`.
 
 ## Verify & RED
 
@@ -59,6 +112,16 @@ From `apps/api`, run `pnpm exec tsx --test src/support/support.create.unit.spec.
 | Error envelope | Route errors carry `meta.correlation_id` (`SupportExceptionFilter`). RED: with the old `CanonicalExceptionFilter` the Supertest failed 1/2 on the missing `meta`. |
 | Generated client | `contract:generate` and `contract:check` pass, covering the create route. API `tsc` is clean after `prisma generate`. |
 | Static checks | API ESLint and Prettier on the changed files, `git diff --check`, `validate_docs.py` and strict Work Item/register validation pass. Full isolated `pnpm ai:check` runs before publication. |
+
+A2 evidence. Run from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/support/support.reply.unit.spec.ts`.
+
+| A2 check | Evidence on this checkout |
+|---|---|
+| Causal RED (missing implementation) | With the reply service, DTO and filter moved aside, 0/7 tests passed. All seven failed with ERR_MODULE_NOT_FOUND. |
+| Causal RED (behavior) | When the `WAITING_FOR_SHOP` handoff was removed from the service, the ST-SUP-01 test failed (6/7). Restoring it passes 7/7. |
+| Unit GREEN | Reply specs pass 7/7. Support plus address unit specs pass 18/18. RBAC unit specs pass 80/80. |
+| HTTP / database | `support.reply.supertest.spec.ts` was written and added to `pnpm test`. It is not run locally, because the isolated gate runs it on its own database. |
+| Specs type-check | A temporary tsconfig that includes `src/support/*.spec.ts` compiles cleanly. |
 
 ## Slice B1 — submit a support request and open it (SCR-SUP-02/03)
 

@@ -78,7 +78,7 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
   const globalsRaw = readFileSync(resolve('src/app/globals.css'), 'utf8');
   const css = globalsRaw.replace(/@import[^;]+;/g, '');
   const require = createRequire(resolve('package.json'));
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React from 'react';
@@ -196,12 +196,20 @@ export function registerImportsHarness(): void {
         tracker.problems.push(`foreign: ${url}`);
       }
     });
-    page.on('requestfailed', (req) => tracker.problems.push(`failed: ${req.url()}`));
+    // A saved blob: download (the template, Slice B1b) may end its page request as aborted.
+    page.on('requestfailed', (req) => {
+      if (!req.url().startsWith('blob:')) tracker.problems.push(`failed: ${req.url()}`);
+    });
     page.on('response', (res) => {
       if (res.status() >= 400 && !tracker.allowedStatuses.includes(res.status())) {
         tracker.problems.push(`HTTP ${res.status()}: ${res.url()}`);
       }
     });
+
+    // Slice B1b defaults: the pre-gate grants iam:shop_config and the history is empty. A test
+    // overrides any of them by routing the same URL again (the latest route wins).
+    await stubAccess(page, ['iam:shop_config']);
+    await stubHistory(page, () => ({ status: 200, json: historyEnvelope([]) }));
 
     await page.route(`${ORIGIN}/`, (route) =>
       route.fulfill({
@@ -220,4 +228,53 @@ export async function remountScreen(page: Page): Promise<void> {
   await page.evaluate(() =>
     (window as unknown as { __remountImports: () => void }).__remountImports()
   );
+}
+
+export const HISTORY_URL = /\/api\/v1\/imports\?template_type=branches&limit=20&offset=0$/;
+export const TEMPLATE_URL = `${API_PREFIX}/templates/branches?format=csv`;
+export type Fulfill = { status: number; json?: unknown; body?: string; contentType?: string };
+
+export const historyEnvelope = (items: ImportSummary[], correlationId = 'corr-list') => ({
+  success: true,
+  data: items,
+  meta: { correlation_id: correlationId, total: items.length },
+});
+
+/** GET /me and /roles for a system STAFF role holding `permissions`. */
+export async function stubAccess(page: Page, permissions: string[]): Promise<void> {
+  await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+    route.fulfill({
+      json: { data: { role: 'STAFF', custom_role_id: null }, meta: { correlation_id: 'corr-me' } },
+    })
+  );
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          roles: [
+            {
+              id: 'role-staff',
+              code: 'STAFF',
+              is_system: true,
+              permissions: permissions.map((code) => ({ code })),
+            },
+          ],
+        },
+        meta: { correlation_id: 'corr-roles' },
+      },
+    })
+  );
+}
+
+/** Routes GET /imports (history) to `answer`, recording each request's bearer token. */
+export async function stubHistory(
+  page: Page,
+  answer: (call: number) => Fulfill | Promise<Fulfill>
+): Promise<string[]> {
+  const tokens: string[] = [];
+  await page.route(HISTORY_URL, async (route) => {
+    tokens.push(route.request().headers().authorization ?? '');
+    await route.fulfill(await answer(tokens.length));
+  });
+  return tokens;
 }

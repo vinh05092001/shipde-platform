@@ -1,3 +1,4 @@
 # FEAT-AVL-01 Serviceability evaluation
-tsx --tsconfig tsconfig.json --test src/serviceability/evaluate.unit.spec.ts src/serviceability/serviceability.service.unit.spec.ts
-tsx --tsconfig tsconfig.json --test src/serviceability/serviceability.supertest.spec.ts
+bun test ./src/serviceability/evaluate.unit.spec.ts
+bun test ./src/serviceability/serviceability.service.unit.spec.ts
+bun test ./src/serviceability/serviceability.supertest.spec.ts
