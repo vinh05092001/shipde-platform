@@ -2702,6 +2702,83 @@ paths:
           $ref: '#/components/responses/SessionInvalid'
         '403':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/rotate:
+    post:
+      tags: [Carriers]
+      operationId: rotateCarrierCredential
+      description: >-
+        FEAT-CAR-05. Stores a new credential version in the vault, erases the previous version and
+        moves the account to TESTING until a connection test verifies it. Requires a built-in owner
+        with connect permission and fresh MFA. The same Idempotency-Key and body replay the original
+        result; a changed body returns 409 IDEMPOTENCY_CONFLICT. An account that is not TESTING,
+        ACTIVE, DEGRADED, EXPIRED or INVALID (for example REVOKED) returns 409
+        CARRIER_ACCOUNT_STATE_CONFLICT. The credential is never returned or logged. A body that is not
+        UTF-8 JSON returns 400 and one over 8 KiB returns 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCredentialRotateInput'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/credential/revoke:
+    post:
+      tags: [Carriers]
+      operationId: revokeCarrierCredential
+      description: >-
+        FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to
+        the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA.
+        Repeating the call on a revoked account changes nothing and returns the same state.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Committed credential state of the account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCredentialLifecycleResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/carrier-catalog/revisions:
     get:
       tags: [Carrier Catalog]
@@ -9202,6 +9279,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompatibilityMappingResponse'
+    CarrierCredentialRotateInput:
+      type: object
+      required: [credential]
+      additionalProperties: false
+      properties:
+        credential:
+          type: object
+          writeOnly: true
+          additionalProperties: false
+          required: [token]
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 4096
+              writeOnly: true
+    CarrierCredentialLifecycleResult:
+      type: object
+      additionalProperties: false
+      required: [id, status, credential_version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [TESTING, REVOKED]
+          description: Account state committed by the command.
+        credential_version:
+          type: [integer, 'null']
+          minimum: 1
+          description: Current credential version number; null once the credential is revoked.
+    CarrierCredentialLifecycleResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCredentialLifecycleResult'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierCatalogRevisionSummary:
       type: object
       additionalProperties: false
