@@ -17,6 +17,7 @@ import type {
   ReturnIssueCaseListResponse,
   ReturnIssueCaseReplayResponse,
   ReturnIssueCaseResponse,
+  ReturnIssueLookupResponse,
 } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard } from '../rbac/rbac.guard';
@@ -37,7 +38,8 @@ type IssuePayload =
   | ReturnIssueCaseResponse
   | ReturnIssueCaseReplayResponse
   | ReturnIssueCaseListResponse
-  | ReturnIssueCaseDetailResponse;
+  | ReturnIssueCaseDetailResponse
+  | ReturnIssueLookupResponse;
 
 /** Written with res.end so Express adds no ETag (no 304) on a private, no-store answer. */
 function send(res: Response, status: number, payload: IssuePayload): void {
@@ -49,7 +51,8 @@ function send(res: Response, status: number, payload: IssuePayload): void {
 }
 
 /**
- * FEAT-RET-06: openReturnIssueCase (A1), listReturnIssueCases and getReturnIssueCase (A2).
+ * FEAT-RET-06: openReturnIssueCase (A1), listReturnIssueCases and getReturnIssueCase (A2),
+ * lookupReturnForIssue (B2).
  * Body reading and undecodable ids: return-issue-body-parser.ts.
  */
 @Controller('api/v1/returns')
@@ -82,6 +85,15 @@ export class ReturnIssueController {
     const { created, data } = await this.issues.open(actor, returnId, body, correlation_id);
     // 201 always holds at least one evidence id; a 200 replay may hold none in scope (D4).
     send(res, created ? 201 : 200, { success: true, data, meta: { correlation_id } });
+  }
+
+  /** B2 (D18): the return of one waybill, so the issue step can load its cases. Reads only. */
+  @Get('issue-lookup')
+  async lookup(@Req() req: IssueRequest, @Res() res: Response): Promise<void> {
+    const actor = await this.shopActor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.reads.lookup(actor, req.query);
+    send(res, 200, { success: true, data, meta: { correlation_id } });
   }
 
   @Get(':return_id/issue-cases')

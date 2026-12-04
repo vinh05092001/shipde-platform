@@ -39,9 +39,12 @@ test('views a return, opens DAMAGED once while clicks are ignored, then shows th
   await expect(page.getByTestId('issue-panel')).toBeVisible();
   const axe = await new AxeBuilder({ page }).include('[data-testid="issue-panel"]').analyze();
   expect(axe.violations).toEqual([]);
-  await loadReturn(page, 'GHN123456');
+  // D12, D20: a waybill or a return UUID is sent; a value with a space is neither and sends nothing.
+  await loadReturn(page, 'GHN 123456');
   await expect(
-    page.getByText('Mã hồ sơ phải là UUID (36 ký tự). Chưa gửi yêu cầu nào.')
+    page.getByText(
+      'Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ UUID. Chưa gửi yêu cầu nào.'
+    )
   ).toBeVisible();
   expect(stub.sent).toHaveLength(0);
 

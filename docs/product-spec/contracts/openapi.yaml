@@ -5271,9 +5271,9 @@ paths:
     get:
       tags: [Shipping]
       operationId: getShipmentLabel
-      summary: Read one shipment's approved normalized label
+      summary: Read one shipment's label (carrier label, else the approved normalized one)
       description: >-
-        FEAT-LBL-01 A1, read-only. Requires shipment:print_handover; the session, permission and
+        FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and
         branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking
         rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status
         is the getTracking current_status (the latest event's canonical status, else the stored
@@ -5286,12 +5286,18 @@ paths:
         recipient address is complete and the recipient phone is masked unless the reader holds
         pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a
         non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A
-        request with a body gets 400 VALIDATION_ERROR.
+        request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed,
+        and only when a label adapter is wired for the carrier, the shipment's carrier account has
+        an environment and its LABEL capability is allowed, the carrier is asked for its own label
+        (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of
+        the same tracking code (at most 1 MiB) is returned with source CARRIER and
+        carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer)
+        returns the normalized label unchanged. No adapter is wired yet.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
-          description: Approved normalized label
+          description: The carrier label, else the approved normalized label
           content:
             application/json:
               schema:
@@ -9913,6 +9919,46 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/issue-lookup:
+    get:
+      tags: [Attachments]
+      summary: Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+      description: >-
+        Read-only. Returns the session shop's return record for the shipment whose waybill is
+        exactly `waybill` (matched upper-case), so the issue step can list and open its cases.
+        Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly
+        one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or
+        malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or
+        other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND.
+        The found return must be inside the caller's warehouse or branch scope (403
+        SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+      operationId: lookupReturnForIssue
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: waybill
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[!-~]+$' }
+      responses:
+        '200':
+          description: The return of this waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnIssueLookupResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -21801,8 +21847,20 @@ components:
           description: Current status as getTracking reports it (latest event, else stored).
         source:
           type: string
-          enum: [SHIPDE_NORMALIZED]
-          description: Rendered by Ship Dễ from stored shipment, order and warehouse data.
+          enum: [SHIPDE_NORMALIZED, CARRIER]
+          description: >-
+            SHIPDE_NORMALIZED is rendered by Ship Dễ from stored shipment, order and warehouse
+            data; CARRIER adds the carrier's own document in carrier_document. The other fields
+            are the normalized data in both cases.
+        carrier_document:
+          type: object
+          additionalProperties: false
+          description: Present only when source is CARRIER.
+          required: [format, content_base64, byte_length]
+          properties:
+            format: { type: string, enum: [PDF, ZPL, PNG] }
+            content_base64: { type: string, description: Padded base64 of the document bytes }
+            byte_length: { type: integer, minimum: 1, maximum: 1048576 }
         barcode:
           type: object
           additionalProperties: false
@@ -23844,6 +23902,31 @@ components:
           maxItems: 3
           items:
             $ref: '#/components/schemas/ReturnIssueCaseDetail'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnIssueLookup:
+      type: object
+      additionalProperties: false
+      required: [return_id, waybill, received_at]
+      properties:
+        return_id: { type: string, format: uuid }
+        waybill: { type: string, minLength: 1, maxLength: 128 }
+        received_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the warehouse received the return; null until then (no case can open).
+    ReturnIssueLookupResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data: { $ref: '#/components/schemas/ReturnIssueLookup' }
         meta:
           type: object
           additionalProperties: false
