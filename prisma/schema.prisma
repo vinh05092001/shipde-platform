@@ -1431,7 +1431,7 @@ model ShipmentDraftVersion {
 }
 
 /// FEAT-PUP-01: one pickup request groups shipments of one carrier account and one warehouse for a
-/// pickup date and shift. A1 records it as REQUESTED; submission to the carrier is a later slice.
+/// pickup date and shift: REQUESTED, then HANDED_OVER or CANCELLED (A2). Carrier submission is A3.
 model PickupRequest {
   id                 String          @id @default(uuid()) @db.Uuid
   merchant_id        String          @db.Uuid
@@ -1447,6 +1447,8 @@ model PickupRequest {
   request_hash       String          @db.Char(64)
   created_by         String          @db.Uuid
   created_at         DateTime        @default(now()) @db.Timestamptz
+  cancelled_at       DateTime?       @db.Timestamptz
+  cancelled_by       String?         @db.Uuid
 
   merchant        Merchant            @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   carrier_account CarrierAccount      @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
@@ -1457,6 +1459,7 @@ model PickupRequest {
   @@unique([id, merchant_id])
   @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, warehouse_id, pickup_date])
+  @@index([merchant_id, pickup_date, window_start, id], map: "pickup_requests_merchant_id_pickup_date_window_start_idx")
   @@map("pickup_requests")
 }
 

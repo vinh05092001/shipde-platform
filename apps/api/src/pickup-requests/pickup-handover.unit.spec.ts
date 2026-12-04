@@ -52,13 +52,20 @@ type Setup = {
   tenantWide?: boolean;
   prior?: { request_hash: string };
   recorded?: boolean;
+  status?: string;
 };
 
 /** A request for S1 and S2 at W1/ACC1 dated today; the actor holds W1 and every account. */
 function serviceWith(setup: Setup = {}) {
-  const { warehouse = W1, account = ACC1, pickup_date = TODAY } = setup;
+  const { warehouse = W1, account = ACC1, pickup_date = TODAY, status = 'REQUESTED' } = setup;
   const { grants = { warehouses: [W1], accounts: ['*'] } } = setup;
-  const calls: Record<string, unknown[]> = { handover: [], items: [], release: [], audit: [] };
+  const calls: Record<string, unknown[]> = {
+    handover: [],
+    items: [],
+    release: [],
+    audit: [],
+    moved: [],
+  };
   const stored: { data?: Record<string, unknown>; items?: Record<string, unknown>[] } = {};
   const tx = {
     user: {
@@ -78,8 +85,9 @@ function serviceWith(setup: Setup = {}) {
     pickupRequest: {
       findFirst: async ({ where }: { where: { id: string } }) =>
         where.id === REQ
-          ? { id: REQ, warehouse_id: warehouse, carrier_account_id: account, pickup_date }
+          ? { id: REQ, warehouse_id: warehouse, carrier_account_id: account, pickup_date, status }
           : null,
+      updateMany: async (args: unknown) => (calls.moved.push(args), { count: 1 }),
     },
     pickupHandover: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
@@ -188,6 +196,23 @@ describe('FEAT-PUP-02 pickup handover', () => {
     const twice = await rejection(() => again.service.record(actor, REQ, handed([S1]), KEY, CID));
     assert.equal(twice.code, 'HANDOVER_ALREADY_RECORDED');
     assert.equal(again.calls.handover.length, 0);
+  });
+
+  it('AC-PUP-01-11: a handover hands the request over; a cancelled request takes none', async () => {
+    const { service, calls } = serviceWith();
+    await service.record(actor, REQ, handed([S1, S2]), KEY, CID);
+    assert.deepEqual(calls.moved, [
+      {
+        where: { id: REQ, merchant_id: 'm1', status: 'REQUESTED' },
+        data: { status: 'HANDED_OVER' },
+      },
+    ]);
+    const cancelled = serviceWith({ status: 'CANCELLED' });
+    const refused = await rejection(() =>
+      cancelled.service.record(actor, REQ, handed([S1]), KEY, CID)
+    );
+    assert.equal(refused.code, 'PICKUP_NOT_OPEN');
+    assert.equal(cancelled.calls.handover.length + cancelled.calls.moved.length, 0);
   });
 
   it('AC-PUP-02-03: a foreign shipment and an early handover are refused', async () => {

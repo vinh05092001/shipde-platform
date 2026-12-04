@@ -1191,6 +1191,7 @@ export type OrderValidation = components['schemas']['OrderValidation'];
 export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type PickupRequest = components['schemas']['PickupRequest'];
 export type PickupRequestCreateInput = components['schemas']['PickupRequestCreateInput'];
+export type PickupRequestListEnvelope = components['schemas']['PickupRequestListEnvelope'];
 export type PickupHandover = components['schemas']['PickupHandover'];
 export type PickupHandoverCreateInput = components['schemas']['PickupHandoverCreateInput'];
 export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];

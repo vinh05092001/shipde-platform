@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A pickup request commits a warehouse to hand parcels to a carrier in a time window; a duplicate or misgrouped request sends a courier to the wrong place or twice. |
-| Allowed paths | `apps/api/src/pickup-requests/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/860-pickup-requests.txt`, `apps/api/test-manifest/861-pickup-requests-a2.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/**`, `prisma/migrations/20261206140000_feat_pup_01_a2_pickup_lifecycle/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/pickup-requests/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/860-pickup-requests.txt`, `apps/api/test-manifest/861-pickup-requests-a2.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/**`, `prisma/migrations/20261206140000_feat_pup_01_a2_pickup_lifecycle/**`, `apps/web/src/features/pickup-handover/handover-api.ts`, `apps/web/src/features/pickup-handover/labels.ts`, `apps/web/src/tests/pickup-handover.test.ts`, `apps/web/e2e/pickup-handover.interactions.spec.ts` (A2: the FEAT-PUP-02 screen decodes the widened request), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-pup-01-a2` (A1 merged in #797) |
 | Pull Request | A1 #797 (merged). A2 pending, proposed title `[FEAT-PUP-01] Slice A2: warehouses list the day's pickup requests and cancel one before the courier comes`. |
@@ -53,14 +53,14 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 
 9. **D9 — A2 lifecycle (status transitions).** A request is `REQUESTED`, `HANDED_OVER` or `CANCELLED`. Recording the FEAT-PUP-02 handover moves `REQUESTED` to `HANDED_OVER` in the handover's own snapshot; a cancel moves `REQUESTED` to `CANCELLED` with `cancelled_at` and `cancelled_by`. Both are terminal. Each transition updates the `pickup_requests` row, so a concurrent cancel and handover conflict on that row under RepeatableRead: the later one is retried in a new snapshot and then refused. The migration widens the status CHECK, adds the two cancel columns with a CHECK that they are set exactly when `CANCELLED`, and marks already-handed-over requests `HANDED_OVER`. The carrier states (`SUBMITTED`, `FAILED`) arrive with A3.
 10. **D10 — Cancel and release.** `POST /api/v1/pickup-requests/{id}/cancel` takes no body and no Idempotency-Key: the transition is idempotent by state, so cancelling a `CANCELLED` request returns it again (200) without a second audit row. Access is the write rule of D6 on the stored warehouse and carrier account (404 when not readable, 403 `SCOPE_FORBIDDEN` when readable but not writable), with the permission rechecked under `lockAndAuthorizeActor`. A `HANDED_OVER` request is refused with 409 `PICKUP_CANCEL_NOT_ALLOWED`. The cancel releases every open item (`released_at` = database now), so the shipments can be booked again, and writes one audit row with ids and the released count only. A request submitted to a carrier will need the carrier's own cancel (A3).
-11. **D11 — List by warehouse and date.** `GET /api/v1/pickup-requests?pickup_date=YYYY-MM-DD` lists the shop's requests for one pickup date, optionally narrowed by `warehouse_id` and `status`, ordered by window start, creation time and id, at most `limit` (1–100, default 50) per page with an opaque `cursor` for the next page. Unknown, repeated or malformed parameters are one 400 listing every field (an unknown parameter is reported as `query` `UNKNOWN_FIELD`, never by name). The read scope of D6 is applied in the query itself (warehouse and carrier-account grants; tenant-wide search widens), so a page never holds a request the actor cannot read and an empty scope returns an empty list. Read-only and not audited, like the detail read.
+11. **D11 — List by warehouse and date.** `GET /api/v1/pickup-requests?pickup_date=YYYY-MM-DD` lists the shop's requests for one pickup date, optionally narrowed by `warehouse_id` and `status`, ordered by window start and id, at most `limit` (1–100, default 50) per page with an opaque `cursor` for the next page. Unknown, repeated or malformed parameters are one 400 listing every field (an unknown parameter is reported as `query` `UNKNOWN_FIELD`, never by name). The read scope of D6 is applied in the query itself (warehouse and carrier-account grants; tenant-wide search widens), so a page never holds a request the actor cannot read and an empty scope returns an empty list. Read-only and not audited, like the detail read.
 12. **D12 — Transport for A2.** The cancel route accepts no body (refused unread with 400 by the D8 reader, which also rewrites an undecodable id before `/cancel`). The list reuses the D8 envelope and `Cache-Control: private, no-store`.
 
 ## Author boundary and scope
 
 In scope (A1): `POST /api/v1/pickup-requests`, `GET /api/v1/pickup-requests/{id}`, the migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests.
 
-In scope (A2): the D9 lifecycle (REQUESTED, HANDED_OVER, CANCELLED), `POST /api/v1/pickup-requests/{id}/cancel` with release, `GET /api/v1/pickup-requests` by date, the migration `20261206140000_feat_pup_01_a2_pickup_lifecycle`, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests (manifest 861). Deferred to A3: carrier submission through `requestPickup`, its `SUBMITTED`/`FAILED` states, the carrier's own pickup cancel and carrier shift ids. Out of scope: the web screen (B) and FEAT-PUP-02 handover beyond the D9 status transition.
+In scope (A2): the D9 lifecycle (REQUESTED, HANDED_OVER, CANCELLED), `POST /api/v1/pickup-requests/{id}/cancel` with release, `GET /api/v1/pickup-requests` by date, the migration `20261206140000_feat_pup_01_a2_pickup_lifecycle`, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests (manifest 861). Deferred to A3: carrier submission through `requestPickup`, its `SUBMITTED`/`FAILED` states, the carrier's own pickup cancel and carrier shift ids. The FEAT-PUP-02 handover screen's strict decoder accepts the widened request (three states, the two cancel fields) and names the new `PICKUP_NOT_OPEN` refusal, so the merged screen keeps working once a handover moves the request to `HANDED_OVER`. Out of scope: the pickup request screen (B) and FEAT-PUP-02 handover beyond the D9 status transition.
 
 ## Business rules and edge cases
 
@@ -80,7 +80,8 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203153000_feat
 - `apps/api/src/pickup-requests/pickup-request-access.ts:28` — locked permission and scopes; `:44` origin resolution; `:57` contract view.
 - `apps/api/src/pickup-requests/pickup-request-http.ts:59` — `%FF` path rewrite; `:75` route-scoped body reader.
 - `prisma/migrations/20261203153000_feat_pup_01_pickup_requests/migration.sql:3` — tables and CHECKs; `:46` open-shipment index.
-- `docs/product-spec/contracts/openapi.yaml:3352` — `/pickup-requests` paths; `:6643` `PickupRequest*` schemas.
+- `docs/product-spec/contracts/openapi.yaml:4645` — `/pickup-requests` paths (`:4648` list, `:4786` cancel); `:15082` `PickupRequest*` schemas.
+- A2: `apps/api/src/pickup-requests/pickup-lifecycle.service.ts:49` cancel transition, `:72` handed-over refusal, `:112` list with `:123` scope filter; `pickup-list-input.ts:48` closed list query, `:30` cursor; `pickup-request-access.ts:66` read rule as a query filter, `:120` shared view; `pickup-handover.service.ts:163` cancelled refusal, `:214` HANDED_OVER transition; `pickup-requests.controller.ts:68` list, `:76` cancel; `prisma/migrations/20261206140000_feat_pup_01_a2_pickup_lifecycle/migration.sql`.
 
 ## Acceptance matrix
 
@@ -113,7 +114,7 @@ New `createPickupRequest` and `getPickupRequest`. Migration `20261203153000_feat
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
 - [x] T05 A2 plan: decisions D9–D12, AC-10 to AC-12, register and traceability rows.
-- [ ] T06 A2 tests per AC, implementation, migration and contracts.
+- [x] T06 A2 tests per AC, implementation, migration and contracts.
 - [ ] T07 A2 isolated PostgreSQL run and independent review.
 
 ## Constitution check
@@ -133,6 +134,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 |---|---|---|
 | AC-PUP-01-01…04, 06, 07 | `apps/api/src/pickup-requests/pickup-requests.unit.spec.ts` | RED (Claude, 2026-12-03): with the tenant-wide write exclusion, the open-request check, the ended-shift check and the duplicate-key check removed, 4 pass / 4 fail. GREEN: 8 pass / 0 fail. |
 | AC-PUP-01-02, 04, 06 (review round 1) | `apps/api/src/pickup-requests/pickup-requests.unit.spec.ts` | RED (Claude, 2026-12-03), one mutation at a time on the fixed code: carrier-account check removed → 9 pass / 1 fail (carrier-account test); stored-request replay check removed → 9 / 1 (same test, replay case); clock not merged into structural errors → 9 / 1 (unknown field + past date); mixed-batch errors thrown before the date rule → 9 / 1 (mixed + past date); unknown key echoed by name → 8 / 2. GREEN: 10 pass / 0 fail. |
+| AC-PUP-01-10…12 | `apps/api/src/pickup-requests/pickup-lifecycle.unit.spec.ts`, `pickup-handover.unit.spec.ts` (AC-11 case) | RED (Claude, 2026-12-04), one mutation at a time: repeat cancel not idempotent → 10 pass / 1 fail; list scope filter dropped → 10 / 1; cancel write-scope check dropped → 10 / 1; handover status check dropped → 10 / 1; handed-over cancel allowed → 10 / 1. GREEN: 22 pass / 0 fail across the three pickup unit files. |
+| AC-PUP-01-10…12 | `apps/api/src/pickup-requests/pickup-lifecycle.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). |
 | AC-PUP-01-01…03, 05…07 | `apps/api/src/pickup-requests/pickup-requests.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Review log
@@ -159,4 +162,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-Nothing reaches the carrier until A2, so a REQUESTED pickup is a shop-side plan only. A shipment's status can change between the snapshot and commit (a tracking event marking it picked); the request then holds a shipment that no longer waits, which A2's submission rechecks. The carrier account's own status is not checked in A1. The items' shipment foreign key is single-column (`shipments` has no `(id, merchant_id)` key); the service only ever links shipments read under the session's shop.
+Nothing reaches the carrier until A3, so a REQUESTED pickup is a shop-side plan only, and a cancel needs no carrier call yet. A shipment's status can change between the snapshot and commit (a tracking event marking it picked); the request then holds a shipment that no longer waits, which A2's submission rechecks. The carrier account's own status is not checked in A1. The items' shipment foreign key is single-column (`shipments` has no `(id, merchant_id)` key); the service only ever links shipments read under the session's shop.
