@@ -91,6 +91,9 @@ New table `audit_periods` (additive migration; FK to `merchants` with cascade an
 - `apps/api/src/settlement-periods/period-body-parser.ts:123` — route-scoped body reader that records problems; `recordedPeriodBodyProblem` (:99) is raised by the controller after the guards.
 - `apps/api/src/settlement-periods/period-error.filter.ts:62` — catch-all canonical envelope.
 - `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/migration.sql:1` — table, FKs and CHECK.
+- `apps/api/src/settlement-batches/batch-totals.ts` — A2 `periodTotals`/`readPeriodTotals` (D12).
+- `apps/api/src/settlement-batches/settlement-batches.service.ts` — A2 `list`: grant-scoped period lookup (D13), page and totals in one snapshot.
+- `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/migration.sql:1` — A2 count column and CHECK (D11).
 
 ## Acceptance matrix
 
@@ -125,7 +128,8 @@ No UI in A1. SCR-BATCH-01 (periods, batches, totals, member waybills) is Slice B
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D10–D14 and AC-07…10.
-- [ ] T06 — A2: implement count, totals and scoped read; unit rows GREEN; HTTP suite in CI.
+- [x] T06 — A2: implement count, totals and scoped read; unit rows GREEN.
+- [ ] T07 — A2: HTTP + PostgreSQL suite green in CI.
 
 ## Constitution check
 
@@ -145,6 +149,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-01-04 (round 1, P1 body order) | `apps/api/src/settlement-periods/settlement-periods.unit.spec.ts:118` | Written for CI (tsx). Same assertions RED/GREEN in the out-of-repo Bun harness below. |
 | Round 1 fixes (P0 scope, P1 body order, P1 role lock) | Bun harness outside the repo (`bun test`, modules mocked) against the module at `0e6c3ab1` and at the fix | RED at `0e6c3ab1`, 4 of 4 fail: the reader answered the malformed body itself (`answered` true); create for an ungranted account returned a period instead of 404; the list `where` had no `carrier_account` scope; create ran `lockAndAuthorizeActor` (roles/role_permissions `FOR UPDATE`). GREEN at the fix: 4 pass, 17 expects. |
 | AC-BAT-01-01…05 | `apps/api/src/settlement-periods/settlement-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/770-settlement-periods.txt`. |
+| AC-BAT-01-07, 09 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | `bun test`, GREEN: pass. |
+| AC-BAT-01-08 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the missing-count term replaced by 0: the deep-equal fails on `batches_without_waybill_count`. GREEN: pass. |
+| AC-BAT-01-10 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the `carrier_account: { is: scope }` filter removed from the period lookup: the scoped accountant got the list instead of 404. GREEN: pass. |
+| AC-BAT-01-07, 08, 10 (A2) | `apps/api/src/settlement-batches/settlement-batches-totals.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1440-settlement-batch-totals.txt`. |
 
 ## Verification commands
 

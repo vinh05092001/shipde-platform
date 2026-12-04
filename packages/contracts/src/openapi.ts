@@ -2500,7 +2500,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit. */
+    /** @description FEAT-BAT-02. Batches of a period of the session shop, newest first, each with its independent carrier transfer and bank statuses. Requires reconciliation:run_review_audit. FEAT-BAT-01 A2: `totals` covers every batch of the period, not only the page; a period whose carrier account is outside the caller's account and warehouse grants is 404. */
     get: operations['listSettlementBatches'];
     put?: never;
     /** @description FEAT-BAT-02. Registers a carrier batch with its control amount in an open period: carrier_transfer_status NOT_REPORTED and bank_status NO_DATA. A batch reference is unique per carrier account (409 BATCH_EXISTS); a closed period is 409 PERIOD_CLOSED. Requires reconciliation:import_settlement_bank. */
@@ -5569,6 +5569,8 @@ export interface components {
       external_batch_ref: string;
       /** @description Integer VND; a fraction or exponent literal is 400. */
       carrier_reported_amount_vnd: number;
+      /** @description FEAT-BAT-01 A2. Waybills the carrier statement says the batch covers. Optional; absent is stored as not stated (null), never as 0. */
+      carrier_reported_waybill_count?: number;
     };
     SettlementBatchTransferInput: {
       /** Format: date */
@@ -5587,6 +5589,8 @@ export interface components {
       carrier_account_id: string;
       external_batch_ref: string;
       carrier_reported_amount_vnd: number;
+      /** @description Waybills the carrier stated for the batch; null when not stated. */
+      carrier_reported_waybill_count: number | null;
       /** @enum {string} */
       carrier_transfer_status: 'NOT_REPORTED' | 'REPORTED';
       /** Format: date */
@@ -5612,6 +5616,20 @@ export interface components {
         page: number;
         page_size: number;
       };
+      totals: components['schemas']['SettlementBatchPeriodTotals'];
+    };
+    /** @description FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing waybill count or bank observation is counted separately, never added as 0. */
+    SettlementBatchPeriodTotals: {
+      batch_count: number;
+      /** @description Sum of the batches' carrier-reported amounts, integer VND. */
+      carrier_reported_amount_vnd: number;
+      /** @description Sum of the stated waybill counts. */
+      carrier_reported_waybill_count: number;
+      batches_without_waybill_count: number;
+      /** @description Sum of the bank totals recorded for the batches, integer VND. */
+      bank_received_amount_vnd: number;
+      /** @description Batches whose bank status is NO_DATA. */
+      batches_without_bank_data: number;
     };
     BankStatementImportInput: {
       /** @description Ends with .csv; no path separators or control characters. */
@@ -12959,14 +12977,14 @@ export interface operations {
       };
       header?: never;
       path: {
-        /** @description Settlement period id; a malformed or foreign id is 404. */
+        /** @description Settlement period id; a malformed, foreign or ungranted id is 404. */
         id: string;
       };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
-      /** @description Settlement batches of the period */
+      /** @description Settlement batches of the period with the period's control totals */
       200: {
         headers: {
           [name: string]: unknown;

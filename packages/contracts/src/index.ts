@@ -1399,6 +1399,7 @@ export type SettlementBatch = components['schemas']['SettlementBatch'];
 export type SettlementBatchInput = components['schemas']['SettlementBatchInput'];
 export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
 export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
+export type SettlementBatchPeriodTotals = components['schemas']['SettlementBatchPeriodTotals'];
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];

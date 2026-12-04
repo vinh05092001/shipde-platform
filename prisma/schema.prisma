@@ -1915,6 +1915,8 @@ model SettlementBatch {
   carrier_account_id          String      @db.Uuid
   external_batch_ref          String      @db.VarChar(64)
   carrier_reported_amount_vnd BigInt
+  /// FEAT-BAT-01 D11: waybills the carrier statement says the batch covers; NULL = not stated.
+  carrier_reported_waybill_count Int?
   carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
   carrier_reported_on         DateTime?   @db.Date
   bank_status                 String      @default("NO_DATA") @db.VarChar(16)

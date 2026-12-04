@@ -5,7 +5,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { readActorPermissions } from '../carrier-address-mapping/read-actor';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
-import type { PeriodActor } from '../settlement-periods/settlement-periods.service';
+import {
+  grantedAccounts,
+  type PeriodActor,
+} from '../settlement-periods/settlement-periods.service';
 import { isUuid } from '../settlement-periods/period-input';
 import {
   bankStatusFor,
@@ -15,6 +18,7 @@ import {
   type BatchListInput,
   type CarrierTransferStatus,
 } from './batch-input';
+import { readPeriodTotals } from './batch-totals';
 
 /** D5: carrier data (batch and its transfer report) is "Import settlement/bank". */
 export const BATCH_CARRIER_PERMISSION = 'reconciliation:import_settlement_bank';
@@ -41,6 +45,7 @@ export function toBatch(row: BatchRow): SettlementBatch {
     carrier_account_id: row.carrier_account_id,
     external_batch_ref: row.external_batch_ref,
     carrier_reported_amount_vnd: toVnd(row.carrier_reported_amount_vnd),
+    carrier_reported_waybill_count: row.carrier_reported_waybill_count,
     carrier_transfer_status: row.carrier_transfer_status as CarrierTransferStatus,
     carrier_reported_on: row.carrier_reported_on?.toISOString().slice(0, 10) ?? null,
     bank_status: row.bank_status as BankStatus,
@@ -144,6 +149,7 @@ export class SettlementBatchesService {
             carrier_account_id: period.carrier_account_id,
             external_batch_ref: input.external_batch_ref,
             carrier_reported_amount_vnd: BigInt(input.carrier_reported_amount_vnd),
+            carrier_reported_waybill_count: input.carrier_reported_waybill_count,
             created_by: actor.userId,
           },
         });
@@ -229,14 +235,19 @@ export class SettlementBatchesService {
     }, RC);
   }
 
-  /** Read-only: grants and rows in one RepeatableRead snapshot with ordinary reads (no locks). */
+  /**
+   * Read-only: grants, rows and period totals in one RepeatableRead snapshot with ordinary reads
+   * (no locks). FEAT-BAT-01 D13: a period whose carrier account is outside the actor's grants is
+   * the same 404 as a foreign or unknown one. D12: the totals cover every batch, not the page.
+   */
   async list(actor: PeriodActor, periodId: string, q: BatchListInput) {
     return this.db.$transaction(
       async (tx) => {
         const permissions = await readActorPermissions(tx, this.rbac, actor);
         if (!permissions.has(BATCH_READ_PERMISSION)) throw forbidden();
+        const scope = await grantedAccounts(tx, actor);
         const period = await tx.auditPeriod.findFirst({
-          where: { id: periodId, merchant_id: actor.merchantId },
+          where: { id: periodId, merchant_id: actor.merchantId, carrier_account: { is: scope } },
           select: { id: true },
         });
         if (!period) throw notFound();
@@ -246,7 +257,8 @@ export class SettlementBatchesService {
           skip: (q.page - 1) * q.page_size,
           take: q.page_size,
         });
-        return rows.map(toBatch);
+        const totals = await readPeriodTotals(tx, actor.merchantId, periodId);
+        return { data: rows.map(toBatch), totals };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
