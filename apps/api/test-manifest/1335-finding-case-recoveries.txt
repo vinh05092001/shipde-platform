@@ -2,3 +2,4 @@
 bun test ./src/finding-cases/case-recoveries.unit.spec.ts
 bun test ./src/finding-cases/case-recovery-close.unit.spec.ts
 bun test ./src/finding-cases/case-recovery-body.unit.spec.ts
+bun test ./src/finding-cases/case-recoveries.supertest.spec.ts

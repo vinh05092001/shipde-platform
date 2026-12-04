@@ -176,7 +176,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-03-08…10, 12 | `apps/web/e2e/finding-case-decision.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
 | AC-CAS-03-15 | `apps/api/src/finding-cases/case-recoveries.unit.spec.ts` | Slice A2. RED with the line budget check removed from `nextRecovery`: an installment overspent a bank line already allocated. RED with the installment sum removed from the FEAT-BNK-03 line total: an allocation ignored installments. GREEN: 409 LINE_AMOUNT_EXCEEDED, and the line total counts installments. |
 | AC-CAS-03-18 | `apps/api/src/finding-cases/case-recovery-close.unit.spec.ts` | Slice A2. RED with the totals check removed from the close edge: a RECOVERED_FULL case with nothing received closed. GREEN: 409 TRANSITION_NOT_ALLOWED. |
-| AC-CAS-03-13…19 | `apps/api/src/finding-cases/case-recoveries.unit.spec.ts`, `case-recovery-close.unit.spec.ts`, `case-recovery-body.unit.spec.ts` | Slice A2 GREEN: 10 of 10 pass with `bun test` from `apps/api` (manifest `apps/api/test-manifest/1335-finding-case-recoveries.txt`); the FEAT-CAS-01/02/03/04 and FEAT-BNK-03 unit rows still pass. No HTTP + PostgreSQL suite in A2: the migration and the Read Committed locks run only in CI. |
+| AC-CAS-03-13…19 | `apps/api/src/finding-cases/case-recoveries.unit.spec.ts`, `case-recovery-close.unit.spec.ts`, `case-recovery-body.unit.spec.ts` | Slice A2 GREEN: 10 of 10 pass with `bun test` from `apps/api` (manifest `apps/api/test-manifest/1335-finding-case-recoveries.txt`); the FEAT-CAS-01/02/03/04 and FEAT-BNK-03 unit rows still pass. |
+| AC-CAS-03-13…16, 18, 19 | `apps/api/src/finding-cases/case-recoveries.supertest.spec.ts` | Slice A2 HTTP + PostgreSQL: two installments move a case ACCEPTED_UNPAID → PARTIALLY_RECOVERED → RECOVERED_FULL with audit rows; 200 replay and 409 RECOVERY_EXISTS; 409 LINE_AMOUNT_EXCEEDED on a line partly allocated and 409 LINE_OVER_ALLOCATED for an allocation on a line spent by installments; 404 for another shop's line, 403 without `reconciliation:allocate_bank_receipt`; GET oldest received first; 409 RECOVERY_STARTED on the money update; RECOVERED_FULL → CLOSED_RECOVERED. Written and type-checked, not run locally (no database by rule); listed in manifest 1335, CI runs it. |
 
 ## Verification commands
 
@@ -201,6 +202,7 @@ git diff --check
 | Round | Head | Verdict | Findings and fixes |
 |---|---|---|---|
 | 1 | pending | pending | — |
+| A2 R1 | fb65f8af | FAIL (Claude subagent) | P1: no HTTP + PostgreSQL test for the recovery installments. Fixed: `case-recoveries.supertest.spec.ts` added to manifest 1335 (AC-13…16, 18, 19). |
 
 ## Residual limitations
 
