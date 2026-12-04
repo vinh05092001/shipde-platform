@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 83, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RATE-02` A1 (rate versions, branch `feat/feat-rate-02-a1`, PASSed, not yet merged; this branch is stacked on `feat/feat-rate-02-a1`) and follows the merged `FEAT-CLP-01` A2 review pattern. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An approved rate version later decides that a carrier charge is wrong (BR-RATE-01); if its author could approve it, one person could make the audit call a correct charge wrong, or hide a real overcharge. |
-| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `apps/api/test-manifest/1031-rate-version-catalog-check.txt` (A2), `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-03-a1` |
-| Pull Request | pending, proposed title `[FEAT-RATE-03] Plan + Slice A1: submit, approve or reject a rate version by a reviewer who is not its author` |
+| Branch | `feat/feat-rate-03-a2` (A1 merged as #849 from `feat/feat-rate-03-a1`) |
+| Pull Request | A1 #849 (merged); A2 pending, proposed title `[FEAT-RATE-03] Slice A2: approval refuses a rate version whose service is not in the carrier's service catalog` |
 
 ## Business outcome
 
@@ -49,6 +49,7 @@ No open `[NEEDS CLARIFICATION]` marker. Decisions taken by the author (Claude) o
 6. **D6 — Bodies.** Submit and approve accept no body or `{}`; reject takes `{ reason }` only: NFC-normalised, 1–500 code points, not blank, no control characters, stored untrimmed as `review_note`. The route-scoped reader of FEAT-RATE-02 D7 now also reads the three action bodies strictly (identity-encoded UTF-8 JSON, repeated key rejected on `body`, 32 KiB); unknown keys are reported on `body`, never by name. Zero received body bytes means no body whatever the framing headers say (an empty `Transfer-Encoding: chunked` body is only the terminating chunk, review round 3), so it reaches the route's own validator; the JSON media and encoding check then applies only once a byte arrives. The same reader serves create, where an empty body is the validator's 400 on `body`.
 7. **D7 — Masked audit.** One audit row per transition (`rate_version.submitted|approved|rejected`) in the same transaction: account, service, version, from/to status, `reason_present` on reject, the correlation id only when it is a UUID. The reject reason and the source reference never enter the audit.
 8. **D8 — Not in A1.** Effective-range coverage between approved versions belongs to effective selection (FEAT-RATE-04, "non-overlapping approved coverage"); checking the service code against the carrier service catalog (FEAT-RATE-02 D3) is Slice A2 here, because catalog codes are per catalog revision and carrier code and need a mapping decision.
+9. **D9 — Service catalog check on approval (Slice A2).** Approval looks the version's `service_code` up in the platform carrier service catalog (`carrier_services`, FEAT-CAR-01) at the live revision `CATALOG_REVISION` from `@shipde/contracts`, for the `carrier_code` of the version's carrier account (read inside the shop), exact and case-sensitive (both sides are upper-case tokens, e.g. `GHN_STANDARD`), and only an `is_active` service counts. No alias or mapping table: a code of another carrier (`GHTK_STANDARD` on a GHN account) or a generic code (`STANDARD`) is missing. Missing or inactive is 409 `SERVICE_NOT_IN_CATALOG` (not retryable), nothing is written and no audit row is added; the version stays PENDING_REVIEW so the reviewer can reject it and the author records a new version with a catalog code. The check runs after the maker-checker check (D5 order: … state 409, maker-checker 403, catalog 409), inside the same READ COMMITTED transaction after the version row lock. Create and submit do not check the catalog (FEAT-RATE-02 D3 is unchanged: drafts may hold any token); reject never checks it, so a version with a wrong code can always be closed. Only approve is affected; already APPROVED versions are not re-checked.
 
 ## Author boundary
 
@@ -58,8 +59,8 @@ Claude authors API, data and contract within the allowed paths. No consequential
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Submit, approve, reject (this branch) | Review columns, three transitions, contract, AC-01…05. |
-| A2 — Service catalog check | Approval refuses a service code missing from the carrier's catalog. |
+| A1 — Submit, approve, reject (merged #849) | Review columns, three transitions, contract, AC-01…05. |
+| A2 — Service catalog check (this branch) | Approval refuses a service code missing from, or inactive in, the carrier's live catalog (D9, AC-06). No migration; approve contract description only. Deferred: none for the check itself; screen B1. |
 | B1 — Review actions on SCR-RATE-01 | Submit, approve and reject buttons with the self-review lock. |
 
 ## In scope
@@ -102,6 +103,7 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 | AC-RATE-03-02 | The author, or the submitter who did not author it, approves or rejects. | 403 SELF_REVIEW_FORBIDDEN, status unchanged; an owner who is neither may approve. | unit + integration |
 | AC-RATE-03-03 | No session; approve without the approve grant; submit without the author grant; approve a DRAFT or an already reviewed version. | 401, 403 FORBIDDEN, 409 INVALID_STATE_TRANSITION; nothing written. | unit + integration |
 | AC-RATE-03-04 | Another shop, a reviewer granted only another carrier account, a malformed or `%FF` id. | The same canonical 404; nothing written. | unit (path rewrite, scope) + integration |
+| AC-RATE-03-06 | (Slice A2) A reviewer approves a PENDING_REVIEW version whose service code is not an active service of the account's carrier in the live catalog: a generic code, another carrier's code, or an inactive service. | 409 SERVICE_NOT_IN_CATALOG; status stays PENDING_REVIEW, no audit row; reject still works; a catalog code of the account's carrier approves. | unit + integration |
 | AC-RATE-03-05 | Unknown keys, a repeated key, a blank, control-character, non-string or over-500-code-point reason. | 400 VALIDATION_ERROR on `body` or `reason` without echoing values. | unit + integration |
 
 ## Task breakdown
@@ -111,6 +113,8 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 - [x] `T03` Implement migration, service, routes and contract; unit rows GREEN.
 - [x] `T04` [P] Write the HTTP + PostgreSQL suite (AC-01…05).
 - [ ] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] `T06` (A2) Record D9 and AC-RATE-03-06.
+- [x] `T07` (A2) Catalog check on approve, unit row, supertest fixtures on catalog codes.
 
 ## Author checklist
 
@@ -133,6 +137,7 @@ git diff --check
 ## WHERE (key files and lines)
 
 - `apps/api/src/rate-versions/rate-version-review.service.ts:117` — locked transition, maker-checker, conditional update and masked audit.
+- `apps/api/src/rate-versions/rate-version-catalog.ts:21` — D9 live-catalog lookup for the account's carrier (Slice A2); called on approve only from `rate-version-review.service.ts:149`.
 - `apps/api/src/rate-versions/rate-version-review-input.ts:32` — closed review bodies and reason bounds.
 - `apps/api/src/rate-versions/rate-version-body-parser.ts:18` — `%FF` rewrite for action paths; `:137` review targets read strictly; `:206` zero received bytes is no body.
 - `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs; `:15` NOT VALID upgrade note, `:23` and `:47` the trim()-aligned blank tests.
@@ -152,7 +157,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | D3 upgrade | `rate-version-review-migration.test.ts` TEST-RATE-03-MIG-04 (migrations up to RATE-02, a DRAFT with source `U&'\00A0'`, then RATE-03) | RED on round-2 head `7efb53eb`: applying RATE-03 failed with 23514 (`rate_contract_versions_values_check ... is violated by some row`). GREEN with `NOT VALID`: 4 of 4 pass; the row reads back unchanged; updating it to PENDING_REVIEW and a new blank insert are both still rejected by the CHECK. |
 | D3 grandfathered submit | `rate-version-review.unit.spec.ts` grandfathered-DRAFT test | RED: submit of a DRAFT with source U+00A0 was accepted and written. GREEN: 409 INVALID_STATE_TRANSITION, nothing written; 7 of 7 pass. |
 | D6 empty chunked body | `rate-version-body-parser.unit.spec.ts` | RED on `7efb53eb`: an empty chunked submit/approve got 400 (INVALID_JSON). GREEN: reaches the route with no body for JSON and non-JSON content types; a chunked `{}` still parses, a chunked non-JSON or broken body is still 400; an empty chunked create reaches the validator. 3 of 3 pass. |
-| AC-RATE-03-01…05 | `rate-version-review.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
+| AC-RATE-03-06 (A2) | `rate-version-catalog.unit.spec.ts` | RED with the approve step's catalog flag off (a generic, other-carrier, lower-case and inactive code were all approved). GREEN: 1 of 1 pass; review unit rows still 7 of 7, FEAT-RATE-02 still 7 of 7. |
+| AC-RATE-03-01…06 | `rate-version-review.supertest.spec.ts` (A2: fixtures use catalog codes `GHN_STANDARD`/`GHN_FAST`, GHN catalog rows seeded idempotently) | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
 
 ## Codex review record
 
@@ -173,5 +179,5 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Residual limitations
 
 - Approved versions may overlap in effective dates until FEAT-RATE-04 selects coverage; owner: FEAT-RATE-04; risk LOW because nothing computes from approved versions yet.
-- The service code is not checked against the carrier catalog on approval; owner: FEAT-RATE-03 A2.
+- The service code is checked against the carrier catalog on approval only (D9); drafts may hold any token until approval; owner: FEAT-RATE-03 A2 (this branch).
 - The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it. The migration CHECKs were executed locally in PGlite.

@@ -25,7 +25,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Every SessionGuard rule (ACTIVE, not revoked, absolute expiry and the inactivity limit), re-read
  * after lockAndAuthorizeActor has locked the session row: the session can end after the guard ran.
  */
-async function assertLiveSession(tx: Prisma.TransactionClient, actor: BillingActor) {
+export async function assertLiveSession(tx: Prisma.TransactionClient, actor: BillingActor) {
   const now = new Date();
   const live =
     actor.sessionId &&
