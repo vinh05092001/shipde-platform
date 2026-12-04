@@ -9,6 +9,7 @@ import { OrdersController } from './orders.controller';
 import { OrdersCreateService } from './orders.create.service';
 import { OrdersEditService } from './orders.edit.service';
 import { OrdersListService } from './orders.list.service';
+import { OrdersIngestHistoryService } from './orders.ingest-history.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
 import { OrdersValidateService } from './orders.validate.service';
@@ -23,6 +24,7 @@ import { OrdersValidateService } from './orders.validate.service';
     OrdersListService,
     OrdersValidateService,
     OrdersIngestService,
+    OrdersIngestHistoryService,
     OrdersEditService,
     {
       provide: APP_FILTER,

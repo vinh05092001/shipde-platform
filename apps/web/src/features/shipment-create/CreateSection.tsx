@@ -5,6 +5,7 @@ import { listAccounts, type CarrierAccountSummary } from '../carriers/accounts/a
 import type { ShipmentDraft } from '../shipment-drafts/draft-api';
 import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { FAILURE_TEXT, failureText, panelOf, resumesOnOpen } from './create-outcome';
+import { SettleForm } from './SettleForm';
 import { useCreateCommand } from './useCreateCommand';
 
 export interface CreateSectionProps {
@@ -30,7 +31,7 @@ const Code = ({ id }: { id: string | null }) =>
 
 /** SCR-SHIP-01 create action (FEAT-SHP-02 Slice B, D15–D18). */
 export function CreateSection({ token, draft, ready, refresh, onExpired }: CreateSectionProps) {
-  const { state, send, check } = useCreateCommand(token, draft.id, onExpired, refresh);
+  const { state, send, check, adopt } = useCreateCommand(token, draft.id, onExpired, refresh);
   const { command, error, frozen, sending } = state;
   const panel = panelOf(draft.status, command, frozen);
   const [accounts, setAccounts] = useState<Accounts>({ kind: 'loading' });
@@ -190,8 +191,8 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
           )}
           {panel === 'manual' && (
             <p>
-              Chưa rõ hãng đã tạo vận đơn hay chưa và hệ thống không tự đối soát được nữa. Cần người
-              có quyền đối soát thủ công với hãng; không gửi tạo lại.
+              Chưa rõ hãng đã tạo vận đơn hay chưa và hệ thống không tự đối soát được nữa. Hãy đối
+              chiếu với hãng theo mã tham chiếu rồi ghi kết quả bên dưới; không gửi tạo lại.
             </p>
           )}
           {panel === 'blocked' && (
@@ -207,6 +208,15 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
             </p>
           )}
           {panel === 'check' && checkButton}
+          {panel === 'manual' && command && (
+            <SettleForm
+              token={token}
+              command={command}
+              onSettled={adopt}
+              onChanged={check}
+              onExpired={onExpired}
+            />
+          )}
           {panel === 'blocked' && (
             <button type="button" className="btn-secondary" onClick={refresh}>
               Tải lại trạng thái
