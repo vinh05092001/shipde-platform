@@ -1007,6 +1007,8 @@ export type ReturnIssueCaseDiscrepancy = components['schemas']['ReturnIssueCaseD
 export type ReturnIssueCaseEvidence = components['schemas']['ReturnIssueCaseEvidence'];
 export type ReturnIssueCaseListResponse = components['schemas']['ReturnIssueCaseListResponse'];
 export type ReturnIssueCaseDetailResponse = components['schemas']['ReturnIssueCaseDetailResponse'];
+export type ReturnIssueLookup = components['schemas']['ReturnIssueLookup'];
+export type ReturnIssueLookupResponse = components['schemas']['ReturnIssueLookupResponse'];
 
 // --- Draft recovery (FEAT-COM-08 Slice A1) ---
 export type FormDraft = components['schemas']['FormDraft'];
