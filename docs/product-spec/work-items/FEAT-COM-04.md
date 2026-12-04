@@ -246,7 +246,7 @@ Recorded on 2026-12-04 by Claude under the Operator's standing authorization; lo
 ### Allowed paths (Slice B1c)
 
 - `apps/web/src/features/imports/`
-- `apps/web/e2e/imports-support.ts`
+- `apps/web/e2e/imports-detail-support.ts`
 - `apps/web/e2e/imports-detail.interactions.spec.ts`
 - `apps/web/src/tests/import-detail.test.ts`
 - `docs/product-spec/work-items/FEAT-COM-04.md`
@@ -262,5 +262,5 @@ Recorded on 2026-12-04 by Claude under the Operator's standing authorization; lo
 
 ### Residual limitations (Slice B1c)
 
-- Proven against stubbed HTTP through the Playwright interaction harness; no live API or database journey runs in this slice.
+- Proven against stubbed HTTP through the Playwright interaction harness; no live API or database journey runs in this slice. The interaction specs are not part of the required CI jobs and were not run by the writer (no local Playwright); the unit tests run in CI.
 - The detail shows the 20 latest revisions the API returns; there is no promotion or supersede action until A1b is merged.
