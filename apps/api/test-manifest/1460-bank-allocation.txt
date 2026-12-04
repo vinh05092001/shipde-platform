@@ -1,0 +1,2 @@
+# FEAT-BNK-03 Bank allocation (many-to-many)
+bun test ./src/bank-allocations/bank-allocations.unit.spec.ts && bun test ./src/bank-allocations/bank-allocations.supertest.spec.ts
