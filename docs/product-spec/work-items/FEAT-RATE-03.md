@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An approved rate version later decides that a carrier charge is wrong (BR-RATE-01); if its author could approve it, one person could make the audit call a correct charge wrong, or hide a real overcharge. |
-| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `apps/api/test-manifest/1031-rate-version-catalog-check.txt` (A2), `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1: `apps/web/src/features/rate-versions/**`, `apps/web/src/app/reconciliation/rates/versions/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, the parameter type of `actionsFor` in `apps/web/src/features/settlement-policies/review-rules.ts` (widened to the three fields it reads, settlement behaviour unchanged), `apps/web/src/tests/rate-versions-*.test.ts` and `apps/web/e2e/rate-versions*.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/**`, `apps/api/test-manifest/1030-rate-version-review.txt`, `apps/api/test-manifest/1031-rate-version-catalog-check.txt` (A2), `prisma/schema.prisma` (five RateContractVersion columns), `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1: `apps/web/src/features/rate-versions/**`, `apps/web/src/app/reconciliation/rates/versions/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, the parameter type of `actionsFor` in `apps/web/src/features/settlement-policies/review-rules.ts` (widened to the three fields it reads, settlement behaviour unchanged), `apps/web/src/tests/rate-versions-*.ts` and `apps/web/e2e/rate-versions*.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-rate-03-b1` |
 | Pull Request | A1 #849 and A2 #894 (merged); B1 pending, proposed title `[FEAT-RATE-03] Slice B1: open a rate version on the rates screen and submit, approve or reject it, with the author locked out of review` |
@@ -122,7 +122,7 @@ Additive columns and CHECKs on `rate_contract_versions`; new operations `submitR
 - [x] `T06` (A2) Record D9 and AC-RATE-03-06.
 - [x] `T07` (A2) Catalog check on approve, unit row, supertest fixtures on catalog codes.
 - [x] `T08` (B1) Record D10–D12 and AC-RATE-03-07…09.
-- [ ] `T09` (B1) Implement the rate version tab and review actions; unit rows GREEN.
+- [x] `T09` (B1) Implement the rate version tab and review actions; unit rows GREEN.
 - [ ] `T10` (B1) Run the interaction spec in CI.
 
 ## Author checklist
@@ -150,6 +150,10 @@ git diff --check
 - `apps/api/src/rate-versions/rate-version-review-input.ts:32` — closed review bodies and reason bounds.
 - `apps/api/src/rate-versions/rate-version-body-parser.ts:18` — `%FF` rewrite for action paths; `:137` review targets read strictly; `:206` zero received bytes is no body.
 - `prisma/migrations/20261203170000_feat_rate_03_rate_version_review/migration.sql:1` — columns and CHECKs; `:15` NOT VALID upgrade note, `:23` and `:47` the trim()-aligned blank tests.
+- `apps/web/src/features/rate-versions/rate-versions-api.ts:59` — B1 strict `RateVersion` decode, `:102` the id form's UUID check, `:112` the read and `:139` the review POST.
+- `apps/web/src/features/rate-versions/review-outcome.ts:12` — B1 actions and the case-insensitive self-review lock (reuses the settlement tab's `actionsFor`), `:86` fixed outcome per answer.
+- `apps/web/src/features/rate-versions/useRateVersion.ts:25` — B1 read, permissions and one-at-a-time review.
+- `apps/web/src/features/rate-versions/RateVersionTab.tsx:15` — B1 id form and `?id=` link; `RateVersionView.tsx` states, `RateVersionDetail.tsx` view and buttons.
 - `packages/testkit/src/rate-version-review-migration.test.ts:1` — PGlite migration test for the blank-note and blank-source CHECKs, including the upgrade over a RATE-02 row.
 - `apps/api/src/rate-versions/rate-version-body-parser.unit.spec.ts:1` — raw-socket tests of the reader's framing (empty chunked body).
 
@@ -167,6 +171,10 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 | D3 grandfathered submit | `rate-version-review.unit.spec.ts` grandfathered-DRAFT test | RED: submit of a DRAFT with source U+00A0 was accepted and written. GREEN: 409 INVALID_STATE_TRANSITION, nothing written; 7 of 7 pass. |
 | D6 empty chunked body | `rate-version-body-parser.unit.spec.ts` | RED on `7efb53eb`: an empty chunked submit/approve got 400 (INVALID_JSON). GREEN: reaches the route with no body for JSON and non-JSON content types; a chunked `{}` still parses, a chunked non-JSON or broken body is still 400; an empty chunked create reaches the validator. 3 of 3 pass. |
 | AC-RATE-03-06 (A2) | `rate-version-catalog.unit.spec.ts` | RED with the approve step's catalog flag off (a generic, other-carrier, lower-case and inactive code were all approved). GREEN: 1 of 1 pass; review unit rows still 7 of 7, FEAT-RATE-02 still 7 of 7. |
+| AC-RATE-03-07 (B1) | `apps/web/src/tests/rate-versions-decode.test.ts` | `bun test` from `apps/web`: a stored version decodes; an extra or missing key, unknown status, lower-case service, non-UUID account, impossible date, bad timestamp, 0 or 6 zones, divisor out of range, unknown rounding, numeric note, empty or missing correlation id give null; only a UUID (trimmed, any case) opens a version. GREEN: 2 of 2 pass. |
+| AC-RATE-03-08 (B1) | `apps/web/src/tests/rate-versions-review.test.ts` | RED with the case-insensitive compare removed: the author's id in upper case was offered approve (`actual: true, expected: false`). GREEN: pass. |
+| AC-RATE-03-09 (B1) | `apps/web/src/tests/rate-versions-review.test.ts` | RED with the SERVICE_NOT_IN_CATALOG mapping removed: `actual: 'stale', expected: 'catalog'`. GREEN: every answer has its kind, reload decision, correlation id and no server message; reason rules. 3 of 3 pass; settlement tab rows still 6 of 6. |
+| AC-RATE-03-07…09 (B1) | `apps/web/e2e/rate-versions.interactions.spec.ts` | Stubbed Chromium interaction spec with axe; written and type-checked, not run locally (no Playwright by rule); picked up by name in CI. |
 | AC-RATE-03-01…06 | `rate-version-review.supertest.spec.ts` (A2: fixtures use catalog codes `GHN_STANDARD`/`GHN_FAST`, GHN catalog rows seeded idempotently) | Written and type-checked, not run locally (no database by rule); runs in the isolated gate via `apps/api/test-manifest/1030-rate-version-review.txt`. |
 
 ## Codex review record
@@ -189,4 +197,6 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 
 - Approved versions may overlap in effective dates until FEAT-RATE-04 selects coverage; owner: FEAT-RATE-04; risk LOW because nothing computes from approved versions yet.
 - The service code is checked against the carrier catalog on approval only (D9); drafts may hold any token until approval; owner: FEAT-RATE-03 A2 (this branch).
+- B1 opens a version by id only: there is no version list until FEAT-RATE-02 A2, and zones are shown as a count until the FEAT-RATE-02 B1 structured rules view; carrier accounts and people are shown by id. Owner: FEAT-RATE-02 A2/B1.
+- The B1 interaction spec was not executed locally (no Playwright by rule); CI runs it.
 - The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it. The migration CHECKs were executed locally in PGlite.
