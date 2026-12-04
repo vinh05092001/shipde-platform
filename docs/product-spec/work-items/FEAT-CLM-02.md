@@ -140,7 +140,7 @@ No UI in A1 or A2. Slice B (D11–D14) adds the evidence section of SCR-CASE-01 
 - [x] T05 — Record D8–D10 and the A2 matrix (AC-07…09).
 - [x] T06 — Implement the A2 overlay and contract; unit rows GREEN.
 - [x] T07 — Record D11–D14 and the B matrix (AC-10…13).
-- [ ] T08 — B section with unit rows GREEN.
+- [x] T08 — B section with unit rows GREEN.
 
 ## Constitution check
 
@@ -166,6 +166,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-02-01…06 | both unit spec files | GREEN (round 1): 11 of 11 pass. |
 | AC-CLM-02-01 (round 3, P1) | `claim-evidence-scope.unit.spec.ts` "an upload whose reference is ambiguous between a code and an id…" | RED at `16c3bf97` (Bun harness, no local Node): return A's tracking code is `upper(B.id)` and an upload stored under it counted as B's `RETURN_RECEIPT_PHOTO` (case-insensitive id match). With the id match made exact only, the second case stayed RED: A's code equal to `B.id` still gave B the upload. GREEN after the fix: neither counted; the exact unambiguous id still matches. Both unit spec files 12 of 12. |
 | AC-CLM-02-08, 09 (A2) | `apps/api/src/claim-evidence/claim-evidence-policy.unit.spec.ts` | RED (Bun harness) with the policy day taken as the UTC day and the unreadable-code check removed: a claim created at 17:30 UTC picked the version for the previous day, and a policy listing an unknown code gave a verdict instead of UNKNOWN (3 of 5 pass). GREEN: 5 of 5. |
+| AC-CLM-02-12 (B) | `apps/web/src/tests/claim-evidence-decode.test.ts` | RED (Bun) with the decoder's `available` check loosened to any boolean: an item marked available with no source was shown ("available without source"). RED with the `missing` recomputation removed: a verdict naming a code the items do not miss was shown. GREEN: both refused. |
+| AC-CLM-02-10…13 (B) | `apps/web/src/tests/claim-evidence-decode.test.ts`, `claim-evidence-outcome.test.ts`, `claim-evidence-view.test.ts` | GREEN: 3 + 3 + 2 pass (`bun test`, from `apps/web`); the claim-submit and claim-tracking web tests still pass. |
 | AC-CLM-02-07…09 (A2) | `claim-evidence-policy.unit.spec.ts`, plus A1 `claim-evidence.unit.spec.ts` and `claim-evidence-scope.unit.spec.ts` | GREEN: 5 + 4 + 8 pass (`bun test`, from `apps/api`). |
 | AC-CLM-02-01, 02, 04…06 | `apps/api/src/claim-evidence/claim-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/920-claim-evidence.txt` for the isolated gate. A2 adds one case for AC-CLM-02-07…09 (no policy, another shop's and a draft, an approved version, a conflict), also not run locally. |
 
