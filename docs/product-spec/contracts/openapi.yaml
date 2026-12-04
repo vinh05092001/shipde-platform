@@ -6428,6 +6428,53 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/submit:
+    post:
+      tags: [Claims]
+      operationId: submitClaim
+      description: >-
+        FEAT-CLM-03 A1. Confirm-first submission of a DRAFT claim (DRAFT -> SUBMITTED). Requires
+        claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any
+        branch or warehouse the claim names (tenant-wide search does not grant a write). The body
+        must be exactly {"confirm": true}. No carrier adapter is wired, so the carrier step is
+        recorded as MANUAL_REQUIRED and nothing is sent to the carrier. The same Idempotency-Key
+        for the same claim replays the recorded submission (meta.replayed true); for another claim
+        it is 409 IDEMPOTENCY_CONFLICT. A claim is submitted at most once: another key gives 409
+        CLAIM_ALREADY_SUBMITTED. A claim that is not DRAFT, past its deadline or without a
+        requested amount gives 409 INVALID_STATE_TRANSITION, CLAIM_DEADLINE_PASSED or
+        CLAIM_INCOMPLETE. Automatic submission is not offered.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimSubmitInput'
+      responses:
+        '200':
+          description: Claim submitted, or the recorded submission replayed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimSubmissionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /returns/{return_id}/issue-cases:
     post:
       tags: [Attachments]
@@ -12054,6 +12101,41 @@ components:
           $ref: '#/components/schemas/ClaimPolicy'
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimSubmitInput:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: boolean
+          const: true
+    ClaimSubmission:
+      type: object
+      additionalProperties: false
+      required:
+        [submission_id, claim_id, claim_status, mode, carrier_status, submitted_by, submitted_at]
+      properties:
+        submission_id: { type: string, format: uuid }
+        claim_id: { type: string, format: uuid }
+        claim_status: { type: string, enum: [SUBMITTED] }
+        mode: { type: string, enum: [CONFIRMED] }
+        carrier_status: { type: string, enum: [MANUAL_REQUIRED] }
+        submitted_by: { type: string, format: uuid }
+        submitted_at: { type: string, format: date-time }
+    ClaimSubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimSubmission'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id: { type: string }
+            replayed: { type: boolean }
     CodLedgerState:
       type: string
       enum: [AWAITING_CARRIER_REPORT, MATCHED, SHORT, OVER, MULTIPLE_STATEMENTS]
