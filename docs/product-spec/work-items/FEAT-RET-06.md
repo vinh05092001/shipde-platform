@@ -150,7 +150,7 @@ Slice B (D12–D16) implements the issue step on the returns tab: checking acces
 - [x] T09 — Write the stubbed browser suites `e2e/return-issue*.interactions.spec.ts` (each step waits for the previous answer on screen).
 - [ ] T10 — Run the B browser suites in CI (`test:a11y` runs every `e2e/*.spec.ts`; no local browser run).
 - [x] T11 — Record D18–D20 and the B2 matrix (AC-RET-06-18…20).
-- [ ] T12 — Write the B2 tests; implement the lookup, contract and the waybill field; unit rows GREEN.
+- [x] T12 — Write the B2 tests; implement the lookup, contract and the waybill field; unit rows GREEN.
 - [ ] T13 — Run the B2 HTTP + PostgreSQL suite in the isolated gate.
 
 ## Constitution check
@@ -185,6 +185,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-06-14…17 | both B files | GREEN: `bun test` 8 of 8 pass (from `apps/web`). |
 | AC-RET-06-14…17 | `e2e/return-issue.interactions.spec.ts`, `e2e/return-issue-errors.interactions.spec.ts` | Written; typecheck and lint pass; stubs checked against the contract with `contractErrors` (all published answers clean under `bun`). Browser run in CI only (no local Playwright by rule). |
 | AC-RET-06-09, 10, 11 | `return-issue-read.supertest.spec.ts` | Written, not run locally (no database by rule). Listed in `apps/api/test-manifest/1285-return-issue-read.txt` for the isolated gate. |
+| AC-RET-06-18 | `return-issue-lookup.unit.spec.ts` | B2 RED with the upper-casing removed from `lookupWaybill`: a lower-case waybill was 404. GREEN: the stored waybill's return is found. |
+| AC-RET-06-19 | `return-issue-lookup.unit.spec.ts` | B2 RED with `authorizeReturnRow` removed from the lookup: a return outside the actor's warehouse grants was answered. GREEN: 403 `SCOPE_FORBIDDEN`; permission 403 before any query check; 400 names the field only. |
+| AC-RET-06-20 | `apps/web/src/tests/return-issue-lookup.test.ts` | B2 RED with the waybill equality removed from `decodeLookup`: an answer for another waybill was accepted. GREEN: refused as unavailable. |
+| AC-RET-06-18…20 | the B2 unit files, with the A1, A2 and B unit files | GREEN: `bun test` API 21 of 21 (2 B2), web 12 of 12 (4 B2). |
+| AC-RET-06-18, 19 | `return-issue-lookup.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1286-return-issue-lookup.txt` for the isolated gate. |
 
 ## Verification commands
 

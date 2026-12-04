@@ -4053,6 +4053,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/returns/issue-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find the return of one waybill for its issue cases (FEAT-RET-06 B2)
+     * @description Read-only. Returns the session shop's return record for the shipment whose waybill is exactly `waybill` (matched upper-case), so the issue step can list and open its cases. Requires shipment:receive_return or iam:shop_config (403 first), then the query: exactly one `waybill` of visible ASCII, at most 128 characters; a missing, repeated, unknown or malformed key is 400 VALIDATION_ERROR naming the field, never the value. An unknown or other-shop waybill, or a shipment without a return record, is one 404 RETURN_NOT_FOUND. The found return must be inside the caller's warehouse or branch scope (403 SCOPE_FORBIDDEN). Nothing is written. Responses are private, no-store.
+     */
+    get: operations['lookupReturnForIssue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/issue-cases': {
     parameters: {
       query?: never;
@@ -11344,6 +11364,24 @@ export interface components {
       /** @constant */
       success: true;
       data: components['schemas']['ReturnIssueCaseDetail'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ReturnIssueLookup: {
+      /** Format: uuid */
+      return_id: string;
+      waybill: string;
+      /**
+       * Format: date-time
+       * @description When the warehouse received the return; null until then (no case can open).
+       */
+      received_at: string | null;
+    };
+    ReturnIssueLookupResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnIssueLookup'];
       meta: {
         correlation_id: string;
       };
@@ -19856,6 +19894,34 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  lookupReturnForIssue: {
+    parameters: {
+      query: {
+        waybill: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return of this waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnIssueLookupResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
