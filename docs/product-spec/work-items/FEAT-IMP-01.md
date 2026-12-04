@@ -83,7 +83,7 @@ Claude authors API, persistence, contract, web and tests within the allowed path
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) adds a new revision table, because the D8 trigger forbids updating a stored row: the supersede command, the lineage read and the exported resolver (D14 to D18, about 400 production lines). Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 780 production lines of web code, one cohesive screen); B2 adds the download action over the A2 route (D23 to D25, about 240 production lines of web code); B3 adds the revision history panel and the replace form over the A3 routes (D26 to D28, about 450 production lines of web code). B3 completes the slices planned for this Work Item.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) adds a new revision table, because the D8 trigger forbids updating a stored row: the supersede command, the lineage read and the exported resolver (D14 to D18, about 400 production lines). Slice B was cut by the same rule: B1 is the SCR-IMPORT-01 upload card and the held raw file list over the A1 routes (D19 to D22, about 780 production lines of web code, one cohesive screen); B2 adds the download action over the A2 route (D23 to D25, about 240 production lines of web code); B3 adds the revision history panel and the replace form over the A3 routes (D26 to D28, about 570 production lines of web code, one cohesive panel). B3 completes the slices planned for this Work Item.
 
 ## In scope
 
@@ -249,6 +249,15 @@ B2 writer receipt, 2026-12-04 (Claude), from `apps/web`:
 | AC-IMP-01-22..24 | `apps/web/e2e/raw-imports-download.interactions.spec.ts` | Written, formatted and linted; Playwright is not run by the writer (no local browser toolchain), it runs in CI `test:interactions` with an axe check per state. |
 
 Local checks passed: `tsgo --noEmit` in `apps/web`, Biome format and lint, Oxlint on the changed files.
+
+B3 writer receipt, 2026-12-04 (Claude), from `apps/web`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-25..27 | `apps/web/src/tests/raw-imports-lineage.test.ts` | GREEN: 4 passed, 0 failed (with the B1 and B2 web specs, 13 passed; `bun test`). Causal RED: dropping the gap-free numbering check in `isLineageView` fails AC-25 (1 failed). |
+| AC-IMP-01-25..27 | `apps/web/e2e/raw-imports-lineage.interactions.spec.ts` | Written, formatted, linted and type-checked; Playwright is not run by the writer (no local browser toolchain), it runs in CI `test:interactions` with an axe check per state. |
+
+Local checks passed: `tsgo --noEmit` in `apps/web`, Biome format and lint (`--diagnostic-level=error`, whole app), Oxlint (whole app).
 
 ## Codex review record
 

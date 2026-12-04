@@ -12,18 +12,22 @@ import {
 } from './raw-imports-api';
 import { RawImportDownloadNotice } from './RawImportDownloadNotice';
 import type { useRawImportDownload } from './useRawImportDownload';
+import type { useRawImportLineage } from './useRawImportLineage';
 import type { useRawImportList } from './useRawImportList';
 
 /**
  * FEAT-IMP-01 held raw file list (B1, D21), driven by {@link useRawImportList}, with the B2
- * per-row download action (D23) driven by {@link useRawImportDownload}.
+ * per-row download action (D23) driven by {@link useRawImportDownload} and the B3 per-row revision
+ * history (D26) driven by {@link useRawImportLineage}.
  */
 export function RawImportList({
   list,
   downloads,
+  history,
 }: {
   list: ReturnType<typeof useRawImportList>;
   downloads: ReturnType<typeof useRawImportDownload>;
+  history: Pick<ReturnType<typeof useRawImportLineage>, 'open' | 'busy'>;
 }) {
   const { source, offset, setSource, nextPage, previousPage, retry, loading, page, error } = list;
   const pageNumber = offset / PAGE_SIZE + 1;
@@ -98,7 +102,16 @@ export function RawImportList({
                   <code className="font-mono text-xs break-all">{item.sha256}</code>
                 </td>
                 <td className="tabular-nums">{formatTime(item.created_at)}</td>
-                <td>
+                <td className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-label={`Lịch sử phiên bản ${item.file_name}`}
+                    disabled={history.busy}
+                    onClick={() => history.open(item)}
+                  >
+                    Phiên bản
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary"
