@@ -7159,18 +7159,27 @@ export interface components {
       requote_status: 'NOT_NEEDED' | 'PENDING' | 'REQUOTED' | 'REQUOTE_REQUIRED';
       /** @description The carrier's recomputed total fee in integer VND, when requote_status is REQUOTED. */
       fee_vnd: number | null;
-      /** @enum {string|null} */
+      /**
+       * @description UPDATE_NOT_APPLIED (A2) when the background lookup found the carrier still showing the old values after the reconcile window.
+       * @enum {string|null}
+       */
       failure_code:
         | 'CARRIER_REJECTED'
         | 'CARRIER_AUTH_REQUIRED'
         | 'CARRIER_UNSUPPORTED'
         | 'CARRIER_UNAVAILABLE'
+        | 'UPDATE_NOT_APPLIED'
         | null;
       /**
-       * @description WAIT_FOR_RESULT while the call runs; MANUAL_RECONCILIATION when the outcome is unknown (or the call was abandoned); REQUOTE when the applied update needs a new quote; else null.
+       * @description WAIT_FOR_RESULT while the call runs; REMOTE_RECONCILIATION when the outcome is unknown (or the call was abandoned) and the background lookup will settle it from the carrier's state; MANUAL_RECONCILIATION when only a person can settle it; REQUOTE when the applied update needs a new quote; else null.
        * @enum {string|null}
        */
-      next_action: 'WAIT_FOR_RESULT' | 'MANUAL_RECONCILIATION' | 'REQUOTE' | null;
+      next_action:
+        | 'WAIT_FOR_RESULT'
+        | 'REMOTE_RECONCILIATION'
+        | 'MANUAL_RECONCILIATION'
+        | 'REQUOTE'
+        | null;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -17249,7 +17258,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description VERSION_CONFLICT (with current_version) for a stale version; IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED; SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome; REQUOTE_REQUIRED (with price_affecting_fields) for an unconfirmed price-affecting change */
+      /** @description VERSION_CONFLICT (with current_version) for a stale version; IDEMPOTENCY_CONFLICT for a reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED or (A2) its parcel is past pickup; SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome; REQUOTE_REQUIRED (with price_affecting_fields) for an unconfirmed price-affecting change */
       409: {
         headers: {
           [name: string]: unknown;

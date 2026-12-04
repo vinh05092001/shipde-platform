@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The command changes a booked parcel (weight, COD) at the carrier; a change that moves the fee must never be shown at the old fee, and a timed-out update must not be guessed. |
-| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `apps/api/src/shipment-update/**`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1230-shipment-update.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204130000_feat_shp_05_shipment_update/**`, A2: `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/**`, `apps/api/test-manifest/1235-shipment-update-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-05-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-SHP-05] Operators update a created shipment within carrier capability, requoting price-affecting changes (Slice A1)`. |
+| Branch | `feat/feat-shp-05-a2` |
+| Pull Request | A1 #890 (merged). A2 pending, proposed title `[FEAT-SHP-05] Slice A2: an unknown shipment update is settled from the carrier's state in the background, and updates stop once the parcel is picked up`. |
 
 ## Business outcome
 
@@ -54,7 +54,7 @@ Decided by Claude under the Operator's standing authorization (2026-12-01); the 
 
 ## Author boundary and scope
 
-In scope (A1): the update route, claim/call/record flow, requote rule, capability and account gates, migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: real carrier update adapters, reconciling an unknown update (A2), statuses after `CREATED` (tracking), storing quotes, the web screen.
+In scope (A1): the update route, claim/call/record flow, requote rule, capability and account gates, migration, OpenAPI and generated contracts, unit and HTTP + PostgreSQL tests. Out of scope: real carrier update adapters, reconciling an unknown update (A2), statuses after `CREATED` (tracking, A2), storing quotes, the web screen.
 
 ## Business rules and edge cases
 
@@ -75,6 +75,7 @@ New `updateCreatedShipment`; new `ShipmentUpdateInput`, `ShipmentUpdateCommand(E
 - `apps/api/src/shipment-drafts/shipment-draft-error.filter.ts:57` — passes `price_affecting_fields` (field names only).
 - `prisma/schema.prisma:1111` and `prisma/migrations/20261204130000_feat_shp_05_shipment_update/migration.sql`.
 - `docs/product-spec/contracts/openapi.yaml:3461` — route; `:7001` `ShipmentUpdate*` schemas.
+- A2: `apps/api/src/shipment-update/shipment-update-stage.ts` (D9 before-pickup gate), `carrier-update-gateway.ts` (D10 lookup port and `normalizeUpdateLookup`), `shipment-update-reconcile.ts` (D11 decision table), `shipment-update-outcome.ts` (shared conditional settle and audit), `shipment-update-reconciler.ts` (D12 timer and sweep), `prisma/migrations/20261206270000_feat_shp_05_a2_update_reconcile/migration.sql`.
 
 ## Acceptance matrix
 
@@ -91,18 +92,31 @@ New `updateCreatedShipment`; new `ShipmentUpdateInput`, `ShipmentUpdateCommand(E
 | AC-SHP-05-09 | A2. An unknown update is reconciled from carrier state; updates follow statuses after CREATED once tracking writes them. | Unknown settled from the carrier; READY_TO_PICK allowed, later states refused. | integration, HTTP + PostgreSQL |
 | AC-SHP-05-10 | B. SCR-SHIP-01 edits allowed fields, asks to confirm a requote and shows the result. | The screen freezes the command and key and shows REQUOTE_REQUIRED. | e2e, browser + live API |
 
+## Slice A2 — reconcile unknown updates, statuses after CREATED
+
+Status: IN_PROGRESS on `feat/feat-shp-05-a2`. Covers AC-SHP-05-09. Decided by Claude under the Operator's standing authorization; the Operator may override.
+
+- **D9 — Statuses after CREATED.** Once FEAT-SHP-02 A2 materialised the `shipments` row (`create_command.shipment_id`), an update also needs the parcel to be before pickup, read exactly as the FEAT-SHP-07 switch reads it (`switchStage`): the stored `current_status`, the status the latest tracking event reports (`currentState`, `EVENT_ORDER`) and a FEAT-PUP-02 `HANDED_OVER` item. ST-SHIPMENT `READY_TO_PICK` (stored `DRAFT` or `PICKING`) is allowed; any later or final status, or a handover, is 409 `SHIPMENT_NOT_UPDATABLE` with `CONTACT_CARRIER`, checked in the claim snapshot before anything is written. A created command without a shipment row keeps the A1 rule.
+- **D10 — Carrier lookup port.** `CarrierUpdateGateway` gains `supportsLookup(carrier_code)` and `lookup(request)`: account, environment, waybill and client reference in, the carrier's current parcel content (any of the eight draft fields, plus an optional recomputed fee) out. The answer is normalised once: `FOUND` keeps only well-typed fields (safe non-negative integers, a dimension may be null, a known fee payer, a note string or null), and anything else is `UNKNOWN`. The production binding supports no lookup, so every unknown update waits for a person until an adapter with evidence lands.
+- **D11 — Decision table.** For an `UPDATE_OUTCOME_UNKNOWN` command, compared on its changed fields only: carrier shows the new values → `UPDATED` (the new version becomes current if the base is still current; a fee is kept under the A1 rule, else `REQUOTE_REQUIRED`); carrier shows the old values and the update is older than the 5-minute reconcile window → `UPDATE_FAILED` with the new failure code `UPDATE_NOT_APPLIED`; old values inside the window, or an unanswered lookup → kept for the next tick; values matching neither, a missing field, no lookup support or no usable account → `manual_reconciliation` (next action `MANUAL_RECONCILIATION`). An unknown command still waiting for the background lookup reads `REMOTE_RECONCILIATION`. A request-time unknown on a carrier without lookup is marked manual at once.
+- **D12 — Background reconciler.** `ShipmentUpdateReconciler` runs in the API process like the FEAT-SHP-02 reconciler: every 60 s, timer unref'd and cleared on destroy, a tick still running skips the next. It picks up to 50 open commands (`UPDATE_OUTCOME_UNKNOWN` not manual, or `UPDATING` past the 60 s lease) oldest first through a new partial index and reconciles each under its own tenant (`runWithTenant`). A stale `UPDATING` is recorded `UPDATE_OUTCOME_UNKNOWN` first. It never sends an update. Every write is the A1 conditional update on the open status and `manual_reconciliation = false`, so a tick racing a late answer changes the state at most once; the `SHIPMENT_UPDATE_OUTCOME` audit row carries `reconciled: true`, `manual_reconciliation` and a null user. One command's failure does not stop the others; only error class names are logged.
+- **Migration** `20261206270000_feat_shp_05_a2_update_reconcile`: `manual_reconciliation BOOLEAN NOT NULL DEFAULT false` (only on an unknown command), `UPDATE_NOT_APPLIED` added to the failure-code CHECK, partial index for the sweep.
+- **Deferred from A2:** a person settling an update that waits for manual reconciliation (route and screen, with Slice B); carrier update and lookup adapters (still none wired, D6); RLS on `shipment_update_commands`.
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 (this branch) | Update command, requote rule, capability, status and account gates. AC-01 to AC-08. |
-| A2 | Reconcile unknown updates; later statuses. AC-09. |
+| A1 (#890, merged) | Update command, requote rule, capability, status and account gates. AC-01 to AC-08. |
+| A2 (this branch) | Reconcile unknown updates in the background; statuses after CREATED. AC-09. |
 | B | SCR-SHIP-01 update action. AC-10. |
 
 - [x] T01 Plan, decisions D1–D8, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation, migration and contracts.
 - [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
+- [x] T05 A2 plan, decisions D9–D12.
+- [x] T06 A2 unit tests, reconciler, status gate, migration and contracts.
 
 ## Constitution check
 
@@ -122,7 +136,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC | Test | Observed |
 |---|---|---|
 | AC-SHP-05-02, 03, 04, 05, 07 | `apps/api/src/shipment-update/shipment-update.unit.spec.ts` | RED (Claude, 2026-12-04): with only COD treated as price-affecting, any numeric carrier fee trusted and fractions left as INVALID, 4 pass / 3 fail. GREEN: 7 pass / 0 fail. |
-| AC-SHP-05-01 to 08 | `apps/api/src/shipment-update/shipment-update.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-SHP-05-09 | `apps/api/src/shipment-update/shipment-update-reconcile.unit.spec.ts`, `shipment-update-reconciler.unit.spec.ts`, `shipment-update-stage.unit.spec.ts` | GREEN (Claude, 2026-12-06): 4 + 5 + 1 pass / 0 fail; the A1 unit spec (next action now REMOTE_RECONCILIATION for a lookup-able unknown) 7 pass. |
+| AC-SHP-05-01 to 09 | `apps/api/src/shipment-update/shipment-update.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Verification commands
 
