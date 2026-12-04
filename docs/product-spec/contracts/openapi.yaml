@@ -5446,6 +5446,50 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /missing-statements:
+    get:
+      tags: [Reconciliation]
+      operationId: listMissingStatements
+      description: >-
+        FEAT-MIS-01 A2. One page of the session shop's delivered waybills that have no matched or
+        manually linked carrier statement line, oldest delivery first (undated first), each with
+        its missing-statement state computed at the server clock, the reason code of
+        DATA_INCOMPLETE, the predicted milestones A, B and C and the approved settlement policy
+        version in force on the delivery day. Only waybills visible under the caller's branch and
+        warehouse scope whose carrier account is inside the caller's carrier-account grants are
+        listed; a carrier_account_id outside them gives an empty page. Requires
+        reconciliation:run_review_audit or reconciliation:view_audit. A request body is ignored.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Delivered waybills without a statement line in the session shop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MissingStatementListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     get:
       tags: [Reconciliation]
@@ -18298,6 +18342,80 @@ components:
               type: integer
               minimum: 1
               maximum: 200
+    MissingStatementMilestones:
+      type: object
+      additionalProperties: false
+      required: [a, b, c]
+      properties:
+        a:
+          type: string
+          format: date-time
+          description: The waybill becomes eligible for settlement.
+        b:
+          type: string
+          format: date-time
+          description: The first batch close strictly after A.
+        c:
+          type: string
+          format: date-time
+          description: End of the expected transfer day; from here a missing line is overdue.
+    MissingStatementItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [shipment_id, tracking_code, carrier_account_id, delivered_at, state, reason_code, policy_version_id, milestones]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        carrier_account_id:
+          type: string
+          format: uuid
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        state:
+          type: string
+          # prettier-ignore
+          enum: [NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED, VALID_EXCLUSION, DATA_INCOMPLETE]
+        reason_code:
+          description: Set only for DATA_INCOMPLETE.
+          type: [string, 'null']
+          # prettier-ignore
+          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, null]
+        policy_version_id:
+          type: [string, 'null']
+          format: uuid
+        milestones:
+          oneOf:
+            - $ref: '#/components/schemas/MissingStatementMilestones'
+            - type: 'null'
+    MissingStatementListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/MissingStatementItem'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size, has_more]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+              maximum: 100000
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
+            has_more:
+              type: boolean
     SearchResultItem:
       type: object
       required:

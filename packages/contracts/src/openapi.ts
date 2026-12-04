@@ -2632,6 +2632,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/missing-statements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MIS-01 A2. One page of the session shop's delivered waybills that have no matched or manually linked carrier statement line, oldest delivery first (undated first), each with its missing-statement state computed at the server clock, the reason code of DATA_INCOMPLETE, the predicted milestones A, B and C and the approved settlement policy version in force on the delivery day. Only waybills visible under the caller's branch and warehouse scope whose carrier account is inside the caller's carrier-account grants are listed; a carrier_account_id outside them gives an empty page. Requires reconciliation:run_review_audit or reconciliation:view_audit. A request body is ignored. */
+    get: operations['listMissingStatements'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -8872,6 +8889,62 @@ export interface components {
         page_size: number;
       };
     };
+    MissingStatementMilestones: {
+      /**
+       * Format: date-time
+       * @description The waybill becomes eligible for settlement.
+       */
+      a: string;
+      /**
+       * Format: date-time
+       * @description The first batch close strictly after A.
+       */
+      b: string;
+      /**
+       * Format: date-time
+       * @description End of the expected transfer day; from here a missing line is overdue.
+       */
+      c: string;
+    };
+    MissingStatementItem: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date-time */
+      delivered_at: string | null;
+      /** @enum {string} */
+      state:
+        | 'NOT_ELIGIBLE'
+        | 'ELIGIBLE_WAITING_BATCH'
+        | 'BATCH_CLOSED_WAITING_TRANSFER'
+        | 'OVERDUE_MISSING_COD_SUSPECTED'
+        | 'VALID_EXCLUSION'
+        | 'DATA_INCOMPLETE';
+      /**
+       * @description Set only for DATA_INCOMPLETE.
+       * @enum {string|null}
+       */
+      reason_code:
+        | 'NO_DELIVERY_TIME'
+        | 'NO_SETTLEMENT_POLICY'
+        | 'INVALID_SETTLEMENT_POLICY'
+        | 'NO_BATCH_CLOSE'
+        | null;
+      /** Format: uuid */
+      policy_version_id: string | null;
+      milestones: components['schemas']['MissingStatementMilestones'] | null;
+    };
+    MissingStatementListResponse: {
+      data: components['schemas']['MissingStatementItem'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+        has_more: boolean;
+      };
+    };
     SearchResultItem: {
       /** Format: uuid */
       id: string;
@@ -14147,6 +14220,35 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listMissingStatements: {
+    parameters: {
+      query?: {
+        carrier_account_id?: string;
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delivered waybills without a statement line in the session shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MissingStatementListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

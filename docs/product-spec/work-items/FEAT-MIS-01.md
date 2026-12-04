@@ -87,6 +87,7 @@ A1: no route, contract, migration, event, job or persisted row. Exports `predict
 - `apps/api/src/missing-statements/missing-statement-list.repository.ts` — A2 tenant-, grant- and scope-bound page with the statement line anti-join (D9–D11).
 - `apps/api/src/missing-statements/missing-statement-list.ts` — A2 per-waybill policy resolution and classification (D12, D13).
 - `apps/api/src/missing-statements/missing-statement-list.service.ts` and `.controller.ts` — A2 snapshot, permission re-check and HTTP envelope (D11, D13).
+- `apps/api/src/cod-ledger/cod-scope.ts` `shipmentScopeRefs` — the references `shipmentScope` already resolved, exported unchanged so A2 binds them into SQL (D11).
 
 ## Acceptance matrix
 
@@ -117,7 +118,7 @@ No UI in A1. SCR-AUD-01 (later slice) shows the six missing states with counts a
 - [x] T02 — Write the A1 unit tests and observe RED.
 - [x] T03 — Implement the module; reach GREEN.
 - [x] T04 — Record D9–D13 and the A2 matrix.
-- [ ] T05 — Implement the A2 route, OpenAPI and tests; unit rows GREEN.
+- [x] T05 — Implement the A2 route, OpenAPI and tests; unit rows GREEN.
 - [ ] T06 — Run the A2 PostgreSQL spec in CI.
 
 ## Constitution check
@@ -141,6 +142,8 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-01-01…05 | same file | GREEN: 5 of 5 pass. |
 | AC-MIS-01-05 (D8, post-merge fix) | same file | RED on main `aa93b837`: `holidays` = `new Array(1)`, a hole beside `2026-12-04`, and a hole beside weekday 2 each gave OVERDUE_MISSING_COD_SUSPECTED long after delivery; a single-hole `batch_weekdays` gave DATA_INCOMPLETE with `NO_BATCH_CLOSE` instead of `INVALID_SETTLEMENT_POLICY`. GREEN after the index-by-index copy: all four give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
 | AC-MIS-01-05 (D8, review round 1) | same file | RED on `d68c63ce`: `batch_weekdays` = `Object.setPrototypeOf(new Array(1), [2])` gave OVERDUE_MISSING_COD_SUSPECTED long after delivery (the hole was filled from the inherited index). GREEN after the plain-array check and own-index copy: it and the matching inherited-holiday case give DATA_INCOMPLETE `INVALID_SETTLEMENT_POLICY`; 5 of 5 pass. |
+| AC-MIS-01-06…08 (A2) | `apps/api/src/missing-statements/missing-statement-list.unit.spec.ts`, `missing-statement-list.service.unit.spec.ts` | RED by mutation: an ambiguous version passed to the classifier as "no policy" (NO_SETTLEMENT_POLICY instead of INVALID_SETTLEMENT_POLICY), the MATCHED status filter dropped from the anti-join, and the audit permission re-check removed each failed its AC test. GREEN restored: 5 of 5 pass (`bun test` from `apps/api`). |
+| AC-MIS-01-07 (A2, PostgreSQL) | `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts` | Runs in CI only (no local database): shop, account, status, MATCHED and LINKED exclusion, UNLINKED kept, order, paging and scope against real SQL. |
 
 ## Verification commands
 
@@ -151,6 +154,8 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/missing-statements/missing-statement.unit.spec.ts
+(cd apps/api && bun test ./src/missing-statements/missing-statement-list.unit.spec.ts ./src/missing-statements/missing-statement-list.service.unit.spec.ts)
+bun scripts/verify-contracts.ts
 git diff --check
 ```
 
