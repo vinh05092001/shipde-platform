@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-MAT-01` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 94, S08, Matching and audit |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`reconciliation:run_review_audit`), the carrier-account read rule (`FEAT-CAR-02`), the order read scope rule (`FEAT-SRC-01`), the non-locking in-snapshot actor reader (`FEAT-TRK-04`) and the foundation `shipments` and `carrier_accounts` tables. Statement lines (`FEAT-IMP-04`) are not on main and are not used by A1. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`reconciliation:run_review_audit`), the carrier-account read rule (`FEAT-CAR-02`), the order read scope rule (`FEAT-SRC-01`), the non-locking in-snapshot actor reader (`FEAT-TRK-04`) and the foundation `shipments` and `carrier_accounts` tables. Slice A1 is merged (#851). Slice A2 uses the merged staged statement imports and lines (`FEAT-IMP-04` A1/A2) and the matched-result precedent of `FEAT-AUD-04` (`weight_findings`). |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | HIGH. A wrong match attaches one carrier's charge or COD to another parcel; a match across accounts or shops leaks or corrupts settlement data. A1 is read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/890-waybill-matching.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Risk | HIGH. A wrong match attaches one carrier's charge or COD to another parcel; a match across accounts or shops leaks or corrupts settlement data. A1 is read-only. A2 writes one immutable result row per statement line and one audit row; no carrier call. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, one import line in `apps/api/src/app.module.ts`, the body guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/890-waybill-matching.txt`, A2: `apps/api/test-manifest/1740-statement-waybill-matching.txt`, `prisma/schema.prisma` (one model and back-relations), `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-01-a1-primary-exact-match` |
-| Implementation checkout | `.worktrees/mat01` from main `89fca20e`. |
-| Pull Request | Pending. Proposed title `[FEAT-MAT-01] Slice A1: match a waybill to exactly one shipment of the same carrier account`. |
+| Branch | A1 `feat/feat-mat-01-a1-primary-exact-match` (merged, #851); A2 `feat/feat-mat-01-a2` |
+| Implementation checkout | A1 `.worktrees/mat01` from main `89fca20e`; A2 `.worktrees/mat01a2` from main `69a06880`. |
+| Pull Request | A1 #851 (merged). A2 pending, proposed title `[FEAT-MAT-01] Slice A2: match every line of a staged carrier statement to its shipment and keep one result per line`. |
 
 ## Business outcome
 
@@ -52,11 +52,22 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 6. **D6 — Scope.** The account must pass the merged carrier-account read rule (`accountScope`: Owner unscoped; others need the account and its warehouse in their grants). Foreign, missing and out-of-scope accounts give the same 404 `RESOURCE_NOT_FOUND`. A MATCHED shipment must also pass the merged order read rule on its own branch and warehouse (`orderScopes`, `orderOrigin`, `orderInScope`), else the same 404. AMBIGUOUS and NO_MATCH name no shipment. No audit row is written for this read: it returns no Restricted data and has no write path.
 7. **D7 — Errors and caching.** The merged `/orders` catch-all filter (`OrderErrorFilter`) rebuilds canonical payloads, maps other errors by status and logs only the error class. Responses are written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists. A GET carrying a body (any transfer coding or a non-zero decimal Content-Length) is answered 400 by a route-scoped guard in `applyBodyParsers` before the global JSON parser, without reading it.
 
+### Slice A2 decisions (2026-12-04)
+
+8. **D8 — A2 runs the rule over a staged statement.** `POST /api/v1/carrier-statements/imports/{id}/waybill-matches` applies the A1 primary exact rule (normalizer v1, `decideExactMatch`, the same 20-candidate cap) to every line of one `STAGED` FEAT-IMP-04 import, against the shipments of the import's own carrier account in the session shop. A `BLOCKED` import is 409 `IMPORT_NOT_STAGED`. Foreign, missing, malformed and out-of-account-scope import ids are the same 404 `RESOURCE_NOT_FOUND`. Permission `reconciliation:run_review_audit`; the actor is re-read and locked in the transaction (`lockAndAuthorizeActor`), as the other statement checks do.
+9. **D9 — One immutable result per line.** Table `waybill_match_results`, unique `(import_id, row_number)`, foreign keys to the import and to the line: the normalized waybill, `normalization_version` (1), `rule` (`PRIMARY_EXACT`), `status` (`MATCHED`, `NO_MATCH`, `AMBIGUOUS`), `reason` (`NO_CANDIDATE`, `AMBIGUOUS_CANDIDATES`; null when MATCHED) and the matched `shipment_id` snapshot (no foreign key, like `weight_findings`). CHECK constraints keep the vocabularies closed and tie `shipment_id` and `reason` to `status`. The `rule` and `reason` vocabularies already admit FEAT-MAT-02's `SECONDARY_EXACT` and `NO_SOURCE_ORDER_ID`, so FEAT-MAT-02 A2 needs no migration; A2 itself writes only `PRIMARY_EXACT` and, for a primary miss, `NO_CANDIDATE` (the primary rule found no shipment).
+10. **D10 — Idempotent run.** The first run writes every result in one RepeatableRead transaction and answers 201; a later run reads the stored results and answers 200 without re-deciding (results are a snapshot of that run). A concurrent first run loses on the unique key and is retried, then 409 `CONFLICT` (retryable).
+11. **D11 — Scope of matched shipments.** Every matched shipment (on a first run and on a re-read) must pass the merged order read rule on its branch and warehouse; one outside the caller's scope makes the whole run 403 `FORBIDDEN` with nothing written, as in FEAT-AUD-04. Unmatched lines name no shipment.
+12. **D12 — Expression index.** `shipments_merchant_account_normalized_waybill_idx` on `(merchant_id, carrier_account_id, upper(btrim(tracking_code, <D2 set>) COLLATE "C"))`. The bulk read embeds the D2 set as the same constant SQL literal (generated from `WAYBILL_TRIM_CHARS`, unit-tested against the migration) so the planner can use the index; waybills are read in chunks of 1000 with at most 21 rows per normalized code (window cap), then re-checked in code.
+13. **D13 — Response and audit.** The response carries the import id, carrier account, normalization version, line count, counts per status, and who ran it and when; no waybill, shipment or amount. One masked audit row `carrier_statement_import.waybills_matched` with counts only. No-store, no ETag. A body on the POST is refused with 400 `VALIDATION_ERROR` (`body`/`NOT_ALLOWED`) by a route-scoped guard before the global JSON parser, which also turns an undecodable import id into the canonical 404.
+
 ## Author boundary and scope
 
 In scope: `GET /api/v1/waybill-matches`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: matching statement lines and persisting results (A2, after FEAT-IMP-04), secondary match by source order id (FEAT-MAT-02), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), carrier alias handling of the account (the account id fixes the carrier), an expression index for bulk matching (A2), any screen.
+Slice A2 in scope: `POST /api/v1/carrier-statements/imports/{id}/waybill-matches`, table `waybill_match_results`, the expression index, OpenAPI and contract types, unit and HTTP + PostgreSQL tests.
+
+Out of scope: a per-line result read and any screen (Slice B), secondary match by source order id over statement lines (FEAT-MAT-02 A2), manual queue (FEAT-MAT-03), processing status (FEAT-MAT-04), carrier alias handling of the account (the account id fixes the carrier), an expression index for bulk matching (A2), any screen.
 
 ## Business rules and edge cases
 
@@ -78,6 +89,11 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 - `apps/api/src/waybill-matching/waybill-match.service.ts:97` — order read scope on the matched shipment.
 - `apps/api/src/waybill-matching/waybill-match.controller.ts:27` — route, guards, permission, no-ETag response (D7).
 - `apps/api/src/waybill-matching/waybill-match-body-guard.ts:25` — GET-with-body guard (D7).
+- `apps/api/src/waybill-matching/statement-match-rules.ts:20` — the D2 trim set as the constant SQL literal shared with the index (D12); `:59` per-line decision with the 20-candidate cap (D8, D9); `:103` counts view (D13).
+- `apps/api/src/waybill-matching/statement-match.service.ts:47` — retried RepeatableRead run, 409 after a lost race (D10); `:66` stored re-read or first run, scope, write, masked audit (D8–D11, D13); `:145` import lookup under the account rule (D8); `:176` indexed bulk candidate read (D12); `:198` order read scope of matched shipments (D11).
+- `apps/api/src/waybill-matching/statement-match.controller.ts:23` — route, guards, permission, 201/200, no-store (D10, D13).
+- `apps/api/src/waybill-matching/statement-match-guard.ts:43` — POST-with-body guard and undecodable id rewrite (D13).
+- `prisma/migrations/20261205130000_feat_mat_01_waybill_match_results/migration.sql` — table, CHECKs, expression index (D9, D12).
 
 ## Acceptance matrix
 
@@ -89,6 +105,11 @@ New operation `matchWaybill` with schemas `WaybillMatch` and `WaybillMatchRespon
 | AC-MAT-01-04 | A1. Missing, malformed, repeated or unknown parameters; a body on the GET. | 400 VALIDATION_ERROR naming fields only, never echoing the value; body refused with NOT_ALLOWED. | unit + integration |
 | AC-MAT-01-05 | A1. A warehouse-scoped accountant matches a shipment of a warehouse outside the grant. | 404 RESOURCE_NOT_FOUND; the same lookup in scope is MATCHED; the owner sees it. | unit + integration |
 | AC-MAT-01-06 | A1. No session, a role without the permission (also with bad parameters), a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN before validation, 401 SESSION_INVALID with next_action LOGIN; all with meta.correlation_id and no-store. | integration |
+| AC-MAT-01-07 | A2. A staged statement whose lines hit one shipment (stored code in another case/padding), no shipment, two twins, and the same code on another account of the shop. | 201; one stored result per line: MATCHED with that shipment, NO_MATCH (NO_CANDIDATE), AMBIGUOUS (AMBIGUOUS_CANDIDATES) with no shipment; the other account's shipment is never matched; each row carries rule PRIMARY_EXACT and normalization version 1; counts in the response; one masked audit row. | unit + integration |
+| AC-MAT-01-08 | A2. The same statement is matched again, also concurrently. | 200 with the stored results, nothing re-decided or duplicated; a lost race is retried, never a 500. | unit + integration |
+| AC-MAT-01-09 | A2. Another shop's import, an import of an account outside the grant, a malformed or undecodable id, a BLOCKED import, a body on the POST. | 404 RESOURCE_NOT_FOUND for the first three; 409 IMPORT_NOT_STAGED; 400 VALIDATION_ERROR body NOT_ALLOWED; nothing written. | unit + integration |
+| AC-MAT-01-10 | A2. A warehouse-scoped accountant runs a statement that matches a shipment of a warehouse outside the grant; a role without the permission. | 403 FORBIDDEN with nothing written; the owner's run stores the match; 403 for the missing permission. | unit + integration |
+| AC-MAT-01-11 | A2. Bulk lookups use the expression index. | The migration's index expression and the query's trim literal are the D2 set exactly (unit); the index exists after migration (integration). | unit + integration |
 
 ## UI states
 
@@ -99,13 +120,16 @@ No UI in A1. The reconciliation screens consume the A2 results.
 | Slice | Deliverable |
 |---|---|
 | A1 — Exact rule as a read (this branch) | Normalizer v1, decision, scoped read, contract, AC-01…06. About 300 production lines. |
-| A2 — Statement line matching | Apply the rule to FEAT-IMP-04 staged lines, persist one result per line with rule and normalization version, expression index. |
+| A2 — Statement line matching (branch `feat/feat-mat-01-a2`) | Apply the rule to FEAT-IMP-04 staged lines, persist one result per line with rule and normalization version, expression index (D8–D13, AC-07…11). |
 | B — Screen | Match results on the reconciliation screens. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D8–D13 and the A2 matrix rows AC-07…11.
+- [x] T06 — Implement A2 (table, index, command, contract) with unit rows GREEN; HTTP suite listed for CI.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite in CI.
 
 ## Constitution check
 
@@ -129,6 +153,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/w
 | AC-MAT-01-02 (round 1 P1) | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Adds a tab/newline-wrapped twin that must be AMBIGUOUS; runs in CI with PostgreSQL. |
 | AC-MAT-01-04 (round 2 P1) | temporary `bun:test` harness outside the repo (qs 6.17 parse vs `rawQuery`); new unit test `a key past the 1000th pair is still refused`; supertest row `waybill=ABC` + 1000 `&` + `unknown=1` (CI) | RED at `0a6fbf9b`: the Express-parsed query of that URL has no `unknown` key and `matchQuery` accepts it (200). GREEN: `rawQuery` keeps `unknown=1` and `matchQuery` refuses it with `query:UNKNOWN_FIELD`; a repeated `waybill` stays an array (INVALID_FORMAT); `+` still decodes to a space. |
 | AC-MAT-01-01…06 | `apps/api/src/waybill-matching/waybill-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/890-waybill-matching.txt` for the isolated gate. |
+
+| AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.unit.spec.ts` | `bun test ./src/waybill-matching/statement-match.unit.spec.ts` from `apps/api`: GREEN 9 of 9 (A1 and FEAT-MAT-02 unit files still 16 of 16). |
+| AC-MAT-01-10 (A2) | same file | RED with the `orderInScope` check in `assertScope` disabled: the out-of-grant match was stored instead of 403. GREEN after restore. |
+| AC-MAT-01-11 (A2) | same file | RED with one code point of `TRIM_SQL_LITERAL` changed: the migration no longer spells the query expression. GREEN after restore. |
+| AC-MAT-01-07…11 (A2) | `apps/api/src/waybill-matching/statement-match.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1740-statement-waybill-matching.txt` for CI. |
 
 ## Verification commands
 
@@ -156,4 +185,4 @@ git diff --check
 
 ## Residual limitations
 
-Candidates are found with an expression over `tracking_code` that no index covers; one lookup scans the account's shipments of the shop. Bulk matching in A2 adds an index. The HTTP + PostgreSQL suite was not executed locally.
+A1's single lookup binds the trim set as a parameter, so it does not use the A2 expression index; switching it to the constant literal is a follow-up outside A2 (it would touch the A1 service that FEAT-MAT-04 also edits). A2 has no per-line read; Slice B adds it with the screen. The HTTP + PostgreSQL suite was not executed locally.
