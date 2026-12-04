@@ -133,8 +133,8 @@ const rolesResponse = object({
 });
 
 /** The /me profile the shell resolves permissions from, or null when off-contract. */
-export function decodeMe(body: unknown): ShellProfile | null {
-  return getMeResponse(body) ? ((body as Json).data as ShellProfile) : null;
+export function decodeMe(body: unknown): (ShellProfile & { id: string }) | null {
+  return getMeResponse(body) ? ((body as Json).data as ShellProfile & { id: string }) : null;
 }
 
 /** The /roles list, or null when off-contract. */
