@@ -7467,6 +7467,60 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/match-suggestions/decisions:
+    post:
+      tags: [Reconciliation]
+      operationId: decideBankMatchSuggestion
+      description: >-
+        FEAT-BNK-02 A2. A person confirms one suggested carrier batch for one inbound transaction of a
+        STAGED bank statement import, which creates a link of kind SUGGESTED, or rejects it with a
+        reason, which hides that candidate from the suggestion read. Only a current suggestion (A1
+        rules, recomputed under the shop lock) can be decided; 409 SUGGESTION_NOT_AVAILABLE otherwise.
+        The same decision again is answered 200 with replayed true and writes nothing; a line linked
+        otherwise is 409 LINE_ALREADY_LINKED, a rejected candidate confirmed or rejected with another
+        reason is 409 SUGGESTION_REJECTED. An account outside the caller's grants is the same 404 as an
+        unknown one. Requires reconciliation:allocate_bank_receipt and a shop session.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankMatchSuggestionDecisionRequest'
+      responses:
+        '200':
+          description: The decision recorded now, or the stored decision of the same request
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankMatchSuggestionDecisionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /bank-statements/imports:
     get:
       tags: [Reconciliation]
@@ -16806,6 +16860,53 @@ components:
           $ref: '#/components/schemas/BankMatchSuggestionList'
         meta:
           $ref: '#/components/schemas/Meta'
+    BankMatchSuggestionDecisionRequest:
+      type: object
+      additionalProperties: false
+      description: reason_code is required for REJECT and must be absent for CONFIRM.
+      required: [transaction_id, carrier_account_id, batch_ref, decision]
+      properties:
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        batch_ref: { type: string, minLength: 1, maxLength: 64 }
+        decision: { type: string, enum: [CONFIRM, REJECT] }
+        reason_code: { type: string, enum: [WRONG_BATCH, WRONG_PAYER, NOT_A_SETTLEMENT, OTHER] }
+    BankMatchSuggestionDecision:
+      type: object
+      additionalProperties: false
+      required: [decision, replayed, bank_line_id, transaction_id, carrier_account_id, carrier_statement_import_id, batch_ref, match_id, rejection_id, reason_code, decided_by, decided_at]
+      properties:
+        decision: { type: string, enum: [CONFIRM, REJECT] }
+        replayed:
+          type: boolean
+          description: True when the same decision was already stored and nothing was written.
+        bank_line_id: { type: string, format: uuid }
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_statement_import_id: { type: string, format: uuid }
+        batch_ref: { type: string, minLength: 1, maxLength: 64 }
+        match_id:
+          description: The SUGGESTED link for CONFIRM, null for REJECT.
+          type: [string, 'null']
+          format: uuid
+        rejection_id:
+          description: The stored rejection for REJECT, null for CONFIRM.
+          type: [string, 'null']
+          format: uuid
+        reason_code:
+          type: [string, 'null']
+          enum: [WRONG_BATCH, WRONG_PAYER, NOT_A_SETTLEMENT, OTHER, null]
+        decided_by: { type: string, format: uuid }
+        decided_at: { type: string, format: date-time }
+    BankMatchSuggestionDecisionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankMatchSuggestionDecision'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankStatementImportInput:
       type: object
       additionalProperties: false
@@ -17482,7 +17583,7 @@ components:
         carrier_account_id: { type: string, format: uuid }
         carrier_statement_import_id: { type: string, format: uuid }
         batch_ref: { type: string }
-        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        match_kind: { type: string, enum: [EXACT_REFERENCE, SUGGESTED] }
         matched_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
     BankReferenceMatchList:
@@ -17531,7 +17632,7 @@ components:
         carrier_account_id: { type: string, format: uuid }
         carrier_statement_import_id: { type: string, format: uuid }
         batch_ref: { type: string }
-        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        match_kind: { type: string, enum: [EXACT_REFERENCE, SUGGESTED] }
         matched_by: { type: string, format: uuid }
         matched_at: { type: string, format: date-time }
         unlinked_by: { type: string, format: uuid }
