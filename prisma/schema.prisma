@@ -835,6 +835,7 @@ model CarrierStatementImport {
   weight_findings       WeightFinding[]
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
+  waybill_match_results WaybillMatchResult[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, carrier_account_id, revision])
@@ -870,11 +871,38 @@ model CarrierStatementImportLine {
   manual_matches    CarrierStatementLineMatch[]
   cod_finding       CodFinding?
   late_delivery_findings LateDeliveryFinding[]
+  waybill_match_result WaybillMatchResult?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
+}
+
+// FEAT-MAT-01 A2: one primary exact waybill match result per staged statement line. The shipment id
+// is a snapshot (no foreign key), so a stored result never changes. FEAT-MAT-02 A2 reuses the rule
+// and reason vocabularies (SECONDARY_EXACT, NO_SOURCE_ORDER_ID) without a migration.
+model WaybillMatchResult {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  merchant_id           String                     @db.Uuid
+  import_id             String                     @db.Uuid
+  row_number            Int
+  waybill               String                     @db.VarChar(64)
+  normalization_version Int
+  rule                  String                     @db.VarChar(16)
+  status                String                     @db.VarChar(16)
+  reason                String?                    @db.VarChar(24)
+  shipment_id           String?                    @db.Uuid
+  created_by            String                     @db.Uuid
+  created_at            DateTime                   @default(now()) @db.Timestamptz
+
+  import                CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line                  CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, status])
+  @@index([merchant_id, shipment_id])
+  @@map("waybill_match_results")
 }
 
 // FEAT-AUD-04 A1: one weight check result per staged statement line (carrier vs declared weight).
