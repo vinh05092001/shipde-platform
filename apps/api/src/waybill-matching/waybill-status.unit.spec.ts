@@ -226,3 +226,34 @@ test('AC-MAT-04-04 a key past the 1000th pair is refused from the raw query befo
   );
   assert.equal(reads, 0);
 });
+
+test('AC-MAT-04-04 the FEAT-MAT-02 source_order_id is an unknown parameter of the status read', async () => {
+  let reads = 0;
+  const controller = new WaybillStatusController({
+    status: async () => {
+      reads++;
+      return {};
+    },
+  } as never);
+  const res = { status: () => res, setHeader: () => res, end: () => undefined };
+  await assert.rejects(
+    controller.status(
+      {
+        actorContext: { merchantId: SHOP, userId: USER },
+        merchantId: SHOP,
+        originalUrl: `/api/v1/waybill-processing-statuses?carrier_account_id=${ACCOUNT}&waybill=ABC&source_order_id=ORD-1`,
+      } as never,
+      res as never
+    ),
+    (e: unknown) => {
+      assert.ok(e instanceof CanonicalApiException);
+      assert.equal(e.getStatus(), 400);
+      assert.deepEqual(
+        e.fields?.map((f) => `${f.field}:${f.code}`),
+        ['query:UNKNOWN_FIELD']
+      );
+      return true;
+    }
+  );
+  assert.equal(reads, 0);
+});

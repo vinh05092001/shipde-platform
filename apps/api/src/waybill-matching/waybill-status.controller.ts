@@ -7,7 +7,7 @@ import { OrderErrorFilter } from '../orders/order-error.filter';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
-import { matchQuery, rawQuery } from './waybill-match';
+import { STATUS_QUERY_KEYS, matchQuery, rawQuery } from './waybill-match';
 import { BODY_NOT_ALLOWED, hasRejectedBody } from './waybill-match-body-guard';
 import { MATCH_PERMISSION } from './waybill-match.service';
 import { WaybillStatusService } from './waybill-status.service';
@@ -46,7 +46,7 @@ export class WaybillStatusController {
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const data = await this.statuses.status(
       actor,
-      matchQuery(rawQuery(req.originalUrl ?? req.url ?? ''))
+      matchQuery(rawQuery(req.originalUrl ?? req.url ?? ''), STATUS_QUERY_KEYS)
     );
     const body: WaybillProcessingStatusResponse = { data, meta: { correlation_id } };
     // Written with res.end so Express adds no ETag: a cached 304 could replay a stale status.
