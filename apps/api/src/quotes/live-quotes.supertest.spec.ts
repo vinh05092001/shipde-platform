@@ -43,9 +43,18 @@ before(async () => {
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
   const { CARRIER_QUOTE_CLIENT } = await import('./carrier-quote-client.js');
+  const { CARRIER_ADDRESS_READER } = await import(
+    '../carrier-address-mapping/carrier-address-gate.js'
+  );
+  const { everyCodeMapped } = await import(
+    '../carrier-address-mapping/carrier-address-gate.unit-support.js'
+  );
   const { FANOUT_LIMITS } = await import('./live-quotes.service.js');
   const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
+    // FEAT-ADR-02 D10: the address mapping is stubbed; its gate has its own specs.
+    .overrideProvider(CARRIER_ADDRESS_READER)
+    .useValue(everyCodeMapped)
     .overrideProvider(CARRIER_QUOTE_CLIENT)
     .useValue(stub)
     .overrideProvider(FANOUT_LIMITS)

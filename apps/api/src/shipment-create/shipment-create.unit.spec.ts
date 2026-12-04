@@ -182,7 +182,8 @@ describe('FEAT-SHP-02 replay dispatch (D5)', () => {
   // between that snapshot and dispatch, and an unauthorised replay must still not reach the carrier.
   it('reconciles a replay only when its claim authorised it, not on a later clock read', async () => {
     const db = { extended: { $transaction: (run: (tx: unknown) => unknown) => run({}) } };
-    const svc = new ShipmentCreateService(db as never, {} as never, {} as never, {} as never);
+    const none = {} as never;
+    const svc = new ShipmentCreateService(db as never, none, none, none, none);
     const stale = command({ claimed_at: new Date(Date.now() - CLAIM_LEASE_MS - 1_000) });
     let reconciled = 0;
     const internals = svc as unknown as Record<string, unknown>;
