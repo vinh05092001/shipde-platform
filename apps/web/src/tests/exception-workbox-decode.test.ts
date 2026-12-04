@@ -1,0 +1,91 @@
+import * as assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodeWorkbox, type WorkboxFilters } from '@/features/exceptions/exceptions-api';
+
+// FEAT-EXC-02 Slice B (D11), review round 4: the decoder accepts exactly what OpenAPI's
+// ExceptionWorkboxResponse allows and rejects only what it forbids.
+const NONE: WorkboxFilters = { type: '', status: '' };
+
+const item = (over: Record<string, unknown> = {}) => ({
+  id: '11111111-1111-4111-8111-111111111111',
+  shipment_id: '22222222-2222-4222-8222-222222222222',
+  tracking_code: 'GHN123',
+  carrier_code: 'GHN',
+  shipment_status: 'IN_TRANSIT',
+  exception_type: 'DELIVERY_FAIL',
+  status: 'OPEN',
+  cod_amount: 100000,
+  assigned_to: null,
+  warehouse_id: 'HN-01',
+  branch_id: null,
+  priority_score: 10,
+  deadline_at: '2026-12-03T10:00:00Z',
+  due_state: 'DUE_SOON',
+  failed_attempts: 2,
+  created_at: '2026-12-01T08:00:00.123+07:00',
+  ...over,
+});
+
+const body = (items: unknown[], meta: Record<string, unknown> = {}, extra = {}) => ({
+  data: items,
+  meta: {
+    correlation_id: 'corr-1',
+    page: 1,
+    page_size: 50,
+    evaluated_at: '2026-12-03T09:00:00Z',
+    ...meta,
+  },
+  ...extra,
+});
+
+const accepts = (b: unknown) => assert.notEqual(decodeWorkbox(b, 1, NONE), null);
+const rejects = (b: unknown) => assert.equal(decodeWorkbox(b, 1, NONE), null);
+
+test('plain string fields accept the empty string (no minLength in OpenAPI)', () => {
+  accepts(body([item({ warehouse_id: '' })]));
+  accepts(body([item({ branch_id: '' })]));
+  accepts(body([item({ tracking_code: '' })]));
+  accepts(body([item({ warehouse_id: ' any ref/with spaces ', branch_id: 'BR 1' })]));
+  accepts(body([item({ warehouse_id: null, branch_id: null })]));
+});
+
+test('the open envelope and meta accept extra keys; correlation_id is any string', () => {
+  accepts(body([item()], { extra: true }, { links: {} }));
+  accepts(body([item()], { correlation_id: 'with space/and:symbols' }));
+  accepts(body([item()], { correlation_id: '' }));
+  rejects(body([item()], { correlation_id: null }));
+});
+
+test('priority_score is any integer; cod_amount any safe integer from 0', () => {
+  accepts(body([item({ priority_score: -5 })]));
+  accepts(body([item({ priority_score: 2 ** 60 })]));
+  accepts(body([item({ cod_amount: 0 })]));
+  accepts(body([item({ cod_amount: Number.MAX_SAFE_INTEGER })]));
+  rejects(body([item({ priority_score: 1.5 })]));
+  rejects(body([item({ cod_amount: -1 })]));
+  rejects(body([item({ cod_amount: 2 ** 60 })]));
+});
+
+test('what the contract forbids is still rejected', () => {
+  rejects(body([item({ warehouse_id: 7 })]));
+  rejects(body([item({ branch_id: undefined })]));
+  rejects(body([item({ tracking_code: null })]));
+  rejects(body([item({ unexpected: 1 })])); // ExceptionWorkItem is closed
+  rejects(body([item({ assigned_to: 'not-a-uuid' })]));
+  rejects(body([item({ carrier_code: 'DHL' })]));
+  rejects(body([item({ deadline_at: '2026-02-30T10:00:00Z' })]));
+  rejects(body([item({ due_state: 'LATE' })]));
+  const { meta: _meta, ...noMeta } = body([item()]);
+  rejects(noMeta);
+});
+
+test('AC-EXC-02-11 failed_attempts is a required integer from 0 (Slice A2, D15)', () => {
+  accepts(body([item({ failed_attempts: 0 })]));
+  accepts(body([item({ failed_attempts: 7 })]));
+  rejects(body([item({ failed_attempts: -1 })]));
+  rejects(body([item({ failed_attempts: 1.5 })]));
+  rejects(body([item({ failed_attempts: '2' })]));
+  rejects(body([item({ failed_attempts: null })]));
+  const { failed_attempts: _omitted, ...missing } = item();
+  rejects(body([missing]));
+});

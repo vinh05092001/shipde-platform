@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public. A forged or replayed delivery could later move a shipment's state or a COD outcome, and a lost or rewritten delivery removes the evidence a claim needs. |
-| Allowed paths | `apps/api/src/carrier-webhooks/**`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202180100_feat_trk_01_carrier_webhook_events/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/carrier-webhooks/**`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-trk-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-TRK-01] Accept signed carrier webhooks once, with the raw payload preserved`. |
@@ -110,7 +110,7 @@ None in A1. A2 adds the secret reveal and rotate action to the carrier account s
 - `apps/api/src/carrier-webhooks/webhook-body-reader.ts:59` — route-scoped raw reader, registered in `apps/api/src/body-parsers.ts`.
 - `apps/api/src/carrier-webhooks/carrier-webhooks-error.filter.ts` — catch-all canonical filter. `carrier-webhooks.controller.ts` — public route.
 - `apps/api/src/carrier-accounts/carrier-vault.ts:30` — per-account secret derivation.
-- `prisma/schema.prisma:769` and `prisma/migrations/20261202180100_feat_trk_01_carrier_webhook_events/migration.sql` — ledger, CHECKs and append-only trigger.
+- `prisma/schema.prisma:1114` and `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/migration.sql` — ledger, CHECKs and append-only trigger.
 - `docs/product-spec/contracts/openapi.yaml:247` — path and schemas.
 
 ## Verify & RED

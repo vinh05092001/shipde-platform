@@ -1,0 +1,243 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, type Page, type Route } from '@playwright/test';
+
+// FEAT-PUP-01 Slice B1 (AC-PUP-01-13, AC-PUP-01-14): the real pickup page, AuthProvider and fetch
+// decoding run in Chromium; only listPickupRequests and cancelPickupRequest answers are stubbed
+// through page.route (no app server, no database).
+const ORIGIN = 'http://pickups.test';
+const R1 = '00000000-0000-4000-8000-0000000000a1';
+const R2 = '00000000-0000-4000-8000-0000000000a2';
+const USER = '00000000-0000-4000-8000-0000000000f1';
+const SECRET = 'internal detail: relation pickup_requests on db-host-7';
+const DATE = '2026-12-04';
+
+const request = (id: string, extra: object = {}) => ({
+  id,
+  status: 'REQUESTED',
+  carrier_account_id: '00000000-0000-4000-8000-0000000000c1',
+  carrier_code: 'GHN',
+  warehouse_id: '00000000-0000-4000-8000-0000000000d1',
+  pickup_date: DATE,
+  shift: 'MORNING',
+  window_start: '2026-12-04T01:00:00.000Z',
+  window_end: '2026-12-04T05:00:00.000Z',
+  shipment_ids: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'],
+  created_by: USER,
+  created_at: '2026-12-03T10:00:00.000Z',
+  cancelled_at: null,
+  cancelled_by: null,
+  ...extra,
+});
+const cancelled = (id: string) =>
+  request(id, {
+    status: 'CANCELLED',
+    cancelled_at: '2026-12-04T00:30:00.000Z',
+    cancelled_by: USER,
+  });
+const json = (status: number, body: object, correlation = `corr-${status}`) => ({
+  status,
+  contentType: 'application/json',
+  headers: { 'x-correlation-id': correlation },
+  body: JSON.stringify(body),
+});
+const listOk = (data: object[], next: string | null = null, correlation = 'corr-list') =>
+  json(200, { data, meta: { correlation_id: correlation, next_cursor: next } }, correlation);
+const one = (data: object, correlation = 'corr-cancel') =>
+  json(200, { data, meta: { correlation_id: correlation } }, correlation);
+const error = (status: number, code: string) =>
+  json(status, {
+    error: { code, message: SECRET, retryable: false },
+    meta: { correlation_id: `corr-${status}` },
+  });
+
+let script: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const { build } = require('esbuild');
+  const bundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { PickupRequestsPage } from './src/features/pickup-requests/PickupRequestsPage';
+      import { AuthProvider } from './src/context/AuthContext';
+      window.mountPickups = () => createRoot(document.getElementById('root')).render(
+        <AuthProvider><PickupRequestsPage /></AuthProvider>);`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  script = bundle.outputFiles[0].text;
+});
+
+test.beforeEach(async ({ page }) => {
+  // The screen opens on today's Vietnam date (UTC+7): 2026-12-04 10:00 there.
+  await page.clock.setFixedTime(new Date('2026-12-04T03:00:00.000Z'));
+  await page.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html lang="vi"><head><title>Yêu cầu lấy hàng</title></head><body><div id="root"></div></body></html>',
+    })
+  );
+  await page.goto(`${ORIGIN}/`);
+  await page.evaluate(() => {
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Thủ kho' }));
+    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
+    localStorage.setItem('shipde_token', 'session-token');
+  });
+});
+
+interface Answers {
+  list?: (url: URL, n: number) => object;
+  cancel?: (n: number) => object;
+}
+
+/** Routes both operations, mounts the page and records every list URL and cancel request. */
+async function serve(page: Page, answers: Answers) {
+  const lists: URL[] = [];
+  const cancels: { url: string; body: string | null; key: string | undefined }[] = [];
+  await page.route(
+    (url) => url.origin === ORIGIN && url.pathname.startsWith('/api/v1/pickup-requests'),
+    async (route: Route) => {
+      const req = route.request();
+      expect(req.headers().authorization).toBe('Bearer session-token');
+      const url = new URL(req.url());
+      if (req.method() === 'GET') {
+        lists.push(url);
+        return route.fulfill((answers.list ?? (() => listOk([request(R1)])))(url, lists.length));
+      }
+      expect(req.method()).toBe('POST');
+      cancels.push({
+        url: url.pathname,
+        body: req.postData(),
+        key: req.headers()['idempotency-key'],
+      });
+      await route.fulfill((answers.cancel ?? (() => one(cancelled(R1))))(cancels.length));
+    }
+  );
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountPickups: () => void }).mountPickups());
+  return { lists, cancels };
+}
+
+async function confirmCancel(page: Page) {
+  await page.getByTestId('pickup-cancel').click();
+  await expect(page.getByTestId('pickup-cancel-dialog')).toContainText('2 kiện');
+  await page.getByRole('button', { name: 'Xác nhận hủy' }).dblclick();
+}
+
+test("AC-13: the keeper sees the day's requests from the API, filters them and pages on", async ({
+  page,
+}) => {
+  const { lists } = await serve(page, {
+    list: (url) =>
+      url.searchParams.get('cursor') === 'next_1'
+        ? listOk([request(R2, { status: 'HANDED_OVER', shift: 'AFTERNOON' })], null, 'corr-2')
+        : listOk([request(R1)], 'next_1'),
+  });
+  const rows = page.getByTestId('pickup-row');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('GHN');
+  await expect(rows.first()).toContainText('Ca sáng (08:00–12:00)');
+  await expect(rows.first()).toContainText('2 kiện');
+  await expect(rows.first().getByTestId('pickup-status')).toHaveText('Đã yêu cầu');
+  await expect(rows.first().getByRole('link', { name: 'Bàn giao' })).toHaveAttribute(
+    'href',
+    `/pickups/${R1}/handover`
+  );
+  expect(Object.fromEntries(lists[0].searchParams)).toEqual({ pickup_date: DATE });
+  await page.getByTestId('pickup-list-more').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).getByTestId('pickup-status')).toHaveText('Đã bàn giao');
+  await expect(rows.nth(1).getByTestId('pickup-cancel')).toHaveCount(0);
+  await expect(page.getByTestId('pickup-list-more')).toHaveCount(0);
+  expect(lists[1].searchParams.get('cursor')).toBe('next_1');
+  expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
+  await page.getByTestId('pickup-status-filter').selectOption('CANCELLED');
+  await page.getByTestId('pickup-date').fill('2026-12-05');
+  await expect.poll(() => lists.length).toBe(4);
+  expect(Object.fromEntries(lists[3].searchParams)).toEqual({
+    pickup_date: '2026-12-05',
+    status: 'CANCELLED',
+  });
+});
+
+test('AC-14: a confirmed cancel is sent once, with no body or key, and shows the API answer', async ({
+  page,
+}) => {
+  const { cancels } = await serve(page, {});
+  await page.getByTestId('pickup-cancel').click();
+  await page.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByTestId('pickup-cancel-dialog')).toHaveCount(0);
+  expect(cancels).toHaveLength(0);
+  await confirmCancel(page);
+  await expect(page.getByTestId('pickup-status')).toHaveText('Đã hủy');
+  await expect(page.getByTestId('pickup-cancel')).toHaveCount(0);
+  expect(cancels).toEqual([
+    { url: `/api/v1/pickup-requests/${R1}/cancel`, body: null, key: undefined },
+  ]);
+});
+
+test('AC-14: a lost cancel answer is asked again and the same request comes back', async ({
+  page,
+}) => {
+  const { cancels } = await serve(page, {
+    cancel: (n) => (n === 1 ? error(500, 'INTERNAL_ERROR') : one(cancelled(R1), 'corr-again')),
+  });
+  await confirmCancel(page);
+  const state = page.getByTestId('pickup-unavailable');
+  await expect(state).toContainText('Chưa nhận được kết quả');
+  await expect(state).toContainText('corr-500');
+  await expect(state).not.toContainText(SECRET);
+  await expect(page.getByTestId('pickup-status')).toHaveText('Đã yêu cầu');
+  await page.getByTestId('pickup-cancel-retry').click();
+  await expect(page.getByTestId('pickup-status')).toHaveText('Đã hủy');
+  expect(cancels).toHaveLength(2);
+  expect(cancels[1]).toEqual(cancels[0]);
+});
+
+test('AC-14: a request the courier already took cannot be cancelled', async ({ page }) => {
+  await serve(page, { cancel: () => error(409, 'PICKUP_CANCEL_NOT_ALLOWED') });
+  await confirmCancel(page);
+  const state = page.getByTestId('pickup-cancel-not-allowed');
+  await expect(state).toContainText('tài xế đã nhận hàng');
+  await expect(state).toContainText('corr-409');
+  await expect(state).not.toContainText(SECRET);
+  await expect(page.getByTestId('pickup-list-reload')).toBeVisible();
+});
+
+test('AC-13: a role without shipment:print_handover gets the forbidden state', async ({ page }) => {
+  await serve(page, { list: () => error(403, 'PERMISSION_DENIED') });
+  const state = page.getByTestId('state-forbidden');
+  await expect(state).toContainText('shipment:print_handover');
+  await expect(state).toContainText('corr-403');
+  await expect(state).not.toContainText(SECRET);
+});
+
+test('AC-13: an undecodable page is a fixed error with its lookup code, never partly shown', async ({
+  page,
+}) => {
+  await serve(page, { list: () => listOk([request(R1), request(R2, { status: 'SUBMITTED' })]) });
+  const state = page.getByTestId('state-error');
+  await expect(state).toContainText('Chưa tải được danh sách');
+  await expect(state).toContainText('corr-list');
+  await expect(page.getByTestId('pickup-row')).toHaveCount(0);
+});
+
+test('AC-13: a 401 signs out and promises no lookup code', async ({ page }) => {
+  await serve(page, { list: () => error(401, 'SESSION_INVALID') });
+  const state = page.getByTestId('pickup-signed-out');
+  await expect(state).toBeVisible();
+  await expect(state).not.toContainText('corr-401');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+});

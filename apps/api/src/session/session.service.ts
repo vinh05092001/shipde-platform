@@ -27,6 +27,23 @@ export function isSessionExpired(
   return session.expires_at <= now || session.last_active_at <= inactivityThreshold;
 }
 
+/**
+ * Every rule the guard applies to a stored session: ACTIVE, not revoked, before its absolute expiry
+ * and within the inactivity limit. Shared with in-transaction re-reads that must not lock the row.
+ */
+export function isSessionUsable(
+  session: { status: string; is_revoked: boolean; expires_at: Date; last_active_at: Date },
+  now: Date = new Date()
+): boolean {
+  const inactivityThreshold = now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000;
+  return (
+    session.status === SessionStatusEnum.ACTIVE &&
+    !session.is_revoked &&
+    session.expires_at > now &&
+    session.last_active_at.getTime() > inactivityThreshold
+  );
+}
+
 /** A session last active at or before this instant has expired (BR-SESS-03), for non-locking readers. */
 export function inactivityThreshold(now: Date): Date {
   return new Date(now.getTime() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000);
@@ -209,7 +226,12 @@ export class SessionService implements OnApplicationBootstrap {
     if (isSessionExpired(session, now)) {
       // BR-SESS-03 / BR-SESS-04: Persist EXPIRED status to DB at guard time (Finding 6)
       await this.prisma.deviceSession.updateMany({
-        where: { id: session.id, status: SessionStatusEnum.ACTIVE },
+        // The shop predicate rides with the id on every tenant-owned write (FEAT-DASH-01 review mq3).
+        where: {
+          id: session.id,
+          merchant_id: session.merchant_id,
+          status: SessionStatusEnum.ACTIVE,
+        },
         data: { status: SessionStatusEnum.EXPIRED },
       });
       return null;
