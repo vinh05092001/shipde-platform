@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, `RbacService.lockAndAuthorizeActor`, CanonicalApiException, CorrelationMiddleware, `applyBodyParsers`, `CarrierCodeEnum` and `CARRIER_BOUNDARY_ALIASES`. No new dependency. |
 | Risk | MEDIUM. A guessed or stale canonical status drives wrong exceptions, COD and claim decisions downstream. |
-| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 and D10 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/test-manifest/540-tracking-status-mapping.txt`, `apps/api/test-manifest/541-tracking-status-mapping-publish.txt` (A2), `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `prisma/migrations/20261205130000_feat_trk_03_a2_golden_status_crosswalk/**` (A2, data only), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 and D10 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/test-manifest/540-tracking-status-mapping.txt`, `apps/api/test-manifest/541-tracking-status-mapping-publish.txt` (A2), `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `prisma/migrations/20261205130000_feat_trk_03_a2_golden_status_crosswalk/**` (A2, data only), `apps/api/test-manifest/542-tracking-status-mapping-unmapped.txt` (A3), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-trk-03-a2` (A1 merged from `feat/feat-trk-03-a1` in #759) |
-| Pull Request | A1: #759 (merged). A2: pending, proposed title `[FEAT-TRK-03] Slice A2: platform operators publish evidenced carrier status mapping versions; GHN and GHTK start mapped`. |
+| Branch | `feat/feat-trk-03-a3` (A1 merged from `feat/feat-trk-03-a1` in #759, A2 from `feat/feat-trk-03-a2` in #897) |
+| Pull Request | A1: #759 (merged). A2: #897 (merged). A3: pending, proposed title `[FEAT-TRK-03] Slice A3: platform operators list the carrier statuses no mapping version reads yet, with counts and today's reading`. |
 
 ## Business outcome
 
@@ -57,9 +57,18 @@ Recorded by the author (Claude) on 2026-12-02 under the Operator's standing auth
 12. **D12 — Audit.** The version, its entries and one platform audit row (`merchant_id` null, `action` `TRACKING_STATUS_MAPPING_VERSION_PUBLISHED`, `entity_type` `TrackingStatusMappingVersion`, `entity_id` the version id, `new_value` carrier, label, start, source, evidence and entry count, `reason` `correlation_id:<uuid>` per the audit-correlation rule) commit in one transaction, so no version exists without its audit row. Response 201 returns the stored version and its entries with `private, no-store`, written with `res.end` (no ETag). Errors use the D7 filter.
 13. **D13 — Golden crosswalk as the first versions.** A data-only migration publishes, for GHN and GHTK, version `CAR-01-2026-10-31` with source `FEAT-CAR-01 golden crosswalk` and evidence `CATALOG-2026-10-31; HUMAN-DECISION-FEAT-CAR-01-2026-10-31`, holding exactly the CAR-01 `MAPPED` STATUS rows (GHN 17, GHTK 15; GHTK `13` absent, so it stays `UNMAPPED`), each with a platform audit row whose actor is `system:migration`. They start at `0001-01-01T00:00:00Z`, the first storable instant: no earlier evidenced version exists, so the baseline reads every earlier event, and every later change is an operator publication under D11. Viettel Post and J&T get no version (CAR-01 names none).
 
+### Slice A3 decisions (2026-12-04, Claude, Operator standing authorization)
+
+The queue table `tracking_unmapped_statuses` and its feed from polled scans shipped in FEAT-TRK-02 A3 (#988, D20/D21 there). The webhook feed waits for FEAT-TRK-01 (#760, not merged), which writes through the same `queueUnmapped`. A3 adds the operators' read of that queue; it writes nothing.
+
+14. **D14 — Who reads the queue.** `GET /api/v1/admin/tracking-status-mappings/unmapped-statuses`. Like D9: SessionGuard proves the session, and inside one RepeatableRead snapshot FEAT-ADM-02's `authorizePlatformAdmin` re-reads the session and requires an active `PLATFORM_ADMIN` with no shop. Shop roles get 403 `FORBIDDEN`: mapping work is platform work, and the queue holds carrier vocabulary only. The query is validated only after authorization, so a non-operator learns nothing about it.
+15. **D15 — Query and order.** Optional `carrier_code` (canonical code or a D5 boundary alias), `page` (1–100000, default 1) and `page_size` (1–200, default 50), each a single decimal value without sign or leading zero. Unknown parameters give one `query`/`UNKNOWN_FIELD`, repeated ones `INVALID_TYPE`, a bad value `INVALID_FORMAT`; values and names are never echoed. Rows are ordered by `last_seen_at` newest first, then `id`, so the page order is total and stable.
+16. **D16 — Today's reading.** Each row carries `current`: the D2–D4 resolution of its carrier and raw status at the read's instant, through the version in force then. A queued status that a later publication maps shows `MAPPED` with that version, so operators can see what is already handled; one still unmapped shows the reason. The read loads, per carrier on the page, only the version in force and its entries for the page's raw statuses. A queued raw status longer than 100 code points (the queue column allows 128) can never be a key and is `UNMAPPED` without a lookup. The read never changes or removes a queue row; history is A4.
+17. **D17 — Response, body and errors.** 200 with `data` (the rows) and `meta` (`correlation_id`, the applied `carrier_code` or null, `page`, `page_size`, `total`), `private, no-store`, written with `res.end` (no ETag). The route takes no body: the A1 route-scoped guard (D7) also covers this path, so any body is refused with 400 `body`/`NOT_ALLOWED` before authentication and `body-parsers.ts` is unchanged. Errors use the D7 filter.
+
 ## Out of scope
 
-Importing mapping files (A2 accepts one JSON version per request), retiring or editing a published version (versions are append-only), the unmapped-status work queue (A3), re-deriving canonical history when a version is published and wiring ingestion (A4, with FEAT-TRK-01/04), adapter runtime fixes (FEAT-TRK-01) and UI (B).
+Importing mapping files (A2 accepts one JSON version per request), retiring or editing a published version (versions are append-only), writing the unmapped-status queue (FEAT-TRK-02 A3 for polling, FEAT-TRK-01 for webhooks), re-deriving canonical history when a version is published and wiring ingestion (A4, with FEAT-TRK-01/04), adapter runtime fixes (FEAT-TRK-01) and UI (B).
 
 ## Business rules and edge cases
 
@@ -81,8 +90,10 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 | AC-TRK-03-07 | A1. A second version with the same carrier and start, an entry with a canonical status outside the taxonomy (UNKNOWN, DRAFT, empty), a blank raw key or a version with blank provenance is inserted. | The database rejects each write and the stored versions and entries are unchanged. | integration, PostgreSQL |
 | AC-TRK-03-08 | A1. The read fails unexpectedly, or an error arrives with a malformed payload. | Retryable 503 SERVICE_UNAVAILABLE without detail, logged by class name only; a malformed 4xx payload becomes HTTP_ERROR; envelopes keep meta.correlation_id. | unit + integration, HTTP |
 | AC-TRK-03-09 | A2. A platform operator publishes a carrier version with source and evidence, including the CAR-01 golden crosswalk, or one that repeats a start. | The version is stored immutably with an audit event; a repeated start or an entry outside the taxonomy is refused whole. | integration, HTTP + PostgreSQL |
-| AC-TRK-03-10 | A3. Ingestion meets a raw status the version in force does not map, several times. | One work-queue item per carrier and raw status with first and last seen and a count; the event keeps the raw status and a null canonical status. | integration, PostgreSQL |
+| AC-TRK-03-10 | A3. Ingestion meets a raw status the version in force does not map, several times. | One work-queue item per carrier and raw status with first and last seen and a count; the event keeps the raw status and a null canonical status. | integration, PostgreSQL (polling: FEAT-TRK-02 AC-TRK-02-15; webhooks: FEAT-TRK-01) |
 | AC-TRK-03-11 | A4. A new version maps a previously unmapped raw status. | Events recorded under the older version keep their original reading; re-derivation is explicit and audited, and raw statuses are never overwritten. | integration, PostgreSQL |
+| AC-TRK-03-13 | A3. A platform operator lists the unmapped queue, all carriers or one (by code or alias), across pages, where one queued status is now mapped by a later version and one is longer than 100 code points. | 200 with the rows newest seen first (first and last seen, count, last reason), `current` MAPPED with the version for the now-mapped status and UNMAPPED with the reason for the others, total and paging in meta, private no-store, no ETag, no shop data. | unit + integration, HTTP + PostgreSQL |
+| AC-TRK-03-14 | A3. A shop user (even with shipment:track_exceptions), a request without a session, a bad, repeated or unknown query parameter, or a request body. | 403 FORBIDDEN, 401, 400 VALIDATION_ERROR naming fields only after authorization, and 400 body/NOT_ALLOWED before authentication; no queue data in any error. | unit + integration, HTTP + PostgreSQL |
 | AC-TRK-03-12 | B. A platform operator reviews the unmapped queue and the versions of a carrier. | The screen lists versions, entries and unmapped statuses accessibly, read-only unless the operator holds the publish capability. | e2e, browser + live API |
 
 ## WHERE (key files)
@@ -96,6 +107,7 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 - `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/migration.sql:53` — taxonomy CHECK; `:46`, `:49` blank CHECKs; unique start (D3).
 - `docs/product-spec/contracts/openapi.yaml:2829` — operation; `:4823` schemas.
 - A2: `apps/api/src/tracking-status-mapping/publish.service.ts` — authorization, forward-only start, carrier lock, store and audit (D9, D11, D12); `publish-input.ts` — body validation (D10); `publish-body.ts` — route-scoped reader (D10); `publish.controller.ts` — route; `prisma/migrations/20261205130000_feat_trk_03_a2_golden_status_crosswalk/migration.sql` — CAR-01 baseline (D13).
+- A3: `apps/api/src/tracking-status-mapping/unmapped-query.ts` — query validation (D15); `unmapped-queue.service.ts` — authorization, page read and today's reading (D14, D16); `unmapped-queue.controller.ts` — route (D17); `resolve-body-guard.ts` — the no-body path list (D17).
 
 ## Slice plan and task breakdown
 
@@ -103,7 +115,7 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 |---|---|
 | A1 — Versioned mapping store and resolve API (this PR) | Two platform tables with DB-enforced non-overlap and taxonomy, a pure mapper, one guarded read-only endpoint, OpenAPI and generated types. About 470 hand-written production TypeScript lines plus a 50-line migration, 30 schema lines, 90 OpenAPI lines and 118 generated; every file under 300. AC-01 to AC-08. |
 | A2 — Publish a version (this PR) | `POST /api/v1/admin/tracking-status-mappings/versions` for platform operators (D9–D12) and a data migration that publishes the CAR-01 golden GHN/GHTK crosswalk as the first versions (D13). OpenAPI and generated types. AC-09. Deferred: the admin screen (B), the unmapped queue (A3) and re-derivation (A4). |
-| A3 — Unmapped status work queue | BR-TRK-03 queue fed by ingestion (with FEAT-TRK-01). AC-10. |
+| A3 — Unmapped status work queue (this PR) | The queue and its polling feed shipped in FEAT-TRK-02 A3 (#988). This slice: `GET /api/v1/admin/tracking-status-mappings/unmapped-statuses` for platform operators with today's reading of every row (D14–D17), OpenAPI and generated types. AC-13, AC-14; AC-10 is met for polling by FEAT-TRK-02 and for webhooks by FEAT-TRK-01. Deferred: the screen (B), re-derivation (A4), filtering by today's reading. |
 | A4 — Canonical history under new versions | Explicit, audited re-derivation of canonical history (with FEAT-TRK-04). AC-11. |
 | B — Mapping admin screen | Versions, entries and the unmapped queue. AC-12. |
 
@@ -114,6 +126,8 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 - [ ] T05 — Isolated gate runs the HTTP spec and `pnpm ai:check`.
 - [x] T06 — A2: record decisions D9–D13 and the slice scope.
 - [x] T07 — A2: implement the publish command, the crosswalk migration and the contract; unit tests GREEN; write the HTTP spec.
+- [x] T08 — A3: record decisions D14–D17 and the slice scope.
+- [ ] T09 — A3: implement the unmapped-queue read and the contract; unit tests GREEN; write the HTTP spec.
 
 ## Verify & RED
 
