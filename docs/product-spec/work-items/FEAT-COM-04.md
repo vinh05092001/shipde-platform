@@ -7,15 +7,15 @@
 | Work Item ID | `FEAT-COM-04` |
 | Feature ID | `FEAT-COM-04` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; A1a by `CODEX`) |
+| Assigned author | `CLAUDE` (Slice B1b); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`); `CODEX` (A1a) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-b1` |
-| Reviewer | `CODEX`, cross-family independent review (Gemini wrote and Claude trimmed Slice B1a) |
+| Branch | `feat/feat-com-04-b1b` |
+| Reviewer | Independent reviewer that did not write the slice (Slice B1b: an independent Claude subagent; Slice B1a: `CODEX`) |
 | Delivery order | 23 |
-| Starting head | `ab248e6e` (Slice B1a; A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42`) |
-| Local origin/main | `2c1042bb` |
-| Allowed paths | Slice B1a: `apps/web/src/app/settings/imports/`, `apps/web/src/features/imports/`, `apps/web/e2e/imports-support.ts`, `apps/web/e2e/imports-upload.interactions.spec.ts`, `apps/web/e2e/imports-session.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/import-state.test.ts`, `apps/web/src/tests/import-upload-store.test.ts`, `apps/web/package.json` (test script only), this Work Item, its register row and one `TRACEABILITY.md` row. Slice A1a (merged): `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
+| Starting head | `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
+| Local origin/main | `911eae93` |
+| Allowed paths | Slice B1b: see `Allowed paths (Slice B1b)` below. Slice B1a: `apps/web/src/app/settings/imports/`, `apps/web/src/features/imports/`, `apps/web/e2e/imports-support.ts`, `apps/web/e2e/imports-upload.interactions.spec.ts`, `apps/web/e2e/imports-session.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/import-state.test.ts`, `apps/web/src/tests/import-upload-store.test.ts`, `apps/web/package.json` (test script only), this Work Item, its register row and one `TRACEABILITY.md` row. Slice A1a (merged): `apps/api/src/imports/`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` (upload-route body parser registration only), `apps/api/package.json`, `packages/config/src/`, `packages/contracts/src/`, `packages/testkit/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/20261201120000_feat_com_04_imports/`, the superseded `prisma/migrations/20261029010000_feat_com_04_imports/` and `prisma/migrations/20261030120000_feat_com_04_header_mapping/` (removed), `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row |
 
 ## Slice A (API)
 
@@ -73,12 +73,12 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | COM-04-07 | User lacks permission or row scope, or accesses another tenant | Server denies access (403/404); promotion strictly verifies FEAT-RBAC-02 scope for every affected row; missing or unscoped row blocks promotion | Permission and per-row scope tests | Pending |
 | COM-04-08 | Revision is promoted or superseded | Explicit promotion applies all-or-nothing mutations to domain entities (branches/warehouses); marks revision PROMOTED and prior revisions SUPERSEDED | Promotion and state transition tests | Pending |
 | COM-04-09 | Import action audited | Audit log records IMPORT_PROMOTED with masked PII and actor context; canonical errors include correlation ID | Audit and error tests | Pending |
-| COM-04-10 | SCR-IMPORT-01 UI presentation | Web UI states show truthful results and usable recovery | UI acceptance tests | In Progress (B1a; B1b pending) |
-| AC-COM-04-10a | Open SCR-IMPORT-01 with imports, with none, with 500/503, with 403, with 401. | List with status labels and totals; empty state with next actions; error with retry and correlation id; dedicated forbidden state resolved from `GET /me` + `GET /roles`; session-expired guidance. | interactions spec | Pending (Slice B1b) |
-| AC-COM-04-10b | Download the branch template; the download fails. | Authenticated download of `branches-template.csv`; failure shows error + correlation id, no success text. | interactions spec | Pending (Slice B1b) |
+| COM-04-10 | SCR-IMPORT-01 UI presentation | Web UI states show truthful results and usable recovery | UI acceptance tests | In Progress (B1a, B1b; B1c pending) |
+| AC-COM-04-10a | Open SCR-IMPORT-01 with imports, with none, with 500/503, with 403, with 401. | List with status labels and totals; empty state with next actions; error with retry and correlation id; dedicated forbidden state resolved from `GET /me` + `GET /roles`; session-expired guidance. | interactions spec | Implemented (Slice B1b) |
+| AC-COM-04-10b | Download the branch template; the download fails. | Authenticated download of `branches-template.csv`; failure shows error + correlation id, no success text. | interactions spec | Implemented (Slice B1b) |
 | AC-COM-04-10c | Upload a branch CSV: 202, the same file again (200), 400, 409, 503/404/off-contract 2xx then retry, page remount, 403 with an unreadable body, 401, double submit / Enter while pending. | 202/200 show the validation-result summary (status label, total/valid/blocking/warning counts, truthful note, no promote action); only 400/409 settle, with safe client text; every other outcome keeps the frozen command and retry resends the identical Idempotency-Key and body, also after a remount; one request per submit; 403 locks the form on the status line; 401 shows session-expired guidance; correlation id shown, server text never. | unit + interactions spec | Implemented (Slice B1a) |
-| AC-COM-04-10d | Detail of a VALIDATING import refreshed to BLOCKED; STAGED import. | Status label, counts, hash and revisions shown; manual refresh updates; BLOCKED explains blocking rows; no promote button. | interactions spec | Pending (Slice B1b) |
-| AC-COM-04-10e | Row results filtered by ERROR, paged, with a slow stale response arriving after a faster one. | Only the latest request's rows are shown; issues show severity, field, code and message; raw data never rendered. | interactions spec + unit | Pending (Slice B1b) |
+| AC-COM-04-10d | Detail of a VALIDATING import refreshed to BLOCKED; STAGED import. | Status label, counts, hash and revisions shown; manual refresh updates; BLOCKED explains blocking rows; no promote button. | interactions spec | Pending (Slice B1c) |
+| AC-COM-04-10e | Row results filtered by ERROR, paged, with a slow stale response arriving after a faster one. | Only the latest request's rows are shown; issues show severity, field, code and message; raw data never rendered. | interactions spec + unit | Pending (Slice B1c) |
 
 ## WHERE (key files)
 
@@ -138,7 +138,7 @@ From the repository root run `pnpm contract:generate`, `pnpm contract:check`, `p
 
 Slice B1a delivers the upload part of `SCR-IMPORT-01` at `apps/web/src/app/settings/imports/page.tsx` for `template_type=branches` (CSV only), consuming the merged A1a endpoint `POST /api/v1/imports/upload`. The operator chooses a `.csv`, uploads it with one frozen command and Idempotency-Key, and sees the validation-result summary from the 202/200 answer.
 
-Slice split (2026-12-03): Gemini wrote Slice B1 as one 1,900-line screen; Claude trimmed it to this reviewable slice (about 770 production lines) and deleted the code for the deferred ACs. Slice B1b (pending) delivers AC-COM-04-10a (import history list, empty/error states and a permission pre-gate from `GET /me` + `GET /roles` via `resolveRolePermissions`), AC-COM-04-10b (template download), AC-COM-04-10d (detail with manual refresh, hash and revisions) and AC-COM-04-10e (row results with stale-response guard). Out of scope for both: issues CSV export, promotion and supersede history (requires A1b), warehouse template, XLSX upload and navigation menu changes.
+Slice split (2026-12-03): Gemini wrote Slice B1 as one 1,900-line screen; Claude trimmed it to this reviewable slice (about 770 production lines) and deleted the code for the deferred ACs. Slice B1b was planned to deliver AC-COM-04-10a (import history list, empty/error states and a permission pre-gate from `GET /me` + `GET /roles` via `resolveRolePermissions`), AC-COM-04-10b (template download), AC-COM-04-10d (detail with manual refresh, hash and revisions) and AC-COM-04-10e (row results with stale-response guard); on 2026-12-04 it was split again (see Slice B1b below), and 10d and 10e move to Slice B1c. Out of scope for both: issues CSV export, promotion and supersede history (requires A1b), warehouse template, XLSX upload and navigation menu changes.
 
 ### Design Plan (5 lines)
 
@@ -188,3 +188,41 @@ Recorded on 2026-12-02 by the author (Gemini) and revised on 2026-12-03 by Claud
 - Proven against stubbed HTTP through the Playwright interaction harness (`page.route` + real esbuild-bundled `ImportsScreen`); no live API/database journey runs in this slice.
 - The interaction harness cannot hold a response body open, so the status-line 403 lock is proven at the client level by the unit test; the interaction test proves the lock with an unreadable body.
 - The page is reachable by URL only until B1b adds the navigation entry together with the permission pre-gate.
+
+## Slice B1b (web)
+
+Slice B1b adds the import history and the template download to `SCR-IMPORT-01`, so an operator who opens the screen sees their earlier branch imports (or a clear first step) and can get the template before uploading. It consumes the merged A1a endpoints `GET /api/v1/imports` and `GET /api/v1/imports/templates/branches?format=csv`, plus `GET /api/v1/me` and `GET /api/v1/roles` for the permission pre-gate. It needs no API, contract or migration change and does not depend on the open A1b promotion PR.
+
+Covers AC-COM-04-10a and AC-COM-04-10b. Slice B1c (pending) delivers AC-COM-04-10d (detail with manual refresh, hash and revisions) and AC-COM-04-10e (row results with the stale-response guard). Still out of scope: issues CSV export, promotion and supersede history (requires A1b), warehouse template, XLSX upload and the navigation menu entry.
+
+### Decisions (Slice B1b)
+
+Recorded on 2026-12-04 by Claude under the Operator's standing authorization; local to Slice B1b.
+
+- **D-B1b-1 — Permission pre-gate resolved like the app shell:** The screen asks `GET /me` and `GET /roles` in parallel with the stored token and resolves the role's permission codes with `resolveRolePermissions` (never `user.permissions` from login). Without `iam:shop_config` the screen shows the existing dedicated forbidden state and locks the upload form; the server still enforces the permission on every route. A 401 from either request shows the session-expired guidance; a 403 shows the forbidden state; any other failure or an off-contract answer is an error with retry and correlation id, never a grant.
+- **D-B1b-2 — One lock for the whole screen:** A 401 or 403 from the access check, the history list or the template download sets the same owner-bound screen lock that the upload uses (`upload-store.ts`), so the forbidden or session state is shown once and the upload form is locked too. A lock is applied only while the session that sent the request is still the signed-in one.
+- **D-B1b-3 — History list is strict and newest first:** The list shows the latest 20 branch imports as the API orders them (newest first). Every item is decoded with the same strict `ImportSummary` decoder as the upload answer; an off-contract item, `success !== true` or a missing `meta.correlation_id` or `meta.total` makes the whole answer an error with retry. Only the file name, revision, status label, the four counts and the creation time are rendered. Only the latest load may update the list (a sequence guard), and the list reloads after an upload answer arrives and when the signed-in session changes.
+- **D-B1b-4 — Empty state with next actions:** With no imports the screen says so and points to the two next actions on the same screen: download the template, then choose a CSV file.
+- **D-B1b-5 — Authenticated template download:** The template is fetched with the bearer token (a plain link would carry no token) and saved as `branches-template.csv` from an object URL that is revoked afterwards. Success text appears only after the file has been handed to the browser; a failure shows safe client text and the correlation id, never server text, and no success text.
+
+### Allowed paths (Slice B1b)
+
+- `apps/web/src/features/imports/`
+- `apps/web/e2e/imports-support.ts`
+- `apps/web/e2e/imports-history.interactions.spec.ts`
+- `apps/web/src/tests/import-history.test.ts`
+- `docs/product-spec/work-items/FEAT-COM-04.md`
+- `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` (this Work Item's row only)
+- `docs/product-spec/docs/00-control/TRACEABILITY.md` (this Work Item's row only)
+
+### Verify & RED (Slice B1b)
+
+| AC | Test location |
+| --- | --- |
+| AC-COM-04-10a | `apps/web/src/tests/import-history.test.ts` (access resolution, strict list decoding); `apps/web/e2e/imports-history.interactions.spec.ts` (list, empty, 500 with retry, 503, 403 from the pre-gate, 401) |
+| AC-COM-04-10b | `apps/web/src/tests/import-history.test.ts` (download error projection); `apps/web/e2e/imports-history.interactions.spec.ts` (download saved as `branches-template.csv` with the bearer token; failure shows the correlation id and no success text) |
+
+### Residual limitations (Slice B1b)
+
+- Proven against stubbed HTTP through the Playwright interaction harness; no live API or database journey runs in this slice.
+- The history shows the first 20 imports only; paging the history list is not in this slice.

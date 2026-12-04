@@ -155,24 +155,34 @@ model Merchant {
   form_drafts       FormDraft[]
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
+  pickup_requests   PickupRequest[]
   shipment_create_commands ShipmentCreateCommand[]
+  shipment_update_commands ShipmentUpdateCommand[]
   shipment_bulk_create_batches ShipmentBulkCreateBatch[]
+  shipment_bulk_create_jobs ShipmentBulkCreateJob[]
+  shipment_bulk_create_job_rows ShipmentBulkCreateJobRow[]
   shipment_waybill_links ShipmentWaybillLink[]
   shipments         Shipment[]
   shipment_cancel_requests ShipmentCancelRequest[]
   label_voids       ShipmentLabelVoid[]
   exception_cases   ExceptionCase[]
   return_records    ReturnRecord[]
+  return_condition_checks ReturnConditionCheck[]
   statements        CarrierStatement[]
   bank_statement_imports BankStatementImport[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations  BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   discrepancies     Discrepancy[]
   claims            Claim[]
   claim_policy_versions ClaimPolicyVersion[]
+  claim_submissions ClaimSubmission[]
   support_access_grants SupportAccessGrant[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
+  claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
+  audit_runs        AuditRun[]
   device_sessions   DeviceSession[]
   mfa_factors       MfaFactor[]
   mfa_challenges    MfaChallenge[]
@@ -184,13 +194,16 @@ model Merchant {
   warehouses        Warehouse[]
   imports           Import[]
   attachments       Attachment[]
+  return_direct_evidence ReturnDirectEvidence[]
   return_issue_cases ReturnIssueCase[]
   attachment_orphan_cleanups AttachmentOrphanCleanup[]
   bulk_action_batches BulkActionBatch[]
   notifications     Notification[]
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
+  raw_source_file_revisions RawSourceFileRevision[]
   statement_imports CarrierStatementImport[]
+  label_prints      ShipmentLabelPrint[]
   quote_snapshots   QuoteSnapshot[]
   billable_events   BillableEvent[]
   billing_adjustments BillingAdjustment[]
@@ -291,6 +304,7 @@ model User {
 
   merchant              Merchant?             @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   support_requests      SupportRequest[]
+  support_replies       SupportReply[]
   form_drafts           FormDraft[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
   contact_logs          ExceptionContactLog[]
@@ -336,10 +350,13 @@ model SupportRequest {
   context_id   String?                  @db.VarChar(255)
   created_at   DateTime                 @default(now()) @db.Timestamptz
   updated_at   DateTime                 @updatedAt @db.Timestamptz
+  // FEAT-SUP-01 A3: set when a ticket is resolved, cleared on reopen (14-day window).
+  resolved_at  DateTime?                @db.Timestamptz
   merchant     Merchant                 @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   creator      User                     @relation(fields: [creator_id], references: [id], onDelete: Restrict)
 
   replays       SupportCreateReplay[]
+  replies       SupportReply[]
 
   @@unique([merchant_id, id])
   @@index([merchant_id, status])
@@ -358,6 +375,25 @@ model SupportCreateReplay {
 
   @@id([merchant_id, idempotency_key])
   @@map("support_create_replays")
+}
+
+// FEAT-SUP-01 A2: one thread message. The row is its own idempotency receipt (author + key).
+model SupportReply {
+  id              String         @id @default(uuid()) @db.Uuid
+  merchant_id     String         @db.Uuid
+  request_id      String         @db.Uuid
+  author_id       String         @db.Uuid
+  author_role     String         @db.VarChar(16)
+  message         String         @db.Text
+  idempotency_key String         @db.VarChar(128)
+  request_hash    String         @db.Char(64)
+  created_at      DateTime       @default(now()) @db.Timestamptz
+  request         SupportRequest @relation(fields: [merchant_id, request_id], references: [merchant_id, id], onDelete: Cascade)
+  author          User           @relation(fields: [author_id], references: [id], onDelete: Restrict)
+
+  @@unique([request_id, author_id, idempotency_key])
+  @@index([merchant_id, request_id, created_at])
+  @@map("support_replies")
 }
 
 // FEAT-COM-08: one unsent form per user, shop and form. Survives session expiry, not its expires_at.
@@ -628,6 +664,7 @@ model Warehouse {
   is_default                  Boolean   @default(false)
 
   carrier_accounts CarrierAccount[]
+  pickup_requests  PickupRequest[]
 
   // Pickup address
   contact_name                String    @db.VarChar(255)
@@ -639,6 +676,11 @@ model Warehouse {
   city                        String    @db.VarChar(128)
   postal_code                 String?   @db.VarChar(32)
   address_json                Json      @db.JsonB
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed pickup address (CHECKs in the migration)
+  address_reference           String?   @db.VarChar(64)
+  province_code               String?   @db.VarChar(8)
+  district_code               String?   @db.VarChar(8)
+  ward_code                   String?   @db.VarChar(8)
 
   // Return address (custom if use_different_return_address is true, else mirrors pickup)
   use_different_return_address Boolean   @default(false)
@@ -730,10 +772,37 @@ model RawSourceFile {
   created_at          DateTime @default(now()) @db.Timestamptz
 
   merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  revision_links      RawSourceFileRevision[] @relation("RawRevisionFile")
+  superseded_links    RawSourceFileRevision[] @relation("RawRevisionSupersedes")
+  lineage_links       RawSourceFileRevision[] @relation("RawRevisionLineage")
+  statement_promotions CarrierStatementPromotion[]
 
   @@unique([merchant_id, source_type, sha256])
+  @@unique([id, merchant_id, source_type])
+  @@unique([merchant_id, id])
   @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
   @@map("raw_source_files")
+}
+
+// FEAT-IMP-01 A3 (D14): append-only supersede links; stored raw files are never updated.
+model RawSourceFileRevision {
+  id                            String   @id @default(uuid()) @db.Uuid
+  merchant_id                   String   @db.Uuid
+  source_type                   String   @db.VarChar(32)
+  lineage_id                    String   @db.Uuid
+  raw_source_file_id            String   @unique @db.Uuid
+  supersedes_raw_source_file_id String   @unique @db.Uuid
+  revision                      Int
+  linked_by_user_id             String   @db.Uuid
+  created_at                    DateTime @default(now()) @db.Timestamptz
+
+  merchant   Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  file       RawSourceFile @relation("RawRevisionFile", fields: [raw_source_file_id, merchant_id, source_type], references: [id, merchant_id, source_type], onDelete: NoAction, onUpdate: NoAction, map: "raw_source_file_revisions_file_fkey")
+  supersedes RawSourceFile @relation("RawRevisionSupersedes", fields: [supersedes_raw_source_file_id, merchant_id, source_type], references: [id, merchant_id, source_type], onDelete: NoAction, onUpdate: NoAction, map: "raw_source_file_revisions_supersedes_fkey")
+  lineage    RawSourceFile @relation("RawRevisionLineage", fields: [lineage_id, merchant_id, source_type], references: [id, merchant_id, source_type], onDelete: NoAction, onUpdate: NoAction, map: "raw_source_file_revisions_lineage_fkey")
+
+  @@unique([lineage_id, revision])
+  @@map("raw_source_file_revisions")
 }
 
 // A later idempotency key bound to an import by an identical-checksum replay.
@@ -795,7 +864,14 @@ model CarrierStatementImport {
   carrier_account       CarrierAccount  @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   lines                 CarrierStatementImportLine[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations      BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   weight_findings       WeightFinding[]
+  cod_findings          CodFinding[]
+  late_delivery_findings LateDeliveryFinding[]
+  settlement_batches    SettlementBatch[]
+  promotions            CarrierStatementPromotion[]
+  waybill_match_results WaybillMatchResult[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, carrier_account_id, revision])
@@ -828,10 +904,43 @@ model CarrierStatementImportLine {
 
   import            CarrierStatementImport  @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   weight_finding    WeightFinding?
+  manual_matches    CarrierStatementLineMatch[]
+  cod_finding       CodFinding?
+  late_delivery_findings LateDeliveryFinding[]
+  settlement_lines  SettlementLine[]
+  waybill_match_result WaybillMatchResult?
 
+  @@unique([id, merchant_id])
   @@unique([import_id, row_number])
+  @@unique([import_id, row_number, merchant_id])
   @@index([merchant_id, waybill])
   @@map("carrier_statement_import_lines")
+}
+
+// FEAT-MAT-01 A2: one primary exact waybill match result per staged statement line. The shipment id
+// is a snapshot (no foreign key), so a stored result never changes. FEAT-MAT-02 A2 reuses the rule
+// and reason vocabularies (SECONDARY_EXACT, NO_SOURCE_ORDER_ID) without a migration.
+model WaybillMatchResult {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  merchant_id           String                     @db.Uuid
+  import_id             String                     @db.Uuid
+  row_number            Int
+  waybill               String                     @db.VarChar(64)
+  normalization_version Int
+  rule                  String                     @db.VarChar(16)
+  status                String                     @db.VarChar(16)
+  reason                String?                    @db.VarChar(24)
+  shipment_id           String?                    @db.Uuid
+  created_by            String                     @db.Uuid
+  created_at            DateTime                   @default(now()) @db.Timestamptz
+
+  import                CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line                  CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, status])
+  @@index([merchant_id, shipment_id])
+  @@map("waybill_match_results")
 }
 
 // FEAT-AUD-04 A1: one weight check result per staged statement line (carrier vs declared weight).
@@ -857,6 +966,84 @@ model WeightFinding {
   @@unique([import_id, row_number])
   @@index([merchant_id, outcome])
   @@map("weight_findings")
+}
+
+// FEAT-MAT-03: a manual link of one statement line to one shipment of the same shop and carrier
+// account, with who/when/why for the link and the unlink. History is kept; the migration adds a
+// partial unique index so a line has at most one LINKED row.
+model CarrierStatementLineMatch {
+  id            String                     @id @default(uuid()) @db.Uuid
+  merchant_id   String                     @db.Uuid
+  line_id       String                     @db.Uuid
+  shipment_id   String                     @db.Uuid
+  status        String                     @db.VarChar(16)
+  link_reason   String                     @db.VarChar(500)
+  linked_by     String                     @db.Uuid
+  linked_at     DateTime                   @default(now()) @db.Timestamptz
+  unlink_reason String?                    @db.VarChar(500)
+  unlinked_by   String?                    @db.Uuid
+  unlinked_at   DateTime?                  @db.Timestamptz
+
+  line          CarrierStatementImportLine @relation(fields: [line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment      Shipment                   @relation(fields: [shipment_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, line_id])
+  @@index([merchant_id, shipment_id])
+  @@map("carrier_statement_line_matches")
+}
+
+// FEAT-AUD-06 A1: one late-delivery check result per staged statement line and reference hours.
+// Snapshot values: the shipment id and tracking milestone times are copied, never joined
+// (immutable result). A candidate only: no money and no verified evidence level (BR-AUD-05).
+model LateDeliveryFinding {
+  id                String                     @id @default(uuid()) @db.Uuid
+  merchant_id       String                     @db.Uuid
+  import_id         String                     @db.Uuid
+  reference_hours   Int
+  row_number        Int
+  waybill           String                     @db.VarChar(64)
+  shipment_id       String?                    @db.Uuid
+  outcome           String                     @db.VarChar(16)
+  picked_up_at      DateTime?                  @db.Timestamptz
+  delivered_at      DateTime?                  @db.Timestamptz
+  transit_minutes   Int?
+  over_minutes      Int?
+  delivery_attempts Int?
+  created_by        String                     @db.Uuid
+  created_at        DateTime                   @default(now()) @db.Timestamptz
+
+  import            CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line              CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, reference_hours, row_number])
+  @@index([merchant_id, outcome])
+  @@map("late_delivery_findings")
+}
+
+// FEAT-AUD-02 A1: one COD check result per staged statement line (expected source COD vs carrier COD).
+// Snapshot values: the shipment id and status are copied, never joined, so the result is immutable.
+model CodFinding {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  merchant_id          String                     @db.Uuid
+  import_id            String                     @db.Uuid
+  row_number           Int
+  waybill              String                     @db.VarChar(64)
+  shipment_id          String?                    @db.Uuid
+  shipment_status      String?                    @db.VarChar(16)
+  outcome              String                     @db.VarChar(16)
+  carrier_cod_vnd      BigInt
+  expected_cod_vnd     BigInt?
+  difference_vnd       BigInt?
+  suspected_amount_vnd BigInt
+  created_by           String                     @db.Uuid
+  created_at           DateTime                   @default(now()) @db.Timestamptz
+
+  import               CarrierStatementImport     @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  line                 CarrierStatementImportLine @relation(fields: [import_id, row_number], references: [import_id, row_number], onDelete: Cascade)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, outcome])
+  @@map("cod_findings")
 }
 
 // ----------------------------------------------------------------------------
@@ -890,18 +1077,23 @@ model CarrierAccount {
   external_account_ref String?    @db.VarChar(32)
   permission_profile   String?    @db.VarChar(16)
   warehouse_id         String?    @db.Uuid
+  // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
+  legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
   settlement_policy_versions SettlementPolicyVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
+  pickup_requests      PickupRequest[]
   rate_contract_versions RateContractVersion[]
   statement_imports    CarrierStatementImport[]
   audit_periods        AuditPeriod[]
   bank_reference_matches BankReferenceMatch[]
+  bank_allocations     BankAllocation[]
+  bank_allocation_reversals BankAllocationReversal[]
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
-  @@unique([merchant_id, label])
+  @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
 }
@@ -914,11 +1106,22 @@ model CarrierCredentialVersion {
   version     Int
   ciphertext  String   @db.Text
   created_at  DateTime @default(now()) @db.Timestamptz
+  // FEAT-CAR-05: CURRENT, SUPERSEDED or REVOKED; a retired version keeps no ciphertext.
+  status      String    @default("CURRENT") @db.VarChar(16)
+  retired_at  DateTime? @db.Timestamptz
+  // Rotation replay receipt: SHA-256 of the Idempotency-Key and keyed HMAC of the request.
+  key_hash    String?   @db.Char(64)
+  fingerprint String?   @db.Char(64)
+  // FEAT-CAR-05 A2: owner-declared expiry and the one EVT-COM-09-02 incident it opens.
+  expires_at         DateTime? @db.Timestamptz
+  expiry_incident_id String?   @unique @db.Uuid
+  expiry_resolved_at DateTime? @db.Timestamptz
 
   account  CarrierAccount       @relation(fields: [merchant_id, account_id], references: [merchant_id, id], onDelete: Cascade)
   requests CarrierTestRequest[]
 
   @@unique([merchant_id, account_id, version])
+  @@unique([merchant_id, key_hash])
   @@map("carrier_credential_versions")
 }
 
@@ -1049,6 +1252,7 @@ model RateContractVersion {
 
   carrier_account        CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
   rules                  RateRule[]
+  test_examples          RateTestExample[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, carrier_account_id, service_code, version])
@@ -1071,6 +1275,27 @@ model RateRule {
 
   @@unique([version_id, zone, weight_from_g])
   @@map("rate_rules")
+}
+
+// FEAT-RATE-05 A2: a named parcel with one expected total (NULL = must not be priced), re-run at approval.
+model RateTestExample {
+  id                 String              @id @default(uuid()) @db.Uuid
+  merchant_id        String              @db.Uuid
+  version_id         String              @db.Uuid
+  name               String              @db.VarChar(120)
+  zone               String              @db.VarChar(32)
+  actual_weight_g    Int
+  length_cm          Int?
+  width_cm           Int?
+  height_cm          Int?
+  expected_total_vnd BigInt?
+  created_by         String              @db.Uuid
+  created_at         DateTime            @default(now()) @db.Timestamptz
+
+  rate_version       RateContractVersion @relation(fields: [merchant_id, version_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, version_id, name])
+  @@map("rate_test_examples")
 }
 
 // ----------------------------------------------------------------------------
@@ -1101,6 +1326,25 @@ model Order {
   created_by           String?        @db.Uuid
   create_idempotency_key String?      @db.VarChar(128)
   create_request_hash  String?        @db.Char(64)
+  // FEAT-ADR-01 Slice A2: canonical codes of the confirmed recipient address and the reference
+  // version they come from. All null when nothing was confirmed or matched (CHECKs in the migration).
+  recipient_address_reference String?  @db.VarChar(64)
+  recipient_province_code     String?  @db.VarChar(8)
+  recipient_district_code     String?  @db.VarChar(8)
+  recipient_ward_code         String?  @db.VarChar(8)
+  // FEAT-SRC-03 A2: the user who acknowledged the prohibited-goods declaration on create, and when.
+  // Both set or both null (CHECK in SQL); ingested and Pancake orders have none.
+  prohibited_goods_ack_by String?     @db.Uuid
+  prohibited_goods_ack_at DateTime?   @db.Timestamptz
+  // FEAT-SRC-01 A3: optimistic version of an edit before shipment (D25); 1 until the first edit.
+  version              Int            @default(1)
+  updated_by           String?        @db.Uuid
+  updated_at           DateTime?      @db.Timestamptz
+  // FEAT-SHP-06 A2 (D15): the shipping status a Ship Dễ command last synced to the source order and
+  // when; both null until one syncs (CHECK in SQL). A carrier-confirmed cancel of the order's last
+  // live shipment writes CANCELLED; a waybill linked later clears both (D17).
+  shipping_status      ShipmentStatusEnum?
+  shipping_status_at   DateTime?      @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]
@@ -1151,6 +1395,7 @@ model ShipmentDraft {
   order    Order                  @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   versions ShipmentDraftVersion[]
   create_command ShipmentCreateCommand?
+  update_commands ShipmentUpdateCommand[]
   waybill_link ShipmentWaybillLink?
 
   @@unique([id, merchant_id])
@@ -1181,6 +1426,90 @@ model ShipmentDraftVersion {
   @@unique([draft_id, version])
   @@index([merchant_id, draft_id])
   @@map("shipment_draft_versions")
+}
+
+/// FEAT-PUP-01: one pickup request groups shipments of one carrier account and one warehouse for a
+/// pickup date and shift. A1 records it as REQUESTED; submission to the carrier is a later slice.
+model PickupRequest {
+  id                 String          @id @default(uuid()) @db.Uuid
+  merchant_id        String          @db.Uuid
+  carrier_account_id String          @db.Uuid
+  carrier_code       CarrierCodeEnum
+  warehouse_id       String          @db.Uuid
+  status             String          @default("REQUESTED") @db.VarChar(16)
+  pickup_date        DateTime        @db.Date
+  shift              String          @db.VarChar(16)
+  window_start       DateTime        @db.Timestamptz
+  window_end         DateTime        @db.Timestamptz
+  idempotency_key    String          @db.VarChar(128)
+  request_hash       String          @db.Char(64)
+  created_by         String          @db.Uuid
+  created_at         DateTime        @default(now()) @db.Timestamptz
+
+  merchant        Merchant            @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  carrier_account CarrierAccount      @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  warehouse       Warehouse           @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  items           PickupRequestItem[]
+  handovers       PickupHandover[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, warehouse_id, pickup_date])
+  @@map("pickup_requests")
+}
+
+/// One shipment in a pickup request. A shipment is in at most one open request (released_at null).
+model PickupRequestItem {
+  id                String    @id @default(uuid()) @db.Uuid
+  merchant_id       String    @db.Uuid
+  pickup_request_id String    @db.Uuid
+  shipment_id       String    @db.Uuid
+  released_at       DateTime? @db.Timestamptz
+  created_at        DateTime  @default(now()) @db.Timestamptz
+
+  request  PickupRequest @relation(fields: [pickup_request_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment Shipment      @relation(fields: [shipment_id], references: [id], onDelete: NoAction)
+
+  @@unique([pickup_request_id, shipment_id])
+  @@index([merchant_id, shipment_id])
+  @@map("pickup_request_items")
+}
+
+/// FEAT-PUP-02: the one handover of a pickup request: the parcels the courier took against the
+/// shipments the request expected. Missing shipments are released from the request.
+model PickupHandover {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  pickup_request_id String   @unique @db.Uuid
+  status            String   @db.VarChar(16)
+  expected_count    Int
+  handed_over_count Int
+  idempotency_key   String   @db.VarChar(128)
+  request_hash      String   @db.Char(64)
+  recorded_by       String   @db.Uuid
+  recorded_at       DateTime @default(now()) @db.Timestamptz
+
+  request PickupRequest        @relation(fields: [pickup_request_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  items   PickupHandoverItem[]
+
+  @@unique([id, merchant_id])
+  @@unique([merchant_id, idempotency_key])
+  @@map("pickup_handovers")
+}
+
+/// One expected shipment of a handover and whether the courier took it.
+model PickupHandoverItem {
+  id          String @id @default(uuid()) @db.Uuid
+  merchant_id String @db.Uuid
+  handover_id String @db.Uuid
+  shipment_id String @db.Uuid
+  outcome     String @db.VarChar(16)
+
+  handover PickupHandover @relation(fields: [handover_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  shipment Shipment       @relation(fields: [shipment_id], references: [id], onDelete: NoAction)
+
+  @@unique([handover_id, shipment_id])
+  @@map("pickup_handover_items")
 }
 
 // FEAT-QTE-03: immutable snapshot of the chosen carrier quote, its exact request and response
@@ -1236,6 +1565,8 @@ model ShipmentCreateCommand {
   manual_reconciliation Boolean   @default(false)
   waybill_code          String?   @db.VarChar(64)
   failure_code          String?   @db.VarChar(32)
+  /// FEAT-SHP-02 A2 D11: the shipments row materialised when the command became CREATED.
+  shipment_id           String?   @db.Uuid
   created_by            String    @db.Uuid
   created_at            DateTime  @default(now()) @db.Timestamptz
   updated_at            DateTime  @default(now()) @db.Timestamptz
@@ -1243,11 +1574,40 @@ model ShipmentCreateCommand {
   merchant Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   draft    ShipmentDraft  @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   account  CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  shipment Shipment?      @relation(fields: [merchant_id, shipment_id], references: [merchant_id, id], onDelete: NoAction)
 
   @@unique([merchant_id, idempotency_key])
   @@unique([draft_id, merchant_id])
+  @@unique([merchant_id, shipment_id])
   @@index([merchant_id, carrier_account_id])
   @@map("shipment_create_commands")
+}
+
+// FEAT-SHP-05: one carrier update of a created shipment. The new content is a draft version row
+// written with the command; the draft points at it only once the carrier applied it (D2, D4).
+model ShipmentUpdateCommand {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  draft_id        String   @db.Uuid
+  base_version    Int
+  new_version     Int
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  status          String   @db.VarChar(24)
+  changed_fields  String[]
+  price_affecting Boolean
+  fee_vnd         BigInt?
+  failure_code    String?  @db.VarChar(32)
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz
+  updated_at      DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  draft    ShipmentDraft @relation(fields: [draft_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@unique([merchant_id, idempotency_key])
+  @@index([merchant_id, draft_id])
+  @@map("shipment_update_commands")
 }
 
 /// FEAT-SHP-03 bulk create request: one Idempotency-Key per shop names one batch of draft rows. Each
@@ -1265,6 +1625,45 @@ model ShipmentBulkCreateBatch {
 
   @@unique([merchant_id, idempotency_key])
   @@map("shipment_bulk_create_batches")
+}
+
+// FEAT-SHP-03 A2: a bulk create run in the background (D9-D12). Rows are FEAT-SHP-02 commands keyed
+// from the job id; the job rows are the stored per-row report.
+model ShipmentBulkCreateJob {
+  id              String    @id @default(uuid()) @db.Uuid
+  merchant_id     String    @db.Uuid
+  idempotency_key String    @db.VarChar(128)
+  request_hash    String    @db.Char(64)
+  row_count       Int
+  status          String    @db.VarChar(16)
+  runner_id       String    @db.Uuid
+  heartbeat_at    DateTime  @db.Timestamptz
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz
+  completed_at    DateTime? @db.Timestamptz
+
+  merchant Merchant                   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  rows     ShipmentBulkCreateJobRow[]
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("shipment_bulk_create_jobs")
+}
+
+model ShipmentBulkCreateJobRow {
+  job_id      String   @db.Uuid
+  row_index   Int
+  merchant_id String   @db.Uuid
+  draft_id    String   @db.Uuid
+  outcome     String   @db.VarChar(16)
+  result      Json
+  updated_at  DateTime @default(now()) @db.Timestamptz
+
+  job      ShipmentBulkCreateJob @relation(fields: [job_id], references: [id], onDelete: Cascade)
+  merchant Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@id([job_id, row_index])
+  @@index([merchant_id, job_id])
+  @@map("shipment_bulk_create_job_rows")
 }
 
 // FEAT-SHP-04: a waybill made in the carrier portal or by hand, linked to one draft (D1). The draft
@@ -1347,11 +1746,18 @@ model Shipment {
   label_voids          ShipmentLabelVoid[]
   discrepancies        Discrepancy[]
   claims               Claim[]
+  pickup_items         PickupRequestItem[]
+  handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
+  audit_runs           AuditRun[]
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
   cancel_requests      ShipmentCancelRequest[]
+  statement_line_matches CarrierStatementLineMatch[]
+  label_prints         ShipmentLabelPrint[]
+  create_command       ShipmentCreateCommand?
 
+  @@unique([id, merchant_id])
   @@unique([merchant_id, tracking_code])
   @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
@@ -1465,6 +1871,26 @@ model TrackingPollState {
   @@map("tracking_poll_states")
 }
 
+// FEAT-LBL-02: one row per label printed; print_number counts per shipment (1 = first print).
+model ShipmentLabelPrint {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  shipment_id       String   @db.Uuid
+  print_number      Int
+  paper_size        String   @db.VarChar(8)
+  dpi               Int
+  paper_size_source String   @db.VarChar(16)
+  printed_by        String   @db.Uuid
+  printed_at        DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+
+  @@unique([shipment_id, print_number])
+  @@index([merchant_id, printed_at])
+  @@map("shipment_label_prints")
+}
+
 // ----------------------------------------------------------------------------
 // 4. Exception Cases & Rescuing (BR-31, BR-32, BR-33)
 // ----------------------------------------------------------------------------
@@ -1492,6 +1918,7 @@ model ExceptionCase {
   shipment             Shipment                @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   assignee             User?                   @relation("CaseAssignee", fields: [assigned_to], references: [id])
   contact_logs         ExceptionContactLog[]
+  redelivery_requests  ExceptionRedeliveryRequest[]
 
   @@unique([shipment_id, exception_type]) // Ràng buộc duy nhất 1 hồ sơ mở cho mỗi cặp (BR-31)
   @@index([merchant_id, status, deadline_at])
@@ -1514,6 +1941,30 @@ model ExceptionContactLog {
   @@map("exception_contact_logs")
 }
 
+// FEAT-EXC-04 A1: one confirmed redelivery request of a delivery exception case. The path is the
+// carrier command (recorded, dispatched by a later slice) or the manual checklist. At most one open
+// request per case (partial unique index in the migration). The idempotency key is stored hashed.
+model ExceptionRedeliveryRequest {
+  id                   String        @id @default(uuid()) @db.Uuid
+  merchant_id          String        @db.Uuid
+  case_id              String        @db.Uuid
+  shipment_id          String        @db.Uuid
+  carrier_account_id   String        @db.Uuid
+  idempotency_key_hash String        @db.Char(64)
+  request_hash         String        @db.Char(64)
+  path                 String        @db.VarChar(24)
+  status               String        @db.VarChar(24)
+  capability_outcome   String?       @db.VarChar(40)
+  requested_by         String        @db.Uuid
+  created_at           DateTime      @default(now()) @db.Timestamptz
+
+  exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, case_id, idempotency_key_hash], map: "exception_redelivery_requests_key_hash_key")
+  @@index([merchant_id, created_at])
+  @@map("exception_redelivery_requests")
+}
+
 // ----------------------------------------------------------------------------
 // 5. Return Management & Scanning (BR-35, BR-36, BR-40)
 // ----------------------------------------------------------------------------
@@ -1527,18 +1978,49 @@ model ReturnRecord {
   expected_return_at   DateTime?         @db.Timestamptz
   received_at          DateTime?         @db.Timestamptz
   condition            String?           @db.VarChar(32) // INTACT, DAMAGED, MISSING_ITEM
+  direct_evidence      ReturnDirectEvidence[]
   issue_cases          ReturnIssueCase[]
   evidence_urls        String[]          @default([])
   evidence_checksum    String?           @db.VarChar(64)
   received_by          String?           @db.VarChar(255)
+  // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
+  receipt_idempotency_key String?        @db.VarChar(128)
+  receipt_request_hash String?           @db.Char(64)
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  condition_check      ReturnConditionCheck?
 
   @@unique([merchant_id, id]) // FEAT-RET-05: target of the custody events' composite key
+  @@unique([merchant_id, receipt_idempotency_key], map: "return_records_merchant_id_receipt_idempotency_key_key")
   @@index([merchant_id, expected_return_at])
   @@map("return_records")
+}
+
+// FEAT-RET-03: the condition checklist recorded once against a scanned return receipt.
+model ReturnConditionCheck {
+  id                String       @id @default(uuid()) @db.Uuid
+  merchant_id       String       @db.Uuid
+  return_record_id  String       @unique @db.Uuid
+  package_state     String       @db.VarChar(16) // INTACT, DAMAGED
+  seal_state        String       @db.VarChar(16) // INTACT, BROKEN, NONE
+  item_state        String       @db.VarChar(16) // MATCHES, WRONG_ITEM, EMPTY
+  received_quantity Int
+  expected_quantity Int?
+  damage_state      String       @db.VarChar(16) // NONE, MINOR, MAJOR
+  outcome           String       @db.VarChar(16) // OK, ISSUE
+  checked_at        DateTime     @db.Timestamptz
+  checked_by        String       @db.VarChar(255)
+  idempotency_key   String       @db.VarChar(128)
+  request_hash      String       @db.Char(64)
+  created_at        DateTime     @default(now()) @db.Timestamptz
+
+  merchant          Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record     ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("return_condition_checks")
 }
 
 // FEAT-RET-06: one issue case per return and issue type; it opens one discrepancy and snapshots
@@ -1668,10 +2150,55 @@ model Discrepancy {
   statement_row        StatementRow?         @relation(fields: [statement_row_id], references: [id])
   shipment             Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   claims               Claim[]
+  finding_cases        FindingCase[]
   return_issue_case    ReturnIssueCase?
 
+  // FEAT-CAS-01: target of the tenant-pinned finding_cases foreign key.
+  @@unique([id, merchant_id])
   @@index([merchant_id, status, type])
   @@map("discrepancies")
+}
+
+// FEAT-CAS-01: one case per finding (BR-CAS-01). The composite key pins the case to the finding's
+// own shop. A1 opens cases in SUSPECTED; later slices add assignment, notes and transitions.
+model FindingCase {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  discrepancy_id       String      @db.Uuid
+  status               String      @db.VarChar(32)
+  suspected_vnd        BigInt
+  // FEAT-CAS-02: the other three money levels, each recorded separately; NULL = not established.
+  verified_vnd         BigInt?
+  accepted_vnd         BigInt?
+  received_vnd         BigInt?
+  opened_by            String      @db.Uuid
+  opened_at            DateTime    @default(now()) @db.Timestamptz
+
+  discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  periods              FindingCasePeriod[]
+
+  @@unique([discrepancy_id])
+  // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
+  @@unique([id, merchant_id])
+  @@index([merchant_id, status])
+  @@map("finding_cases")
+}
+
+// FEAT-CAS-04: carry-forward is a case-period link, not a case state (BR-CAS-03). One row per
+// period a case was carried into; the period is a `YYYY-MM` calendar month (D2).
+model FindingCasePeriod {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  case_id              String      @db.Uuid
+  period               String      @db.VarChar(7)
+  carried_by           String      @db.Uuid
+  carried_at           DateTime    @default(now()) @db.Timestamptz
+
+  finding_case         FindingCase @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([case_id, period])
+  @@index([merchant_id, period])
+  @@map("finding_case_periods")
 }
 
 // ----------------------------------------------------------------------------
@@ -1699,10 +2226,32 @@ model Claim {
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
+  unpaid_alerts        ClaimUnpaidAlert[]
 
   @@index([merchant_id, status, deadline_at])
   @@map("claims")
+}
+
+// FEAT-CLM-03 A1: the one confirmed submission of a claim, which is also its idempotency record.
+// mode CONFIRMED and carrier_status MANUAL_REQUIRED are the only values A1 writes (CHECK in SQL).
+model ClaimSubmission {
+  id              String   @id @default(uuid()) @db.Uuid
+  merchant_id     String   @db.Uuid
+  claim_id        String   @unique @db.Uuid
+  idempotency_key String   @db.VarChar(128)
+  request_hash    String   @db.Char(64)
+  mode            String   @db.VarChar(16)
+  carrier_status  String   @db.VarChar(24)
+  submitted_by    String   @db.Uuid
+  submitted_at    DateTime @db.Timestamptz
+
+  merchant        Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim           Claim    @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@map("claim_submissions")
 }
 
 // FEAT-CLM-04 A1: one follow-up step on a claim (carrier reference, carrier response, supplement),
@@ -1729,6 +2278,24 @@ model ClaimTrackingEvent {
   @@map("claim_tracking_events")
 }
 
+// FEAT-CLM-04 A2 (D12): one EVT-COM-09-14 alert per claim and aging tier, emitted with its outbox
+// row; resolved_at is set when the claim stops being accepted-but-unpaid.
+model ClaimUnpaidAlert {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  claim_id    String    @db.Uuid
+  aging_tier  Int
+  emitted_at  DateTime  @db.Timestamptz
+  resolved_at DateTime? @db.Timestamptz
+
+  merchant    Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claim       Claim     @relation(fields: [claim_id], references: [id], onDelete: Cascade)
+
+  @@unique([claim_id, aging_tier])
+  @@index([merchant_id, resolved_at])
+  @@map("claim_unpaid_alerts")
+}
+
 // FEAT-BAT-01: a shop's settlement period per carrier account, the scope batches and audit runs
 // attach to (schema.dbml audit_periods). A1 opens periods; close/reopen is FEAT-BAT-03.
 model AuditPeriod {
@@ -1748,6 +2315,7 @@ model AuditPeriod {
   carrier_account    CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
   settlement_batches SettlementBatch[]
   transitions        AuditPeriodTransition[]
+  statement_promotions CarrierStatementPromotion[]
 
   @@unique([merchant_id, id])
   @@unique([merchant_id, id, carrier_account_id])
@@ -1765,6 +2333,8 @@ model SettlementBatch {
   carrier_account_id          String      @db.Uuid
   external_batch_ref          String      @db.VarChar(64)
   carrier_reported_amount_vnd BigInt
+  /// FEAT-BAT-01 D11: waybills the carrier statement says the batch covers; NULL = not stated.
+  carrier_reported_waybill_count Int?
   carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
   carrier_reported_on         DateTime?   @db.Date
   bank_status                 String      @default("NO_DATA") @db.VarChar(16)
@@ -1772,12 +2342,58 @@ model SettlementBatch {
   created_by                  String      @db.Uuid
   created_at                  DateTime    @default(now()) @db.Timestamptz
   updated_at                  DateTime    @default(now()) @db.Timestamptz
+  // FEAT-IMP-04 A3: the staged statement import this batch was promoted from (null when registered by hand).
+  source_import_id            String?     @db.Uuid
 
   period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
+  source_import               CarrierStatementImport? @relation(fields: [source_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  lines                       SettlementLine[]
 
   @@unique([merchant_id, carrier_account_id, external_batch_ref])
+  @@unique([merchant_id, id])
   @@index([merchant_id, period_id, created_at])
   @@map("settlement_batches")
+}
+
+// FEAT-IMP-04 A3: one settlement line per promoted statement line, with lineage to the staged line
+// (import, row, shop). A newer revision replaces a batch's lines; the staged lines stay.
+model SettlementLine {
+  id                  String          @id @default(uuid()) @db.Uuid
+  merchant_id         String          @db.Uuid
+  settlement_batch_id String          @db.Uuid
+  import_id           String          @db.Uuid
+  row_number          Int
+  waybill             String          @db.VarChar(64)
+  cod_vnd             BigInt
+  fee_total_vnd       BigInt
+  created_at          DateTime        @default(now()) @db.Timestamptz
+
+  batch               SettlementBatch @relation(fields: [merchant_id, settlement_batch_id], references: [merchant_id, id], onDelete: Cascade)
+  import_line         CarrierStatementImportLine @relation(fields: [import_id, row_number, merchant_id], references: [import_id, row_number, merchant_id], onDelete: NoAction)
+
+  @@unique([import_id, row_number])
+  @@index([merchant_id, settlement_batch_id])
+  @@map("settlement_lines")
+}
+
+// FEAT-IMP-04 A3: one promotion per staged import, with actor, time, period, the FEAT-IMP-01 raw
+// source file of the same checksum (when held) and the result a replay returns.
+model CarrierStatementPromotion {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  merchant_id        String                 @db.Uuid
+  import_id          String                 @unique @db.Uuid
+  period_id          String                 @db.Uuid
+  raw_source_file_id String?                @db.Uuid
+  result             Json                   @db.JsonB
+  promoted_by        String                 @db.Uuid
+  promoted_at        DateTime               @default(now()) @db.Timestamptz
+
+  import             CarrierStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  period             AuditPeriod            @relation(fields: [merchant_id, period_id], references: [merchant_id, id], onDelete: Cascade)
+  source_file        RawSourceFile?         @relation(fields: [merchant_id, raw_source_file_id], references: [merchant_id, id], onDelete: NoAction)
+
+  @@index([merchant_id, period_id])
+  @@map("carrier_statement_promotions")
 }
 
 // FEAT-BAT-03: append-only close/reopen history of a settlement period. The row is also the
@@ -1895,9 +2511,32 @@ model Attachment {
   updated_at           DateTime          @default(now()) @updatedAt @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  direct_evidence      ReturnDirectEvidence?
 
   @@index([merchant_id, entity_type, entity_id])
   @@map("attachments")
+}
+
+// FEAT-RET-04: direct evidence for a return; append-only (an UPDATE trigger refuses changes).
+// Deletes follow the merchant or return only; the attachment FK is NO ACTION.
+model ReturnDirectEvidence {
+  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id        String       @db.Uuid
+  return_record_id   String       @db.Uuid
+  attachment_id      String       @unique @db.Uuid
+  waybill            String       @db.VarChar(128)
+  actor_user_id      String       @db.Uuid
+  server_captured_at DateTime     @default(dbgenerated("CURRENT_TIMESTAMP")) @db.Timestamptz
+  checksum_sha256    String       @db.Char(64)
+  file_size          BigInt
+  mime_type          String       @db.VarChar(32) // image/png
+
+  merchant           Merchant     @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  return_record      ReturnRecord @relation(fields: [return_record_id], references: [id], onDelete: Cascade)
+  attachment         Attachment   @relation(fields: [attachment_id], references: [id], onDelete: NoAction)
+
+  @@index([merchant_id, return_record_id])
+  @@map("return_direct_evidence")
 }
 
 // Persisted before S3 writes. Ambiguous outcomes retain the object key for cleanup.
@@ -1922,6 +2561,37 @@ model AttachmentOrphanCleanup {
 
   @@unique([merchant_id, idempotency_key])
   @@map("attachment_orphan_cleanups")
+}
+
+// FEAT-AUD-08 A1: one immutable audit run of a shipment's expected fee. Its inputs, rules and result
+// are snapshotted when it runs and never rewritten (DB trigger); a rerun is a new row linked to the
+// run it follows.
+model AuditRun {
+  id                  String   @id @default(uuid()) @db.Uuid
+  merchant_id         String   @db.Uuid
+  shipment_id         String   @db.Uuid
+  run_number          Int
+  previous_run_id     String?  @db.Uuid
+  rule_set            String   @db.VarChar(32)
+  rule_version        Int
+  input_snapshot_hash String   @db.Char(64)
+  inputs              Json
+  rules               Json
+  result              Json
+  idempotency_key     String   @db.VarChar(128)
+  created_by          String   @db.Uuid
+  created_at          DateTime @default(now()) @db.Timestamptz
+
+  merchant Merchant   @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment   @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  previous AuditRun?  @relation("AuditRunChain", fields: [previous_run_id, merchant_id, shipment_id], references: [id, merchant_id, shipment_id], onDelete: NoAction, onUpdate: NoAction)
+  reruns   AuditRun[] @relation("AuditRunChain")
+
+  @@unique([id, merchant_id, shipment_id])
+  @@unique([merchant_id, idempotency_key])
+  @@unique([shipment_id, run_number])
+  @@unique([previous_run_id])
+  @@map("audit_runs")
 }
 
 // ----------------------------------------------------------------------------
@@ -1975,12 +2645,67 @@ model BankStatementImportLine {
   issues                   Json?     @db.JsonB
 
   import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  allocations     BankAllocation[]
+  allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])
   @@index([merchant_id, transaction_id])
   @@map("bank_statement_import_lines")
+}
+
+// ----------------------------------------------------------------------------
+// FEAT-BNK-03: confirmed allocations of an inbound bank line to carrier settlement batches
+// ----------------------------------------------------------------------------
+
+/// One many-to-many link with its amount in integer VND; a batch is (carrier account, batch_ref).
+model BankAllocation {
+  id                          String   @id @default(uuid()) @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  carrier_account_id          String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  carrier_statement_import_id String   @db.Uuid
+  amount_vnd                  BigInt
+  allocated_by                String   @db.Uuid
+  created_at                  DateTime @default(now()) @db.Timestamptz
+
+  merchant         Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line        BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account  CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref])
+  @@index([merchant_id, carrier_account_id, batch_ref])
+  @@map("bank_allocations")
+}
+
+/// FEAT-BNK-03 A2 (D13): a confirmed link a Finance approver reversed, every field kept, keyed by
+/// the link id. The live link is deleted in the same transaction, which frees its amount.
+model BankAllocationReversal {
+  allocation_id               String   @id @db.Uuid
+  merchant_id                 String   @db.Uuid
+  bank_line_id                String   @db.Uuid
+  carrier_account_id          String   @db.Uuid
+  batch_ref                   String   @db.VarChar(64)
+  carrier_statement_import_id String   @db.Uuid
+  amount_vnd                  BigInt
+  allocated_by                String   @db.Uuid
+  allocated_at                DateTime @db.Timestamptz
+  reversed_by                 String   @db.Uuid
+  reason_code                 String   @db.VarChar(32)
+  note                        String   @db.VarChar(500)
+  reversed_at                 DateTime @default(now()) @db.Timestamptz
+
+  merchant         Merchant                @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  bank_line        BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  carrier_account  CarrierAccount          @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: NoAction)
+  statement_import CarrierStatementImport  @relation(fields: [carrier_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+
+  @@index([merchant_id, bank_line_id])
+  @@index([merchant_id, carrier_account_id, batch_ref])
+  @@map("bank_allocation_reversals")
 }
 
 // FEAT-BNK-01: an inbound bank transaction linked to the one carrier settlement batch whose
@@ -2492,7 +3217,7 @@ model BillableEvent {
 }
 
 // FEAT-BIL-02 A1: a WAIVER (-1 unit) or REINSTATEMENT (+1 unit) of one billed waybill. The usage
-// statement reads it in the period of created_at; the command that writes it is Slice A2.
+// statement reads it in the period of created_at; Slice A2's command writes it.
 model BillingAdjustment {
   id                String   @id @default(uuid()) @db.Uuid
   merchant_id       String   @db.Uuid
@@ -2501,10 +3226,14 @@ model BillingAdjustment {
   reason_code       String   @db.VarChar(32) // AUDIT_REVERSED, DUPLICATE_WAYBILL, GOODWILL, CORRECTION
   created_by        String   @db.Uuid
   created_at        DateTime @default(now()) @db.Timestamptz
+  // A2 D12: set together on every row the command writes (CHECK in the migration).
+  idempotency_key   String?  @db.VarChar(128)
+  request_hash      String?  @db.Char(64)
 
   merchant       Merchant      @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   billable_event BillableEvent @relation(fields: [merchant_id, billable_event_id], references: [merchant_id, id], onDelete: NoAction)
 
+  @@unique([merchant_id, idempotency_key])
   @@index([merchant_id, created_at])
   @@index([merchant_id, billable_event_id])
   @@map("billing_adjustments")

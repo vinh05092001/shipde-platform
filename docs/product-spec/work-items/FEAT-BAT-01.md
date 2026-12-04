@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 108, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`) and merged carrier accounts (`FEAT-CAR-02`). Does not use the unmerged settlement policy (`FEAT-SET-01`, #730) or COD ledger (`FEAT-COD-01`, #753) code. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice A3, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Periods scope every later batch, audit run and period close; an overlapping or foreign period would double-count or leak another shop's settlement money. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/770-settlement-periods.txt`, `prisma/schema.prisma` (one model, a Merchant and a CarrierAccount relation line), `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-batches/**` (count input, period totals, scoped list), `apps/api/test-manifest/1440-settlement-batch-totals.txt`, `prisma/schema.prisma` (one `SettlementBatch` column) and `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/`. Slice A3 adds: `apps/api/src/settlement-batches/batch-waybills*.ts`, one controller and one provider line in `apps/api/src/settlement-batches/settlement-batches.module.ts`, `apps/api/test-manifest/1445-settlement-batch-waybills.txt`, the OpenAPI path and schemas and their generated types; no migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bat-01-a1` |
-| Implementation checkout | `.worktrees/bat01` from main `5ef8dff3` |
-| Pull Request | pending, proposed title `[FEAT-BAT-01] Slice A1: open non-overlapping settlement periods per carrier account` |
+| Branch | `feat/feat-bat-01-b` |
+| Implementation checkout | `.worktrees/bat01` from main `5ef8dff3` (A1, branch `feat/feat-bat-01-a1`, merged #792); `.worktrees/bat01a2` from main `0577cae1` (A2, merged #912); `.worktrees/bat01b` from main `f22d0f89` (A3, branch `feat/feat-bat-01-b`) |
+| Pull Request | A1 #792 (merged), A2 #912 (merged). A3 pending, proposed title `[FEAT-BAT-01] Slice A3: finance opens a settlement batch and sees its member waybills, line totals and whether they match the batch control amount and waybill count` |
 
 ## Business outcome
 
@@ -55,11 +55,30 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 8. **D8 — Masked audit.** Each create writes one `AuditLog` row (`settlement_period.opened`) in the same transaction with the account, dates and status. The correlation ID is kept only when it is a UUID; no client free text is stored.
 9. **D9 — No Idempotency-Key.** Opening a period has no external effect, and a retried identical create cannot write a second row: it overlaps the first and gets 409, after which the client lists.
 
+Slice A2 decisions (Claude, 2026-12-04, same authorization):
+
+10. **D10 — Extend, do not duplicate.** FEAT-BAT-02 A1 (#884) already shipped `settlement_batches` with the external reference (unique per account) and `carrier_reported_amount_vnd`, and its create/list routes. A2 adds only the carrier-reported waybill count and the period totals to those routes; no second batch table or route.
+11. **D11 — Waybill count.** `carrier_reported_waybill_count` is the number of waybills the carrier statement says the batch covers: an optional integer 0..1,000,000 on `POST …/settlement-batches` (fraction, exponent, negative, string or larger is 400 naming the field). Absent means the carrier did not state one and is stored as NULL, never guessed as 0; batches registered before A2 stay NULL. A CHECK mirrors the range. A3 compares it with the member waybills.
+12. **D12 — Period totals.** `GET …/settlement-batches` returns `totals` next to `data` and `meta`, computed over every batch of the period (not the page) in the same RepeatableRead snapshot as the rows: `batch_count`, `carrier_reported_amount_vnd` (sum), `carrier_reported_waybill_count` (sum of the stated counts), `batches_without_waybill_count`, `bank_received_amount_vnd` (sum of the bank observations) and `batches_without_bank_data`. An empty period has zero totals. A sum outside 0..2^53−1 fails closed as the FEAT-BAT-02 non-retryable 500 `INTERNAL_ERROR` (D7 there), never a rounded number.
+13. **D13 — Read scope.** The batch list and its totals apply the actor's carrier-account and warehouse grants (D6, `grantedAccounts`): a period whose account is outside the grants is the same 404 as a foreign or unknown one, so a scoped accountant cannot read another account's money totals. (FEAT-BAT-02 A1 listed batches tenant-wide; A2 closes that for the read path.)
+14. **D14 — No new audit or idempotency.** The count is written in the existing registration transaction and its `settlement_batch.registered` audit row (no count or amount in it, FEAT-BAT-02 D8). The totals read writes nothing.
+
+Slice A3 decisions (Claude, 2026-12-04, same authorization):
+
+15. **D15 — Member waybills are the settlement lines already on main.** FEAT-IMP-04 A3 writes one `settlement_lines` row per promoted carrier statement line (waybill, COD, fee total) under its batch. A3 adds a read over them; it adds no table, column or migration. A batch registered by hand (FEAT-BAT-02) has no lines.
+16. **D16 — Amount control check at read time.** A line's net is `cod_vnd − fee_total_vnd` (the rule FEAT-IMP-04 uses to set the batch amount). The batch is flagged by comparing the sum of its line nets with `carrier_reported_amount_vnd`: `NO_LINES` when it has no line, `MATCHED` when equal, else `MISMATCH`, with the signed `difference_vnd = line net sum − carrier_reported_amount_vnd`. Nothing is stored, so the flag can never go stale against the lines.
+17. **D17 — Totals cover the whole batch.** Line count and the COD, fee and net sums come from one aggregate over every line of the batch (no skip or take), in the same RepeatableRead snapshot as the page. Every amount that leaves the API is an exact JSON integer: COD, fee and their sums must lie in 0..2^53−1 and nets and the difference in ±(2^53−1), else the read fails closed as the non-retryable 500 `INTERNAL_ERROR` (the FEAT-BAT-02 `BatchAmountRangeError`).
+18. **D18 — Permission and scope.** Reading lines is "Run/review audit" (`reconciliation:run_review_audit`), like reading periods and batches, with live grants re-read in the snapshot (`readActorPermissions`). The period is looked up with the D6 `grantedAccounts` filter (as D13 does for the batch list), and the batch must belong to that period and shop. A malformed id, another shop's period or batch, a batch of another period, or a period whose carrier account is outside the actor's grants are all the same 404 `NOT_FOUND`, and no line is read. A session without a shop gets 403 before the path, query or body is judged.
+19. **D19 — Shape and order.** Each line returns `id`, `row_number` (its statement row, the lineage to the staged import), `waybill`, `cod_vnd`, `fee_total_vnd` and `net_vnd`, ordered by `row_number` then `id`. Paging is the batch list's (default 50, max 200, page ≤ 100000). Read-only: no audit row and no Idempotency-Key.
+20. **D20 — Waybill count check.** The A2 `carrier_reported_waybill_count` (D11) is compared with the batch's line count, independently of the amount: `NOT_STATED` when the carrier stated no count (never guessed as 0), `MATCHED` when equal, else `MISMATCH`. The stated count is returned next to the flag.
+
 ## Author boundary and scope
 
 In scope: the `audit_periods` table and migration, `POST /api/v1/audit-periods`, `GET /api/v1/audit-periods` (filter `carrier_account_id`, page/page_size), OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: settlement batches, control totals and waybill membership (A2, A3), batch carrier/bank statuses (FEAT-BAT-02), period close/reopen (FEAT-BAT-03), bank allocation (FEAT-BNK-*), audit runs (FEAT-AUD-08), settlement policy (FEAT-SET-01), COD ledger (FEAT-COD-01) and any screen.
+Slice A2 in scope: the waybill count column and migration, the optional count on batch registration, period totals and the grant scope on the batch list, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
+
+Out of scope (A1): settlement batches, control totals and waybill membership (A2, A3); (A2): member waybills and the count-versus-members check (A3), grant scope on the batch write routes (FEAT-BAT-02 follow-up), batch carrier/bank statuses (FEAT-BAT-02), period close/reopen (FEAT-BAT-03), bank allocation (FEAT-BNK-*), audit runs (FEAT-AUD-08), settlement policy (FEAT-SET-01), COD ledger (FEAT-COD-01) and any screen.
 
 ## Business rules and edge cases
 
@@ -81,6 +100,11 @@ New table `audit_periods` (additive migration; FK to `merchants` with cascade an
 - `apps/api/src/settlement-periods/period-body-parser.ts:123` — route-scoped body reader that records problems; `recordedPeriodBodyProblem` (:99) is raised by the controller after the guards.
 - `apps/api/src/settlement-periods/period-error.filter.ts:62` — catch-all canonical envelope.
 - `prisma/migrations/20261203130000_feat_bat_01_settlement_periods/migration.sql:1` — table, FKs and CHECK.
+- `apps/api/src/settlement-batches/batch-totals.ts` — A2 `periodTotals`/`readPeriodTotals` (D12).
+- `apps/api/src/settlement-batches/settlement-batches.service.ts` — A2 `list`: grant-scoped period lookup (D13), page and totals in one snapshot.
+- `prisma/migrations/20261205130000_feat_bat_01_batch_waybill_count/migration.sql:1` — A2 count column and CHECK (D11).
+- `apps/api/src/settlement-batches/batch-waybills.service.ts` — A3 read: grant-filtered period, batch bound to period and shop, whole-batch aggregate and the page in one RepeatableRead snapshot (D17, D18).
+- `apps/api/src/settlement-batches/batch-waybills.ts` — A3 per-line net, the amount and count flags and the exact-range checks (D16, D17, D20).
 
 ## Acceptance matrix
 
@@ -92,24 +116,39 @@ New table `audit_periods` (additive migration; FK to `merchants` with cascade an
 | AC-BAT-01-04 | A1. No session, a role without the grant, another shop's account or another shop's owner; any of these with a malformed or oversized body; an accountant scoped to one carrier account. | 401/403 canonical errors, never a 400/413 first; a foreign or ungranted account is the same 404 as an unknown one; the other shop lists nothing, even filtered by this shop's account; the scoped accountant lists only its account's periods. | unit + integration, HTTP + PostgreSQL |
 | AC-BAT-01-05 | A1. Filtered and paged list; invalid page size or account filter. | Latest period first, filter and paging honoured, meta echoes page and page_size; invalid values 400. | unit + integration |
 | AC-BAT-01-06 | A1. A handler fails with a non-HTTP error; a 401 SESSION_INVALID without next_action. | 503 SERVICE_UNAVAILABLE with meta.correlation_id and no driver detail, one structured log without the raw correlation; the 401 says LOGIN. | unit, exception filter |
+| AC-BAT-01-07 | A2. Register a batch with a waybill count, one without, and bodies with a negative, fractional, string or over-1,000,000 count. | 201 with the count, or `null` when absent; invalid counts are 400 naming `carrier_reported_waybill_count` without echoing it, nothing written. | unit table + integration |
+| AC-BAT-01-08 | A2. List a period with several batches on two pages, one without a count and one with a bank total; list an empty period. | Every page carries the same totals over all batches of the period (count, both sums, stated waybill sum, batches without count, batches without bank data); the empty period has zero totals. | unit + integration |
+| AC-BAT-01-09 | A2. A period total outside the exact JSON integer range. | Non-retryable 500 INTERNAL_ERROR, never a rounded total. | unit |
+| AC-BAT-01-10 | A2. An accountant scoped to another carrier account, and another shop's owner, list this period's batches. | The same 404 as an unknown period; no row or total leaks; the owner and an all-accounts accountant see the totals. | unit + integration, HTTP + PostgreSQL |
+| AC-BAT-01-11 | A3. Finance opens a promoted batch's member waybills, paged. | 200 with the lines ordered by statement row, each with waybill, COD, fee and net (negative when the fee exceeds the COD); paging honoured and echoed in meta; invalid page or page size 400. | unit + integration, HTTP + PostgreSQL |
+| AC-BAT-01-12 | A3. The batch's line nets equal its control amount; differ from it; the batch has no line. | Totals over every line on every page; `MATCHED` with difference 0, `MISMATCH` with the signed difference, `NO_LINES` with zero sums. | unit + integration |
+| AC-BAT-01-13 | A3. Another shop's period or batch, a batch of another period, a malformed id, or a period whose account is outside the scoped accountant's grants; a role without the grant; no session. | The same 404 NOT_FOUND with no line read; 403 without "Run/review audit"; 401 without a session. | unit + integration |
+| AC-BAT-01-14 | A3. A stored amount or sum outside the exact JSON integer range. | Non-retryable 500 INTERNAL_ERROR, no partial page. | unit |
+| AC-BAT-01-15 | A3. A batch whose stated waybill count equals, differs from, or was never given against its line count. | `waybill_count_status` MATCHED, MISMATCH or NOT_STATED, independent of the amount flag. | unit + integration |
 
 ## UI states
 
-No UI in A1. SCR-BATCH-01 (periods, batches, totals, member waybills) is Slice B after A2/A3.
+No UI in A1, A2 or A3. SCR-BATCH-01 (periods, batches, totals, member waybills) is Slice B after A2/A3.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Periods (this branch) | Table, open/list API, contract, AC-01…06. |
-| A2 — Batches with control totals | `settlement_batches` under a period: external batch reference unique per account, carrier-reported amount (BIGINT VND), waybill count; list per period with period totals. |
-| A3 — Batch waybills | Member waybills per batch with per-line amounts; control totals must equal the line sums or the batch is flagged. |
+| A2 — Batch waybill count and period totals (`feat/feat-bat-01-a2`) | The table, reference and amount shipped in FEAT-BAT-02 A1 (D10). A2: carrier-reported waybill count, per-period batch list with period totals, grant-scoped read; AC-07…10. |
+| A3 — Batch waybills (`feat/feat-bat-01-b`) | `GET /audit-periods/{id}/settlement-batches/{batchId}/waybills`: member waybills per batch with per-line COD, fee and net over the FEAT-IMP-04 settlement lines; whole-batch line totals, an amount flag (`MATCHED`/`MISMATCH`/`NO_LINES`) and a waybill count flag (`MATCHED`/`MISMATCH`/`NOT_STATED`); D15–D20, AC-11…15. Deferred: a stored or alerted flag, adding or removing member lines by hand. |
 | B — Batch screen | SCR-BATCH-01 periods and batches with totals and member waybills. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests; observe RED on the unit rows by mutation.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D10–D14 and AC-07…10.
+- [x] T06 — A2: implement count, totals and scoped read; unit rows GREEN.
+- [ ] T07 — A2: HTTP + PostgreSQL suite green in CI.
+- [x] T08 — A3: record D15–D20 and AC-11…15.
+- [x] T09 — A3: implement the waybill read; unit rows GREEN.
+- [ ] T10 — A3: HTTP + PostgreSQL suite green in CI.
 
 ## Constitution check
 
@@ -129,6 +168,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-01-04 (round 1, P1 body order) | `apps/api/src/settlement-periods/settlement-periods.unit.spec.ts:118` | Written for CI (tsx). Same assertions RED/GREEN in the out-of-repo Bun harness below. |
 | Round 1 fixes (P0 scope, P1 body order, P1 role lock) | Bun harness outside the repo (`bun test`, modules mocked) against the module at `0e6c3ab1` and at the fix | RED at `0e6c3ab1`, 4 of 4 fail: the reader answered the malformed body itself (`answered` true); create for an ungranted account returned a period instead of 404; the list `where` had no `carrier_account` scope; create ran `lockAndAuthorizeActor` (roles/role_permissions `FOR UPDATE`). GREEN at the fix: 4 pass, 17 expects. |
 | AC-BAT-01-01…05 | `apps/api/src/settlement-periods/settlement-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/770-settlement-periods.txt`. |
+| AC-BAT-01-07, 09 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | `bun test`, GREEN: pass. |
+| AC-BAT-01-08 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the missing-count term replaced by 0: the deep-equal fails on `batches_without_waybill_count`. GREEN: pass. |
+| AC-BAT-01-10 (A2) | `apps/api/src/settlement-batches/settlement-batches.totals.unit.spec.ts` | RED with the `carrier_account: { is: scope }` filter removed from the period lookup: the scoped accountant got the list instead of 404. GREEN: pass. |
+| AC-BAT-01-07, 08, 10 (A2) | `apps/api/src/settlement-batches/settlement-batches-totals.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1440-settlement-batch-totals.txt`. |
+| AC-BAT-01-11…15 (A3) | `apps/api/src/settlement-batches/batch-waybills.unit.spec.ts` (`bun test`) | 5 pass. RED by mutation: the grant filter dropped from the period read fails AC-11…15; `NO_LINES` folded into `MATCHED` fails AC-12; the batch not bound to its period fails AC-11…15; a per-line net checked unsigned fails AC-11 and AC-12; a stated count always `MATCHED` fails AC-15; a missing count compared as a number fails AC-12 and AC-15. |
+| AC-BAT-01-11…13, 15 (A3) | `apps/api/src/settlement-batches/batch-waybills.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in CI via `apps/api/test-manifest/1445-settlement-batch-waybills.txt`. |
 
 ## Verification commands
 
@@ -157,5 +202,7 @@ git diff --check
 | 3 | pending | pending | — |
 
 ## Residual limitations
+
+A3: both control flags are derived at read time, not stored or alerted on; member lines come only from statement promotion (no manual add or remove); the A3 HTTP + PostgreSQL suite was not executed locally.
 
 Periods cannot be closed, edited or deleted yet (FEAT-BAT-03), and nothing attaches to them until A2. Non-overlap is enforced by the account row lock, not a database exclusion constraint (D5). The HTTP + PostgreSQL suite and the migration were not executed locally. A carrier account with periods cannot be hard-deleted (FK NO ACTION); carrier accounts are disabled, not deleted, on main.

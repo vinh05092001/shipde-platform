@@ -1,0 +1,4 @@
+# Rate test examples and the approval gate (FEAT-RATE-05 A2)
+bun test ./src/rate-versions/rate-test-examples.unit.spec.ts
+bun test ./src/rate-versions/rate-version-review.unit.spec.ts
+bun test ./src/rate-versions/rate-test-examples.supertest.spec.ts
