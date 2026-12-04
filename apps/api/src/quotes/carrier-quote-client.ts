@@ -1,4 +1,5 @@
 import type { CarrierCodeEnum } from '@prisma/client';
+import type { QuoteAddressIds } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
 
 /** The account a live quote is asked of. Credentials stay with the adapter (FEAT-CAR-02 vault). */
@@ -34,13 +35,16 @@ export type CarrierQuoteOutcome =
 
 /**
  * One canonical getQuotes call per account (CARRIER-ADAPTER.md). Implementations must stop work
- * when `signal` aborts; the fan-out does not wait for them either way.
+ * when `signal` aborts; the fan-out does not wait for them either way. `address` holds the
+ * carrier's own identifiers for both ends, resolved before the call (FEAT-ADR-02 D10); an adapter
+ * sends those, never the canonical codes in `request`.
  */
 export interface CarrierQuoteClient {
   quote(
     account: QuoteAccount,
     request: LiveQuoteRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    address: QuoteAddressIds
   ): Promise<CarrierQuoteOutcome>;
 }
 
