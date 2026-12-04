@@ -3740,6 +3740,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{import_id}/match-queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MAT-03 A2. The manual match queue of one STAGED carrier statement import, in row order. Only VALID and WARNING lines are listed. state=OPEN (default) lists the lines whose automatic waybill result is not MATCHED (NO_MATCH, AMBIGUOUS or not run) and that hold no active manual link; state=LINKED lists the lines holding an active manual link. Each item carries the automatic result and the active link; the linked shipment id is null when the shipment is outside the caller's order read scope. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope. The request takes no body (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listManualMatchQueue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statements/imports/{id}/validation': {
     parameters: {
       query?: never;
@@ -8267,6 +8284,55 @@ export interface components {
     };
     CarrierStatementLineMatchResponse: {
       data: components['schemas']['CarrierStatementLineMatch'];
+      meta: components['schemas']['Meta'];
+    };
+    ManualMatchQueueItem: {
+      /** Format: uuid */
+      line_id: string;
+      row_number: number;
+      /** @enum {string} */
+      status: 'VALID' | 'WARNING';
+      waybill: string | null;
+      source_order_id: string | null;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      /** @description The stored automatic waybill result, or null when matching has not run. */
+      auto_match: null | {
+        /** @enum {string} */
+        status: 'MATCHED' | 'NO_MATCH' | 'AMBIGUOUS';
+        /** @enum {string|null} */
+        reason: 'NO_CANDIDATE' | 'NO_SOURCE_ORDER_ID' | 'AMBIGUOUS_CANDIDATES' | null;
+      };
+      /** @description The active manual link of the line, or null. */
+      active_match: null | {
+        /** Format: uuid */
+        id: string;
+        /**
+         * Format: uuid
+         * @description Null when the shipment is outside the caller's order read scope.
+         */
+        shipment_id: string | null;
+        shipment_in_scope: boolean;
+        link_reason: string;
+        /** Format: uuid */
+        linked_by: string;
+        /** Format: date-time */
+        linked_at: string;
+      };
+    };
+    ManualMatchQueuePage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      state: 'OPEN' | 'LINKED';
+      items: components['schemas']['ManualMatchQueueItem'][];
+      next_cursor: string | null;
+    };
+    ManualMatchQueueResponse: {
+      data: components['schemas']['ManualMatchQueuePage'];
       meta: components['schemas']['Meta'];
     };
     LateDeliveryFinding: {
@@ -19592,6 +19658,40 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listManualMatchQueue: {
+    parameters: {
+      query?: {
+        state?: 'OPEN' | 'LINKED';
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import and state; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the queue */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ManualMatchQueueResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
