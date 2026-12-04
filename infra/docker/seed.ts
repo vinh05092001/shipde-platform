@@ -181,6 +181,7 @@ export const SEED_VERIFICATION_TOKENS = [
   },
 ];
 
+// Legacy-shaped synthetic rows (no environment, no vault version): unverified DRAFT (FEAT-CAR-02 D21).
 export const SEED_CARRIER_ACCOUNTS = [
   {
     id: 'c0000000-0000-0000-0000-000000000001',
@@ -189,7 +190,7 @@ export const SEED_CARRIER_ACCOUNTS = [
     label: 'GHN Chính Thức',
     tier: CarrierTierEnum.L2_EXECUTE,
     encrypted_credentials: JSON.stringify({ token: 'ghn-deterministic-test-token' }),
-    status: 'active',
+    status: 'DRAFT',
   },
   {
     id: 'c0000000-0000-0000-0000-000000000002',
@@ -198,7 +199,7 @@ export const SEED_CARRIER_ACCOUNTS = [
     label: 'GHTK Chuẩn',
     tier: CarrierTierEnum.L1_ASSIST,
     encrypted_credentials: JSON.stringify({ token: 'ghtk-deterministic-test-token' }),
-    status: 'active',
+    status: 'DRAFT',
   },
   {
     id: 'c0000000-0000-0000-0000-000000000003',
@@ -207,7 +208,7 @@ export const SEED_CARRIER_ACCOUNTS = [
     label: 'ViettelPost Kho',
     tier: CarrierTierEnum.L1_ASSIST,
     encrypted_credentials: JSON.stringify({ token: 'vtp-deterministic-test-token' }),
-    status: 'active',
+    status: 'DRAFT',
   },
 ];
 
@@ -262,13 +263,13 @@ export async function seedDatabase(client?: PrismaClient): Promise<{
     for (const ca of SEED_CARRIER_ACCOUNTS) {
       await prisma.carrierAccount.upsert({
         where: {
-          merchant_id_label: {
+          merchant_id_carrier_code_label: {
             merchant_id: ca.merchant_id,
+            carrier_code: ca.carrier_code,
             label: ca.label,
           },
         },
         update: {
-          carrier_code: ca.carrier_code,
           tier: ca.tier,
           encrypted_credentials: ca.encrypted_credentials,
           status: ca.status,
