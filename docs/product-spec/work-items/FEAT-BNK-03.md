@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 113, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `53ced3d8`, bank statement lines, merged with main `7f5cedcd`), which carries the merged `FEAT-IMP-04` A1 carrier statement batches. Independent of the unmerged `FEAT-BNK-01` exact-reference links and `FEAT-BNK-02` suggestions. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An allocation counts money as received for a carrier batch: allocating more than a bank transaction holds, or more than a batch is owed, would prove receipts that never happened (BR-BNK-03, BR-BNK-04), and a link to another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-allocations/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two additive exports in `apps/api/src/bank-statements/bank-statement-body-parser.ts` (round 3: `setBankBodyAside` and an optional `parse` argument to `readBankStatementBody`; FEAT-IMP-05 behaviour unchanged), `apps/api/test-manifest/1460-bank-allocation.txt`, `prisma/schema.prisma` (one model, four relation lines, one key on bank statement lines), `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-allocations/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two additive exports in `apps/api/src/bank-statements/bank-statement-body-parser.ts` (round 3: `setBankBodyAside` and an optional `parse` argument to `readBankStatementBody`; FEAT-IMP-05 behaviour unchanged), `apps/api/test-manifest/1460-bank-allocation.txt`, `prisma/schema.prisma` (one model, four relation lines, one key on bank statement lines), `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/test-manifest/1461-bank-allocation-a2.txt`, `prisma/schema.prisma` (one model, its relation lines), `prisma/migrations/20261205130000_feat_bnk_03_allocation_reversals/`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-03-a1` |
-| Implementation checkout | `.worktrees/bnk03` from `feat/feat-imp-05-a1` `53ced3d8` |
-| Pull Request | pending, proposed title `[FEAT-BNK-03] Slice A1: allocate a bank receipt across carrier batches, never more than either side holds` |
+| Branch | `feat/feat-bnk-03-a1` (A1, merged #874); `feat/feat-bnk-03-a2` (A2) |
+| Implementation checkout | A1: `.worktrees/bnk03` from `feat/feat-imp-05-a1` `53ced3d8`; A2: `.worktrees/bnk03a2` from `origin/main` `0577cae1` |
+| Pull Request | A1: #874 (merged). A2: pending, proposed title `[FEAT-BNK-03] Slice A2: see a receipt's or a batch's allocations and let a Finance approver reverse a wrong one` |
 
 ## Business outcome
 
@@ -53,7 +53,16 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Permission and audit.** `reconciliation:allocate_bank_receipt`. A session without its own shop is 403 before the body is read. Write route: `lockAndAuthorizeActor` in the transaction, then the session is re-read with every SessionGuard rule (inactivity included) and answers 401 `SESSION_INVALID` with `next_action: LOGIN`. One audit row per new link with ids and amounts only (no transaction id or reference); the correlation id is kept only when it is a UUID.
 8. **D8 — Money.** BIGINT values are converted only inside 0…2^53−1 (a batch net may be negative down to −(2^53−1)); anything else fails closed with 500 `INTERNAL_ERROR`, not retryable. SQL is tagged `$queryRaw` with bound values.
 9. **D9 — Transport.** Errors reuse FEAT-IMP-05's catch-all filter (canonical envelope, class-name-only logs, 5xx without detail). Responses are written with `res.end` and `Cache-Control: private, no-store` (no ETag, no 304).
-10. **D10 — Batch revisions.** The link stores the carrier statement import whose net was checked. A later carrier revision that lowers the batch net can leave a batch over-allocated; the response then shows a negative `batch_remaining_vnd`, and flagging such batches is A2.
+10. **D10 — Batch revisions.** The link stores the carrier statement import whose net was checked. A later carrier revision that lowers the batch net can leave a batch over-allocated; the response then shows a negative `batch_remaining_vnd`, and A2 flags such a batch (D11).
+
+### Slice A2 decisions (Claude, 2026-12-04, Operator's standing authorization)
+
+11. **D11 — Listing.** `GET /api/v1/bank-allocations` takes exactly one selector: `bank_line_id`, or `carrier_account_id` with `batch_ref` (no other query key; otherwise 400 `VALIDATION_ERROR`). Grant `reconciliation:allocate_bank_receipt`, the shop from the session only (shopless 403). Line side: the shop's line (404 field `bank_line_id` otherwise); a DEBIT, ERROR or duplicate line is 409 `LINE_NOT_ELIGIBLE` (D2; an import that is no longer STAGED can still be listed); totals count every live link of the line, items show only links to accounts inside the caller's grants. Batch side: the account scope and the latest STAGED revision of D4, with the same identical 404; totals are the batch net, allocated and remaining, and `over_allocated: true` when a later revision lowered the net below what is allocated (D10 flag). Items are oldest first, at most 200, with `has_more`. No lock: a READ COMMITTED read at that moment. `Cache-Control: private, no-store`.
+12. **D12 — Reversal grant.** `POST /api/v1/bank-allocations/{id}/reverse` removes a confirmed link. The RBAC matrix asks a Finance approver plus audit for a correction after confirmation, so the route needs both `reconciliation:allocate_bank_receipt` and the Finance approver grant `reconciliation:approve_rate_policy` (the grant FEAT-BAT-03 uses for "Finance approver plus reason"): Owner and Finance may reverse, Accountant may not. The matrix does not ask for a different person, so the approver may be the allocator.
+13. **D13 — Reversal record.** In one transaction the link is copied, every field kept, to a new `bank_allocation_reversals` row (keyed by the link id, with the reverser, a listed `reason_code` and a required `note`) and deleted from `bank_allocations`. Its amount is freed on both sides and the same (line, batch) pair can be allocated again as a new link; A1's sums read only live links and need no change. The reversal does not check the line's or batch's state: removing a link can only free amounts.
+14. **D14 — Reversal concurrency and replay.** The link row is locked `FOR UPDATE`; a request that waited for a reversal committed meanwhile finds the link gone and the reversal stored. Reversing an already reversed id with the same `reason_code` and `note` returns the stored reversal with 200 and writes nothing; anything else is 409 `ALLOCATION_REVERSED`. A foreign, unknown or out-of-scope link (account outside the caller's grants, D4) is one identical 404 (field `allocation_id`). A lost race on the reversal key (P2002) is 409 `CONFLICT`, retryable. Locked authorization and the session re-read as D7.
+15. **D15 — Reversal body and audit.** Closed keys `reason_code` (`WRONG_BATCH`, `WRONG_AMOUNT`, `WRONG_LINE`, `DUPLICATE`, `OTHER`) and `note` (NFC, 1–500 code points, not blank, no control characters). The route reader sets the body aside unread like A1 (4 KB); after the guards and the shop check the controller reads it (canonical 400 / 413, no value echoed). One audit row `bank_allocation.reversed` with ids, the amount and the reason code; the free-text note stays only in the reversal row.
+16. **D16 — Correction deferred.** Changing a link's amount in place is not in A2: a Finance approver reverses the link and an allocator confirms the right amount as a new link. An atomic amount correction is Slice A4.
 
 ## Author boundary
 
@@ -64,17 +73,18 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | Slice | Deliverable |
 |---|---|
 | A1 — Confirm a link (this branch) | Allocation API, table, contract, AC-BNK-03-01…06. Module 525 production lines (service 255, body reader 57, input 75, rules 57, controller 67, module 14) plus 13 in the shared FEAT-IMP-05 reader, migration 46, OpenAPI 151. Above the 400-line target as one cohesive write endpoint whose locks, constraints and strict body cannot ship separately. |
-| A2 — Read and correct | List a line's or a batch's allocations with remaining amounts; approved correction or reversal with audit; flag batches a later revision over-allocated. |
+| A2 — List and reverse (this branch) | List a line's or a batch's allocations with remaining amounts and the over-allocated flag (D11); a Finance approver reverses a link with reason and audit (D12–D15); AC-BNK-03-07…11. |
 | A3 — Promoted sources | Link promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge, through the planned batch route. |
+| A4 — Correct an amount | Atomic in-place amount correction by a Finance approver (D16). |
 | B — SCR-BATCH-01 | The many-to-many allocation editor. |
 
 ## In scope
 
-`POST /api/v1/bank-allocations`, its body reader, the `bank_allocations` table, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+A1: `POST /api/v1/bank-allocations`, its body reader, the `bank_allocations` table, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests. A2: `GET /api/v1/bank-allocations`, `POST /api/v1/bank-allocations/{id}/reverse` with its body reader, the `bank_allocation_reversals` table, OpenAPI and contract types, unit tests.
 
 ## Out of scope
 
-Listing, correcting or reversing allocations (A2), batch bank status (FEAT-BAT-02), confirming suggestions (FEAT-BNK-02 A2), promotion, notifications and any screen.
+In A2: in-place amount correction (A4) and listing reversal history (the reversal rows and audit keep it). Always: batch bank status (FEAT-BAT-02), confirming suggestions (FEAT-BNK-02 A2), promotion, notifications and any screen.
 
 ## Business rules and edge cases
 
@@ -110,6 +120,11 @@ New operation `allocateBankLine` and schemas `BankLineAllocationInput`, `BankAll
 | AC-BNK-03-04 | A1. The same link is sent again with the same or another amount. | 200 with the stored link and no write; 409 `ALLOCATION_EXISTS`. | unit + integration |
 | AC-BNK-03-05 | A1. No session, a role without the grant, another shop's line, an out-of-scope account, an unknown reference or line, a DEBIT line, a BLOCKED import, an inactive session, an out-of-range stored amount. | 401, 403, 404, 404, 404, 409 LINE_NOT_ELIGIBLE, 409 IMPORT_NOT_STAGED, 401 SESSION_INVALID with LOGIN, 500; canonical envelope. | unit + integration |
 | AC-BNK-03-06 | A1. A non-integer literal, a duplicated key, an unknown field, an oversized body. | 400 invalid amount, 400 INVALID_JSON, 400 UNKNOWN_FIELD, 413; no value echoed. | unit + integration |
+| AC-BNK-03-07 | A2. List a line's links; list a batch's links, including a batch a later revision over-allocated. | 200 with in-scope links, oldest first, the side's allocated and remaining totals; `over_allocated: true` when remaining is below zero. | unit |
+| AC-BNK-03-08 | A2. List with no selector, both selectors or an unknown key; another shop's line; an out-of-scope account or unknown reference; a DEBIT line; a role without the grant. | 400 VALIDATION_ERROR, 404 (identical body on the batch side), 409 LINE_NOT_ELIGIBLE, 403. | unit |
+| AC-BNK-03-09 | A2. A Finance approver reverses a link with a reason. | 200 with the reversal; the link is copied to the reversal record and deleted, freeing its amount; one audit row with ids, amount and reason code but no note. | unit |
+| AC-BNK-03-10 | A2. The same reversal is sent again, or with another reason; two reversals race. | 200 with the stored reversal and no write; 409 ALLOCATION_REVERSED; the link row lock serializes them and a lost key race is 409 CONFLICT. | unit |
+| AC-BNK-03-11 | A2. Reversal by an Accountant (no approver grant), a shopless session, an inactive session; a foreign, unknown or out-of-scope link; a bad reason code, a blank note, an unknown key, an oversized body. | 403, 403 before the body is read, 401 SESSION_INVALID; identical 404; 400 VALIDATION_ERROR naming the field, 413; no value echoed. | unit |
 
 ## Task breakdown
 
@@ -117,6 +132,8 @@ New operation `allocateBankLine` and schemas `BankLineAllocationInput`, `BankAll
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D11–D16 and AC-BNK-03-07…11.
+- [x] T06 — A2: list and reverse routes, reversal table, contract, unit rows GREEN.
 
 ## Author checklist
 
@@ -147,6 +164,13 @@ git diff --check
 - `apps/api/src/bank-allocations/allocation-body-parser.ts:31` — exact integer literals; route reader (sets the body aside) at line 44, deferred read at line 55.
 - `apps/api/src/bank-allocations/bank-allocations.controller.ts:54` — shop check (D7), then the body is read (canonical 400/413).
 - `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/migration.sql` — table, keys and CHECK.
+- A2 `apps/api/src/bank-allocations/allocation-scope.ts` — session re-read, account grants and the identical 404s, moved out of the A1 service and shared by every route.
+- A2 `apps/api/src/bank-allocations/allocation-list.service.ts` — one REPEATABLE READ snapshot per answer; line side (totals of every link, items in scope) and batch side (D4 scope, latest revision, `over_allocated`).
+- A2 `apps/api/src/bank-allocations/allocation-list-input.ts` — exactly one selector, closed keys.
+- A2 `apps/api/src/bank-allocations/allocation-reversal.service.ts` — locked authorization with both grants, session re-read, link row lock, replay, scope, copy then delete, audit.
+- A2 `apps/api/src/bank-allocations/allocation-reversal-input.ts` — reason code list and note rules.
+- A2 `apps/api/src/bank-allocations/bank-allocations.controller.ts` — `GET` list and `POST :id/reverse`, shop check before the query or body is read.
+- A2 `prisma/migrations/20261205130000_feat_bnk_03_allocation_reversals/migration.sql` — reversal table, keys and CHECK.
 
 ## Verify & RED
 
@@ -163,6 +187,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BNK-03-05 (round 3 fix) | `apps/api/src/bank-allocations/bank-allocations.unit.spec.ts` | RED with the round-2 eager reader (from its code; not executed locally): it answers `{not json` with 400 and a 5 KB body with 413 before the controller, so the shopless case never reaches the 403 and the stream is consumed. GREEN (written; not run locally — no Node by machine rule, CI is the gate): the reader only sets the request aside (`next()` called, stream unread, length headers removed); a shopless session gets 403 for both malformed and oversized bodies with the stream still unread; with a shop, malformed is 400 `INVALID_JSON` and oversized 413 `TOO_LONG`; the deferred read keeps exact integers. The deferred reader itself was probed under bun: malformed `INVALID_JSON`, 5 KB `TOO_LONG`, duplicated key `INVALID_JSON`, `{"amount_vnd":1000}` parsed, other routes untouched. |
 | AC-BNK-03-05/06 (round 3 fix) | `apps/api/src/bank-allocations/bank-allocations.supertest.spec.ts` | Malformed and oversized bodies: no token 401, a session without the grant 403, the owner 400 `INVALID_JSON` / 413 `TOO_LONG`. Not run locally; CI runs it. |
 | AC-BNK-03-01…06 | `apps/api/src/bank-allocations/bank-allocations.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-BNK-03-07 | `apps/api/src/bank-allocations/allocation-list.unit.spec.ts` | `bun test` from `apps/api`: pass. RED with `over_allocated` forced to `false`: the lowered-net batch assertion fails (1 pass, 1 fail). |
+| AC-BNK-03-08 | same | GREEN: selector rules, tenant-bound line query, identical batch 404 without reading an out-of-scope batch, LINE_NOT_ELIGIBLE, shopless 403, route grant. |
+| AC-BNK-03-09, 10 | `apps/api/src/bank-allocations/allocation-reversal.unit.spec.ts` | GREEN: authorize, lock, copy, delete in that order; audit without note or reference; replay without write; ALLOCATION_REVERSED; P2002 to retryable CONFLICT. |
+| AC-BNK-03-11 | same | RED with the scope check removed from the live-link path: the out-of-scope link is reversed (2 pass, 1 fail). GREEN: both grants, inactive session, identical 404, strict body, 403/404 before the body is read, 400/413 after. |
+| AC-BNK-03-01…06 after A2 | `apps/api/src/bank-allocations/bank-allocations.unit.spec.ts` | Still 7 pass after the session and scope checks moved to `allocation-scope.ts`. |
 
 ## Codex review record
 
@@ -177,4 +206,4 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 
 ## Residual limitations
 
-Links point at staged lines and batches until both promotions exist (A3). Allocations cannot be listed, corrected or reversed yet (A2). A later carrier revision can lower a batch's net below what is already allocated; that is shown, not prevented (D10). Links do not yet change a batch's bank status (FEAT-BAT-02) or a case's received amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+Links point at staged lines and batches until both promotions exist (A3). A2 lists and reverses links; an in-place amount correction is A4 (D16), and reversal history is kept in its table and the audit log but not listed. A later carrier revision can lower a batch's net below what is already allocated; that is shown, not prevented (D10). Links do not yet change a batch's bank status (FEAT-BAT-02) or a case's received amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.

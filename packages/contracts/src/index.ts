@@ -1335,6 +1335,15 @@ export type BankExactMatchRunResponse = components['schemas']['BankExactMatchRun
 export type BankLineAllocationInput = components['schemas']['BankLineAllocationInput'];
 export type BankAllocation = components['schemas']['BankAllocation'];
 export type BankAllocationResponse = components['schemas']['BankAllocationResponse'];
+export type BankAllocationLink = components['schemas']['BankAllocationLink'];
+export type BankAllocationLineTotals = components['schemas']['BankAllocationLineTotals'];
+export type BankAllocationBatchTotals = components['schemas']['BankAllocationBatchTotals'];
+export type BankAllocationList = components['schemas']['BankAllocationList'];
+export type BankAllocationListResponse = components['schemas']['BankAllocationListResponse'];
+export type BankAllocationReversalInput = components['schemas']['BankAllocationReversalInput'];
+export type BankAllocationReversal = components['schemas']['BankAllocationReversal'];
+export type BankAllocationReversalResponse =
+  components['schemas']['BankAllocationReversalResponse'];
 export type SettlementPolicy = components['schemas']['SettlementPolicy'];
 export type SettlementPolicyInput = components['schemas']['SettlementPolicyInput'];
 export type SettlementPolicyResponse = components['schemas']['SettlementPolicyResponse'];
