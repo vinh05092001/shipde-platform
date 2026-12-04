@@ -31,7 +31,7 @@ export type Result<T> = { ok: true; data: T } | ({ ok: false } & Failure);
 
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
-function correlationOf(res: Response, body: unknown): string | null {
+export function correlationOf(res: Response, body: unknown): string | null {
   const meta = body && typeof body === 'object' ? (body as { meta?: unknown }).meta : null;
   const fromBody =
     meta && typeof meta === 'object' ? (meta as { correlation_id?: unknown }).correlation_id : null;
