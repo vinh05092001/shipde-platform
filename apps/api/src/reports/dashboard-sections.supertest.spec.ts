@@ -125,6 +125,12 @@ async function returned(merchant: string, ref: string | null, receivedAt: Date |
   });
 }
 
+/** A minute ago, but never before 00:00 of today's Ho Chi Minh business day. */
+const VN = 7 * HOUR;
+const DAY = 24 * HOUR;
+const earlierToday = () =>
+  new Date(Math.max(Date.now() - 60_000, Math.floor((Date.now() + VN) / DAY) * DAY - VN + 1));
+
 const read = async (token: string) => {
   const res = await request(app.getHttpServer())
     .get('/api/v1/reports/dashboard')
@@ -182,8 +188,8 @@ before(async () => {
   await exceptionCase(other, null, 'OPEN', -1);
   await shipment(shop, granted, 'RETURNING'); // expected
   await returned(shop, code, null); // expected, record not yet received
-  await returned(shop, granted, new Date(Date.now() - 60_000)); // received today
-  await returned(shop, hidden, new Date(Date.now() - 60_000)); // received today, ungranted
+  await returned(shop, granted, earlierToday()); // received today
+  await returned(shop, hidden, earlierToday()); // received today, ungranted
   await shipment(shop, null, 'RETURNING'); // expected, tenant-wide only
   await returned(shop, granted, new Date(Date.now() - 3 * 24 * HOUR)); // received earlier
   await shipment(other, null, 'RETURNING');
