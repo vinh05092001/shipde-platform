@@ -1045,6 +1045,8 @@ model CarrierAccount {
   external_account_ref String?    @db.VarChar(32)
   permission_profile   String?    @db.VarChar(16)
   warehouse_id         String?    @db.Uuid
+  // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
+  legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
   settlement_policy_versions SettlementPolicyVersion[]
@@ -1059,7 +1061,7 @@ model CarrierAccount {
   quote_snapshots      QuoteSnapshot[]
 
   @@unique([merchant_id, id])
-  @@unique([merchant_id, label])
+  @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
 }
@@ -2049,10 +2051,31 @@ model Discrepancy {
   statement_row        StatementRow?         @relation(fields: [statement_row_id], references: [id])
   shipment             Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   claims               Claim[]
+  finding_cases        FindingCase[]
   return_issue_case    ReturnIssueCase?
 
+  // FEAT-CAS-01: target of the tenant-pinned finding_cases foreign key.
+  @@unique([id, merchant_id])
   @@index([merchant_id, status, type])
   @@map("discrepancies")
+}
+
+// FEAT-CAS-01: one case per finding (BR-CAS-01). The composite key pins the case to the finding's
+// own shop. A1 opens cases in SUSPECTED; later slices add assignment, notes and transitions.
+model FindingCase {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id          String      @db.Uuid
+  discrepancy_id       String      @db.Uuid
+  status               String      @db.VarChar(32)
+  suspected_vnd        BigInt
+  opened_by            String      @db.Uuid
+  opened_at            DateTime    @default(now()) @db.Timestamptz
+
+  discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@unique([discrepancy_id])
+  @@index([merchant_id, status])
+  @@map("finding_cases")
 }
 
 // ----------------------------------------------------------------------------
