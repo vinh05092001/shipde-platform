@@ -100,7 +100,7 @@ export function OrderView({
     .join(', ');
   return (
     <div data-testid={testId} data-state="shown" className="space-y-1 rounded border p-2 text-xs">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
         <dt>Mã đơn</dt>
         <dd className="font-mono break-all">{order.source_order_code}</dd>
         <dt>Nguồn</dt>
