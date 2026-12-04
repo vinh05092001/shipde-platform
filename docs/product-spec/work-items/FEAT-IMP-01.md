@@ -13,10 +13,10 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank and carrier statements are Restricted data. A cross-tenant read, a silently replaced file or an audit row with an account number breaks financial lineage or privacy. |
-| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration and (A2) one path guard registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), test manifests `apps/api/test-manifest/530-raw-imports.txt` and `1690-raw-import-download.txt`, its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
+| Allowed paths | `apps/api/src/raw-imports/**`, one additive import in `apps/api/src/app.module.ts`, one parser registration and (A2) one path guard registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), test manifests `apps/api/test-manifest/530-raw-imports.txt`, `1690-raw-import-download.txt` and (A3) `1695-raw-import-revisions.txt`, its use in the raw-import supertest setup, `prisma/schema.prisma` (new model + Merchant relation), `prisma/migrations/20261202160000_feat_imp_01_raw_source_files/`, (A3) `prisma/migrations/20261205130100_feat_imp_01_raw_source_revisions/` (new table plus one additive unique index on `raw_source_files`) and one registration line of the A3 supersede body reader in `applyBodyParsers`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, this Work Item and its register row. Never `apps/api/src/imports/**` (FEAT-COM-04, open follow-up #718). |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-imp-01-a2-download-rehash` |
-| Pull Request | A1 #748 (merged, branch `feat/feat-imp-01-a1`). A2 pending, proposed title `[FEAT-IMP-01] Slice A2: download a raw statement file only after it re-hashes to its recorded checksum`. |
+| Branch | `feat/feat-imp-01-a3` |
+| Pull Request | A1 #748 (merged, branch `feat/feat-imp-01-a1`). A2 #838 (merged). A3 pending, proposed title `[FEAT-IMP-01] Slice A3: replace a statement file with a corrected revision and read its lineage`. |
 
 ## Business outcome
 
@@ -59,22 +59,29 @@ No `[NEEDS CLARIFICATION]` marker remains. The decisions below were made by the 
 12. **D12 — Response shape.** Exact stored bytes with the stored `Content-Type`, `Content-Length`, RFC 6266 `Content-Disposition: attachment` (ASCII fallback plus RFC 8187 UTF-8 name, encoded byte by byte so it never throws), `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, RFC 9530 `Repr-Digest` and hex `X-Raw-Import-SHA256`. Written with `res.end`, so Express adds no ETag and no 304 is reachable. The filter now writes every error with `res.end` too, rebuilds `fields` from string `field/code/message` only, forces `next_action: LOGIN` on 401 `SESSION_INVALID`, and logs unknown errors with `formatStructuredLog` (class name only, correlation id only when it is a UUID).
 13. **D13 — Path and body guard.** `registerRawImportPathGuard` (in `applyBodyParsers`) rewrites an undecodable id segment (`%FF`) on `/raw-imports/{id}` and `/raw-imports/{id}/content` to a fixed unknown value, so 401/403 still come first and then the canonical 404 instead of Express's 400. A body sent with GET/HEAD on the list, record or content read is drained unread and the global JSON parser skips it.
 
+14. **D14 — Revision table (A3).** Stored files stay untouched (D8). A new append-only table `raw_source_file_revisions` records one link per superseded file: `lineage_id` (the first file of the chain, revision 1), `raw_source_file_id` (the replacement), `supersedes_raw_source_file_id` (the file it replaces), `revision` (2 to 100), `linked_by_user_id`, `created_at`, `merchant_id` and `source_type`. All three file references are composite foreign keys on `(id, merchant_id, source_type)` of `raw_source_files` (new additive unique index), so a link can never join two tenants or two source types. Unique `raw_source_file_id` (a file is in at most one chain, once), unique `supersedes_raw_source_file_id` (no fork: a file is superseded at most once) and unique `(lineage_id, revision)`. A trigger rejects every UPDATE and every DELETE without `shipde.raw_import_purge = 'on'` (same flag as D8). A file with no link is revision 1 of its own lineage.
+15. **D15 — Supersede command (A3).** `POST /api/v1/raw-imports/{id}/supersede` with strict JSON `{"replacement_raw_import_id": "<uuid>"}` (only that key, at most 1 KiB) replaces the current file `{id}` with an already uploaded corrected file. The body is set aside unread by a route reader (FEAT-IMP-05 helper, registered in `applyBodyParsers`) and read only after 401/403 and the shop check; malformed JSON 400 `VALIDATION_ERROR` (`INVALID_JSON`), oversized 413 `PAYLOAD_TOO_LARGE`, unknown key 400 `UNKNOWN_FIELD`, missing or non-UUID value 400. One transaction locks both file rows (`FOR UPDATE`, id order) before reading any link, so concurrent commands on the same files serialize. Rules in order: either file missing or foreign: 404 `RAW_IMPORT_NOT_FOUND`; the same file: 400 `SAME_FILE`; different source types: 409 `RAW_IMPORT_SOURCE_TYPE_MISMATCH`; the exact link already recorded: 200 with `replayed: true` and no new audit row (idempotent replay); `{id}` already superseded: 409 `RAW_IMPORT_ALREADY_SUPERSEDED`; the replacement already in a chain (as a replacement or as a superseded file): 409 `RAW_IMPORT_ALREADY_IN_LINEAGE`; the chain at revision 100: 409 `RAW_IMPORT_LINEAGE_FULL`. Otherwise 201 with the new revision `previous + 1` and one `RAW_IMPORT_SUPERSEDED` audit row in the same transaction (entity: the superseded file; new value: replacement id, lineage id, revision; no file name). A unique-index race the locks did not prevent answers retryable 409 `RAW_IMPORT_LINEAGE_CONFLICT`. Same permission `reconciliation:import_settlement_bank`.
+16. **D16 — Lineage read (A3).** `GET /api/v1/raw-imports/{id}/lineage` returns the requested file's `revision` and `is_current`, plus the whole chain: `lineage_id`, `source_type`, `current_raw_import_id` (highest revision) and every revision in order with `supersedes_raw_import_id`, `superseded_by_raw_import_id`, `linked_by_user_id` and `linked_at` (null for revision 1). Bounded by the D14 cap of 100. Foreign or malformed id: 404 `RAW_IMPORT_NOT_FOUND`. A superseded file stays listed, readable and downloadable as evidence.
+17. **D17 — Handoff to FEAT-IMP-02.** `RawImportLineageService` is exported by `RawImportsModule`. `resolve(merchantId, rawImportId)` returns `{source_file_id, revision, lineage_id, current_raw_import_id, superseded}`, the `(source_file_id, revision)` pair that normalized records cite (DATA-LIFECYCLE-IMPORTS Lineage), or null for a missing or foreign file. Wiring it into validation or promotion (refusing a superseded file, storing the pair on staged lines) belongs to FEAT-IMP-02/04 and is not changed here.
+18. **D18 — Path guard (A3).** The D13 guard also covers `/raw-imports/{id}/supersede` and `/raw-imports/{id}/lineage`: an undecodable id becomes the fixed unknown value (401/403, then 404), and a body sent with GET/HEAD on the lineage read is drained unread.
+
 ## Author boundary
 
-Claude authors API, persistence, contract and tests within the allowed paths. Codex reviews. Product owner may override D1–D10.
+Claude authors API, persistence, contract and tests within the allowed paths. Codex reviews. Product owner may override D1–D18.
 
 ## Slice sizing rule
 
-Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) needs a new revision table, because the D8 trigger forbids updating a stored row, and is its own slice. Slice B (SCR-IMPORT-01 upload card and raw file list) follows; none of A1, A2 or B declares the feature complete.
+Plan + Slice A1 is the API vertical (route → validation → private storage → immutable row → audit → contract), about 400 production lines. Slice A2 was cut to the authorized download with the re-hash integrity check (D11 to D13, about 330 production lines). Slice A3 (logical revisions/supersede and lineage links handed to FEAT-IMP-02) adds a new revision table, because the D8 trigger forbids updating a stored row: the supersede command, the lineage read and the exported resolver (D14 to D18, about 400 production lines). Slice B (SCR-IMPORT-01 upload card and raw file list) follows; none of A1, A2 or B declares the feature complete.
 
 ## In scope
 
 - A1: upload, duplicate detection, list and detail of raw file metadata; DB-level immutability; tenant scope; RBAC; masked audit; OpenAPI and generated types.
 - A2: authorized, audited download of the exact stored bytes after a SHA-256 and size re-check; canonical path and body guard for the record routes.
+- A3: supersede a current file with an uploaded corrected file (append-only revision link, audited, idempotent replay), the lineage read, and the exported `resolve` handoff for FEAT-IMP-02 (D14 to D18).
 
 ## Out of scope
 
-- Parsing, staging, validation, promotion (FEAT-IMP-02..05); revisions/supersede and lineage links (A3); UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
+- Parsing, staging, validation, promotion (FEAT-IMP-02..05), including their use of the A3 `resolve` handoff; undoing a supersede; UI (B); retention purge job; real antivirus engine; changes to `apps/api/src/imports/**`.
 
 ## Business rules and edge cases
 
@@ -103,6 +110,7 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - `GET /api/v1/raw-imports?source_type&limit&offset` → `{data:{items, has_more}}`.
 - `GET /api/v1/raw-imports/{id}` → `{data:{raw_import}}`; 404 for foreign/missing.
 - A2: `GET /api/v1/raw-imports/{id}/content` → 200 bytes with D12 headers; 401/403/404; 500 `RAW_IMPORT_INTEGRITY_FAILED`; 503 `STORAGE_UNAVAILABLE`. Audit actions `RAW_IMPORT_DOWNLOADED` and `RAW_IMPORT_INTEGRITY_FAILED`. No migration.
+- A3: `POST /api/v1/raw-imports/{id}/supersede` (JSON `replacement_raw_import_id`) → 201 `{data:{lineage view, replayed:false}}` or 200 `replayed:true`; 400/401/403/404/409/413. `GET /api/v1/raw-imports/{id}/lineage` → `{data:{raw_import_id, revision, is_current, lineage}}`. Audit action `RAW_IMPORT_SUPERSEDED`. Migration: table `raw_source_file_revisions` (D14) and unique index `raw_source_files(id, merchant_id, source_type)`. Additive only.
 - `RawImport` fields: `id, source_type, file_name, content_type, size_bytes, sha256, uploaded_by_user_id, created_at`. Storage path is internal.
 - Migration: table `raw_source_files`, CHECKs on type, size and checksum format, unique `(merchant_id, source_type, sha256)`, index `(merchant_id, created_at DESC, id DESC)`, immutability trigger. Additive only. No event, job or worker.
 
@@ -121,6 +129,11 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 | AC-IMP-01-10 | The stored object was changed, truncated or removed; or storage is unreachable. | 500 `RAW_IMPORT_INTEGRITY_FAILED`, not retryable, no byte sent, one `RAW_IMPORT_INTEGRITY_FAILED` audit row with expected and observed checksum; an outage (including `NoSuchBucket`, `AccessDenied` or a bare 404) is a retryable 503 `STORAGE_UNAVAILABLE` with no audit; if the integrity audit row cannot be written, retryable 503 `SERVICE_UNAVAILABLE` instead of the 500. | unit + integration |
 | AC-IMP-01-11 | Another tenant, a random, malformed or undecodable (`%FF`) id. | The same canonical 404 `RAW_IMPORT_NOT_FOUND` with `meta.correlation_id`; nothing audited as downloaded. | unit + integration |
 | AC-IMP-01-12 | No session, a role without the permission (also with a `%FF` id), a GET with a malformed JSON body; filter helpers. | 401 and 403 before the id check; the body is drained and ignored; 401 `SESSION_INVALID` says LOGIN; error `fields` never echo values. | unit + integration |
+| AC-IMP-01-13 | A finance-capable user replaces statement A with uploaded corrected file B, then B with C (A3). | 201 each time; A is revision 1, B revision 2, C revision 3 of lineage A, C is current; one `RAW_IMPORT_SUPERSEDED` audit row per link without a file name; the stored file rows are unchanged. | unit + integration, HTTP + PostgreSQL |
+| AC-IMP-01-14 | The same link is sent again; A is replaced again by another file; B is used to replace another file; A replaces itself; a bank file replaces a carrier file; a chain at revision 100 (A3). | Replay 200 `replayed: true` with no new row or audit; 409 `RAW_IMPORT_ALREADY_SUPERSEDED`, 409 `RAW_IMPORT_ALREADY_IN_LINEAGE`, 400 `SAME_FILE`, 409 `RAW_IMPORT_SOURCE_TYPE_MISMATCH`, 409 `RAW_IMPORT_LINEAGE_FULL`; nothing written on any refusal. | unit + integration |
+| AC-IMP-01-15 | Another tenant's file on either side; no session or no permission; malformed, oversized, unknown-key or non-UUID body; an undecodable id (A3). | 404 `RAW_IMPORT_NOT_FOUND` for a foreign file; 401/403 before the body is read; 400 or 413 in the canonical envelope with `meta.correlation_id`; nothing written. | unit + integration |
+| AC-IMP-01-16 | The lineage is read for each file of a chain and for a never-replaced file; FEAT-IMP-02 resolves a file (A3). | Every file returns the same chain with its own `revision` and `is_current`; a never-replaced file is revision 1 and current; `resolve` returns `(source_file_id, revision)`, the lineage, the current file and `superseded`, null for a foreign file. | unit + integration |
+| AC-IMP-01-17 | A database client updates or deletes a revision link, or inserts a link across tenants or source types (A3). | UPDATE and DELETE without the purge flag are rejected by the trigger; the cross-tenant or cross-type link is rejected by the composite foreign key. | integration, PostgreSQL |
 | AC-IMP-01-08 | Pure helpers: name sanitizer, audit masking, parser on exact route and filter on a non-HTTP error. | Names reduce to the final safe segment; digits and e-mails are masked; other routes pass through; the filter returns 500 `INTERNAL_ERROR` with `meta.correlation_id`. | unit |
 
 ## Task breakdown
@@ -130,7 +143,8 @@ No UI in A1. Slice B: loading, empty list, validation error per field, 403, 413/
 - [x] `T03` Implement migration, module, parser, filter, service and controller to pass `T02`.
 - [x] `T04` Update OpenAPI, regenerate contracts, run verification.
 - [x] `T05` Slice A2: download with re-hash (D11 to D13, AC-09..12).
-- [ ] `T06` Slice A3 revisions/supersede and lineage; Slice B UI (successors).
+- [x] `T06` Slice A3 revisions/supersede and lineage (D14 to D18, AC-13..17).
+- [ ] `T07` Slice B UI (successor).
 
 ## Author checklist
 
@@ -182,6 +196,15 @@ A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
 | AC-IMP-01-09/10 (A2 review round 1) | `apps/api/src/raw-imports/raw-import-download.unit.spec.ts` | RED at `bead8d98`: 4 failed — `NoSuchBucket`/404 gave 500 (expected 503), failed integrity audit gave 500 (expected 503), failed download audit threw the raw Prisma error (filter: 500 `INTERNAL_ERROR`; expected 503 `SERVICE_UNAVAILABLE`), `isMissingObject({$metadata:{httpStatusCode:404}})` true. GREEN: 7 passed, 0 failed. |
 | AC-IMP-01-09..12 | `apps/api/src/raw-imports/raw-import-download.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in the isolated gate). Registered in `apps/api/test-manifest/1690-raw-import-download.txt`. |
 
+A3 writer receipt, 2026-12-04 (Claude), from `apps/api`:
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-01-13..16 | `apps/api/src/raw-imports/raw-import-lineage.unit.spec.ts`, `raw-import-lineage-service.unit.spec.ts` | GREEN: 8 passed, 0 failed (with the A1 and A2 unit specs, 16 passed). Causal RED: removing the replay rule in `decideSupersede` fails AC-13 and AC-14 (2 failed). |
+| AC-IMP-01-13..17 | `apps/api/src/raw-imports/raw-import-lineage.supertest.spec.ts` | Written and type-checked; not run by the writer (HTTP + PostgreSQL + object storage run in CI). Registered in `apps/api/test-manifest/1695-raw-import-revisions.txt`. |
+
+The A3 migration SQL came from `prisma migrate diff` between the base and the new schema plus the hand-written CHECKs and trigger; it has not been applied to a database by the writer.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -199,7 +222,7 @@ A2 writer receipt, 2026-12-03 (Claude), from `apps/api`:
 
 ## Residual limitations
 
-- Revisions/supersede and lineage links: Slice A3, owner Claude, next action after A2 merge (new revision table; the D8 trigger keeps stored rows immutable).
+- Revisions/supersede and lineage links: Slice A3 in progress on `feat/feat-imp-01-a3`. FEAT-IMP-02/04 still have to call `resolve` and store `(source_file_id, revision)` on their rows; owner FEAT-IMP-02.
 - A2 buffers the stored object in memory to re-hash it; uploads are capped at `MAX_IMPORT_FILE_SIZE_BYTES`, but an object enlarged out of band is read whole before the size check fails. A ranged or streaming read with a length pre-check is a later hardening.
 - Upload screen: Slice B.
 - Orphaned objects after a failed commit are not swept yet (D7); owner product/ops, retention slice.

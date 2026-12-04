@@ -1746,6 +1746,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/raw-imports/{id}/supersede': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-IMP-01 Slice A3. Replaces the current raw statement file {id} with an already uploaded corrected file of the same tenant and source type (D15). The stored files never change; an append-only link gives the replacement the next revision of the lineage and writes one RAW_IMPORT_SUPERSEDED audit row. Requires reconciliation:import_settlement_bank; the body is read only after 401/403. The exact link sent again answers 200 with replayed true and writes nothing. A foreign, missing, malformed or undecodable ID on either side returns 404 RAW_IMPORT_NOT_FOUND. Conflicts (409): RAW_IMPORT_SOURCE_TYPE_MISMATCH, RAW_IMPORT_ALREADY_SUPERSEDED, RAW_IMPORT_ALREADY_IN_LINEAGE, RAW_IMPORT_LINEAGE_FULL (100 revisions) and retryable RAW_IMPORT_LINEAGE_CONFLICT. */
+    post: operations['supersedeRawImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/raw-imports/{id}/lineage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-IMP-01 Slice A3. The revision of raw statement file {id} and its whole lineage, oldest first (D16). A file never replaced is revision 1 and current. A superseded file stays readable and downloadable. A foreign, missing, malformed or undecodable ID returns 404 RAW_IMPORT_NOT_FOUND; a request body is ignored. */
+    get: operations['getRawImportLineage'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-isolation/circuits': {
     parameters: {
       query?: never;
@@ -8064,6 +8098,51 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
+    RawImportRevision: {
+      /** Format: uuid */
+      raw_import_id: string;
+      revision: number;
+      /** Format: uuid */
+      supersedes_raw_import_id: string | null;
+      /** Format: uuid */
+      superseded_by_raw_import_id: string | null;
+      /** Format: uuid */
+      linked_by_user_id: string | null;
+      /** Format: date-time */
+      linked_at: string | null;
+    };
+    RawImportLineage: {
+      /**
+       * Format: uuid
+       * @description The first file of the chain (revision 1).
+       */
+      lineage_id: string;
+      source_type: components['schemas']['RawSourceType'];
+      /** Format: uuid */
+      current_raw_import_id: string;
+      revisions: components['schemas']['RawImportRevision'][];
+    };
+    RawImportLineageView: {
+      /** Format: uuid */
+      raw_import_id: string;
+      revision: number;
+      is_current: boolean;
+      lineage: components['schemas']['RawImportLineage'];
+    };
+    RawImportLineageResponse: {
+      data: components['schemas']['RawImportLineageView'];
+      meta: components['schemas']['Meta'];
+    };
+    RawImportSupersedeInput: {
+      /** Format: uuid */
+      replacement_raw_import_id: string;
+    };
+    RawImportSupersedeResponse: {
+      data: components['schemas']['RawImportLineageView'] & {
+        replayed: boolean;
+      };
+      meta: components['schemas']['Meta'];
+    };
     RawImportUploadResponse: {
       data: {
         raw_import: components['schemas']['RawImport'];
@@ -13348,6 +13427,72 @@ export interface operations {
       404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
+    };
+  };
+  supersedeRawImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RawImportSupersedeInput'];
+      };
+    };
+    responses: {
+      /** @description The same link was already recorded (replay) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportSupersedeResponse'];
+        };
+      };
+      /** @description Superseded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportSupersedeResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+    };
+  };
+  getRawImportLineage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lineage of the file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RawImportLineageResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
     };
   };
   listCarrierCircuits: {

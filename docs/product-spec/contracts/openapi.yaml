@@ -3319,6 +3319,77 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /raw-imports/{id}/supersede:
+    post:
+      tags: [Imports]
+      operationId: supersedeRawImport
+      description: >-
+        FEAT-IMP-01 Slice A3. Replaces the current raw statement file {id} with an already uploaded
+        corrected file of the same tenant and source type (D15). The stored files never change; an
+        append-only link gives the replacement the next revision of the lineage and writes one
+        RAW_IMPORT_SUPERSEDED audit row. Requires reconciliation:import_settlement_bank; the body is
+        read only after 401/403. The exact link sent again answers 200 with replayed true and writes
+        nothing. A foreign, missing, malformed or undecodable ID on either side returns 404
+        RAW_IMPORT_NOT_FOUND. Conflicts (409): RAW_IMPORT_SOURCE_TYPE_MISMATCH,
+        RAW_IMPORT_ALREADY_SUPERSEDED, RAW_IMPORT_ALREADY_IN_LINEAGE, RAW_IMPORT_LINEAGE_FULL (100
+        revisions) and retryable RAW_IMPORT_LINEAGE_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RawImportSupersedeInput'
+      responses:
+        '200':
+          description: The same link was already recorded (replay)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '201':
+          description: Superseded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportSupersedeResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+  /raw-imports/{id}/lineage:
+    get:
+      tags: [Imports]
+      operationId: getRawImportLineage
+      description: >-
+        FEAT-IMP-01 Slice A3. The revision of raw statement file {id} and its whole lineage, oldest
+        first (D16). A file never replaced is revision 1 and current. A superseded file stays
+        readable and downloadable. A foreign, missing, malformed or undecodable ID returns 404
+        RAW_IMPORT_NOT_FOUND; a request body is ignored.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Lineage of the file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawImportLineageResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /carrier-isolation/circuits:
     get:
       tags: [Carriers]
@@ -17119,6 +17190,64 @@ components:
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         uploaded_by_user_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
+    RawImportRevision:
+      type: object
+      additionalProperties: false
+      required:
+        [raw_import_id, revision, supersedes_raw_import_id, superseded_by_raw_import_id, linked_by_user_id, linked_at]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        supersedes_raw_import_id: { type: [string, 'null'], format: uuid }
+        superseded_by_raw_import_id: { type: [string, 'null'], format: uuid }
+        linked_by_user_id: { type: [string, 'null'], format: uuid }
+        linked_at: { type: [string, 'null'], format: date-time }
+    RawImportLineage:
+      type: object
+      additionalProperties: false
+      required: [lineage_id, source_type, current_raw_import_id, revisions]
+      properties:
+        lineage_id: { type: string, format: uuid, description: The first file of the chain (revision 1). }
+        source_type: { $ref: '#/components/schemas/RawSourceType' }
+        current_raw_import_id: { type: string, format: uuid }
+        revisions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: '#/components/schemas/RawImportRevision' }
+    RawImportLineageView:
+      type: object
+      additionalProperties: false
+      required: [raw_import_id, revision, is_current, lineage]
+      properties:
+        raw_import_id: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1, maximum: 100 }
+        is_current: { type: boolean }
+        lineage: { $ref: '#/components/schemas/RawImportLineage' }
+    RawImportLineageResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/RawImportLineageView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    RawImportSupersedeInput:
+      type: object
+      additionalProperties: false
+      required: [replacement_raw_import_id]
+      properties:
+        replacement_raw_import_id: { type: string, format: uuid }
+    RawImportSupersedeResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/RawImportLineageView'
+            - type: object
+              required: [replayed]
+              properties:
+                replayed: { type: boolean }
+        meta: { $ref: '#/components/schemas/Meta' }
     RawImportUploadResponse:
       type: object
       required: [data, meta]
