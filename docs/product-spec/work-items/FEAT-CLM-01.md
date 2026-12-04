@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A wrong deadline makes a shop miss its recovery window or promise recovery after it closed; an unapproved policy must never set one. |
 | Allowed paths | `apps/api/src/claim-deadlines/**`, one import and one module line in `apps/api/src/app.module.ts`, the claim deadline body guard and (A2) record command reader registrations in `apps/api/src/body-parsers.ts`, the export of the write-scope helper in `apps/api/src/claim-submissions/claim-submissions.service.ts` (A2), `apps/api/test-manifest/790-claim-deadline.txt`, `apps/api/test-manifest/795-claim-deadline-record.txt` (A2), one A2 migration under `prisma/migrations/` and the matching `Claim`/`ClaimPolicyVersion` lines in `prisma/schema.prisma`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | A1 `feat/feat-clm-01-a1-deadline-calc` (merged #807); A2 `feat/feat-clm-01-a2` |
+| Branch | `feat/feat-clm-01-a2` |
 | Implementation checkout | A1 `.worktrees/clm01` from main `2aaac0b7`; A2 `.worktrees/clm01a2` from main `69a06880` |
-| Pull Request | A1 #807 (merged `2c608f05`); A2 pending, proposed title `[FEAT-CLM-01] Slice A2: record a claim's deadline from its own shipment, return or statement records` |
+| Pull Request | A1 `feat/feat-clm-01-a1-deadline-calc` #807 (merged `2c608f05`); A2 pending, proposed title `[FEAT-CLM-01] Slice A2: record a claim's deadline from its own shipment, return or statement records` |
 
 ## Business outcome
 
