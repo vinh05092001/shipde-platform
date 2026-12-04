@@ -1502,6 +1502,10 @@ export type SettlementBatchInput = components['schemas']['SettlementBatchInput']
 export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
 export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
 export type SettlementBatchPeriodTotals = components['schemas']['SettlementBatchPeriodTotals'];
+export type SettlementBatchWaybill = components['schemas']['SettlementBatchWaybill'];
+export type SettlementBatchWaybillTotals = components['schemas']['SettlementBatchWaybillTotals'];
+export type SettlementBatchWaybillListResponse =
+  components['schemas']['SettlementBatchWaybillListResponse'];
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
