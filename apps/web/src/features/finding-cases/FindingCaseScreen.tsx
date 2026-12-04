@@ -1,21 +1,44 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { FindingCasePanel } from './FindingCasePanel';
+import {
+  discardOtherSessionCode,
+  handOffSessionCode,
+  peekSessionCode,
+  takeSessionCode,
+} from './session-handoff';
+
+/** Sign-in with the ended session's 401 lookup code, taken once across AppShell's remount (D11). */
+function SignedOutFinding({ findingId }: { findingId: string }) {
+  // Peek during render (StrictMode may repeat it); take the code once mounted.
+  const [correlationId] = useState(() => peekSessionCode(findingId));
+  useEffect(() => {
+    takeSessionCode(findingId);
+  }, [findingId]);
+  return (
+    <div className="space-y-2" data-testid="signed-out">
+      <SignInPanel />
+      <CorrelationId value={correlationId} />
+    </div>
+  );
+}
 
 /** SCR-CASE-01 for one reconciliation finding (FEAT-CAS-01 Slice B, D9). */
 export function FindingCaseScreen({ findingId }: { findingId: string }) {
   const { token, isHydrating, logout } = useAuth();
-  // The panel unmounts once logout drops the token, so the 401 lookup code lives here (D11).
-  const [sessionCorrelation, setSessionCorrelation] = useState<string | null>(null);
+  useEffect(() => {
+    if (token) discardOtherSessionCode(token);
+  }, [token]);
+  // Logout makes AppShell remount this whole screen, so the code crosses in the handoff (D11).
   const onSessionInvalid = useCallback(
     (correlationId: string) => {
-      setSessionCorrelation(correlationId);
+      if (token) handOffSessionCode(findingId, token, correlationId);
       logout();
     },
-    [logout]
+    [findingId, token, logout]
   );
   if (isHydrating) return null;
   return (
@@ -32,10 +55,7 @@ export function FindingCaseScreen({ findingId }: { findingId: string }) {
           onSessionInvalid={onSessionInvalid}
         />
       ) : (
-        <div className="space-y-2" data-testid="signed-out">
-          <SignInPanel />
-          <CorrelationId value={sessionCorrelation} />
-        </div>
+        <SignedOutFinding key={findingId} findingId={findingId} />
       )}
     </main>
   );

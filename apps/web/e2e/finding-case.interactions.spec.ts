@@ -53,11 +53,41 @@ test.beforeAll(async () => {
       import { createRoot } from 'react-dom/client';
       import { FindingCaseScreen } from './src/features/finding-cases/FindingCaseScreen';
       import { AuthProvider } from './src/context/AuthContext';
-      window.mountCase = () => createRoot(document.getElementById('root')).render(
-        <AuthProvider><FindingCaseScreen findingId="${FINDING}" /></AuthProvider>);`,
+      import { AppShell } from './src/components/shell/AppShell';
+      const root = createRoot(document.getElementById('root'));
+      window.mountCase = () => root.render(
+        <AuthProvider><FindingCaseScreen findingId="${FINDING}" /></AuthProvider>);
+      // As in the app: on logout AppShell swaps its chrome for bare content, remounting the page.
+      window.mountCaseInShell = () => {
+        window.history.replaceState(null, '', '/reconciliation/findings/${FINDING}');
+        root.render(<AuthProvider><AppShell defaultOpen>
+          <FindingCaseScreen findingId="${FINDING}" />
+        </AppShell></AuthProvider>);
+      };
+      window.unmountCase = () => root.render(null);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
+    plugins: [
+      {
+        // Next's router hooks read the browser address, so the real AppShell runs outside Next.
+        name: 'next-navigation-stub',
+        setup(stub: {
+          onResolve: (o: object, f: () => object) => void;
+          onLoad: (o: object, f: () => object) => void;
+        }) {
+          stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+            path: 'nav',
+            namespace: 'stub',
+          }));
+          stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+            contents: `export const usePathname = () => window.location.pathname;
+            export const useSearchParams = () => new URLSearchParams(window.location.search);
+            export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`,
+          }));
+        },
+      },
+    ],
     bundle: true,
     write: false,
     platform: 'browser',
@@ -110,6 +140,25 @@ async function mount(page: Page, reads: Answer[], opens: Answer[] = []) {
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountCase: () => void }).mountCase());
   return requests;
+}
+
+/** Mounts the screen inside the real AppShell (with its navigation reads), as the route does. */
+async function mountInShell(page: Page, reads: Answer[]) {
+  await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+    route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
+  );
+  await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
+    route.fulfill({ json: { data: { roles: [] } } })
+  );
+  await page.route(CASE_URL, async (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    const reply = await reads.shift()?.(route);
+    if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
+  });
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() =>
+    (window as unknown as { mountCaseInShell: () => void }).mountCaseInShell()
+  );
 }
 
 const openButton = (page: Page, name: string | RegExp = 'Mở hồ sơ') =>
@@ -195,6 +244,29 @@ test('AC-CAS-01-10: a 401 signs out and shows sign-in with its lookup code', asy
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
   await expect(signedOut).toContainText('corr-SESSION_INVALID');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+});
+
+test('AC-CAS-01-10: under AppShell a 401 open keeps its lookup code across the remount, once', async ({
+  page,
+}) => {
+  await mountInShell(page, [
+    () => failure(404, 'CASE_NOT_OPENED'),
+    () => failure(401, 'SESSION_INVALID'),
+  ]);
+  const frame = page.locator('#shell-content');
+  await frame.getByRole('button', { name: 'Mở hồ sơ', exact: true }).click();
+  // Logout drops the shell chrome, so the whole screen remounts outside it.
+  await expect(frame).toHaveCount(0);
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
+  await expect(signedOut).toContainText('corr-SESSION_INVALID');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  // A later signed-out mount of the finding cannot replay the ended session's code.
+  await page.evaluate(() => (window as unknown as { unmountCase: () => void }).unmountCase());
+  await expect(signedOut).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { mountCase: () => void }).mountCase());
+  await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
+  await expect(signedOut).not.toContainText('corr-SESSION_INVALID');
 });
 
 test('AC-CAS-01-10: an answer for a session another tab replaced is not shown', async ({
