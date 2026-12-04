@@ -166,7 +166,7 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
       'ORDER BY e.sequence DESC LIMIT 1',
       "c.last_outcome <> 'STATEMENT_RECEIVED'",
       '(s.merchant_id, s.id) >',
-      'ORDER BY c.merchant_id, c.shipment_id',
+      'ORDER BY c.merchant_key, c.shipment_key',
     ])
       assert.ok(sql.sql.includes(part), part);
     assert.deepEqual(sql.values, [SHOP, ACC, SHOP, ship(1), 50]);
@@ -174,6 +174,56 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
     assert.throws(() => sweepCandidatesSql(null, { merchant_id: "x' OR 1=1" }, 1), TypeError);
     assert.throws(() => sweepCandidatesSql(null, null, 201), TypeError);
     assert.throws(() => sweepCandidatesSql(null, null, 0), TypeError);
+  });
+
+  it('AC-MIS-02-09 the keyset bound and order are native uuid columns the index can serve', () => {
+    const sql = sweepCandidatesSql({ merchant_id: SHOP, shipment_id: ship(1) }, null, 200).sql;
+    // Same uuid columns on both sides, in (merchant_id, id) order: no text cast in the bound or order.
+    assert.match(sql, /\(s\.merchant_id, s\.id\) > \(\S+::uuid, \S+::uuid\)/);
+    assert.ok(sql.includes('s.merchant_id AS merchant_key, s.id AS shipment_key'));
+    assert.match(sql, /ORDER BY c\.merchant_key, c\.shipment_key\s+LIMIT/);
+    assert.ok(!/ORDER BY c\.merchant_id|ORDER BY c\.shipment_id/.test(sql), 'no text order');
+    // The text ids the caller reads back are what the next batch binds.
+    assert.ok(sql.includes('s.merchant_id::text AS merchant_id, s.id::text AS shipment_id'));
+  });
+
+  it('AC-MIS-02-09 a pass carries the cursor between ticks and wraps after a short batch', async () => {
+    const reads: unknown[][] = [];
+    let served = 0;
+    let rowsLeft = 11 * 200;
+    const id = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const db = {
+      $queryRaw: async (sql: { values: unknown[] }) => {
+        reads.push(sql.values);
+        const size = Math.min(200, rowsLeft);
+        rowsLeft -= size;
+        return Array.from({ length: size }, () => cand(0, ACC)).map((c) => ({
+          ...c,
+          shipment_id: id((served += 1)),
+        }));
+      },
+      settlementPolicyVersion: {
+        findMany: async () => {
+          throw new RangeError('policies unavailable');
+        },
+      },
+    } as unknown as ConstructorParameters<typeof MissingStatementSweepMaintenance>[0];
+    const m = new MissingStatementSweepMaintenance(db);
+    const original = console.error;
+    console.error = () => {};
+    try {
+      await m.tick(BEFORE_A);
+      assert.equal(reads.length, 10, 'ten full batches per pass');
+      assert.deepEqual(reads[0], [200], 'the first batch has no bound');
+      assert.deepEqual(reads[1], [SHOP, id(200), 200]);
+      assert.deepEqual(m.cursor, { merchant_id: SHOP, shipment_id: id(2000) });
+      await m.tick(BEFORE_A);
+      assert.deepEqual(reads[10], [SHOP, id(2000), 200], 'the next pass resumes at the cursor');
+      assert.equal(reads.length, 12, 'the short batch ends the pass');
+      assert.equal(m.cursor, null, 'and wraps to the first candidate');
+    } finally {
+      console.error = original;
+    }
   });
 
   it('AC-MIS-02-09 a failing waybill is counted; the cursor moves on a full batch and wraps', async () => {
