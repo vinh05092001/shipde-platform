@@ -13,6 +13,7 @@ import { sanitizeMetadataFilters } from './export-filters';
 import { formatExportJobItem } from './export-job.view';
 import { readUserRows } from './user-export.rows';
 import { readWarehouseRows } from './warehouse-export.rows';
+import { readAuditLogRows } from './audit-log-export.rows';
 import { generateCsv } from './generators/csv.generator';
 import type { CreateExportJobDto } from './exports.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -78,8 +79,10 @@ export async function processExportJob(
     const hasPiiUnmask = await rbacService.actorHasPermissions(actor, ['pii:unmask']);
 
     const ruleVersion = resolveExportRuleVersion();
-    const { headers, exportedRows, rowResults, truncationNote } =
-      dto.resource === ExportResource.WAREHOUSES
+    const isAudit = dto.resource === ExportResource.AUDIT_LOGS;
+    const { headers, exportedRows, rowResults, truncationNote } = isAudit
+      ? await readAuditLogRows(prisma, rbacService, merchantId, actor, dto)
+      : dto.resource === ExportResource.WAREHOUSES
         ? await readWarehouseRows(prisma, merchantId, actor, dto, hasPiiUnmask)
         : await readUserRows(prisma, merchantId, dto, hasPiiUnmask);
     const totalRows = rowResults.length;
@@ -118,7 +121,8 @@ export async function processExportJob(
 
     const updatedFilters: Record<string, unknown> = {
       ...processingFilters,
-      __unmasked_pii: hasPiiUnmask,
+      // An audit file holds no PII, so any audit reader may download it (D-A4b-4).
+      __unmasked_pii: hasPiiUnmask && !isAudit,
     };
     const completeResult = await prisma.exportJob.updateMany({
       where: {

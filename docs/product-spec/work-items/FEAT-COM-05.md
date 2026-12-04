@@ -154,6 +154,15 @@ bun test ./src/exports/export-history.unit.spec.ts
 bun test ./src/exports/export-history.supertest.spec.ts
 ```
 
+### A4b RED and GREEN
+
+From `apps/api`, `audit-log-export.unit.spec.ts` passes 5 of 5, and the eight other export and audit-log unit specs pass 36 of 36 after the shared count refactor. Two causal REDs were each reverted. Gating audit exports on `audit:view` alone, without the reader rule, failed the AC-COM-05-06 test: a non-owner without the `*` store scope could export. Storing the creator's `pii:unmask` flag on an audit file failed the AC-COM-05-08 test: a reader who lost `pii:unmask` could not download a file that holds no PII. `exports-dto.unit.spec.ts` and `export-history-query.unit.spec.ts` no longer list `audit_logs` as unsupported. `audit-log-export.supertest.spec.ts` covers PostgreSQL filtering, tenant isolation, withheld reasons, IPs and phones, history and the 403; it runs in the isolated DB gate and was not run locally.
+
+```sh
+bun test ./src/exports/audit-log-export.unit.spec.ts
+bun test ./src/exports/audit-log-export.supertest.spec.ts
+```
+
 ## Verification commands
 
 From the repository root, run the contract generator before the drift check.
