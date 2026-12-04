@@ -8,6 +8,7 @@ import { registerBankStatementBodyParser } from './bank-statements/bank-statemen
 import { registerAuditLogBodySkip } from './audit-log/audit-log-body';
 import { registerCredentialBodyParser } from './carrier-credentials/credential-body-parser';
 import { registerBillingRequestGuard } from './billing/billing-request-guard';
+import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
@@ -33,6 +34,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
+import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
@@ -94,6 +96,7 @@ import {
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-PUP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -104,6 +107,7 @@ import {
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
+ * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  */
 export function applyBodyParsers(
   app: NestExpressApplication,
@@ -142,6 +146,7 @@ export function applyBodyParsers(
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerSupportReplyBodyParser(app);
+  registerPickupRequestBodyParser(app);
   registerQuoteBodyParser(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
@@ -172,6 +177,7 @@ export function applyBodyParsers(
   registerManualMatchBodyParser(app);
   registerReturnIssueBodyParser(app);
   registerUsageRequestGuard(app);
+  registerAdjustmentBodyReader(app);
   registerLateDeliveryGuard(app);
   app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
 }
