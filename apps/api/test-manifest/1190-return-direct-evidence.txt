@@ -1,0 +1,4 @@
+# FEAT-RET-04 direct return evidence
+bun test ./src/return-evidence/return-evidence.unit.spec.ts
+bun test ./src/return-evidence/return-evidence-http.unit.spec.ts
+bun test ./src/return-evidence/return-evidence.supertest.spec.ts
