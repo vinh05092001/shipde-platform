@@ -89,6 +89,10 @@ New operation `checkCarrierStatementLateDelivery` with schemas `LateDeliveryChec
 - `apps/api/src/carrier-statements/late-delivery-rules.ts:77` — outcome and minutes over (D3–D5).
 - `apps/api/src/carrier-statements/late-delivery-rules.ts:161` — counts, evidence level and findings response (D8).
 - `apps/api/src/carrier-statements/late-delivery-guard.ts:45` — body-free route and path rewrite (D10).
+- `apps/web/src/features/late-delivery/api.ts` — reference parsing (D12), strict decoding (D13), request and failure kinds (D15).
+- `apps/web/src/features/late-delivery/LateDeliveryPanel.tsx` — reference form, one request per click, retry of the same reference (D12, D15).
+- `apps/web/src/features/late-delivery/LateCheckResult.tsx` — suspicion notice, counts, candidate table, truncation (D14).
+- `apps/web/src/features/late-delivery/LateDeliveryPage.tsx` — route, session remount and 401 rule (D11).
 
 ## Acceptance matrix
 
@@ -120,7 +124,7 @@ No UI in A1. Slice B (`/reconciliation/imports/{id}/late-delivery`): signed out 
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D11–D15 and the Slice B matrix.
-- [ ] T06 — Implement the Slice B screen and client with web unit tests.
+- [x] T06 — Implement the Slice B screen and client with web unit tests.
 
 ## Constitution check
 
@@ -141,6 +145,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-06-05 | `apps/api/src/carrier-statements/late-delivery-rules.unit.spec.ts` | Review round 2 P1. RED with the URLSearchParams parser: `??reference_hours=24` was accepted as 24 (expected `UNKNOWN_PARAMETER`). GREEN with the hand-split parser: 400 for a second `?`, empty pairs, `+`, malformed escapes and repeats; non-ASCII digits are out of range. |
 | AC-AUD-06-01…05 | both unit specs | GREEN: 10 of 10 pass (outcomes, unverifiable lines, view and fail-closed rows, migration outcome CHECK pinned to `LATE_OUTCOMES`, reference hours, body/path guard, first run, replay and refusals, scope). |
 | AC-AUD-06-03…05 | `apps/api/src/carrier-statements/late-delivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1370-late-delivery-findings.txt` for the isolated gate. |
+| AC-AUD-06-06…08 | `apps/web/src/tests/late-delivery-decode.test.ts`, `apps/web/src/tests/late-delivery-screen.test.tsx` | Slice B. RED with the decoder's `over_minutes = transit − reference × 60` check removed: an answer with broken arithmetic decoded (AC-AUD-06-07 failed). GREEN: 10 of 10 pass (`bun test` from `apps/web`). |
 
 ## Verification commands
 
