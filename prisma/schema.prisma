@@ -1314,6 +1314,11 @@ model Order {
   version              Int            @default(1)
   updated_by           String?        @db.Uuid
   updated_at           DateTime?      @db.Timestamptz
+  // FEAT-SHP-06 A2 (D15): the shipping status a Ship Dễ command last synced to the source order and
+  // when; both null until one syncs (CHECK in SQL). A carrier-confirmed cancel of the order's last
+  // live shipment writes CANCELLED; a waybill linked later clears both (D17).
+  shipping_status      ShipmentStatusEnum?
+  shipping_status_at   DateTime?      @db.Timestamptz
 
   merchant             Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipments            Shipment[]

@@ -12634,7 +12634,7 @@ components:
     SourceOrder:
       type: object
       # prettier-ignore
-      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked]
+      required: [id, source_system, source_order_code, warehouse_id, branch_id, recipient, address, items, parcels, expected_cod_vnd, fee_payer, note, created_by, created_at, version, pii_masked, shipping_status, shipping_status_at]
       properties:
         id:
           type: string
@@ -12642,6 +12642,18 @@ components:
         source_system:
           type: string
           description: MANUAL for orders created here. Imported orders keep their source.
+        shipping_status:
+          description: >-
+            FEAT-SHP-06 D15. The canonical shipping status a Ship Dễ command last synced to this
+            order; null when none has. A carrier-confirmed cancel of the order's last live shipment
+            writes CANCELLED; a waybill linked to the order afterwards clears it.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+        shipping_status_at:
+          type: [string, 'null']
+          format: date-time
+          description: When shipping_status was synced; null with it.
         source_order_code:
           type: string
         warehouse_id:

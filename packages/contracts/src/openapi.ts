@@ -5737,6 +5737,13 @@ export interface components {
       id: string;
       /** @description MANUAL for orders created here. Imported orders keep their source. */
       source_system: string;
+      /** @description FEAT-SHP-06 D15. The canonical shipping status a Ship Dễ command last synced to this order; null when none has. A carrier-confirmed cancel of the order's last live shipment writes CANCELLED; a waybill linked to the order afterwards clears it. */
+      shipping_status: components['schemas']['ShipmentStatus'] | null;
+      /**
+       * Format: date-time
+       * @description When shipping_status was synced; null with it.
+       */
+      shipping_status_at: string | null;
       source_order_code: string;
       warehouse_id: string | null;
       branch_id: string | null;
