@@ -3688,6 +3688,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /shipping-options/comparison:
+    post:
+      tags: [Shipping]
+      operationId: compareQuotes
+      description: >-
+        FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission
+        shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE
+        option that has not expired when the last carrier answered. CHEAPEST is the lowest total
+        payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days;
+        BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally
+        across the options that state an SLA. Ties: CHEAPEST falls to the lower
+        sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower
+        fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then
+        input order. Input order is account creation, then carrier answer order. min_days breaks
+        ties for FASTEST only. An option without an SLA can be CHEAPEST but
+        never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history
+        is unavailable and never changes a badge. A read: nothing is chosen, routed or stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveQuoteRequest'
+      responses:
+        '200':
+          description: The live-quote results plus the compared options
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteComparisonResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          description: >-
+            As getLiveQuotes: SERVICE_UNAVAILABLE or QUOTE_BUDGET_EXHAUSTED, with no carrier called.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /shipment-drafts:
     get:
       tags: [Shipping]
@@ -4082,6 +4128,68 @@ paths:
             CARRIER_UNSUPPORTED when no confirmed create capability exists for the account (partner
             confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily
             unavailable. Nothing was sent and the draft is unchanged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          $ref: '#/components/responses/Error'
+  /shipment-drafts/{id}/update:
+    post:
+      tags: [Shipping]
+      operationId: updateCreatedShipment
+      summary: Send a carrier update for a created shipment (FEAT-SHP-05)
+      description: >-
+        Updates the content of a shipment the carrier created (status CREATED), addressed by its
+        draft id. Requires shipment:create_update, write scope over the source order and use of the
+        shipment's carrier account (the Owner, or the account in the user's carrier account grants).
+        `version` must be the shipment's current content version. The carrier account needs a wired
+        update adapter and UPDATE capability evidence, and UPDATE_COD as well when cod_vnd changes;
+        otherwise 422 with nothing written. A change to weight, dimensions, COD, declared value or
+        fee payer is price-affecting: without `confirm_requote: true` it is 409 REQUOTE_REQUIRED and
+        nothing is sent; with it, the update result carries the carrier's recomputed fee or marks
+        the shipment REQUOTE_REQUIRED, never keeping the old fee silently. One Idempotency-Key names
+        one update of this shop: the same key and body return its stored state without calling the
+        carrier, another body IDEMPOTENCY_CONFLICT. A timed-out update is UPDATE_OUTCOME_UNKNOWN and
+        blocks further updates until it is reconciled. Responses are not cacheable.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentUpdateInput'
+      responses:
+        '200':
+          description: The update command in its current state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentUpdateCommandEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            VERSION_CONFLICT (with current_version) for a stale version; IDEMPOTENCY_CONFLICT for a
+            reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED;
+            SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome;
+            REQUOTE_REQUIRED (with price_affecting_fields) for an unconfirmed price-affecting change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShipmentUpdateConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          description: >-
+            CARRIER_UNSUPPORTED when no confirmed update capability exists for the account (partner
+            confirmation required), CARRIER_UNAVAILABLE (retryable) when the carrier is temporarily
+            unavailable. Nothing was sent or written.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -4544,6 +4652,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WaybillMatchResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /claims/{id}/evidence:
+    get:
+      tags: [Claims]
+      operationId: getClaimEvidence
+      summary: Assemble the evidence already stored for one claim into the claim policy checklist
+      description: >-
+        FEAT-CLM-02 A1, read-only. Requires claim:verify_submit; the session, permission and
+        branch/warehouse grants are re-read in one snapshot. A claim is visible when its shipment
+        passes the order read rule and every branch or warehouse the claim itself names is
+        granted. Foreign, missing, out-of-scope and malformed ids return the same 404. The
+        checklist always lists the seven ClaimPolicyEvidence codes in their fixed order.
+        RETURN_RECEIPT_PHOTO counts active, unexpired return evidence uploads and a return
+        record with stored receipt photos; DELIVERY_PROOF counts DELIVERED tracking events;
+        CARRIER_STATEMENT counts carrier statement rows matched to the shipment or behind the
+        claim's discrepancy. Records naming a branch or warehouse the reader is not granted are
+        left out. The other codes have no stored source yet and are never available. Each item
+        lists at most 20 sources, newest first, and says when more exist. Only ids and times are
+        returned, never file names, links or contents. Responses are Cache-Control private,
+        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Evidence checklist with the stored sources per code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimEvidenceChecklistResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -9974,11 +10122,24 @@ components:
     LiveQuoteOption:
       type: object
       additionalProperties: false
-      required: [service_code, total_fee_vnd, expires_at]
+      required: [service_code, total_fee_vnd, expires_at, sla_days]
       properties:
         service_code: { type: string }
         total_fee_vnd: { type: integer, minimum: 0 }
         expires_at: { type: [string, 'null'], format: date-time }
+        sla_days:
+          description: The carrier's delivery promise in whole days; null when it states none.
+          oneOf:
+            - $ref: '#/components/schemas/QuoteSlaDays'
+            - type: 'null'
+    QuoteSlaDays:
+      type: object
+      additionalProperties: false
+      required: [min_days, max_days]
+      description: min_days <= max_days.
+      properties:
+        min_days: { type: integer, minimum: 0, maximum: 60 }
+        max_days: { type: integer, minimum: 0, maximum: 60 }
     LiveQuoteResult:
       type: object
       additionalProperties: false
@@ -10016,6 +10177,65 @@ components:
             truncated:
               type: boolean
               description: True when more than 25 accounts were eligible and only the first 25 were asked.
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ComparedQuoteOption:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, carrier_code, service_code, total_fee_vnd, sla_days, expires_at, balanced_score, badges, historical_performance]
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        service_code: { type: string }
+        total_fee_vnd: { type: integer, minimum: 0 }
+        sla_days:
+          oneOf:
+            - $ref: '#/components/schemas/QuoteSlaDays'
+            - type: 'null'
+        expires_at: { type: [string, 'null'], format: date-time }
+        balanced_score:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 100
+          description: Null when the option states no SLA.
+        badges:
+          type: array
+          uniqueItems: true
+          maxItems: 3
+          items: { type: string, enum: [CHEAPEST, FASTEST, BALANCED] }
+        historical_performance:
+          type: 'null'
+          description: No carrier performance source is connected yet (see history).
+    QuoteComparisonResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [results, truncated, compared_at, options, history]
+          properties:
+            results:
+              type: array
+              maxItems: 25
+              items: { $ref: '#/components/schemas/LiveQuoteResult' }
+            truncated: { type: boolean }
+            compared_at:
+              type: string
+              format: date-time
+              description: Options expiring at or before this instant are left out of options.
+            options:
+              type: array
+              description: Bookable options in account creation and carrier order.
+              items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+            history:
+              type: object
+              additionalProperties: false
+              required: [available, reason_code]
+              properties:
+                available: { type: boolean, const: false }
+                reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierCircuitState:
@@ -10879,6 +11099,106 @@ components:
             and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when
             only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.
           enum: [WAIT_FOR_RESULT, REMOTE_RECONCILIATION, MANUAL_RECONCILIATION, CREATE_NEW_DRAFT, null]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ShipmentUpdateInput:
+      description: >-
+        The version the update starts from, at least one content field (dimensions all three
+        together) and, for a price-affecting change, confirm_requote true.
+      propertyNames:
+        enum: [version, confirm_requote, weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
+      allOf:
+        - $ref: '#/components/schemas/ShipmentDraftContent'
+        - type: object
+          required: [version]
+          properties:
+            version:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+              description: The shipment's current content version.
+            confirm_requote:
+              type: boolean
+              description: The operator accepts that the fee is recomputed for a price-affecting change.
+    ShipmentUpdateConflictError:
+      description: 409 on a shipment update, with the facts the code names.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                current_version:
+                  type: integer
+                  minimum: 1
+                price_affecting_fields:
+                  type: array
+                  items:
+                    type: string
+                    enum: [weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer]
+    ShipmentUpdateCommandEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ShipmentUpdateCommand'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ShipmentUpdateCommand:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [command_id, draft_id, base_version, new_version, status, changed_fields, price_affecting, requote_status, fee_vnd, failure_code, next_action, created_at, updated_at]
+      properties:
+        command_id:
+          type: string
+          format: uuid
+        draft_id:
+          type: string
+          format: uuid
+        base_version:
+          type: integer
+          minimum: 1
+        new_version:
+          type: integer
+          minimum: 2
+          description: The content version this update writes; current only once status is UPDATED.
+        status:
+          type: string
+          enum: [UPDATING, UPDATED, UPDATE_FAILED, UPDATE_OUTCOME_UNKNOWN]
+        changed_fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [weight_gram, length_cm, width_cm, height_cm, declared_value_vnd, cod_vnd, fee_payer, note]
+        price_affecting:
+          type: boolean
+        requote_status:
+          type: string
+          description: >-
+            NOT_NEEDED for a note-only change; PENDING until a price-affecting update is applied;
+            REQUOTED when the carrier returned the new fee; REQUOTE_REQUIRED when it did not.
+          enum: [NOT_NEEDED, PENDING, REQUOTED, REQUOTE_REQUIRED]
+        fee_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: The carrier's recomputed total fee in integer VND, when requote_status is REQUOTED.
+        failure_code:
+          type: [string, 'null']
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+        next_action:
+          type: [string, 'null']
+          description: >-
+            WAIT_FOR_RESULT while the call runs; MANUAL_RECONCILIATION when the outcome is unknown
+            (or the call was abandoned); REQUOTE when the applied update needs a new quote; else null.
+          enum: [WAIT_FOR_RESULT, MANUAL_RECONCILIATION, REQUOTE, null]
         created_at:
           type: string
           format: date-time
@@ -14357,6 +14677,71 @@ components:
           required: [correlation_id]
           properties:
             correlation_id: { type: string }
+    ClaimEvidenceSource:
+      type: object
+      additionalProperties: false
+      required: [kind, ref_id, recorded_at]
+      properties:
+        kind:
+          type: string
+          enum: [RETURN_ATTACHMENT, RETURN_RECORD, TRACKING_EVENT, CARRIER_STATEMENT_ROW]
+        ref_id: { type: string, format: uuid }
+        recorded_at:
+          type: string
+          format: date-time
+          description: >-
+            Upload time, return receipt time (else record creation), event occurrence or
+            statement creation.
+    ClaimEvidenceItem:
+      type: object
+      additionalProperties: false
+      required: [code, available, sources, truncated]
+      properties:
+        code:
+          $ref: '#/components/schemas/ClaimPolicyEvidence'
+        available: { type: boolean }
+        sources:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceSource'
+        truncated: { type: boolean }
+    ClaimEvidenceChecklist:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [claim_id, shipment_id, claim_type, claim_status, available_count, items]
+      properties:
+        claim_id: { type: string, format: uuid }
+        shipment_id: { type: string, format: uuid }
+        claim_type: { type: string }
+        claim_status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+        available_count: { type: integer, minimum: 0, maximum: 7 }
+        items:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceItem'
+    ClaimEvidenceChecklistResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimEvidenceChecklist'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false

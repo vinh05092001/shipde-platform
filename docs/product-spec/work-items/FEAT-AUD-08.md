@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A run that changed after the fact, or a rerun that overwrote it, would let a later rate edit silently rewrite evidence Finance already relied on; a leaked run exposes another shop's parcels and contract prices. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/audit-runs/**`, `apps/api/src/expected-fees/{expected-fee-inputs,expected-fee.service}.ts` (reads moved into a shared reader, behaviour unchanged), the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, existing routes unchanged), one import in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261204140000_feat_aud_08_audit_runs/`, `apps/api/test-manifest/1240-audit-runs.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/audit-runs/**`, `apps/api/src/expected-fees/{expected-fee-inputs,expected-fee.service}.ts` (reads moved into a shared reader, behaviour unchanged), the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, existing routes unchanged), one import in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205130000_feat_aud_08_audit_runs/`, `apps/api/test-manifest/1240-audit-runs.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-aud-08-a1` |
 | Implementation checkout | `.worktrees/aud08` from `feat/feat-aud-01-a1-expected-fee` at `984e3a80`. |
@@ -74,7 +74,7 @@ New operations `createShipmentAuditRun` and `getAuditRun`; schemas `AuditRun` an
 - `apps/api/src/audit-runs/audit-runs.service.ts:112` — read with scope re-check.
 - `apps/api/src/audit-runs/audit-run-snapshot.ts:116` — snapshot, hash and result from the snapshot (D6).
 - `apps/api/src/audit-runs/audit-runs.controller.ts:58` — routes, 201/200, no-ETag responses.
-- `prisma/migrations/20261204140000_feat_aud_08_audit_runs/migration.sql:51` — immutability trigger; table, CHECKs and chain keys above it.
+- `prisma/migrations/20261205130000_feat_aud_08_audit_runs/migration.sql:51` — immutability trigger; table, CHECKs and chain keys above it.
 
 ## Acceptance matrix
 

@@ -1190,6 +1190,10 @@ export type ShipmentWaybillLink = components['schemas']['ShipmentWaybillLink'];
 export type ShipmentCreateInput = components['schemas']['ShipmentCreateInput'];
 export type ShipmentCreateCommand = components['schemas']['ShipmentCreateCommand'];
 export type ShipmentCreateCommandEnvelope = components['schemas']['ShipmentCreateCommandEnvelope'];
+export type ShipmentUpdateInput = components['schemas']['ShipmentUpdateInput'];
+export type ShipmentUpdateCommand = components['schemas']['ShipmentUpdateCommand'];
+export type ShipmentUpdateCommandEnvelope = components['schemas']['ShipmentUpdateCommandEnvelope'];
+export type ShipmentUpdateConflictError = components['schemas']['ShipmentUpdateConflictError'];
 export type ShipmentBulkCreateInput = components['schemas']['ShipmentBulkCreateInput'];
 export type ShipmentBulkCreateEnvelope = components['schemas']['ShipmentBulkCreateEnvelope'];
 export type ShipmentBulkCreateRow = components['schemas']['ShipmentBulkCreateRow'];
@@ -1405,6 +1409,11 @@ export type AuditRun = components['schemas']['AuditRun'];
 export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type WaybillMatch = components['schemas']['WaybillMatch'];
 export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse'];
+export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
+export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
+export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];
+export type ClaimEvidenceChecklistResponse =
+  components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =
   components['schemas']['ShipmentTrackingEventPageResponse'];
 export type UsageStatementLine = components['schemas']['UsageStatementLine'];

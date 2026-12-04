@@ -51,6 +51,10 @@ import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
+import {
+  registerClaimEvidenceBodyGuard,
+  registerClaimEvidencePathGuard,
+} from './claim-evidence/claim-evidence-guards';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
@@ -77,6 +81,7 @@ import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-
  * FEAT-AUD-08 adds the body-free audit run create and read guard after the weight check.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-LBL-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-CLM-02 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -95,6 +100,7 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerClaimEvidencePathGuard(app);
   registerExactMatchRouteGuard(app);
   registerClaimSubmitHttp(app);
   registerOutboxCommandBodyReader(app);
@@ -132,6 +138,7 @@ export function applyBodyParsers(
   registerWaybillMatchBodyGuard(app);
   registerBillingRequestGuard(app);
   registerPeriodBodyParser(app);
+  registerClaimEvidenceBodyGuard(app);
   registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
