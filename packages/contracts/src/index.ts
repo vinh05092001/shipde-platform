@@ -1245,6 +1245,11 @@ export type ReturnConditionChecklist = components['schemas']['ReturnConditionChe
 export type ReturnConditionChecklistEnvelope =
   components['schemas']['ReturnConditionChecklistEnvelope'];
 export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
+export type ReturnConditionCorrectionInput =
+  components['schemas']['ReturnConditionCorrectionInput'];
+export type ReturnConditionCorrection = components['schemas']['ReturnConditionCorrection'];
+export type ReturnConditionRecord = components['schemas']['ReturnConditionRecord'];
+export type ReturnConditionRecordEnvelope = components['schemas']['ReturnConditionRecordEnvelope'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1293,6 +1298,9 @@ export type TrackingStatusMappingVersionPublished =
   components['schemas']['TrackingStatusMappingVersionPublished'];
 export type TrackingStatusMappingVersionPublishResponse =
   components['schemas']['TrackingStatusMappingVersionPublishResponse'];
+export type TrackingUnmappedStatus = components['schemas']['TrackingUnmappedStatus'];
+export type TrackingUnmappedStatusListResponse =
+  components['schemas']['TrackingUnmappedStatusListResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -1491,6 +1499,10 @@ export type CarrierStatementImportResponse =
 export type CarrierStatementValidation = components['schemas']['CarrierStatementValidation'];
 export type CarrierStatementValidationResponse =
   components['schemas']['CarrierStatementValidationResponse'];
+export type CarrierStatementValidationIssueLine =
+  components['schemas']['CarrierStatementValidationIssueLine'];
+export type CarrierStatementValidationIssueListResponse =
+  components['schemas']['CarrierStatementValidationIssueListResponse'];
 export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
 export type CarrierStatementImportListResponse =
   components['schemas']['CarrierStatementImportListResponse'];
@@ -1508,6 +1520,10 @@ export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
 export type StatementWaybillMatchResponse = components['schemas']['StatementWaybillMatchResponse'];
+export type StatementWaybillMatchLine = components['schemas']['StatementWaybillMatchLine'];
+export type StatementWaybillMatchLinePage = components['schemas']['StatementWaybillMatchLinePage'];
+export type StatementWaybillMatchLineResponse =
+  components['schemas']['StatementWaybillMatchLineResponse'];
 export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
 export type CarrierStatementLineUnlinkInput =
   components['schemas']['CarrierStatementLineUnlinkInput'];
@@ -1551,6 +1567,8 @@ export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
+export type RoleDashboardExceptions = components['schemas']['RoleDashboardExceptions'];
+export type RoleDashboardReturns = components['schemas']['RoleDashboardReturns'];
 export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
@@ -1623,6 +1641,12 @@ export type CodDrillDownEvidence = components['schemas']['CodDrillDownEvidence']
 export type CodDrillDownSourceRow = components['schemas']['CodDrillDownSourceRow'];
 export type CodDrillDown = components['schemas']['CodDrillDown'];
 export type CodDrillDownResponse = components['schemas']['CodDrillDownResponse'];
+export type SettlementLineDrillDownRule = components['schemas']['SettlementLineDrillDownRule'];
+export type SettlementLineDrillDownSource = components['schemas']['SettlementLineDrillDownSource'];
+export type SettlementLineDrillDownFile = components['schemas']['SettlementLineDrillDownFile'];
+export type SettlementLineDrillDown = components['schemas']['SettlementLineDrillDown'];
+export type SettlementLineDrillDownResponse =
+  components['schemas']['SettlementLineDrillDownResponse'];
 export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];

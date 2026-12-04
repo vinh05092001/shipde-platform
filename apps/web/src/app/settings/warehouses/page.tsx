@@ -13,6 +13,7 @@ import {
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
+import { WarehouseExportLauncher } from '@/features/exports';
 import type { Warehouse, CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -199,6 +200,9 @@ export default function WarehousesSettingsPage({
             </Link>
           </div>
         </div>
+
+        {/* FEAT-COM-05 B1: scoped warehouse CSV export, gated on the role's iam:shop_config */}
+        <WarehouseExportLauncher />
 
         {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B1). */}
         {initialWarehouses || initialError || initialLoading ? (
