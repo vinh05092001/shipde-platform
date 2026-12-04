@@ -15,9 +15,9 @@
 | Risk | MEDIUM. Direct evidence backs the return issue case and the carrier claim (FEAT-RET-06, FEAT-CLM). Evidence that names the wrong waybill, actor or time, that can be altered after capture, or that is linked to another shop's or warehouse's return weakens or corrupts a claim. No money moves and no carrier is called. |
 | Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/test-manifest/1191-return-direct-evidence-read.txt`; it changes no migration, no schema and no `app.module.ts` line. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-04-a1` (A1, merged #858); `feat/feat-ret-04-a2` (A2) |
+| Branch | `feat/feat-ret-04-a2` |
 | Implementation checkout | A1: `.worktrees/ret04`, from `origin/main` `5a152e47`. A2: `.worktrees/ret04a2`, from `origin/main` `6171b3e3`. |
-| Pull Request | A1: #858 (merged). A2: pending, proposed title `[FEAT-RET-04] Slice A2: list a return's direct evidence with an access audit row per read`. |
+| Pull Request | A1: #858 (merged, branch `feat/feat-ret-04-a1`). A2: pending, proposed title `[FEAT-RET-04] Slice A2: list a return's direct evidence with an access audit row per read`. |
 
 ## Business outcome
 
