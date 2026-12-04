@@ -23,6 +23,8 @@ on:
       - '.gitleaks.toml'
       - 'docs/product-spec/scripts/**'
       - 'docs/product-spec/docs/10-ai-collaboration/**'
+      # Every feature PR adds its register row; the register is checked on main (TASK-AI-278).
+      - '!docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv'
       - 'tools/ecosystem-*.json'
       - 'scripts/verify-*.ts'
       - 'apps/web/.oxlintrc.json'
@@ -32,16 +34,7 @@ on:
       - '.serena/**'
       - 'eslint.config.mjs'
       - '.prettierrc'
-      - 'apps/*/package.json'
       - 'apps/*/Dockerfile'
-      - 'packages/*/package.json'
-      - 'packages/testkit/src/**'
-      - 'packages/contracts/src/openapi.ts'
-      - 'packages/config/src/telemetry.ts'
-      - 'apps/api/src/main.ts'
-      - 'apps/web/e2e/a11y.spec.ts'
-      - 'apps/worker/src/dispatcher/outbox.dispatcher.ts'
-      - 'docs/product-spec/contracts/openapi.yaml'
       - 'docs/product-spec/work-items/TASK-AI-133.md'
       - 'docs/product-spec/work-items/TASK-AI-187.md'
       - 'docs/ai-audit/**'
@@ -50,14 +43,17 @@ on:
       - 'tools/controller-eval/**'
       # Caller and evidence paths the repo-integration group docs cite and the suite
       # asserts exist (TASK-AI-270 review mq2). ai-brain-path-filter-coverage.test.js
-      # derives this set and fails when either list misses one.
-      - 'apps/worker/src/queue/smoke.worker.ts'
+      # derives this set; pull_request may omit only its MAIN_ONLY list (TASK-AI-278).
       - 'infra/docker/compose.yml'
       - 'infra/docker/wait.ts'
-      - 'prisma/schema.prisma'
       - 'packages/config/oxlint.base.json'
       - 'tools/biome/**'
       - 'docs/product-spec/work-items/TASK-AI-269.md'
+  # Pushes to main watch every file the suites read. The pull_request list leaves out the
+  # feature files (register, contracts, schema, app sources and manifests) so feature PRs do
+  # not queue AI Brain ahead of the required checks; a feature change that breaks a suite
+  # fails on the main push (TASK-AI-278). ai-brain-path-filter-coverage.test.js pins the
+  # main-only set.
   push:
     branches: [main]
     paths:
@@ -101,7 +97,7 @@ on:
       - 'tools/controller-eval/**'
       # Caller and evidence paths the repo-integration group docs cite and the suite
       # asserts exist (TASK-AI-270 review mq2). ai-brain-path-filter-coverage.test.js
-      # derives this set and fails when either list misses one.
+      # derives this set and fails when this list misses one.
       - 'apps/worker/src/queue/smoke.worker.ts'
       - 'infra/docker/compose.yml'
       - 'infra/docker/wait.ts'
@@ -109,6 +105,12 @@ on:
       - 'packages/config/oxlint.base.json'
       - 'tools/biome/**'
       - 'docs/product-spec/work-items/TASK-AI-269.md'
+
+# One AI Brain run per pull request or branch: a newer head or main push cancels the older
+# run (TASK-AI-278).
+concurrency:
+  group: ai-brain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

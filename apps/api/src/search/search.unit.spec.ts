@@ -271,7 +271,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       assert.strictEqual(res.data.total, 1);
       assert.strictEqual(res.data.items[0].type, 'ORDER');
       assert.strictEqual(res.data.items[0].code, 'ORD-001');
-      assert.strictEqual(res.data.items[0].metadata.recipient_phone, '0901234567');
+      assert.strictEqual(res.data.items[0].metadata!.recipient_phone, '0901234567');
       assert.strictEqual(mock.queriesRecorded.order[0].where.merchant_id, TENANT_A);
     });
 
@@ -551,7 +551,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       );
 
       assert.strictEqual(res.data.total, 1);
-      const phoneDisplay = res.data.items[0].metadata.recipient_phone;
+      const phoneDisplay = res.data.items[0].metadata!.recipient_phone;
       assert.strictEqual(phoneDisplay, '098****321');
       assert.ok(res.data.items[0].subtitle.includes('098****321'));
       assert.ok(!res.data.items[0].subtitle.includes('0987654321'));

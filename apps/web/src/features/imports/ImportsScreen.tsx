@@ -3,7 +3,9 @@
 import React from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { FOCUS_RING, Notice } from './ImportFeedback';
+import { ImportHistory } from './ImportHistory';
 import { ImportUploadForm } from './ImportUploadForm';
+import { TemplateDownload } from './TemplateDownload';
 import { useUploadSnapshot } from './upload-store';
 
 export function ImportsScreen() {
@@ -45,7 +47,9 @@ export function ImportsScreen() {
             </a>
           </Notice>
         )}
+        {!lock && <TemplateDownload />}
         <ImportUploadForm />
+        {!lock && <ImportHistory />}
       </div>
     </div>
   );

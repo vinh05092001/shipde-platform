@@ -206,8 +206,10 @@ test('AC-MAT-01-01 a waybill typed in another case with spaces matches the one s
     carrier_account_id: accounts.main,
     normalized_waybill: code('GHNA'),
     normalization_version: 1,
+    source_order_id: null,
     rule: 'PRIMARY_EXACT',
     status: 'MATCHED',
+    reason: null,
     shipment: {
       id: shipments.exact,
       order_id: body.data.shipment?.order_id,

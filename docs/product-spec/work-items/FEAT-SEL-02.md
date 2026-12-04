@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A weight saved by the wrong person, or silently overwritten, changes which carrier every later recommendation puts first; another shop's weights reveal its commercial priorities. |
-| Allowed paths | `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261202210000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206121000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-sel-02-a1` |
 | Implementation checkout | `.worktrees/sel02-a1` from main `ab248e6e`. |
@@ -126,7 +126,7 @@ pnpm contract:check
 pnpm format:check
 pnpm lint
 pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/recommendation-weights/recommendation-weights.unit.spec.ts src/recommendation-weights/recommendation-weights.supertest.spec.ts
+cd apps/api && bun test ./src/recommendation-weights/recommendation-weights.unit.spec.ts ./src/recommendation-weights/recommendation-weights.supertest.spec.ts
 git diff --check
 ```
 
@@ -138,11 +138,11 @@ git diff --check
 - `apps/api/src/recommendation-weights/weights-input.ts:40` — strict body validation.
 - `apps/api/src/recommendation-weights/recommendation-weights.filter.ts:78` — catch-all canonical error envelope.
 - `apps/api/src/recommendation-weights/weights-body-parser.ts:39` — strict parse: a number not written as a plain integer literal becomes NaN (`:26`); route-scoped body reader below.
-- `prisma/migrations/20261202210000_feat_sel_02_recommendation_weights/migration.sql:1` — table, unique index, CHECK.
+- `prisma/migrations/20261206121000_feat_sel_02_recommendation_weights/migration.sql:1` — table, unique index, CHECK.
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/recommendation-weights/recommendation-weights.unit.spec.ts`.
+Unit rows, from `apps/api`: `bun test ./src/recommendation-weights/recommendation-weights.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
