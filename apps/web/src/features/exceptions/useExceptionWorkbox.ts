@@ -31,6 +31,7 @@ export function useExceptionWorkbox(
     attempt: number;
     answer: Access;
     error: WorkboxError | null;
+    userId: string | null;
   } | null>(null);
   const access = checked?.attempt === accessAttempt ? checked.answer : null;
   const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
@@ -60,8 +61,9 @@ export function useExceptionWorkbox(
     // /me and /roles are two requests, each with its own request id and fallback; like the list, a
     // 401 or 403 applies to its own request even when stale, as soon as that request's status line
     // and then its body arrive, never after the other request (D9, D10, review round 7).
-    checkAccess(token, stale.signal, handlers).then(({ answer, error }) => {
-      if (!stale.signal.aborted) setChecked({ attempt: accessAttempt, answer, error });
+    checkAccess(token, stale.signal, handlers).then(({ answer, error, userId }) => {
+      if (!stale.signal.aborted)
+        setChecked({ attempt: accessAttempt, answer, error, userId: userId ?? null });
     });
     return () => stale.abort();
   }, [token, accessAttempt, handlers]);
@@ -88,6 +90,8 @@ export function useExceptionWorkbox(
     /** The access check's failure with its lookup code (review round 6). */
     accessError: access !== null ? (checked?.error ?? null) : null,
     locked: locked?.error ?? null,
+    /** The signed-in user's id once access is allowed, for the "Tôi phụ trách" owner filter. */
+    userId: access === 'allowed' ? (checked?.userId ?? null) : null,
     filters: query.filters,
     page: query.page,
     setFilters,

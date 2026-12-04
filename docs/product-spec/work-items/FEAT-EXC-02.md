@@ -103,6 +103,8 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 - `apps/web/src/app/exceptions/page.tsx:1` — Slice B route and 401 handling.
 - `apps/web/src/features/exceptions/session-end.ts:1` — Slice B 401 record: token-checked, first 401 owns the lookup code.
 - `apps/web/src/context/AuthContext.tsx:270` — every auth change reaches the 401 record (review round 4).
+- `apps/web/src/features/exceptions/filter-query.ts:1` — Slice B2 range rules (D17), query (D18) and answer check (D19).
+- `apps/web/src/features/exceptions/FilterControls.tsx:1` — Slice B2 filter controls (D16).
 
 ## Acceptance matrix
 
@@ -143,7 +145,7 @@ No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton)
 - [x] T05 — Slice B: record D8–D11 and AC-06…08; write the interaction spec and observe RED.
 - [x] T06 — Slice B: implement the `/exceptions` screen; interactions GREEN.
 - [x] T07 — Slice A2: record D12–D15 and AC-09…11; filters, attempt counts and the decoder change with unit tests.
-- [ ] T08 — Slice B2: record D16–D19 and AC-12…13; filter controls, query and decoder with web unit and interaction tests.
+- [x] T08 — Slice B2: record D16–D19 and AC-12…13; filter controls, query and decoder with web unit and interaction tests.
 
 ## Constitution check
 
@@ -174,6 +176,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-02-08, D10 (review round 10) | `apps/web/src/tests/exception-status-line-lookup.test.ts`, `apps/web/src/tests/exception-access-requests.test.ts`, `apps/web/src/tests/exception-lookup-precedence.test.ts` | Table over request kind (list, `/me`, `/roles`, the sibling answering 200) × status class (401, 403, 503, off-contract 200, network) × `x-correlation-id` present/absent × body stalled / with `corr-body` / without a code (75 cases), driving the real `sendList` and `checkAccess` with the hook's handlers (`nextLock`, `reportSessionEnd`): the code shown at status-line time (401/403: header, else a v4 UUID with source `client`; 5xx and off-contract: nothing shown) and after the body (`corr-body` from a body code; the same status-line code when the body has none; header, else the fallback, for errors). RED on 3f44811a behaviour (handlers extracted unchanged into `status-line.ts`): 12 of 75 fail, exactly list 401/403 and `/me`, `/roles` 403 without a header (empty or null code at status-line time and after a code-less body). GREEN 75 of 75; access requests 12 of 12, precedence 4 of 4, store 12 of 12, decode 4 of 4, contract 5 of 5 (the round-5 and round-9 tests now model the status line with `statusLineLookup`); web typecheck, oxlint and Biome on the touched files clean. |
 
 | AC-EXC-02-09…11 (Slice A2) | `apps/api/src/exceptions/exceptions-a2.unit.spec.ts`, `apps/web/src/tests/exception-workbox-decode.test.ts` | From `apps/api`: `bun test ./src/exceptions/exceptions-a2.unit.spec.ts ./src/exceptions/exceptions.unit.spec.ts` 13 of 13 pass; from `apps/web`: `bun test ./src/tests/exception-*.test.ts` 120 of 120 pass. RED by mutation: DUE_SOON lower bound `gte` instead of `gt` fails the due-state equivalence row (1 of 6); the version lookup `ASC` instead of `DESC` fails the version-in-force row (1 of 6); the decoder without the `failed_attempts >= 0` check fails AC-EXC-02-11 (1 of 5). API and web typecheck, oxlint and Biome on the touched files clean. |
+| AC-EXC-02-12, 13 (Slice B2) | `apps/web/src/tests/exception-workbox-filters.test.ts`, `apps/web/e2e/exception-workbox-filters.interactions.spec.ts` | From `apps/web`: `bun test ./src/tests/exception-workbox-filters.test.ts` 6 of 6 pass; `bun test ./src/tests/exception-*.test.ts` 126 of 126; `bun scripts/run-unit-tests.mjs` exit 0. RED by mutation: the D19 row check removed from the decoder fails 2 of 6; the inverted-pair check disabled fails 1 of 6; `carrier_code` left out of the query fails 2 of 6. Web typecheck (`tsgo --noEmit`), oxlint and Biome on the touched files clean. The interaction spec is written and type-checked, not run locally (no Playwright by rule); it runs on CI. |
 | AC-EXC-02-09, 10 (Slice A2) | `apps/api/src/exceptions/exceptions-a2.supertest.spec.ts` | Written and type-checked against the GHN golden crosswalk of FEAT-TRK-03 A2, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt`. |
 
 ## Verification commands
