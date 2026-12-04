@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import type { RateTestExampleListResponse, RateVersion } from '@shipde/contracts';
+import { SEED_CARRIER_SERVICES, SEED_CARRIERS } from '@shipde/testkit';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -24,7 +25,7 @@ let author: Actor, approver: Actor, viewer: Actor, scopedViewer: Actor, otherOwn
 /** GOLD-1 (FEAT-RATE-02): the rule set the golden examples are computed on. */
 const gold1 = {
   carrier_account_id: accountA,
-  service_code: 'STANDARD',
+  service_code: 'GHN_STANDARD',
   effective_from: '2027-01-01',
   effective_to: null,
   source_reference: 'Phu luc 2',
@@ -160,6 +161,36 @@ before(async () => {
   await app.init();
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();
+  // FEAT-RATE-03 D9: approval needs the GHN services in the live catalog; idempotent with the seed.
+  await db.carrier.createMany({
+    skipDuplicates: true,
+    data: SEED_CARRIERS.filter((c) => c.code === 'GHN').map((c) => ({
+      id: c.id,
+      catalogRevision: c.catalog_revision,
+      code: c.code,
+      name: c.name,
+      logoUrl: c.logo_url,
+      isActive: c.is_active,
+      evidenceLevel: c.evidence_level,
+      description: c.description,
+    })),
+  });
+  await db.carrierService.createMany({
+    skipDuplicates: true,
+    data: SEED_CARRIER_SERVICES.filter((s) => s.carrier_code === 'GHN').map((s) => ({
+      id: s.id,
+      carrierId: s.carrier_id,
+      catalogRevision: s.catalog_revision,
+      carrierCode: s.carrier_code,
+      code: s.code,
+      name: s.name,
+      serviceType: s.service_type,
+      description: s.description,
+      isActive: s.is_active,
+      evidenceLevel: s.evidence_level,
+      sourceRevision: s.source_revision,
+    })),
+  });
   await db.merchant.createMany({
     data: [shop, other].map((id) => ({ id, code: id, name: `RATE-05 shop ${runKey}` })),
   });

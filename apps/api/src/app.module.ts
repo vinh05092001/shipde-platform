@@ -24,6 +24,7 @@ import { RawImportsModule } from './raw-imports/raw-imports.module';
 import { ExportsModule } from './exports/exports.module';
 import { BankAllocationsModule } from './bank-allocations/bank-allocations.module';
 import { BankMatchesModule } from './bank-matches/bank-matches.module';
+import { BankMatchSuggestionsModule } from './bank-match-suggestions/bank-match-suggestions.module';
 import { BankStatementsModule } from './bank-statements/bank-statements.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { ReturnEvidenceModule } from './return-evidence/return-evidence.module';
@@ -31,6 +32,7 @@ import { ReturnIssueModule } from './return-issues/return-issue.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
 import { SearchModule } from './search/search.module';
 import { CarrierCapabilitiesModule } from './carrier-capabilities/carrier-capabilities.module';
+import { RedeliveryModule } from './exception-redelivery/redelivery.module';
 import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
@@ -44,6 +46,7 @@ import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-a
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
 import { CarrierHealthModule } from './carrier-health/carrier-health.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { CodDrillDownModule } from './cod-drill-down/cod-drill-down.module';
 import { CodLedgerModule } from './cod-ledger/cod-ledger.module';
 import { ReturnCustodyModule } from './return-custody/custody.module';
 import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
@@ -60,6 +63,7 @@ import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { ManualMatchModule } from './manual-matching/manual-match.module';
 import { AddressesModule } from './addresses/addresses.module';
+import { ReturnScansModule } from './return-scans/return-scans.module';
 import { PickupRequestsModule } from './pickup-requests/pickup-requests.module';
 import { SettlementThresholdsModule } from './settlement-thresholds/settlement-thresholds.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
@@ -74,6 +78,7 @@ import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
+import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
@@ -99,6 +104,7 @@ import { BillingModule } from './billing/billing.module';
     BankStatementsModule,
     BankAllocationsModule,
     BankMatchesModule,
+    BankMatchSuggestionsModule,
     AttachmentsModule,
     ReturnEvidenceModule,
     ReturnIssueModule,
@@ -113,6 +119,7 @@ import { BillingModule } from './billing/billing.module';
     CarrierHealthModule,
     NotificationsModule,
     CodLedgerModule,
+    CodDrillDownModule,
     ReturnCustodyModule,
     CodDashboardModule,
     AuditDashboardModule,
@@ -120,6 +127,7 @@ import { BillingModule } from './billing/billing.module';
     CarrierIsolationModule,
     QuotesModule,
     CarrierCapabilitiesModule,
+    RedeliveryModule,
     ClaimPoliciesModule,
     ClaimDeadlinesModule,
     ClaimTrackingModule,
@@ -148,10 +156,12 @@ import { BillingModule } from './billing/billing.module';
     TrackingModule,
     ExpectedFeeModule,
     WaybillMatchModule,
+    StatementMatchModule,
     ClaimEvidenceModule,
     LabelsModule,
     TrackingPollModule,
     ReportsModule,
+    ReturnScansModule,
     ClaimSubmissionsModule,
     BillingModule,
   ],

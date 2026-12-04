@@ -6,6 +6,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
 import { assertExamplesPass } from './rate-test-example-check';
+import { assertServiceInCatalog } from './rate-version-catalog';
 import { isUuid } from './rate-version-input';
 import {
   AUTHOR_PERMISSION,
@@ -26,6 +27,7 @@ type LockedRow = {
   id: string;
   status: string;
   carrier_account_id: string;
+  service_code: string;
   created_by: string;
   submitted_by: string | null;
   source_reference: string;
@@ -57,6 +59,8 @@ interface Transition {
   action: 'rate_version.submitted' | 'rate_version.approved' | 'rate_version.rejected';
   /** D2: approve and reject are the checker's step; the maker can never take it. */
   checker: boolean;
+  /** D9: approval also needs the service code in the carrier's live service catalog. */
+  catalog?: boolean;
   /** FEAT-RATE-05 D12: approval re-runs every stored test example first. */
   examples?: boolean;
   data: (userId: string, now: Date) => Prisma.RateContractVersionUpdateManyMutationInput;
@@ -92,6 +96,7 @@ export class RateVersionReviewService {
       to: 'APPROVED',
       action: 'rate_version.approved',
       checker: true,
+      catalog: true,
       examples: true,
       data: (userId, now) => ({ status: 'APPROVED', reviewed_by: userId, reviewed_at: now }),
     });
@@ -118,7 +123,7 @@ export class RateVersionReviewService {
    * version waits for the lock, then reads the committed status and gets 409; the conditional
    * update on the expected status is the backstop. A deadlock or serialization failure is 409
    * CONFLICT (retryable). Order (D5): grant, session, carrier account grant, state, maker-checker,
-   * then (approve only) every stored test example (FEAT-RATE-05 D12).
+   * catalog (D9), then (approve only) every stored test example (FEAT-RATE-05 D12).
    */
   private async run(actor: RateActor, id: string, correlationId: string, step: Transition) {
     const { merchantId, userId } = actor;
@@ -132,7 +137,8 @@ export class RateVersionReviewService {
           if (!isUuid(id)) notFound();
           const versionId = id.toLowerCase();
           const [row] = await tx.$queryRaw<LockedRow[]>`
-            SELECT id, status, carrier_account_id, created_by, submitted_by, source_reference
+            SELECT id, status, carrier_account_id, service_code, created_by, submitted_by,
+              source_reference
             FROM rate_contract_versions
             WHERE id = ${versionId}::uuid AND merchant_id = ${merchantId}::uuid
             FOR UPDATE`;
@@ -145,6 +151,7 @@ export class RateVersionReviewService {
           if (step.to === 'PENDING_REVIEW' && row.source_reference.trim() === '') invalidState();
           if (step.checker && (same(row.created_by, userId) || same(row.submitted_by, userId)))
             selfReview();
+          if (step.catalog) await assertServiceInCatalog(tx, merchantId, row);
           // FEAT-RATE-05 D12: the row lock freezes terms and examples; a failure writes nothing.
           let examplesChecked: number | undefined;
           if (step.examples) {

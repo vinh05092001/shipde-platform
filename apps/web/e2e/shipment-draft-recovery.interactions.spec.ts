@@ -157,6 +157,8 @@ test('a timed-out save survives a page reload; the retry resends the identical P
   expect(retry).toEqual(first);
   expect(JSON.stringify(retry)).toBe(JSON.stringify(first));
   expect(first).toEqual({ version: 3, weight_gram: 600, cod_vnd: 1 });
+  // The save re-reads the history; reloading before it lands would abort that read.
+  await expect(page.getByTestId('draft-versions')).toContainText('4 (hiện tại)');
   // Saved: nothing frozen is restored by the next reload.
   await reloadPage(page);
   await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 4');
@@ -195,6 +197,8 @@ test('after a reload a failed first read keeps the save frozen; only a discard e
   await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 5');
   await expect(cod(page)).toHaveValue('300000');
   await expect(uncertain).toHaveCount(0);
+  // The fresh read re-reads the history; reloading before it lands would abort that read.
+  await expect(page.getByTestId('draft-versions')).toContainText('5 (hiện tại)');
   await reloadPage(page);
   await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 5');
   await expect(uncertain).toHaveCount(0);
