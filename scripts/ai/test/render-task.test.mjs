@@ -88,7 +88,7 @@ CI workflows, gate configurations, .github/.
     const rendered = renderTask('task-fix', 'TASK-AI-165', {
       workItemContent: ciWorkItemMd,
       pr: '#505',
-      testCmd: 'pnpm test',
+      testCmd: 'bun run test',
     });
 
     assert.ok(rendered.includes('TASK-AI-165'), 'Includes Work Item ID');
@@ -121,7 +121,7 @@ CI workflows, gate configurations, .github/.
       workItemContent: featureWorkItemMd,
       findings,
       pr: '#510',
-      testCmd: 'pnpm test',
+      testCmd: 'bun run test',
     });
 
     assert.ok(rendered.includes('FEAT-ORD-01'), 'Includes Work Item ID');

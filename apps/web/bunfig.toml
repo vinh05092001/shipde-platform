@@ -1,0 +1,13 @@
+# Bun runtime settings for apps/web (bunfig.toml is read from the working
+# directory only; the root bunfig.toml documents the policy).
+# Scripts never load .env implicitly.
+env = false
+
+[run]
+# Run node-shebang CLIs on Bun too: next (build/start/dev), playwright
+# (Playwright >= 1.65 supports the Bun runtime), lhci, tsc, eslint.
+bun = true
+
+[test]
+# Same per-test timeout policy as node --test (see scripts/bun-test-setup.mjs).
+preload = ["../../scripts/bun-test-setup.mjs"]

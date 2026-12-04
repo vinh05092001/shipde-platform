@@ -25,7 +25,7 @@ test.beforeAll(async () => {
   // The web font import is the only external request; the test runs offline.
   css = compiled.css.replace(/@import url\([^)]*\);/g, '');
 
-  const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+  const { build } = require('esbuild');
   const bundle = await build({
     stdin: {
       contents: `import React, { Suspense, lazy } from 'react';

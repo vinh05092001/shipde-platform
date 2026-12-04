@@ -1,2 +1,4 @@
 # Finding case outcome transitions (FEAT-CAS-03)
-tsx --tsconfig tsconfig.json --test src/finding-cases/case-transitions.unit.spec.ts src/finding-cases/case-transition-body.unit.spec.ts src/finding-cases/case-transitions.supertest.spec.ts
+bun test ./src/finding-cases/case-transitions.unit.spec.ts
+bun test ./src/finding-cases/case-transition-body.unit.spec.ts
+bun test ./src/finding-cases/case-transitions.supertest.spec.ts

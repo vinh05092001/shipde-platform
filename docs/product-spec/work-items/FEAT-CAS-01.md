@@ -35,7 +35,7 @@ When reconciliation finds a money problem on a waybill (overweight, wrong fee, C
 
 ## Preconditions and dependencies
 
-Findings are the `discrepancies` rows of the foundation schema (D1…D7 types, integer VND `amount`, `branch_id`/`warehouse_id` origin). Their producer (the audit run) is outside this slice; A1 reads them as they are on main. The scope rule is the merged FEAT-SRC-01 order rule (`apps/api/src/orders/order-scope.ts`), reused, not changed.
+Findings are the `discrepancies` rows of the foundation schema (D1…D7 types, plus `R1_RETURN_GOODS` added by FEAT-RET-06, which opens like any other finding and is part of the contract's closed `finding.type` set; integer VND `amount`, `branch_id`/`warehouse_id` origin). Their producer (the audit run) is outside this slice; A1 reads them as they are on main. The scope rule is the merged FEAT-SRC-01 order rule (`apps/api/src/orders/order-scope.ts`), reused, not changed.
 
 ## Decisions and clarification markers
 
@@ -150,7 +150,8 @@ git diff --check
 | Round | Head | Verdict | Findings and fixes |
 |---|---|---|---|
 | 1 | `cd8fb7a8` | CHANGES_REQUIRED | P1: a repeated open returned an existing case to a wildcard actor without `search:tenant_wide` whose read was 404 → the open now applies the read rule as well as the write rule (D6). P1: the concurrent-open integration row accepted 409 → it now requires one 201 and one 200 with the same case id. |
-| 2 | pending | pending | — |
+| 2 | `62608b8b` | CHANGES_REQUIRED | P1: after merging main, FEAT-RET-06's `R1_RETURN_GOODS` discrepancy type was missing from the `FindingCase.finding.type` contract enum, so opening or reading a case of such a finding returned a body outside the contract → the enum (OpenAPI and generated types) now includes `R1_RETURN_GOODS`; such a finding has a case like every other finding (BR-CAS-01). No code path changed: the view passes the stored type through. |
+| 3 | pending | pending | — |
 
 ## Residual limitations
 

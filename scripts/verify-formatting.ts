@@ -35,6 +35,7 @@ const EXCLUDED_PATTERNS = [
   /(?:^|[\\/])\.git[\\/]/,
   /(?:^|[\\/])\.gemini[\\/]/,
   /pnpm-lock\.yaml$/,
+  /bun\.lock$/,
   /package-lock\.json$/,
   /next-env\.d\.ts$/,
   /\.log$/,
@@ -247,7 +248,7 @@ function spawnBiome(args: string[], rootDir: string) {
 // verbose default reporter lists the files Biome processed, which tells an
 // ignored path (not processed) from a checked one.
 function runBiome(files: string[], rootDir: string): BiomeVerdict {
-  if (!BIOME_BIN) throw new Error('@biomejs/biome is not installed; run pnpm install');
+  if (!BIOME_BIN) throw new Error('@biomejs/biome is not installed; run bun install');
   const rel = files.map((f) => normalizeRel(rootDir, f));
   const common = ['--no-errors-on-unmatched', '--max-diagnostics=none', '--colors=off', ...rel];
 
@@ -459,7 +460,7 @@ if (require.main === module) {
           console.error(` - ${u.filePath}${u.error ? ` (Lỗi: ${u.error})` : ''}`);
         }
         console.error(
-          '\nChạy "pnpm exec biome format --write <file>" để sửa định dạng các tệp trên.'
+          '\nChạy "bun run biome format --write <file>" để sửa định dạng các tệp trên.'
         );
         process.exit(1);
       }

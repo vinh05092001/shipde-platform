@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Mini AI Factory runner, v1.
 //
 // One writer at a time on the whole machine. For a work item it: validates the
