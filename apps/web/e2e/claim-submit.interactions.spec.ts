@@ -1,0 +1,243 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, type Page, type Route } from '@playwright/test';
+
+// FEAT-CLM-03 Slice B: the real claim case screen, AuthProvider and fetch decoding run in
+// Chromium; only HTTP answers are stubbed through page.route (no app server or database).
+const ORIGIN = 'http://claim-case.test';
+const CLAIM = '11111111-1111-4111-8111-111111111111';
+const SUBMIT = `${ORIGIN}/api/v1/claims/${CLAIM}/submit`;
+const SECRET = 'internal detail: relation claim_submissions on db-host-7';
+const TITLE = 'Xác nhận gửi khiếu nại';
+
+const submitted = (replayed = false, correlation = 'corr-200') => ({
+  status: 200,
+  json: {
+    data: {
+      submission_id: '22222222-2222-4222-8222-222222222222',
+      claim_id: CLAIM,
+      claim_status: 'SUBMITTED',
+      mode: 'CONFIRMED',
+      carrier_status: 'MANUAL_REQUIRED',
+      submitted_by: '33333333-3333-4333-8333-333333333333',
+      submitted_at: '2026-12-04T03:15:00.000Z',
+    },
+    meta: { correlation_id: correlation, replayed },
+  },
+});
+const failure = (status: number, code: string) => ({
+  status,
+  json: {
+    error: { code, message: SECRET, retryable: status >= 500, next_action: 'LOGIN' },
+    meta: { correlation_id: `corr-${code}` },
+  },
+});
+
+let script: string;
+const problems = new WeakMap<Page, string[]>();
+
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const { build } = require('esbuild');
+  const bundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { ClaimCaseScreen } from './src/features/claim-submit/ClaimCaseScreen';
+      import { AuthProvider } from './src/context/AuthContext';
+      window.mountClaim = () => createRoot(document.getElementById('root')).render(
+        <AuthProvider><ClaimCaseScreen claimId="${CLAIM}" /></AuthProvider>);`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  script = bundle.outputFiles[0].text;
+});
+
+test.beforeEach(async ({ page }) => {
+  const list: string[] = [];
+  problems.set(page, list);
+  page.on('pageerror', (e) => list.push(`pageerror: ${e.message}`));
+  page.on('request', (r) => {
+    if (new URL(r.url()).origin !== ORIGIN) list.push(`foreign: ${r.url()}`);
+  });
+  await page.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html lang="vi"><head><title>Khiếu nại</title></head><body><div id="root"></div></body></html>',
+    })
+  );
+  await page.goto(`${ORIGIN}/`);
+  await page.evaluate(() => {
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));
+    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
+    localStorage.setItem('shipde_token', 'session-token');
+  });
+});
+
+test.afterEach(async ({ page }) => {
+  expect(problems.get(page)).toEqual([]);
+});
+
+type Answer = (route: Route) => unknown;
+/** Answers each submit POST in turn; records body and headers of every request. */
+async function mount(page: Page, answers: Answer[]) {
+  const requests: { body: string | null; key: string | undefined; auth: string | undefined }[] = [];
+  await page.route(SUBMIT, async (route) => {
+    const request = route.request();
+    requests.push({
+      body: request.postData(),
+      key: request.headers()['idempotency-key'],
+      auth: request.headers().authorization,
+    });
+    const reply = await answers.shift()?.(route);
+    if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
+  });
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountClaim: () => void }).mountClaim());
+  return requests;
+}
+
+async function confirm(page: Page) {
+  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
+  const dialog = page.getByRole('dialog', { name: TITLE });
+  await dialog.getByLabel(/Tôi đã kiểm tra bằng chứng/).check();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  return dialog;
+}
+
+test('AC-CLM-03-08: cancel sends nothing; confirm needs the attestation, then one exact POST', async ({
+  page,
+}) => {
+  const requests = await mount(page, [() => submitted()]);
+  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
+  const dialog = page.getByRole('dialog', { name: TITLE });
+  await expect(dialog).toContainText(CLAIM);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Gửi khiếu nại' }).click();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Hãy xác nhận');
+  expect(requests).toHaveLength(0);
+  await dialog.getByLabel(/Tôi đã kiểm tra bằng chứng/).check();
+  await dialog.getByRole('button', { name: 'Xác nhận gửi' }).click();
+  await expect(page.getByTestId('claim-submit-submitted')).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].body).toBe('{"confirm":true}');
+  expect(requests[0].key).toMatch(/^[0-9a-f]{32}$/);
+  expect(requests[0].auth).toBe('Bearer session-token');
+});
+
+test('AC-CLM-03-09: pending shows a busy confirm and a second press sends nothing', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const requests = await mount(page, [async () => (await held, submitted())]);
+  const dialog = await confirm(page);
+  const busy = dialog.getByRole('button', { name: 'Đang gửi…' });
+  await expect(busy).toHaveAttribute('aria-disabled', 'true');
+  await busy.click();
+  await busy.press('Enter');
+  release();
+  await expect(page.getByTestId('claim-submit-submitted')).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says so', async ({
+  page,
+}) => {
+  await mount(page, [() => submitted(true, 'corr-replay')]);
+  await confirm(page);
+  const done = page.getByTestId('claim-submit-submitted');
+  await expect(done).toHaveAttribute('role', 'status');
+  await expect(done).toContainText('10:15 04/12/2026');
+  await expect(done).toContainText('thủ công');
+  await expect(done).toContainText('lần gửi trước');
+  await expect(done).toContainText('corr-replay');
+  await expect(page.getByRole('button', { name: 'Gửi khiếu nại' })).toHaveCount(0);
+});
+
+for (const [code, testId, text] of [
+  ['CLAIM_ALREADY_SUBMITTED', 'claim-submit-already', 'đã được gửi'],
+  ['INVALID_STATE_TRANSITION', 'claim-submit-already', 'đã được gửi'],
+  ['CLAIM_DEADLINE_PASSED', 'claim-submit-expired', 'quá hạn'],
+  ['CLAIM_INCOMPLETE', 'claim-submit-incomplete', 'số tiền'],
+] as const) {
+  test(`AC-CLM-03-11/12: 409 ${code} settles with no action`, async ({ page }) => {
+    await mount(page, [() => failure(409, code)]);
+    await confirm(page);
+    const alert = page.getByTestId(testId);
+    await expect(alert).toContainText(text);
+    await expect(alert).toContainText(`corr-${code}`);
+    await expect(page.getByText(SECRET)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Gửi khiếu nại|Thử lại/ })).toHaveCount(0);
+  });
+}
+
+for (const [status, testId] of [
+  [403, 'claim-submit-forbidden'],
+  [404, 'claim-submit-not-found'],
+] as const) {
+  test(`AC-CLM-03-13: ${status} locks the section with its lookup code`, async ({ page }) => {
+    await mount(page, [() => failure(status, `E${status}`)]);
+    await confirm(page);
+    await expect(page.getByTestId(testId)).toContainText(`corr-E${status}`);
+    await expect(page.getByRole('button', { name: /Gửi khiếu nại|Thử lại/ })).toHaveCount(0);
+  });
+}
+
+test('AC-CLM-03-14: a 401 signs out and shows sign-in with its lookup code', async ({ page }) => {
+  await mount(page, [() => failure(401, 'SESSION_INVALID')]);
+  await confirm(page);
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
+  await expect(signedOut).toContainText('corr-SESSION_INVALID');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+});
+
+test('AC-CLM-03-14: an answer for a session another tab replaced never signs out', async ({
+  page,
+}) => {
+  await mount(page, [
+    async () => {
+      await page.evaluate(() => localStorage.setItem('shipde_token', 'other-token'));
+      return failure(401, 'SESSION_INVALID');
+    },
+  ]);
+  await confirm(page);
+  await expect(page.getByTestId('claim-submit-replaced')).toContainText('Tải lại trang');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('other-token');
+});
+
+test('AC-CLM-03-15: 503, then a network error, then retry with the same key settles', async ({
+  page,
+}) => {
+  const requests = await mount(page, [
+    () => failure(503, 'SERVICE_UNAVAILABLE'),
+    (route) => route.abort('failed'),
+    () => submitted(true, 'corr-retry'),
+  ]);
+  await confirm(page);
+  const unknown = page.getByTestId('claim-submit-unknown');
+  await expect(unknown).toContainText('Chưa rõ kết quả');
+  await expect(unknown).toContainText('corr-SERVICE_UNAVAILABLE');
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(unknown).toContainText(/Mã tra cứu: [0-9a-f-]{36}/);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('claim-submit-submitted')).toContainText('corr-retry');
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests.map((r) => r.key)).size).toBe(1);
+  expect(requests.every((r) => r.body === '{"confirm":true}')).toBe(true);
+});
