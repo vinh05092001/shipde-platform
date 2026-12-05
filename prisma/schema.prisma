@@ -2137,6 +2137,12 @@ model ExceptionRedeliveryRequest {
   capability_outcome   String?       @db.VarChar(40)
   requested_by         String        @db.Uuid
   created_at           DateTime      @default(now()) @db.Timestamptz
+  /// FEAT-EXC-04 A2: request version, ticked manual checklist steps and the close.
+  version              Int           @default(1)
+  checklist_done       String[]      @default([]) @db.VarChar(32)
+  carrier_reference    String?       @db.VarChar(64)
+  closed_at            DateTime?     @db.Timestamptz
+  closed_by            String?       @db.Uuid
 
   exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
 

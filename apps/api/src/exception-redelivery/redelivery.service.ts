@@ -1,45 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CanonicalPermissionCode, type ExceptionRedelivery } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CapabilityDecision } from '../carrier-capabilities/capability-check';
-import { inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from '../orders/order-scope';
+import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { authorizeRedelivery, conflict, versionExhausted, writableCase } from './redelivery-case';
 import { MAX_VERSION, caseId, keyHash, redeliveryInput, requestHash } from './redelivery-input';
-import {
-  MANUAL_CHECKLIST,
-  OPEN_STATUSES,
-  caseWritable,
-  choosePath,
-  refusal,
-  type Refusal,
-} from './redelivery-rules';
-
-/** RBAC matrix "Cancel/redeliver" (D3). */
-export const REDELIVERY_PERMISSION = CanonicalPermissionCode.SHIPMENT_CANCEL_REDELIVER;
+import { OPEN_STATUSES, choosePath, refusal, type Refusal } from './redelivery-rules';
+import { REQUEST_FIELDS, view, type CaseNow } from './redelivery-view';
 
 type Tx = Prisma.TransactionClient;
 type Keyed = { idempotency_key_hash: string; request_hash: string };
-type RequestRow = {
-  id: string;
-  case_id: string;
-  path: string;
-  status: string;
-  capability_outcome: string | null;
-  created_at: Date;
-};
-type CaseNow = { status: ExceptionRedelivery['case_status']; version: number };
-const REQUEST_FIELDS = {
-  id: true,
-  case_id: true,
-  path: true,
-  status: true,
-  capability_outcome: true,
-  created_at: true,
-} as const;
 
 const REFUSALS: Record<Refusal['code'], string> = {
   REDELIVERY_NOT_APPLICABLE: 'Ca ngoại lệ này không thể yêu cầu giao lại',
@@ -48,34 +22,8 @@ const REFUSALS: Record<Refusal['code'], string> = {
   VERSION_CONFLICT: 'Ca ngoại lệ đã được người khác cập nhật',
 };
 
-function notFound(): never {
-  throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy ca ngoại lệ');
-}
-
-function conflict(code: string, message: string, extra?: Record<string, unknown>): never {
-  throw new CanonicalApiException(409, code, message, false, 'RELOAD_CASE', undefined, undefined, {
-    ...extra,
-  });
-}
-
 function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-}
-
-/** Stored values are bounded by the migration's CHECK lists, which equal the contract enums. */
-function view(row: RequestRow, kase: CaseNow, replayed: boolean): ExceptionRedelivery {
-  return {
-    id: row.id,
-    case_id: row.case_id,
-    path: row.path as ExceptionRedelivery['path'],
-    status: row.status as ExceptionRedelivery['status'],
-    capability_outcome: row.capability_outcome as ExceptionRedelivery['capability_outcome'],
-    checklist: row.path === 'MANUAL_CHECKLIST' ? MANUAL_CHECKLIST.map((item) => ({ ...item })) : [],
-    case_status: kase.status,
-    case_version: kase.version,
-    created_at: row.created_at.toISOString(),
-    replayed,
-  };
 }
 
 @Injectable()
@@ -106,43 +54,13 @@ export class RedeliveryService {
   }
 
   private async decide(tx: Tx, actor: ActorContext, rawId: unknown, body: unknown, key: unknown) {
-    // Locks the actor, re-checks its session and re-reads its permissions in this snapshot (D3).
-    const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-    if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(REDELIVERY_PERMISSION))
-      throw new CanonicalApiException(
-        403,
-        'FORBIDDEN_PERMISSION_REQUIRED',
-        'Bạn không có quyền yêu cầu giao lại'
-      );
+    const auth = await authorizeRedelivery(tx, this.rbac, actor);
+    const { actorSnapshot, merchant_id } = auth;
     const id = caseId(rawId);
     const keyed: Keyed = { idempotency_key_hash: keyHash(key), request_hash: '' };
     const input = redeliveryInput(body);
-    const merchant_id = actorSnapshot.merchantId;
-    if (!id) notFound();
-    keyed.request_hash = requestHash(id, input);
-    const row = await tx.exceptionCase.findFirst({
-      where: { id, merchant_id, shipment: { merchant_id } },
-      select: {
-        id: true,
-        branch_id: true,
-        warehouse_id: true,
-        exception_type: true,
-        status: true,
-        version: true,
-        shipment: { select: { id: true, current_status: true, carrier_account_id: true } },
-      },
-    });
-    if (!row) notFound();
-    const scopes = await orderScopes(tx, actorSnapshot, permSet);
-    const origin = await orderOrigin(tx, merchant_id, row);
-    // A case the caller cannot read does not exist for them; one they read but may not change is 403.
-    if (!orderInScope(scopes, origin)) notFound();
-    if (!caseWritable(scopes, origin))
-      throw new CanonicalApiException(
-        403,
-        'SCOPE_FORBIDDEN',
-        'Bạn không được yêu cầu giao lại cho kho hoặc chi nhánh này'
-      );
+    const row = await writableCase(tx, auth, id);
+    keyed.request_hash = requestHash(row.id, input);
     const prior = await tx.exceptionRedeliveryRequest.findFirst({
       where: { merchant_id, case_id: row.id, idempotency_key_hash: keyed.idempotency_key_hash },
       select: { ...REQUEST_FIELDS, request_hash: true },
@@ -171,14 +89,7 @@ export class RedeliveryService {
     const chosen = choosePath(await this.capability(tx, merchant_id, carrier_account_id));
     // D9: exception_cases.version is a PostgreSQL integer; a case at its maximum cannot take the
     // carrier command's version + 1, so it is refused before any write (never an overflow 503).
-    if (chosen.path === 'CARRIER_COMMAND' && row.version >= MAX_VERSION)
-      throw new CanonicalApiException(
-        409,
-        'CASE_VERSION_EXHAUSTED',
-        'Ca ngoại lệ đã đạt số phiên bản tối đa, không thể yêu cầu giao lại',
-        false,
-        'CONTACT_SUPPORT'
-      );
+    if (chosen.path === 'CARRIER_COMMAND' && row.version >= MAX_VERSION) versionExhausted();
     const created = await tx.exceptionRedeliveryRequest.create({
       data: {
         merchant_id,

@@ -5935,6 +5935,124 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /exceptions/{id}/redelivery/{request_id}/checklist:
+    post:
+      tags: [Tracking]
+      operationId: tickExceptionRedeliveryChecklistStep
+      summary: Tick one step of a redelivery request's manual checklist
+      description: >-
+        FEAT-EXC-04 A2 (D11). Same permission, snapshot and case scope as requestExceptionRedelivery.
+        The body names the request `version` the caller saw and one `step`; `carrier_reference`
+        (1..64 characters after trimming, no control characters) is required for
+        RECORD_CARRIER_REFERENCE and not allowed for any other step. Steps may be ticked in any order.
+        A CARRIER_COMMAND request has no checklist (409 CHECKLIST_NOT_APPLICABLE). A step already
+        done answers 200 with `replayed: true` and writes nothing when the reference is the stored
+        one, else 409 STEP_ALREADY_DONE. A closed checklist is 409 CHECKLIST_CLOSED and a different
+        version is 409 VERSION_CONFLICT with current_version. A tick records the step and the
+        reference, takes request version + 1 and writes one audit row without the reference text.
+        No Idempotency-Key: the state and the version make a retry safe. Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: request_id
+          in: path
+          required: true
+          description: The redelivery request id; malformed, foreign or another case's ids are 404.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionRedeliveryStepInput'
+      responses:
+        '200':
+          description: The request with the step done (or the replayed state)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CHECKLIST_NOT_APPLICABLE, STEP_ALREADY_DONE, CHECKLIST_CLOSED or VERSION_CONFLICT (with
+            current_version)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryConflictError'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /exceptions/{id}/redelivery/{request_id}/close:
+    post:
+      tags: [Tracking]
+      operationId: closeExceptionRedeliveryChecklist
+      summary: Close a complete manual redelivery checklist; the case awaits the reattempt
+      description: >-
+        FEAT-EXC-04 A2 (D12). Same permission, snapshot and case scope as requestExceptionRedelivery.
+        The body confirms (`confirmed: true`) the request `version` the caller saw. A request already
+        CHECKLIST_DONE answers 200 with `replayed: true` and writes nothing. Then, in order: a
+        CARRIER_COMMAND request is 409 CHECKLIST_NOT_APPLICABLE; a different version is 409
+        VERSION_CONFLICT with current_version; a step not done is 409 CHECKLIST_INCOMPLETE with
+        missing_steps; a RESCUED, RETURNING, RETURNED or UNRESOLVED case is 409 CASE_CLOSED. Closing
+        sets CHECKLIST_DONE and closed_at and takes request version + 1; the case becomes
+        REATTEMPT_REQUESTED with version + 1 (left unchanged when already REATTEMPT_REQUESTED or
+        WAITING_REATTEMPT; a case at version 2147483647 is 409 CASE_VERSION_EXHAUSTED before any
+        write). One audit row per close. Responses are Cache-Control private, no-store and carry no
+        ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: request_id
+          in: path
+          required: true
+          description: The redelivery request id; malformed, foreign or another case's ids are 404.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionRedeliveryCloseInput'
+      responses:
+        '200':
+          description: The closed request (or the replayed state)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CHECKLIST_NOT_APPLICABLE, VERSION_CONFLICT (with current_version), CHECKLIST_INCOMPLETE
+            (with missing_steps), CASE_CLOSED or CASE_VERSION_EXHAUSTED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryConflictError'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking:
     get:
       tags: [Tracking]
@@ -26915,11 +27033,42 @@ components:
         confirmed:
           type: boolean
           const: true
+    ExceptionRedeliveryStepInput:
+      type: object
+      additionalProperties: false
+      required: [version, step]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        step:
+          type: string
+          # prettier-ignore
+          enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
+        carrier_reference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Required for RECORD_CARRIER_REFERENCE only; trimmed, no control characters.
+    ExceptionRedeliveryCloseInput:
+      type: object
+      additionalProperties: false
+      required: [version, confirmed]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The redelivery request version the caller saw.
+        confirmed:
+          type: boolean
+          const: true
     ExceptionRedelivery:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, case_id, path, status, capability_outcome, checklist, case_status, case_version, created_at, replayed]
+      required: [id, case_id, path, status, capability_outcome, version, checklist, carrier_reference, closed_at, case_status, case_version, created_at, replayed]
       properties:
         id:
           type: string
@@ -26932,17 +27081,21 @@ components:
           enum: [CARRIER_COMMAND, MANUAL_CHECKLIST]
         status:
           type: string
-          enum: [PENDING_DISPATCH, CHECKLIST_OPEN]
+          enum: [PENDING_DISPATCH, CHECKLIST_OPEN, CHECKLIST_DONE]
         capability_outcome:
           type: [string, 'null']
           enum: [UNSUPPORTED, PARTNER_CONFIRMATION_REQUIRED, TEMPORARILY_UNAVAILABLE, null]
+        version:
+          type: integer
+          minimum: 1
+          description: The request version; A2 checklist ticks and the close each add one.
         checklist:
           type: array
           maxItems: 10
           items:
             type: object
             additionalProperties: false
-            required: [code, label]
+            required: [code, label, done]
             properties:
               code:
                 type: string
@@ -26950,6 +27103,14 @@ components:
                 enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
               label:
                 type: string
+              done:
+                type: boolean
+        carrier_reference:
+          type: [string, 'null']
+          maxLength: 64
+        closed_at:
+          type: [string, 'null']
+          format: date-time
         case_status:
           type: string
           # prettier-ignore
@@ -26971,7 +27132,9 @@ components:
         meta:
           $ref: '#/components/schemas/Meta'
     ExceptionRedeliveryConflictError:
-      description: 409 with the case version or the open request id when the code carries them.
+      description: >-
+        409 with the case or request version, the open request id or the missing checklist steps
+        when the code carries them.
       allOf:
         - $ref: '#/components/schemas/ErrorResponse'
         - type: object
@@ -26986,6 +27149,14 @@ components:
                 request_id:
                   type: string
                   format: uuid
+                missing_steps:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  items:
+                    type: string
+                    # prettier-ignore
+                    enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
     RedeliverNotificationDeliveryInput:
       type: object
       required:

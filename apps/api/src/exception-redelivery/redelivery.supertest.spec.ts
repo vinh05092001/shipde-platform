@@ -196,6 +196,13 @@ test('FEAT-EXC-04 exception redelivery over HTTP + PostgreSQL', async (t) => {
           .set('Idempotency-Key', key)
           .type('application/json')
           .send(body),
+      // A2: checklist tick and close of one redelivery request (no Idempotency-Key, D11).
+      act: (id: string, rid: string, action: 'checklist' | 'close', body: object | string) =>
+        request(app.getHttpServer())
+          .post(`${route}/${id}/redelivery/${rid}/${action}`)
+          .set('Authorization', auth)
+          .type('application/json')
+          .send(body),
     };
   }
 
@@ -264,6 +271,101 @@ test('FEAT-EXC-04 exception redelivery over HTTP + PostgreSQL', async (t) => {
     );
     const ids = [closed, delivered, stale];
     assert.equal(await db.exceptionRedeliveryRequest.count({ where: { case_id: { in: ids } } }), 0);
+  });
+
+  /** A2: a case with an open manual checklist (production account: partner proof required). */
+  async function checklistCase() {
+    const id = await exceptionCase(A, { production: true });
+    const rid = (await ownerA.redeliver(id, cmd()).expect(201)).body.data.id as string;
+    return { id, rid };
+  }
+
+  await t.test('AC-EXC-04-06/07: ticking steps, replays and refusals', async () => {
+    const { id, rid } = await checklistCase();
+    const one = await agentA.act(id, rid, 'checklist', { version: 1, step: 'CONTACT_CARRIER' });
+    assert.equal(one.status, 200);
+    assert.equal(one.headers['cache-control'], 'private, no-store');
+    const ref = { version: 2, step: 'RECORD_CARRIER_REFERENCE', carrier_reference: ' TK-9 ' };
+    const two = await agentA.act(id, rid, 'checklist', ref).expect(200);
+    assert.deepEqual([two.body.data.version, two.body.data.carrier_reference], [3, 'TK-9']);
+    const replay = await agentA.act(id, rid, 'checklist', { ...ref, version: 1 }).expect(200);
+    assert.equal(replay.body.data.replayed, true);
+    const other = { ...ref, carrier_reference: 'TK-10' };
+    const differ = await agentA.act(id, rid, 'checklist', other).expect(409);
+    assert.equal(differ.body.error.code, 'STEP_ALREADY_DONE');
+    const stale = await agentA
+      .act(id, rid, 'checklist', { version: 1, step: 'CONFIRM_RECIPIENT' })
+      .expect(409);
+    assert.deepEqual(
+      [stale.body.error.code, stale.body.error.current_version],
+      ['VERSION_CONFLICT', 3]
+    );
+    const bad = await agentA.act(id, rid, 'checklist', { version: 3, step: 'NOPE' }).expect(400);
+    assert.equal(bad.body.error.fields[0].field, 'step');
+    const dup = '{"version":3,"version":3,"step":"CONFIRM_RECIPIENT"}';
+    await agentA.act(id, rid, 'checklist', dup).expect(400);
+    const stored = await db.exceptionRedeliveryRequest.findUniqueOrThrow({ where: { id: rid } });
+    assert.deepEqual(stored.checklist_done, ['CONTACT_CARRIER', 'RECORD_CARRIER_REFERENCE']);
+    const action = 'EXCEPTION_REDELIVERY_CHECKLIST_STEP';
+    const audits = await db.auditLog.findMany({ where: { entity_id: rid, action } });
+    assert.equal(audits.length, 2);
+    assert.equal(JSON.stringify(audits).includes('TK-9'), false);
+    const command = await exceptionCase(A);
+    const cid = (await ownerA.redeliver(command, cmd()).expect(201)).body.data.id as string;
+    const na = await ownerA
+      .act(command, cid, 'checklist', { version: 1, step: 'CONTACT_CARRIER' })
+      .expect(409);
+    assert.equal(na.body.error.code, 'CHECKLIST_NOT_APPLICABLE');
+  });
+
+  await t.test(
+    'AC-EXC-04-08/09: closing a checklist moves the case; refusals write nothing',
+    async () => {
+      const { id, rid } = await checklistCase();
+      const early = await ownerA.act(id, rid, 'close', { version: 1, confirmed: true }).expect(409);
+      assert.equal(early.body.error.code, 'CHECKLIST_INCOMPLETE');
+      assert.equal(early.body.error.missing_steps.length, 4);
+      await ownerA.act(id, rid, 'close', { version: 1 }).expect(400);
+      const steps = ['CONTACT_CARRIER', 'CONFIRM_RECIPIENT', 'MONITOR_NEXT_ATTEMPT'];
+      for (const [i, step] of steps.entries())
+        await ownerA.act(id, rid, 'checklist', { version: i + 1, step }).expect(200);
+      const last = { version: 4, step: 'RECORD_CARRIER_REFERENCE', carrier_reference: 'R-1' };
+      await ownerA.act(id, rid, 'checklist', last).expect(200);
+      const closed = await ownerA
+        .act(id, rid, 'close', { version: 5, confirmed: true })
+        .expect(200);
+      const { data } = closed.body;
+      assert.deepEqual(
+        [data.status, data.version, data.case_status, data.case_version],
+        ['CHECKLIST_DONE', 6, 'REATTEMPT_REQUESTED', 2]
+      );
+      const again = await ownerA.act(id, rid, 'close', { version: 5, confirmed: true }).expect(200);
+      assert.equal(again.body.data.replayed, true);
+      const kase = await db.exceptionCase.findUniqueOrThrow({ where: { id } });
+      assert.deepEqual([kase.status, kase.version], ['REATTEMPT_REQUESTED', 2]);
+      const action = 'EXCEPTION_REDELIVERY_CHECKLIST_CLOSE';
+      assert.equal(await db.auditLog.count({ where: { entity_id: rid, action } }), 1);
+      // The case now awaits the reattempt, so a new request is refused.
+      const reopen = await ownerA.redeliver(id, cmd(2)).expect(409);
+      assert.equal(reopen.body.error.code, 'REDELIVERY_ALREADY_OPEN');
+    }
+  );
+
+  await t.test('AC-EXC-04-10: request ids, scope and permission for A2', async () => {
+    const { id, rid } = await checklistCase();
+    const tick = { version: 1, step: 'CONTACT_CARRIER' };
+    await ownerA.act(id, randomUUID(), 'checklist', tick).expect(404);
+    await ownerA.act(id, 'not-a-uuid', 'checklist', tick).expect(404);
+    await ownerA.act(id, '%FF', 'checklist', tick).expect(404);
+    const other = await checklistCase();
+    await ownerA.act(other.id, rid, 'checklist', tick).expect(404);
+    await ownerB.act(id, rid, 'checklist', tick).expect(404);
+    await accountantA.act(id, rid, 'checklist', tick).expect(403);
+    const scoped = await member(A.merchantId, 'OPS_CSKH', [A.w2]);
+    const hidden = await scoped.act(id, rid, 'checklist', tick).expect(404);
+    assert.equal(typeof hidden.body.meta.correlation_id, 'string');
+    const stored = await db.exceptionRedeliveryRequest.findUniqueOrThrow({ where: { id: rid } });
+    assert.deepEqual([stored.version, stored.checklist_done], [1, []]);
   });
 
   await t.test('AC-EXC-04-05: tenant, scope, permission, auth and body failures', async () => {
