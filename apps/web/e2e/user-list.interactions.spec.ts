@@ -1,0 +1,342 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, type Page, type Route } from '@playwright/test';
+import {
+  LIST,
+  NEWER_TOKEN,
+  ORIGIN,
+  failure,
+  hold,
+  pageFor,
+  reply,
+  userId,
+  userListHarness,
+  type Query,
+} from './user-list-fixtures';
+
+// FEAT-COM-02 B4 (AC-COM-02-11 Users). Stubbed transport only: proves SCR-USR-01 drives
+// GET /api/v1/users with explicit paging, canonical role/status/sort/search, clears bulk
+// selections on view changes, reloads and clamps after writes, and handles stale/403/401/error.
+const h = userListHarness();
+const { open, status, allow } = h;
+
+/** Takes over list GETs in-page to control status-line arrival order (superseded/status-line 403). */
+const gateFetch = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const pending: ((r: Response) => void)[] = [];
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const real = window.fetch.bind(window);
+    w.__pending = pending;
+    w.__bodies = bodies;
+    w.__heldText = [];
+    window.fetch = (input, init) =>
+      String(input).includes('/api/v1/users?')
+        ? new Promise<Response>((resolve) => pending.push(resolve))
+        : real(input, init);
+  });
+
+const answerGated = (
+  page: Page,
+  index: number,
+  statusCode: number,
+  body: unknown,
+  holdBody = false
+) =>
+  page.evaluate(
+    ({ index, statusCode, body, holdBody }) => {
+      const w = window as unknown as Record<string, unknown>;
+      const text = new TextEncoder().encode(JSON.stringify(body));
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (holdBody) {
+            (w.__bodies as unknown[]).push(controller);
+            return;
+          }
+          controller.enqueue(text);
+          controller.close();
+        },
+      });
+      (w.__heldText as Uint8Array[]).push(text);
+      const headers = { 'content-type': 'application/json' };
+      (w.__pending as ((r: Response) => void)[])[index](
+        new Response(stream, { status: statusCode, headers })
+      );
+    },
+    { index, statusCode, body, holdBody }
+  );
+
+const releaseGatedBody = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const controller = (w.__bodies as ReadableStreamDefaultController<Uint8Array>[]).shift()!;
+    controller.enqueue((w.__heldText as Uint8Array[]).at(-1)!);
+    controller.close();
+  });
+
+const pendingGatedCount = (page: Page) =>
+  page.evaluate(() => ((window as unknown as Record<string, unknown[]>).__pending ?? []).length);
+
+test('pages server rows with explicit page/limit, server total, keyboard nav and canonical roles', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 nhân sự');
+  await expect(page.getByTestId('user-count')).toHaveText('45');
+  expect(h.lists).toEqual([{ page: '1', limit: '20' }]);
+  await expect(page.getByTestId(`user-row-${userId(1)}`)).toBeVisible();
+  await expect(page.getByTestId(`user-row-${userId(21)}`)).toHaveCount(0);
+  await expect(page.getByTestId('users-page-prev')).toBeDisabled();
+
+  // Reconciled canonical role filter: no legacy STORE_MANAGER option.
+  const roleValues = await page
+    .getByTestId('user-role-filter')
+    .locator('option')
+    .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
+  expect(roleValues).toEqual(['ALL', 'OWNER', 'OPS_CSKH', 'ACCOUNTANT', 'WAREHOUSE']);
+
+  const axe = await new AxeBuilder({ page }).include('[data-testid="users-pager"]').analyze();
+  expect(axe.violations).toEqual([]);
+
+  await page.getByTestId('users-page-next').click();
+  await expect(status(page)).toHaveText('Trang 2/3 · 45 nhân sự');
+  await expect(page.getByTestId(`user-row-${userId(21)}`)).toBeVisible();
+  await page.getByTestId('users-page-next').focus();
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Trang 3/3 · 45 nhân sự');
+  await expect(page.getByTestId(`user-row-${userId(45)}`)).toBeVisible();
+  await expect(page.getByTestId('users-page-next')).toBeDisabled();
+  await page.getByTestId('users-page-prev').click();
+  await expect(status(page)).toHaveText('Trang 2/3 · 45 nhân sự');
+  await expect(page.getByTestId('user-count')).toHaveText('45');
+  expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '3', '2']);
+});
+
+test('role, status, sort, page size and search send canonical params from page 1 and clear bulk selection', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 nhân sự');
+  await page.getByTestId('users-page-next').click();
+  await expect(status(page)).toHaveText('Trang 2/3 · 45 nhân sự');
+
+  // Select a user on page 2, then verify filter change clears bulk selection and resets to page 1.
+  await page.getByTestId(`bulk-select-${userId(21)}`).check();
+  await expect(page.getByTestId('bulk-count')).toContainText('1');
+
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 3, { role: 'OPS_CSKH' }));
+  await page.getByTestId('user-role-filter').selectOption('OPS_CSKH');
+  await expect(status(page)).toHaveText('Trang 1/1 · 3 nhân sự');
+  await expect(page.getByTestId('bulk-count')).toContainText('0');
+
+  await page.getByTestId('user-status-filter').selectOption('PENDING_VERIFICATION');
+  await expect(page.getByTestId('user-status-filter')).toBeEnabled();
+  await page.getByTestId('users-sort').selectOption('-full_name');
+  await expect(page.getByTestId('users-sort')).toBeEnabled();
+  await page.getByTestId('users-page-size').selectOption('50');
+  await expect(page.getByTestId('users-page-size')).toBeEnabled();
+
+  // Over-limit search (>100 code points) fails closed on the client without issuing a request.
+  await page.getByTestId('user-search-input').fill('a'.repeat(101));
+  await page.getByTestId('user-search-submit').click();
+  await expect(page.getByTestId('user-search-error')).toContainText('100 ký tự');
+  expect(h.lists).toHaveLength(6);
+
+  // Valid trimmed search sends search param and clears the validation hint.
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 0));
+  await page.getByTestId('user-search-input').fill('  Hoa  ');
+  await page.getByTestId('user-search-submit').click();
+  await expect(page.getByTestId('users-empty-state')).toBeVisible();
+  await expect(page.getByTestId('users-clear-filters')).toBeVisible();
+
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 45));
+  await page.getByTestId('users-clear-filters').click();
+  await expect(status(page)).toHaveText('Trang 1/1 · 45 nhân sự');
+
+  expect(h.lists.slice(2)).toEqual([
+    { page: '1', limit: '20', role: 'OPS_CSKH' },
+    { page: '1', limit: '20', role: 'OPS_CSKH', status: 'PENDING_VERIFICATION' },
+    {
+      page: '1',
+      limit: '20',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
+    },
+    {
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
+    },
+    {
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
+      search: 'Hoa',
+    },
+    { page: '1', limit: '50', sort: '-full_name' },
+  ]);
+});
+
+test('post-write reloads keep current view, clamp emptied last page, and clear bulk selection on paging', async ({
+  page,
+}) => {
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 41));
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 41 nhân sự');
+
+  // Filter + navigate to page 2; verify selection clears when stepping pages.
+  await page.getByTestId('user-status-filter').selectOption('ACTIVE');
+  await expect(status(page)).toHaveText('Trang 1/3 · 41 nhân sự');
+  await page.getByTestId(`bulk-select-${userId(2)}`).check();
+  await expect(page.getByTestId('bulk-count')).toContainText('1');
+  await page.getByTestId('users-page-next').click();
+  await expect(status(page)).toHaveText('Trang 2/3 · 41 nhân sự');
+  await expect(page.getByTestId('bulk-count')).toContainText('0');
+
+  // Edit user on page 2: verify no legacy STORE_MANAGER role option, reload preserves page 2 + status=ACTIVE.
+  await page.getByTestId(`edit-btn-${userId(22)}`).click();
+  const editRoleValues = await page
+    .getByTestId('edit-role-select')
+    .locator('option')
+    .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
+  expect(editRoleValues).toEqual(['OWNER', 'OPS_CSKH', 'ACCOUNTANT', 'WAREHOUSE']);
+  await page.getByTestId('save-scopes-submit-btn').click();
+  await expect(page.getByTestId('scope-edit-modal')).toHaveCount(0);
+  await expect.poll(() => h.lists.length).toBe(4);
+  expect(h.lists[3]).toEqual({ page: '2', limit: '20', status: 'ACTIVE' });
+
+  // Bulk suspend on page 2 reloads page 2 preserving status=ACTIVE.
+  await page.getByTestId(`bulk-select-${userId(22)}`).check();
+  await page.getByTestId('bulk-deactivate').click();
+  await page.getByTestId('bulk-reason').fill('Tạm dừng kiểm tra');
+  await page.getByTestId('bulk-submit').click();
+  await expect(page.getByTestId('bulk-result')).toContainText('1 thành công, 0 lỗi.');
+  await expect.poll(() => h.lists.length).toBe(5);
+  expect(h.lists[4]).toEqual({ page: '2', limit: '20', status: 'ACTIVE' });
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+
+  // Move to page 3 (sole remaining item), suspend it -> emptied page 3 clamps to page 2 (total 40).
+  await page.getByTestId('users-page-next').click();
+  await expect(status(page)).toHaveText('Trang 3/3 · 41 nhân sự');
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 40));
+  await page.getByTestId(`suspend-btn-${userId(41)}`).click();
+  await page.getByTestId('suspend-reason-input').fill('Nghỉ phép');
+  await page.getByTestId('confirm-suspend-btn').click();
+  await expect(status(page)).toHaveText('Trang 2/2 · 40 nhân sự');
+  await expect(page.getByTestId(`user-row-${userId(21)}`)).toBeVisible();
+  expect(h.lists.slice(5).map((q) => q.page)).toEqual(['3', '3', '2']);
+  expect(h.writes.some((w) => w.startsWith(`POST ${LIST}/${userId(41)}/suspend`))).toBe(true);
+});
+
+test('stale answers drop, malformed/503 answers recover, and failed post-write reload keeps saved notice', async ({
+  page,
+}) => {
+  allow(page, 503);
+  const held = hold();
+  h.listHandler = (route) => held.handler(route);
+  await open(page);
+  await expect(page.getByTestId('users-loading-skeleton')).toBeVisible();
+  await expect.poll(() => held.count()).toBe(1);
+  await page.getByTestId('user-role-filter').selectOption('WAREHOUSE');
+  await expect.poll(() => held.count()).toBe(2);
+  held.release(1, (route) => reply(route, 200, pageFor({ page: '1', limit: '20' }, 2)));
+  await expect(status(page)).toHaveText('Trang 1/1 · 2 nhân sự');
+  held.release(0, (route) =>
+    reply(route, 200, pageFor({ page: '1', limit: '20' }, 45)).catch(() => undefined)
+  );
+  await expect(status(page)).toHaveText('Trang 1/1 · 2 nhân sự');
+  await expect(page.getByTestId(`user-row-${userId(3)}`)).toHaveCount(0);
+
+  // Malformed response (contradictory row count) and 503 surface error without server text, then recover.
+  const answers: ((route: Route, q: Query) => Promise<void>)[] = [
+    (route, q) => reply(route, 200, { ...pageFor(q, 21), data: [] }),
+    (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE')),
+    (route, q) => reply(route, 200, pageFor(q, 45)),
+  ];
+  h.listHandler = (route, q) => answers.shift()!(route, q);
+  await page.getByTestId('user-refresh-btn').click();
+  const error = page.getByTestId('users-error-banner');
+  await expect(error).toContainText('Không tải được danh sách người dùng');
+  await expect(error).toContainText('không bị thay đổi');
+  await page.getByTestId('users-retry-button').click();
+  await expect(error).toContainText('corr-SERVICE_UNAVAILABLE');
+  await page.getByTestId('users-retry-button').click();
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 nhân sự');
+
+  // Failed refresh after a committed write preserves the saved-change notice and recovers on retry.
+  h.listHandler = (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE'));
+  await page.getByTestId(`suspend-btn-${userId(2)}`).click();
+  await page.getByTestId('suspend-reason-input').fill('Kiểm tra sau lưu');
+  await page.getByTestId('confirm-suspend-btn').click();
+  await expect(page.getByTestId('users-list-saved')).toHaveText('Thay đổi người dùng đã được lưu.');
+  await expect(error).not.toContainText('không bị thay đổi');
+  await expect(page.getByTestId('users-retry-button')).toHaveText('Tải lại danh sách');
+
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 45));
+  await page.getByTestId('users-retry-button').click();
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 nhân sự');
+});
+
+test('403 locks on status line and closes edit modal; superseded 403 drops; 401 distinguishes switched session', async ({
+  page,
+}) => {
+  allow(page, 403, 401);
+
+  // 1. Superseded 403 does not lock the newer request.
+  await gateFetch(page);
+  await open(page);
+  await expect.poll(() => pendingGatedCount(page)).toBe(1);
+  await page.getByTestId('user-role-filter').selectOption('ACCOUNTANT');
+  await expect.poll(() => pendingGatedCount(page)).toBe(2);
+  await answerGated(page, 0, 403, failure('FORBIDDEN'));
+  await answerGated(page, 1, 200, pageFor({ page: '1', limit: '20' }, 3, { role: 'ACCOUNTANT' }));
+  await expect(status(page)).toHaveText('Trang 1/1 · 3 nhân sự');
+  await expect(page.getByTestId('users-list-forbidden')).toHaveCount(0);
+
+  // 2. Current 403 locks on the status line (before body), closes open edit modal, and hides pager/bulk.
+  await page.getByTestId(`edit-btn-${userId(2)}`).click();
+  await expect(page.getByTestId('scope-edit-modal')).toBeVisible();
+  await page.getByTestId('user-refresh-btn').click();
+  await expect.poll(() => pendingGatedCount(page)).toBe(3);
+  await answerGated(page, 2, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'), true);
+  await expect(page.getByTestId('users-list-forbidden')).toBeVisible();
+  await expect(page.getByTestId('scope-edit-modal')).toHaveCount(0);
+  await expect(page.getByTestId('users-pager')).toHaveCount(0);
+  await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
+  await releaseGatedBody(page);
+  await expect(page.getByTestId('users-list-forbidden')).toContainText(
+    'corr-FORBIDDEN_PERMISSION_REQUIRED'
+  );
+  expect(await pendingGatedCount(page)).toBe(3);
+
+  // 3. Reload cleanly to verify 401 switched-session keeps newer token, and expired 401 signs out.
+  await page.reload();
+  await page.evaluate((newer) => localStorage.setItem('shipde_token', newer), NEWER_TOKEN);
+  // First simulate switched session: page mounted with TOKEN, then another tab wrote NEWER_TOKEN before 401 lands.
+  await page.evaluate(() => {
+    localStorage.setItem('shipde_token', `e30.${btoa(JSON.stringify({ exp: 4102444800 }))}.x`);
+  });
+  h.listHandler = async (route) => {
+    await page.evaluate((newer) => localStorage.setItem('shipde_token', newer), NEWER_TOKEN);
+    return reply(route, 401, '');
+  };
+  await open(page);
+  await expect(page.getByTestId('users-error-banner')).toContainText(
+    'Tài khoản đã thay đổi ở tab khác'
+  );
+  await expect(page.getByTestId('users-list-reload-page')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(NEWER_TOKEN);
+
+  // Regular expired 401 signs out and offers login link to `/`.
+  await page.reload();
+  h.listHandler = (route) => reply(route, 401, '');
+  await open(page);
+  await expect(page.getByTestId('users-error-banner')).toContainText('Phiên đăng nhập đã hết hạn');
+  await page.getByTestId('users-list-sign-in').click();
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+});

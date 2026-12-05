@@ -179,7 +179,10 @@ export async function installStubs(page: Page): Promise<Harness> {
         member(HOA, 'Trần Thị Hoa'),
         member(MINH, 'Lê Minh', 'SUSPENDED'),
       ];
-      return reply(route, 200, { data, meta: { correlation_id: 'list' } });
+      return reply(route, 200, {
+        data,
+        meta: { page: 1, limit: 20, total: data.length, total_pages: 1, correlation_id: 'list' },
+      });
     }
     h.problems.push(`no fixture: ${path}`);
     return reply(route, 200, { data: [], meta: { correlation_id: 'none' } });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   UserCheck,
@@ -36,6 +36,24 @@ import {
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
 import { Sheet } from '@/components/ui/sheet';
+import {
+  DEFAULT_QUERY,
+  EDIT_ROLE_OPTIONS,
+  MAX_SEARCH_LENGTH,
+  ROLE_FILTER_OPTIONS,
+  STATUS_FILTER_OPTIONS,
+  hasActiveUserFilters,
+  isSearchTooLong,
+  userRoleLabel,
+  type UserRoleFilter,
+  type UserStatusFilter,
+} from '@/features/user-list/user-list-query';
+import { useUserList } from '@/features/user-list/useUserList';
+import { UserListPager } from '@/features/user-list/UserListPager';
+import {
+  UserListErrorPanel,
+  UserListForbiddenPanel,
+} from '@/features/user-list/UserListStatePanels';
 import { InviteUserModal } from './forms/InviteUserModal';
 import { AdminMfaResetDialog } from './users/mfa-reset/AdminMfaResetDialog';
 import { AdminMfaResetNotices } from './users/mfa-reset/AdminMfaResetNotices';
@@ -370,8 +388,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     }
   };
 
-  // Users list and filter state (FEAT-USR-02)
-  const [users, setUsers] = useState<UserListItem[]>(() => {
+  // Users list state (FEAT-USR-02 fixture props + FEAT-COM-02 B4 server-paged query)
+  const isFixtureMode = props.initialUsers !== undefined;
+  const [fixtureUsers] = useState<UserListItem[]>(() => {
     if (!props.initialUsers) return [];
     return (props.initialUsers as any[]).map((u) => ({
       ...u,
@@ -380,13 +399,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       carrier_account_scopes: u.carrier_account_scopes || [],
     })) as UserListItem[];
   });
-  const [usersLoading, setUsersLoading] = useState<boolean>(
-    props.initialLoading ?? !props.initialUsers
-  );
-  const [usersError, setUsersError] = useState<string | null>(props.initialError || null);
-  const [userSearch, setUserSearch] = useState<string>('');
-  const [userRoleFilter, setUserRoleFilter] = useState<string>('ALL');
-  const [userStatusFilter, setUserStatusFilter] = useState<string>('ALL');
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [stores, setStores] = useState<StoreItem[]>(DEFAULT_STORES);
 
   // Modal new store state
@@ -445,64 +459,99 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
   const [mutationLoading, setMutationLoading] = useState<boolean>(false);
 
-  const fetchUsers = useCallback(async () => {
-    if (isForbidden) {
-      setUsersLoading(false);
-      return;
-    }
-    setUsersLoading(true);
-    setUsersError(null);
-    try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-      const url = new URL(`${apiBase}/api/v1/users`);
-      if (userRoleFilter && userRoleFilter !== 'ALL') {
-        url.searchParams.set('role', userRoleFilter);
-      }
-      if (userStatusFilter && userStatusFilter !== 'ALL') {
-        url.searchParams.set('status', userStatusFilter);
-      }
-      if (userSearch && userSearch.trim().length > 0) {
-        url.searchParams.set('search', userSearch.trim());
-      }
-      const res = await fetch(url.toString(), {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể tải danh sách người dùng');
-      }
-      setUsers(data.data || []);
-    } catch (err: any) {
-      setUsersError(err.message || 'Lỗi kết nối khi tải danh sách người dùng');
-    } finally {
-      setUsersLoading(false);
-    }
-  }, [token, isForbidden, userRoleFilter, userStatusFilter, userSearch]);
+  const bulkClearRef = useRef<() => void>(() => {});
+  const closeUserModals = useCallback(() => {
+    setEditingUser(null);
+    setSuspendingUser(null);
+    setActivatingUser(null);
+    setDeactivatingUser(null);
+  }, []);
+
+  const usersList = useUserList({
+    enabled: !isFixtureMode && activeSubTab === 'members' && !isForbidden,
+    onQueryChange: () => bulkClearRef.current(),
+    onForbidden: closeUserModals,
+  });
+
+  const refreshUsers = useCallback(
+    (afterWrite = false) => {
+      if (isFixtureMode) return;
+      usersList.reload(afterWrite);
+    },
+    [isFixtureMode, usersList]
+  );
 
   // FEAT-COM-03 B1: bulk activate and suspend, offered only with iam:manage_users from /me + /roles
   // and only where this tab shows the list at all (its own login-role gate predates B1).
-  const bulk = useUserBulkStatus(token, logout, () => void fetchUsers());
-  const bulkOn = bulk.enabled && !isForbidden;
+  const bulk = useUserBulkStatus(token, logout, () => refreshUsers(true));
+  useEffect(() => {
+    bulkClearRef.current = bulk.clear;
+  });
+
+  const isUsersForbidden = isForbidden || (!isFixtureMode && usersList.view.kind === 'forbidden');
+  const users: UserListItem[] = isFixtureMode
+    ? fixtureUsers
+    : usersList.view.kind === 'ready'
+      ? usersList.view.page.rows
+      : [];
+  const serverTotal: number | null = isFixtureMode
+    ? fixtureUsers.length
+    : usersList.view.kind === 'ready'
+      ? usersList.view.page.total
+      : null;
+  const usersLoading = isFixtureMode
+    ? Boolean(props.initialLoading)
+    : usersList.view.kind === 'loading';
+  const fixtureUsersError = isFixtureMode ? props.initialError || null : null;
+  const serverUsersError =
+    !isFixtureMode && usersList.view.kind === 'error' ? usersList.view : null;
+
+  const bulkOn = bulk.enabled && !isUsersForbidden;
   const bulkTargets = users
     .filter((u) => isUuid(u.id))
     .map((u) => ({ id: u.id, name: String(u.full_name || u.email || u.id) }));
   const allBulkSelected =
     bulkTargets.length > 0 && bulkTargets.every((t) => bulk.selected.includes(t.id));
 
-  useEffect(() => {
-    if (activeSubTab === 'members' && !props.initialUsers) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Client-side users list initial fetch
-      void fetchUsers();
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isFixtureMode || isUsersForbidden) return;
+    if (isSearchTooLong(searchInput)) {
+      setSearchError(`Từ khóa tìm kiếm tối đa ${MAX_SEARCH_LENGTH} ký tự.`);
+      return;
     }
-  }, [activeSubTab, fetchUsers, props.initialUsers]);
+    setSearchError(null);
+    const trimmed = searchInput.trim();
+    if (trimmed !== usersList.query.search) {
+      usersList.setQuery({ search: trimmed });
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setSearchError(null);
+    if (!isFixtureMode && usersList.query.search !== '') {
+      usersList.setQuery({ search: '' });
+    }
+  };
+
+  const handleResetFilters = () => {
+    setSearchInput('');
+    setSearchError(null);
+    if (!isFixtureMode) {
+      usersList.setQuery({
+        role: DEFAULT_QUERY.role,
+        status: DEFAULT_QUERY.status,
+        search: DEFAULT_QUERY.search,
+      });
+    }
+  };
 
   const handleOpenEdit = (u: any) => {
+    const canonicalRole = EDIT_ROLE_OPTIONS.some((r) => r.value === u.role) ? u.role : 'OPS_CSKH';
     setEditingUser(u);
     setEditFullName(u.full_name || '');
-    setEditRole(u.role || '');
+    setEditRole(canonicalRole);
     setEditStoreScopes(u.store_scopes || u.assigned_stores || []);
     setEditWarehouseScopes(u.warehouse_scopes || []);
     setEditCarrierScopes(u.carrier_account_scopes || []);
@@ -591,7 +640,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       // Success toast only after 200 OK
       setToastMessage(USERS_SCOPE_SUCCESS_TOAST);
       setEditingUser(null);
-      void fetchUsers();
+      refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       setScopeSaveError(err.message || 'Lỗi khi cập nhật phạm vi quyền hạn');
@@ -635,7 +684,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       }
       setToastMessage(USER_SUSPEND_SUCCESS_TOAST);
       setSuspendingUser(null);
-      void fetchUsers();
+      refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       setSuspensionError(err.message || 'Lỗi khi tạm dừng người dùng');
@@ -666,7 +715,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       }
       setToastMessage(USER_ACTIVATE_SUCCESS_TOAST);
       setActivatingUser(null);
-      void fetchUsers();
+      refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       setToastMessage(err.message || 'Lỗi khi kích hoạt lại người dùng');
@@ -702,7 +751,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       }
       setToastMessage(USER_DEACTIVATE_SUCCESS_TOAST);
       setDeactivatingUser(null);
-      void fetchUsers();
+      refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       setToastMessage(err.message || 'Lỗi khi vô hiệu hóa tài khoản');
@@ -883,6 +932,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           </div>
           <button
             type="button"
+            aria-label="Đóng thông báo"
             onClick={() => setToastMessage(null)}
             className="font-bold text-slate-500 hover:text-slate-800"
           >
@@ -894,9 +944,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* Header Bar */}
       <div className="modern-card p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Shield className="w-5 h-5 text-blue-600" />
+              <Shield className="w-5 h-5 text-blue-600 shrink-0" />
               Trung Tâm Phân Quyền & Quản Trị Cửa Hàng (Multi-Store RBAC)
             </h2>
             <span className="badge-ok text-xs">Chuẩn Tách Quyền BR-12</span>
@@ -907,7 +957,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => setIsNewStoreModalOpen(true)}
@@ -919,9 +969,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <button
             type="button"
             onClick={() => setIsInviteOpen(true)}
-            disabled={Boolean(isForbidden)}
-            className={`btn-primary text-xs ${isForbidden ? 'opacity-50 cursor-not-allowed' : ''}`}
-            title={isForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
+            disabled={Boolean(isUsersForbidden)}
+            className={`btn-primary text-xs ${isUsersForbidden ? 'opacity-50 cursor-not-allowed' : ''}`}
+            title={isUsersForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>+ Mời Thành Viên Mới</span>
@@ -936,7 +986,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             id: 'members',
             label: '1. Phân Quyền Nhân Viên & Cửa Hàng',
             icon: UserCheck,
-            count: users.length,
+            count: serverTotal ?? undefined,
           },
           {
             id: 'invitations',
@@ -965,17 +1015,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               key={tab.id}
               type="button"
               onClick={() => setActiveSubTab(tab.id as any)}
-              className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer ${
+              className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span>{tab.label}</span>
               {tab.count !== undefined && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
                 >
                   {tab.count}
                 </span>
@@ -989,86 +1039,156 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {activeSubTab === 'members' && (
         <div className="space-y-4">
           <AdminMfaResetNotices reset={mfaReset} />
-          {!isForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
+          {!isUsersForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
           {/* Search, Filter and Actions Toolbar */}
-          <div className="modern-card p-4 bg-slate-50/60 space-y-3">
-            <div className="flex flex-wrap gap-3 items-center justify-between">
-              <div className="flex flex-wrap items-center gap-2 flex-1">
-                <div className="relative min-w-[220px] flex-1 max-w-sm">
-                  <input
-                    type="text"
-                    placeholder="Tìm kiếm theo tên, email, sđt..."
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    className="modern-input w-full pl-8 pr-3 py-1.5 text-xs"
-                    data-testid="user-search-input"
-                  />
-                  <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+          {!isUsersForbidden && (
+            <div className="modern-card p-4 bg-slate-50/60 space-y-2">
+              <div className="flex flex-wrap gap-3 items-center justify-between">
+                <div className="flex flex-wrap items-center gap-2 flex-1">
+                  <form
+                    onSubmit={handleSearchSubmit}
+                    className="flex flex-wrap items-center gap-1.5 flex-1 min-w-52 max-w-md"
+                  >
+                    <div className="relative flex-1 min-w-44">
+                      <input
+                        type="text"
+                        aria-label="Tìm kiếm người dùng theo tên, email hoặc số điện thoại"
+                        placeholder="Tìm kiếm theo tên, email, sđt..."
+                        value={searchInput}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setSearchInput(next);
+                          if (searchError && !isSearchTooLong(next)) {
+                            setSearchError(null);
+                          }
+                        }}
+                        className="modern-input w-full pl-8 pr-3 py-1.5 text-xs"
+                        data-testid="user-search-input"
+                      />
+                      <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn-secondary text-xs py-1.5 px-3"
+                      data-testid="user-search-submit"
+                    >
+                      Tìm
+                    </button>
+                    {(searchInput.length > 0 || usersList.query.search.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={handleClearSearch}
+                        className="btn-secondary text-xs py-1.5 px-2.5"
+                        data-testid="user-search-clear"
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </form>
+
+                  <select
+                    aria-label="Lọc theo vai trò"
+                    value={usersList.query.role}
+                    onChange={(e) => {
+                      if (!isFixtureMode) {
+                        usersList.setQuery({ role: e.target.value as UserRoleFilter });
+                      }
+                    }}
+                    className="modern-input w-full sm:w-auto text-xs py-1.5 font-medium"
+                    data-testid="user-role-filter"
+                  >
+                    {ROLE_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Lọc theo trạng thái"
+                    value={usersList.query.status}
+                    onChange={(e) => {
+                      if (!isFixtureMode) {
+                        usersList.setQuery({ status: e.target.value as UserStatusFilter });
+                      }
+                    }}
+                    className="modern-input w-full sm:w-auto text-xs py-1.5 font-medium"
+                    data-testid="user-status-filter"
+                  >
+                    {STATUS_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => refreshUsers(false)}
+                    disabled={usersLoading}
+                    className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
+                    data-testid="user-refresh-btn"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
+                    <span>Làm mới</span>
+                  </button>
                 </div>
 
-                <select
-                  value={userRoleFilter}
-                  onChange={(e) => setUserRoleFilter(e.target.value)}
-                  className="modern-input text-xs py-1.5 font-medium"
-                  data-testid="user-role-filter"
-                >
-                  <option value="ALL">Tất cả vai trò</option>
-                  <option value="OWNER">Chủ Shop (Owner)</option>
-                  <option value="STORE_MANAGER">Quản lý cửa hàng</option>
-                  <option value="OPS_CSKH">CSKH / Vận hành</option>
-                  <option value="ACCOUNTANT">Kế toán</option>
-                  <option value="WAREHOUSE">Thủ kho</option>
-                </select>
-
-                <select
-                  value={userStatusFilter}
-                  onChange={(e) => setUserStatusFilter(e.target.value)}
-                  className="modern-input text-xs py-1.5 font-medium"
-                  data-testid="user-status-filter"
-                >
-                  <option value="ALL">Tất cả trạng thái</option>
-                  <option value="ACTIVE">Hoạt động (ACTIVE)</option>
-                  <option value="SUSPENDED">Tạm ngưng (SUSPENDED)</option>
-                  <option value="DISABLED">Vô hiệu hóa (DISABLED)</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => void fetchUsers()}
-                  disabled={usersLoading}
-                  className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
-                  data-testid="user-refresh-btn"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
-                  <span>Làm mới</span>
-                </button>
+                <div className="text-xs text-slate-600 font-medium tabular-nums">
+                  Tổng số{' '}
+                  <strong data-testid="user-count">
+                    {serverTotal !== null ? serverTotal : '—'}
+                  </strong>{' '}
+                  nhân sự trong hệ thống
+                </div>
               </div>
-
-              <div className="text-xs text-slate-600 font-medium">
-                Tổng số <strong data-testid="user-count">{users.length}</strong> nhân sự trong hệ
-                thống
-              </div>
+              {searchError && (
+                <p
+                  role="alert"
+                  data-testid="user-search-error"
+                  className="text-xs text-rose-600 font-medium"
+                >
+                  {searchError}
+                </p>
+              )}
             </div>
-          </div>
+          )}
 
           {/* Forbidden State */}
-          {isForbidden ? (
-            <div
-              className="p-8 text-center bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2 animate-in fade-in"
-              data-testid="users-forbidden-callout"
-            >
-              <div data-testid="users-forbidden-state">
-                <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
-                <h4 className="font-bold text-sm text-slate-800">{USERS_FORBIDDEN_TEXT}</h4>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  Tài khoản của bạn ({user?.role || 'Người dùng'}) không có quyền Quản lý người dùng
-                  và vai trò (Manage users/roles - yêu cầu quyền <code>iam:manage_users</code>). Vui
-                  lòng liên hệ Chủ cửa hàng (OWNER) để được cấp quyền.
-                </p>
+          {isUsersForbidden ? (
+            !isFixtureMode && usersList.view.kind === 'forbidden' ? (
+              <UserListForbiddenPanel
+                heading={USERS_FORBIDDEN_TEXT}
+                correlationId={usersList.view.correlationId}
+                saved={usersList.view.saved}
+              />
+            ) : (
+              <div
+                className="p-8 text-center bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2 animate-in fade-in"
+                data-testid="users-forbidden-callout"
+              >
+                <div data-testid="users-forbidden-state">
+                  <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
+                  <h4 className="font-bold text-sm text-slate-800">{USERS_FORBIDDEN_TEXT}</h4>
+                  <p className="text-xs text-slate-600 max-w-md mx-auto">
+                    Tài khoản của bạn ({user?.role || 'Người dùng'}) không có quyền Quản lý người
+                    dùng và vai trò (Manage users/roles - yêu cầu quyền{' '}
+                    <code>iam:manage_users</code>). Vui lòng liên hệ Chủ cửa hàng (OWNER) để được
+                    cấp quyền.
+                  </p>
+                </div>
               </div>
-            </div>
-          ) : usersError ? (
-            /* Error State with persistent retry banner */
+            )
+          ) : serverUsersError ? (
+            <UserListErrorPanel
+              reason={serverUsersError.reason}
+              correlationId={serverUsersError.correlationId}
+              saved={serverUsersError.saved}
+              onRetry={() => refreshUsers(false)}
+              onSignOut={logout}
+            />
+          ) : fixtureUsersError ? (
+            /* Fixture Error State with persistent retry banner */
             <div
               role="alert"
               className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center justify-between"
@@ -1076,12 +1196,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             >
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{usersError}</span>
+                <span>{fixtureUsersError}</span>
               </div>
               <button
                 type="button"
                 data-testid="users-retry-button"
-                onClick={() => void fetchUsers()}
+                onClick={() => refreshUsers(false)}
                 className="btn-secondary text-xs py-1 px-3 bg-white hover:bg-slate-50"
               >
                 {USERS_RETRY_LABEL}
@@ -1089,7 +1209,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             </div>
           ) : usersLoading ? (
             /* Loading Skeleton State */
-            <div className="modern-card p-6 space-y-3" data-testid="users-loading-skeleton">
+            <div
+              role="status"
+              className="modern-card p-6 space-y-3"
+              data-testid="users-loading-skeleton"
+            >
+              <p className="text-xs text-slate-500">Đang tải danh sách người dùng…</p>
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="h-12 bg-slate-100 rounded-lg animate-pulse" />
               ))}
@@ -1097,13 +1222,25 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           ) : users.length === 0 ? (
             /* Empty State */
             <div
-              className="modern-card p-12 text-center bg-slate-50 border border-slate-200 rounded-xl space-y-2"
+              className="modern-card p-12 text-center bg-slate-50 border border-slate-200 rounded-xl space-y-3"
               data-testid="users-empty-state"
             >
               <UserCheck className="w-8 h-8 text-slate-400 mx-auto" />
               <p className="text-xs text-slate-600 font-medium" data-testid="users-empty-text">
-                {USERS_EMPTY_STATE_TEXT}
+                {!isFixtureMode && hasActiveUserFilters(usersList.query)
+                  ? 'Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.'
+                  : USERS_EMPTY_STATE_TEXT}
               </p>
+              {!isFixtureMode && hasActiveUserFilters(usersList.query) && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  data-testid="users-clear-filters"
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Xóa bộ lọc
+                </button>
+              )}
             </div>
           ) : (
             /* Populated Table State */
@@ -1151,15 +1288,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       const isAllStores = userStores.includes('*');
                       const isAllWarehouses = userWarehouses.includes('*');
                       const isAllCarriers = userCarriers.includes('*');
-                      const assignedStoreObjs = isAllStores
-                        ? stores
-                        : stores.filter((s) => userStores.includes(s.id));
 
                       const activeOwnersCount = users.filter(
                         (x) => x.role === 'OWNER' && x.status?.toUpperCase() === 'ACTIVE'
                       ).length;
+                      const canKnowSoleOwner =
+                        isFixtureMode ||
+                        (!hasActiveUserFilters(usersList.query) &&
+                          serverTotal !== null &&
+                          serverTotal <= users.length);
                       const isCurrentActor = Boolean(user?.id && u.id === user.id);
                       const isSoleActiveOwner =
+                        canKnowSoleOwner &&
                         u.role === 'OWNER' &&
                         u.status?.toUpperCase() === 'ACTIVE' &&
                         activeOwnersCount <= 1;
@@ -1212,22 +1352,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                     ? 'bg-blue-50 text-blue-700 border-blue-200'
                                     : String(u.role) === 'OPS_CSKH'
                                       ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                      : String(u.role) === 'STORE_MANAGER'
-                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                        : 'bg-slate-100 text-slate-700'
+                                      : 'bg-slate-100 text-slate-700'
                               }`}
                             >
-                              {String(u.role) === 'OWNER'
-                                ? 'Chủ Shop (Owner)'
-                                : String(u.role) === 'ACCOUNTANT'
-                                  ? 'Kế Toán (Maker-Checker)'
-                                  : String(u.role) === 'OPS_CSKH'
-                                    ? 'CSKH / Cứu Đơn'
-                                    : String(u.role) === 'STORE_MANAGER'
-                                      ? 'Quản Lý Chi Nhánh'
-                                      : String(u.role) === 'WAREHOUSE'
-                                        ? 'Thủ Kho'
-                                        : u.role}
+                              {userRoleLabel(String(u.role), u.custom_role?.name)}
                             </span>
                           </td>
 
@@ -1335,6 +1463,20 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               >
                                 Vô hiệu hóa
                               </span>
+                            ) : normalizedStatus === 'PENDING_VERIFICATION' ? (
+                              <span
+                                className="badge-muted text-xs"
+                                data-testid={`status-badge-${u.id}`}
+                              >
+                                Chờ xác thực
+                              </span>
+                            ) : normalizedStatus === 'INVITED' ? (
+                              <span
+                                className="badge-muted text-xs"
+                                data-testid={`status-badge-${u.id}`}
+                              >
+                                Đã mời
+                              </span>
                             ) : (
                               <span
                                 className="badge-muted text-[10px]"
@@ -1394,8 +1536,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               {normalizedStatus === 'SUSPENDED' && (
                                 <button
                                   type="button"
-                                  onClick={() => handleConfirmActivate()}
-                                  onMouseEnter={() => setActivatingUser(u)}
+                                  onClick={() => handleOpenActivate(u)}
                                   className="btn-secondary text-xs py-1 px-2.5 text-emerald-600 hover:text-emerald-700"
                                   title="Kích hoạt lại tài khoản người dùng"
                                   data-testid={`activate-btn-${u.id}`}
@@ -1460,6 +1601,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </table>
               </div>
             </div>
+          )}
+
+          {!isFixtureMode && !isUsersForbidden && !serverUsersError && (
+            <UserListPager
+              query={usersList.query}
+              total={serverTotal}
+              busy={usersLoading}
+              onChange={usersList.setQuery}
+            />
           )}
         </div>
       )}
@@ -2054,6 +2204,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
               <button
                 type="button"
+                aria-label="Đóng hộp thoại phân quyền"
                 onClick={() => setEditingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
@@ -2100,15 +2251,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   className="modern-input w-full text-xs font-semibold"
                   data-testid="edit-role-select"
                 >
-                  {(user?.role === 'OWNER' || editingUser.role === 'OWNER') && (
-                    <option value="OWNER">Chủ Shop (Owner - Toàn quyền)</option>
-                  )}
-                  <option value="STORE_MANAGER">Quản Lý Cửa Hàng (Store Manager)</option>
-                  <option value="OPS_CSKH">
-                    Vận Hành / CSKH (Tạo đơn, cứu đơn &amp; xử lý sự cố)
-                  </option>
-                  <option value="ACCOUNTANT">Kế Toán Đối Soát (Maker-Checker)</option>
-                  <option value="WAREHOUSE">Thủ Kho (Quét hoàn)</option>
+                  {EDIT_ROLE_OPTIONS.filter(
+                    (opt) =>
+                      opt.value !== 'OWNER' ||
+                      user?.role === 'OWNER' ||
+                      editingUser.role === 'OWNER'
+                  ).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -2418,6 +2570,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
               <button
                 type="button"
+                aria-label="Đóng hộp thoại kích hoạt"
                 onClick={() => setActivatingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
@@ -2456,7 +2609,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* MODAL: DEACTIVATE USER */}
       {mfaReset.target && <AdminMfaResetDialog key={mfaReset.target.id} reset={mfaReset} />}
-      {bulk.draft && !isForbidden && <UserBulkStatusDialog bulk={bulk} />}
+      {bulk.draft && !isUsersForbidden && <UserBulkStatusDialog bulk={bulk} />}
       {activeSubTab === 'invitations' && cancelInviteId && (
         <Sheet
           open
