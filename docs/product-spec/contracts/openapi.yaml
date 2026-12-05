@@ -11171,6 +11171,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/deadline:
+    post:
+      tags: [Claims]
+      operationId: recordClaimDeadline
+      description: >-
+        FEAT-CLM-01 A2. Records a DRAFT claim's deadline from the session shop's APPROVED claim
+        policy versions for the shipment's carrier and the claim's type. Each version counts from
+        its own trigger event, whose instant is read from the shop's records (first IN_TRANSIT or
+        DELIVERED tracking event, the return record's receipt, or the first carrier statement
+        import naming the waybill); the version whose inclusive range holds that local day is used.
+        The claim stores deadline_at with the policy version, trigger event and instant; an
+        unchanged result writes nothing (meta.changed false). expired is judged at evaluated_at,
+        the real time after the locks; an expired deadline is still stored and submitClaim then
+        refuses the claim. Requires claim:verify_submit and a warehouse or branch grant on the
+        claim's shipment and on any branch or warehouse the claim names. No request body (400
+        NOT_ALLOWED after 401/403). 404 for an unknown, other-shop or out-of-scope claim; 409
+        INVALID_STATE_TRANSITION (not DRAFT), CLAIM_TRIGGER_NOT_RECORDED (no approved version's
+        event is recorded yet) or CONFLICT (two versions qualify); 422 RULE_NOT_APPROVED.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The deadline stored on the claim and whether it has passed
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimDeadlineRecordResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /rates/versions:
     post:
       tags: [Rates]
@@ -22811,6 +22859,40 @@ components:
           $ref: '#/components/schemas/ClaimDeadline'
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimDeadlineRecord:
+      type: object
+      additionalProperties: false
+      required: [claim_id, deadline, trigger_source, expired, evaluated_at]
+      properties:
+        claim_id:
+          type: string
+          format: uuid
+        deadline:
+          $ref: '#/components/schemas/ClaimDeadline'
+        trigger_source:
+          type: string
+          enum: [SHIPMENT_EVENT, RETURN_RECORD, STATEMENT_IMPORT]
+          description: The kind of record the trigger instant was read from.
+        expired:
+          type: boolean
+          description: True when deadline_at is not after evaluated_at.
+        evaluated_at:
+          type: string
+          format: date-time
+    ClaimDeadlineRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimDeadlineRecord'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, changed]
+          properties:
+            correlation_id: { type: string }
+            changed: { type: boolean }
     RateZone:
       type: string
       enum: [INTRA_PROVINCE, INTRA_REGION, ADJACENT_REGION, INTER_REGION, SPECIAL]

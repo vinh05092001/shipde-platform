@@ -2481,17 +2481,23 @@ model Claim {
   status               ClaimStatusEnum   @default(DRAFT)
   deadline_at          DateTime          @db.Timestamptz
   evidence_pack_url    String?           @db.VarChar(512)
+  // FEAT-CLM-01 A2: the approved policy version and recorded trigger the deadline came from.
+  deadline_policy_version_id String?       @db.Uuid
+  deadline_trigger_event     String?       @db.VarChar(32)
+  deadline_trigger_at        DateTime?     @db.Timestamptz
   created_at           DateTime          @default(now()) @db.Timestamptz
   updated_at           DateTime          @updatedAt @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  deadline_policy_version ClaimPolicyVersion? @relation(fields: [deadline_policy_version_id], references: [id], onDelete: NoAction)
   submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
   unpaid_alerts        ClaimUnpaidAlert[]
 
   @@index([merchant_id, status, deadline_at])
+  @@index([deadline_policy_version_id])
   @@map("claims")
 }
 
@@ -2703,6 +2709,7 @@ model ClaimPolicyVersion {
   review_note           String?         @db.VarChar(500)
 
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claims                Claim[]
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")

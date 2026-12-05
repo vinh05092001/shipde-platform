@@ -4512,6 +4512,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{id}/deadline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-CLM-01 A2. Records a DRAFT claim's deadline from the session shop's APPROVED claim policy versions for the shipment's carrier and the claim's type. Each version counts from its own trigger event, whose instant is read from the shop's records (first IN_TRANSIT or DELIVERED tracking event, the return record's receipt, or the first carrier statement import naming the waybill); the version whose inclusive range holds that local day is used. The claim stores deadline_at with the policy version, trigger event and instant; an unchanged result writes nothing (meta.changed false). expired is judged at evaluated_at, the real time after the locks; an expired deadline is still stored and submitClaim then refuses the claim. Requires claim:verify_submit and a warehouse or branch grant on the claim's shipment and on any branch or warehouse the claim names. No request body (400 NOT_ALLOWED after 401/403). 404 for an unknown, other-shop or out-of-scope claim; 409 INVALID_STATE_TRANSITION (not DRAFT), CLAIM_TRIGGER_NOT_RECORDED (no approved version's event is recorded yet) or CONFLICT (two versions qualify); 422 RULE_NOT_APPROVED. */
+    post: operations['recordClaimDeadline'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/rates/versions': {
     parameters: {
       query?: never;
@@ -10580,6 +10597,27 @@ export interface components {
     ClaimDeadlineResponse: {
       data: components['schemas']['ClaimDeadline'];
       meta: components['schemas']['Meta'];
+    };
+    ClaimDeadlineRecord: {
+      /** Format: uuid */
+      claim_id: string;
+      deadline: components['schemas']['ClaimDeadline'];
+      /**
+       * @description The kind of record the trigger instant was read from.
+       * @enum {string}
+       */
+      trigger_source: 'SHIPMENT_EVENT' | 'RETURN_RECORD' | 'STATEMENT_IMPORT';
+      /** @description True when deadline_at is not after evaluated_at. */
+      expired: boolean;
+      /** Format: date-time */
+      evaluated_at: string;
+    };
+    ClaimDeadlineRecordResponse: {
+      data: components['schemas']['ClaimDeadlineRecord'];
+      meta: {
+        correlation_id: string;
+        changed: boolean;
+      };
     };
     /** @enum {string} */
     RateZone: 'INTRA_PROVINCE' | 'INTRA_REGION' | 'ADJACENT_REGION' | 'INTER_REGION' | 'SPECIAL';
@@ -23130,6 +23168,37 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordClaimDeadline: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The deadline stored on the claim and whether it has passed */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimDeadlineRecordResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       409: components['responses']['Error'];
       422: components['responses']['Error'];
       500: components['responses']['Error'];

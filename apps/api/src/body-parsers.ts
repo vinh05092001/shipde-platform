@@ -21,6 +21,7 @@ import { registerBillingRequestGuard } from './billing/billing-request-guard';
 import { registerAdjustmentBodyReader } from './billing/usage-adjustment-body';
 import { registerUsageRequestGuard } from './billing/usage-request-guard';
 import { registerClaimDeadlineBodyGuard } from './claim-deadlines/claim-deadline-body-guard';
+import { registerClaimDeadlineRecordHttp } from './claim-deadlines/claim-deadline-record-http';
 import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-guard';
 import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
@@ -187,6 +188,8 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * The body-free case period routes (FEAT-CAS-04) answer malformed JSON with their envelope too.
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
+ * The claim deadline record command (FEAT-CLM-01 A2 D14) rewrites an undecodable claim id and sets
+ * any body aside unread, refused only after 401/403.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  * FEAT-QTE-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
@@ -284,6 +287,7 @@ export function applyBodyParsers(
   registerClaimEvidenceBodyGuard(app);
   registerDetectionGuards(app);
   registerClaimDeadlineBodyGuard(app);
+  registerClaimDeadlineRecordHttp(app);
   // FEAT-SET-02 D8, D13: settlement threshold create, list, approve and effective read.
   registerSettlementThresholdBodyParser(app);
   registerExceptionOutcomesBodyGuard(app);
