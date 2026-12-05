@@ -4406,6 +4406,48 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /orders/ingestions/files:
+    post:
+      tags: [Orders]
+      operationId: ingestOrderFile
+      summary: Ingest the order rows of a stored source file with file, revision and row lineage (FEAT-SRC-02 A3)
+      description: >-
+        Same permission, scope, per-row outcomes, snapshot and idempotency as ingestOrders (the key is
+        shop, source system and external_order_id whatever the channel). raw_import_id must name a
+        SOURCE_ORDER raw import of the shop, else 404 RAW_IMPORT_NOT_FOUND after the permission checks
+        and nothing is stored. Each created order's lineage records the file, its SHA-256 (the
+        revision) and source_row. A source_row repeated in the batch is a row VALIDATION_ERROR; one
+        already linked to another external id is REJECTED SOURCE_ROW_CONFLICT (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderFileIngestionInput'
+      responses:
+        '200':
+          description: Batch processed; every row has an outcome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderIngestionEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /orders/ingestions/{batch_id}:
     get:
       tags: [Orders]
@@ -18474,6 +18516,39 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/OrderIngestionRowInput'
+    OrderFileIngestionInput:
+      type: object
+      additionalProperties: false
+      required: [source_system, raw_import_id, orders]
+      properties:
+        source_system:
+          $ref: '#/components/schemas/IngestSourceSystem'
+        raw_import_id:
+          type: string
+          description: A SOURCE_ORDER raw import of the shop; any other value is 404 RAW_IMPORT_NOT_FOUND.
+        orders:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrderFileIngestionRowInput'
+    OrderFileIngestionRowInput:
+      type: object
+      additionalProperties: false
+      required: [source_row, external_order_id, order]
+      properties:
+        source_row:
+          type: integer
+          minimum: 1
+          maximum: 50000
+          description: Data-record number after the header; unique within the file.
+        external_order_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[!-~]+$'
+        order:
+          $ref: '#/components/schemas/IngestedOrderInput'
     IngestSourceSystem:
       type: string
       enum: [PANCAKE, HARAVAN, SAPO, KIOTVIET]
@@ -18522,6 +18597,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderIngestionRow'
+        raw_import_id:
+          type: string
+          format: uuid
+          description: File batches only (ingestOrderFile); the raw file every created row's lineage names.
     OrderIngestionRow:
       type: object
       required: [row_no, external_order_id, outcome, order_id, error]
@@ -18529,6 +18608,9 @@ components:
         row_no:
           type: integer
           minimum: 1
+        source_row:
+          type: [integer, 'null']
+          description: File batches only; the row's data-record number in the file, null when it was not valid.
         external_order_id:
           type: [string, 'null']
           description: 'Null only when the submitted value was not a valid id.'
@@ -18548,7 +18630,7 @@ components:
       properties:
         code:
           type: string
-          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE.
+          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT, DUPLICATE_ORDER_CODE or (file rows) SOURCE_ROW_CONFLICT.
         status:
           type: integer
           description: The HTTP status this row would have had on its own (400, 403 or 409).
@@ -23485,7 +23567,8 @@ components:
           $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
-      enum: [CARRIER_STATEMENT, BANK_STATEMENT]
+      description: SOURCE_ORDER files feed ingestOrderFile (FEAT-SRC-02 D14).
+      enum: [CARRIER_STATEMENT, BANK_STATEMENT, SOURCE_ORDER]
     RawImport:
       type: object
       additionalProperties: false

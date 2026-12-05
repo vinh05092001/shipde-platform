@@ -15,9 +15,13 @@ export type IngestContext = {
   warehouses: Set<string>;
   branches: Set<string>;
   codes: Set<string>;
+  /** FILE batches: rows of the batch's file already linked to an order, by row number (D13). */
+  fileRows: Set<number>;
 };
 export type Decision =
-  { kind: 'create' } | { kind: 'replay'; order_id: string } | { kind: 'reject'; error: RowError };
+  | { kind: 'create' }
+  | { kind: 'replay'; order_id: string }
+  | { kind: 'reject'; error: RowError };
 
 function reject(status: number, code: string, message: string, field?: string): Decision {
   const fields = field ? [{ field, code: 'NOT_FOUND', message }] : [];
@@ -32,13 +36,15 @@ export async function loadContext(
   tx: Prisma.TransactionClient,
   merchant_id: string,
   source_system: IngestSource,
-  rows: ValidRow[]
+  rows: ValidRow[],
+  raw_source_file_id: string | null = null
 ): Promise<IngestContext> {
   const ctx: IngestContext = {
     known: new Map(),
     warehouses: new Set(),
     branches: new Set(),
     codes: new Set(),
+    fileRows: new Set(),
   };
   if (!rows.length) return ctx;
   const ids = [...new Set(rows.map((row) => row.external_order_id))];
@@ -71,6 +77,15 @@ export async function loadContext(
     take: codes.length,
   });
   for (const { order_code } of taken) ctx.codes.add(order_code);
+  const fileRows = rows.flatMap((row) => row.source_row ?? []);
+  if (raw_source_file_id && fileRows.length) {
+    const claimed = await tx.orderIngestion.findMany({
+      where: { merchant_id, raw_source_file_id, source_row: { in: fileRows } },
+      select: { source_row: true },
+      take: fileRows.length,
+    });
+    for (const { source_row } of claimed) if (source_row !== null) ctx.fileRows.add(source_row);
+  }
   return ctx;
 }
 
@@ -107,6 +122,9 @@ export function decideRow(ctx: IngestContext, scopes: OrderScopes, row: ValidRow
     );
   if (!orderWritable(scopes, { branch_id, warehouse_id }))
     return reject(403, 'SCOPE_FORBIDDEN', 'Bạn không được nhập đơn cho kho hoặc chi nhánh này');
+  // A3, D13: a file row already linked to another external id never becomes a second order.
+  if (row.source_row !== null && ctx.fileRows.has(row.source_row))
+    return reject(409, 'SOURCE_ROW_CONFLICT', 'Dòng tệp này đã được nhập với mã đơn nguồn khác');
   if (ctx.codes.has(source_order_code))
     return reject(409, 'DUPLICATE_ORDER_CODE', 'Mã đơn đã tồn tại trong cửa hàng');
   return { kind: 'create' };
@@ -122,4 +140,5 @@ export function rememberCreated(ctx: IngestContext, row: ValidRow, order_id: str
     warehouse_id,
   });
   ctx.codes.add(source_order_code);
+  if (row.source_row !== null) ctx.fileRows.add(row.source_row);
 }

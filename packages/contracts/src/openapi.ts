@@ -2140,6 +2140,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/orders/ingestions/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ingest the order rows of a stored source file with file, revision and row lineage (FEAT-SRC-02 A3)
+     * @description Same permission, scope, per-row outcomes, snapshot and idempotency as ingestOrders (the key is shop, source system and external_order_id whatever the channel). raw_import_id must name a SOURCE_ORDER raw import of the shop, else 404 RAW_IMPORT_NOT_FOUND after the permission checks and nothing is stored. Each created order's lineage records the file, its SHA-256 (the revision) and source_row. A source_row repeated in the batch is a row VALIDATION_ERROR; one already linked to another external id is REJECTED SOURCE_ROW_CONFLICT (409).
+     */
+    post: operations['ingestOrderFile'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders/ingestions/{batch_id}': {
     parameters: {
       query?: never;
@@ -8363,6 +8383,18 @@ export interface components {
       source_system: components['schemas']['IngestSourceSystem'];
       orders: components['schemas']['OrderIngestionRowInput'][];
     };
+    OrderFileIngestionInput: {
+      source_system: components['schemas']['IngestSourceSystem'];
+      /** @description A SOURCE_ORDER raw import of the shop; any other value is 404 RAW_IMPORT_NOT_FOUND. */
+      raw_import_id: string;
+      orders: components['schemas']['OrderFileIngestionRowInput'][];
+    };
+    OrderFileIngestionRowInput: {
+      /** @description Data-record number after the header; unique within the file. */
+      source_row: number;
+      external_order_id: string;
+      order: components['schemas']['IngestedOrderInput'];
+    };
     /** @enum {string} */
     IngestSourceSystem: 'PANCAKE' | 'HARAVAN' | 'SAPO' | 'KIOTVIET';
     OrderIngestionRowInput: {
@@ -8387,9 +8419,16 @@ export interface components {
       replayed: number;
       rejected: number;
       rows: components['schemas']['OrderIngestionRow'][];
+      /**
+       * Format: uuid
+       * @description File batches only (ingestOrderFile); the raw file every created row's lineage names.
+       */
+      raw_import_id?: string;
     };
     OrderIngestionRow: {
       row_no: number;
+      /** @description File batches only; the row's data-record number in the file, null when it was not valid. */
+      source_row?: number | null;
       /** @description Null only when the submitted value was not a valid id. */
       external_order_id: string | null;
       /** @enum {string} */
@@ -8399,7 +8438,7 @@ export interface components {
       error: components['schemas']['OrderIngestionRowError'] | null;
     };
     OrderIngestionRowError: {
-      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE. */
+      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT, DUPLICATE_ORDER_CODE or (file rows) SOURCE_ROW_CONFLICT. */
       code: string;
       /** @description The HTTP status this row would have had on its own (400, 403 or 409). */
       status: number;
@@ -10905,8 +10944,11 @@ export interface components {
       data: components['schemas']['RecommendationWeights'];
       meta: components['schemas']['Meta'];
     };
-    /** @enum {string} */
-    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
+    /**
+     * @description SOURCE_ORDER files feed ingestOrderFile (FEAT-SRC-02 D14).
+     * @enum {string}
+     */
+    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT' | 'SOURCE_ORDER';
     RawImport: {
       /** Format: uuid */
       id: string;
@@ -17912,6 +17954,39 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  ingestOrderFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderFileIngestionInput'];
+      };
+    };
+    responses: {
+      /** @description Batch processed; every row has an outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
