@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Route } from '@playwright/test';
 import * as branches from './branch-list-fixtures';
 import * as warehouses from './warehouse-list-fixtures';
@@ -115,7 +116,10 @@ for (const entity of ['branches', 'warehouses'] as const) {
               status: 'FAILED',
               error: {
                 code:
-                  'CANNOT_DEACTIVATE_DEFAULT_' + (entity === 'branches' ? 'BRANCH' : 'WAREHOUSE'),
+                  action === 'export_csv'
+                    ? 'SCOPE_FORBIDDEN'
+                    : 'CANNOT_DEACTIVATE_DEFAULT_' +
+                      (entity === 'branches' ? 'BRANCH' : 'WAREHOUSE'),
                 message: fixture.SERVER_TEXT,
               },
             })),
@@ -123,6 +127,117 @@ for (const entity of ['branches', 'warehouses'] as const) {
         },
       };
     }
+
+    const exportButton = 'Xuất CSV đã chọn';
+    const header =
+      entity === 'branches'
+        ? 'id,name,code,phone_masked,status,is_default,created_at'
+        : 'id,name,code,contact_name_masked,contact_phone_masked,district,city,status,is_default,created_at';
+    function csvRow(id: string) {
+      const contact = entity === 'branches' ? '090****321' : 'N***,090****321,Quận 5,Hà Nội';
+      return (
+        id +
+        ',"Điểm ""Bắc"",\r\ntầng 2",CN-1,' +
+        contact +
+        ',ACTIVE,false,2026-12-01T00:00:00.000Z\r\n'
+      );
+    }
+    const csv = (ids: string[]) => header + '\r\n' + ids.map(csvRow).join('');
+    function exported(ok: string[], failed: string[], content: unknown = csv(ok)) {
+      const { data } = result('export_csv', ok, failed);
+      return { data: { ...data, csv: content } };
+    }
+
+    test('downloads only validated server CSV and retries skipped rows without reloading', async ({
+      page,
+    }) => {
+      await page.addScriptTag({ content: script });
+      const button = page.getByRole('button', { name: exportButton, exact: true });
+      await expect(button).toHaveCount(0);
+      await page.getByRole('checkbox', { name: all }).check();
+      await expect(button).toBeVisible();
+      const [one, two] = [fixture.id(1), fixture.id(2)];
+      write = (r) => fixture.reply(r, 503, {});
+      await button.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('alert')).toContainText('CSV');
+      const hold = branches.hold();
+      write = hold.handler;
+      await dialog.getByRole('button', { name: 'Thử lại yêu cầu' }).click();
+      await expect(dialog.getByRole('status')).toContainText('Đang');
+      await expect.poll(hold.count).toBe(1);
+      await hold.release(0, (route) => fixture.reply(route, 200, exported([two], [one])));
+      await expect(dialog).toContainText('SCOPE_FORBIDDEN');
+      await expect(dialog).not.toContainText(fixture.SERVER_TEXT);
+      expect(requests[0].body).toEqual({
+        entity_type: entity,
+        action: 'export_csv',
+        ids: [one, two],
+      });
+      expect(requests[0].key).toBeTruthy();
+      expect(requests[1]).toEqual(requests[0]);
+      const downloading = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Tải CSV', exact: true }).click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toBe(
+        entity === 'branches' ? 'chi-nhanh-da-chon.csv' : 'kho-hang-da-chon.csv'
+      );
+      expect(await readFile((await download.path())!, 'utf8')).toBe(csv([two]));
+      expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual(
+        []
+      );
+      write = (r) => fixture.reply(r, 200, exported([], [one]));
+      await dialog.getByRole('button', { name: 'Thử lại 1 mục thất bại' }).click();
+      await expect(dialog).toContainText('SCOPE_FORBIDDEN');
+      await expect(dialog.getByRole('button', { name: 'Tải CSV' })).toHaveCount(0);
+      expect(requests[2].body).toEqual({ entity_type: entity, action: 'export_csv', ids: [one] });
+      expect(requests[2].key).not.toBe(requests[0].key);
+      await dialog.getByRole('button', { name: 'Đóng kết quả', exact: true }).click();
+      await expect(page.getByRole('checkbox', { name: all })).toBeChecked();
+      expect(listReads).toBe(1);
+    });
+
+    test('refuses malformed CSV, replays the selected command and locks on denial', async ({
+      page,
+    }) => {
+      await page.addScriptTag({ content: script });
+      const [one, two] = [fixture.id(1), fixture.id(2)];
+      await page
+        .getByRole('checkbox', { name: new RegExp(entity === 'branches' ? 'BR-2' : 'WH-2') })
+        .check();
+      let submit = page.getByRole('button', { name: exportButton });
+      for (const content of [
+        null,
+        csv([one]),
+        csv([]),
+        csv([two, two]),
+        csv([two]).replace('name,code', 'code,name'),
+        csv([two]).replace('CN-1,', ''),
+        csv([two]).replace('CN-1', '"open'),
+        csv([two]).replace('CN-1', '=1+1'),
+        csv([two]).replace('090****321', '0907654321'),
+        ...(entity === 'warehouses' ? [csv([two]).replace('N***', 'Nguyễn')] : []),
+      ]) {
+        write = (r) => fixture.reply(r, 200, exported([two], [], content));
+        await submit.click();
+        await expect(page.getByRole('alert')).toContainText('CSV');
+        await expect(page.getByRole('button', { name: 'Tải CSV' })).toHaveCount(0);
+        submit = page.getByRole('button', { name: 'Thử lại yêu cầu' });
+      }
+      write = (r) => fixture.reply(r, 403, {});
+      await submit.click();
+      await expect(page.getByRole('alert')).toContainText('quyền');
+      await expect(page.getByRole('checkbox', { name: all })).toHaveCount(0);
+      expect(requests[0].body).toEqual({ entity_type: entity, action: 'export_csv', ids: [two] });
+      expect(
+        requests.every(
+          (req) =>
+            req.key === requests[0].key &&
+            JSON.stringify(req.body) === JSON.stringify(requests[0].body)
+        )
+      ).toBe(true);
+      expect(listReads).toBe(1);
+    });
 
     test('confirms suspension and retries only the reported failures', async ({ page }) => {
       await page.addScriptTag({ content: script });
