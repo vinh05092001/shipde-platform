@@ -22,7 +22,7 @@ let queue: VerificationQueue;
 
 async function boot() {
   const ciDatabaseUrl =
-    process.env.CI === 'true' || process.env.CI === '1'
+    process.env.GITHUB_ACTIONS === 'true'
       ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
       : undefined;
   const url =
@@ -42,7 +42,7 @@ async function boot() {
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .overrideProvider(CAN_SERVICE_TEST)
-    .useValue((env: string) => env === 'sandbox')
+    .useValue((_carrier: string, env: string) => env === 'sandbox')
     .compile();
   app = module.createNestApplication();
   const capture = (...args: unknown[]) => {

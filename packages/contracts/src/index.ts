@@ -1024,6 +1024,12 @@ export type FormDraft = components['schemas']['FormDraft'];
 export type FormDraftSave = components['schemas']['FormDraftSave'];
 export type FormDraftResponse = components['schemas']['FormDraftResponse'];
 export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+export type SavedListView = components['schemas']['SavedListView'];
+export type SavedListViewCreate = components['schemas']['SavedListViewCreate'];
+export type SavedListViewApplied = components['schemas']['SavedListViewApplied'];
+export type SavedListViewResponse = components['schemas']['SavedListViewResponse'];
+export type SavedListViewApplyResponse = components['schemas']['SavedListViewApplyResponse'];
+export type SavedListViewListResponse = components['schemas']['SavedListViewListResponse'];
 export type CarrierWebhookReceipt = components['schemas']['CarrierWebhookReceipt'];
 export type CarrierWebhookReceiptResponse = components['schemas']['CarrierWebhookReceiptResponse'];
 
@@ -1264,6 +1270,7 @@ export type ReturnConditionRecordEnvelope = components['schemas']['ReturnConditi
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderFileIngestionInput = components['schemas']['OrderFileIngestionInput'];
 export type OrderIngestionBatchSummary = components['schemas']['OrderIngestionBatchSummary'];
 export type OrderIngestionBatch = components['schemas']['OrderIngestionBatch'];
 export type OrderIngestionBatchListResponse =
@@ -1480,6 +1487,8 @@ export type ClaimPolicyListResponse = components['schemas']['ClaimPolicyListResp
 export type ClaimPolicyEffectiveResponse = components['schemas']['ClaimPolicyEffectiveResponse'];
 export type ClaimDeadline = components['schemas']['ClaimDeadline'];
 export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse'];
+export type ClaimDeadlineRecord = components['schemas']['ClaimDeadlineRecord'];
+export type ClaimDeadlineRecordResponse = components['schemas']['ClaimDeadlineRecordResponse'];
 export type ClaimSubmission = components['schemas']['ClaimSubmission'];
 export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
 export type ClaimTracking = components['schemas']['ClaimTracking'];
@@ -1738,6 +1747,12 @@ export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLe
 export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];
 export type CarrierAddressResolutionResponse =
   components['schemas']['CarrierAddressResolutionResponse'];
+
+// FEAT-QTE-03 A2: chosen-quote snapshot capture and read.
+export type QuoteSnapshotCaptureRequest = components['schemas']['QuoteSnapshotCaptureRequest'];
+export type QuoteSnapshotBody = components['schemas']['QuoteSnapshotBody'];
+export type QuoteSnapshot = components['schemas']['QuoteSnapshot'];
+export type QuoteSnapshotEnvelope = components['schemas']['QuoteSnapshotEnvelope'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**

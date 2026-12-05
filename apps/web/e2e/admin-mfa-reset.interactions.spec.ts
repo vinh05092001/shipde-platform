@@ -121,6 +121,10 @@ test.beforeEach(async ({ page }) => {
       ];
       return reply(route, 200, { data, meta: { correlation_id: 'list' } });
     }
+    // FEAT-COM-03 B1 resolves bulk permission from /me + /roles; none is granted here.
+    if (path === '/api/v1/me' || path === '/api/v1/roles') {
+      return reply(route, 200, { data: { role: 'OWNER', roles: [] }, meta: {} });
+    }
     seen.push(`no fixture: ${path}`);
     return reply(route, 200, { data: [], meta: { correlation_id: 'none' } });
   });

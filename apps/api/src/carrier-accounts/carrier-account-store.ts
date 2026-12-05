@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { CarrierVault } from './carrier-vault';
-import type { ConnectIntent } from './carrier-account-input';
+import type { SealIntent } from './carrier-account-input';
 import type { VerificationQueue } from './verification-queue';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
@@ -28,12 +28,16 @@ export function findPrior(tx: Prisma.TransactionClient, merchant_id: string, key
   });
 }
 
-/** Returns the original command for an exact replay; a changed intent under the key conflicts. */
+/**
+ * Returns the original command for an exact replay; a changed intent under the key conflicts.
+ * `legacy` is the same request in A1's fingerprint format, for commands main accepted (D19).
+ */
 export function replay(
   prior: { id: string; account_id: string; fingerprint: string },
-  fingerprint: string
+  fingerprint: string,
+  legacy?: string
 ): Accepted {
-  if (prior.fingerprint !== fingerprint) {
+  if (prior.fingerprint !== fingerprint && (legacy === undefined || prior.fingerprint !== legacy)) {
     throw new CanonicalApiException(
       409,
       'IDEMPOTENCY_CONFLICT',
@@ -50,13 +54,13 @@ export async function createAccount(
   tx: Prisma.TransactionClient,
   deps: { vault: CarrierVault; queue: VerificationQueue },
   caller: Caller,
-  intent: ConnectIntent,
+  intent: SealIntent,
   receipt: { key_hash: string; fingerprint: string }
 ): Promise<Accepted> {
   const merchant_id = caller.merchantId;
   // D21: the alias is unique per tenant and carrier, as the database key is.
   const taken = await tx.carrierAccount.findFirst({
-    where: { merchant_id, carrier_code: 'GHN', label: intent.alias },
+    where: { merchant_id, carrier_code: intent.carrier_code, label: intent.alias },
     select: { id: true },
   });
   if (taken) {
@@ -75,15 +79,16 @@ export async function createAccount(
     data: {
       id: account_id,
       merchant_id,
-      carrier_code: 'GHN',
+      carrier_code: intent.carrier_code,
       label: intent.alias,
       // Only the vault version id; the credential itself lives in carrier_credential_versions.
       encrypted_credentials: version_id,
+      // A requested ACTION profile confers no capability: the tier stays observe-only (AC-06).
       tier: 'L0_OBSERVE',
       status: 'TESTING',
       environment: intent.environment,
       external_account_ref: intent.external_account_ref,
-      permission_profile: 'OBSERVE',
+      permission_profile: intent.permission_profile,
       warehouse_id: intent.warehouse_id,
     },
   });
@@ -102,10 +107,10 @@ export async function createAccount(
       new_value: redactSensitiveData({
         correlation_id: auditCorrelationId(caller.correlationId),
         command_id: job.id,
-        carrier_code: 'GHN',
+        carrier_code: intent.carrier_code,
         environment: intent.environment,
         scope: intent.warehouse_id ? 'WAREHOUSE' : 'SHOP',
-        permission_profile: 'OBSERVE',
+        permission_profile: intent.permission_profile,
         status: 'TESTING',
       }) as Prisma.InputJsonObject,
     },

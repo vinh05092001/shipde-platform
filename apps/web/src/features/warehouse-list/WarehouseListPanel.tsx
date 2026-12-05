@@ -1,5 +1,7 @@
 'use client';
 
+import { ShopBulkStatus } from '@/features/shop-bulk-status/ShopBulkStatus';
+
 import React from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
@@ -50,10 +52,12 @@ function Reference({ id }: { id: string | null }) {
  */
 export function WarehouseListPanel({
   canEdit,
+  canBulkEdit,
   scopedWarehouses,
   mutations,
 }: {
   canEdit: boolean;
+  canBulkEdit: boolean;
   scopedWarehouses: string[] | null;
   mutations: WarehouseMutations;
 }) {
@@ -140,24 +144,32 @@ export function WarehouseListPanel({
   const total = view.kind === 'ready' ? view.page.total : null;
   return (
     <div className="space-y-4">
-      <WarehouseManagementView
-        warehouses={view.kind === 'ready' ? view.page.rows : []}
-        loading={loading}
-        canEdit={canEdit}
-        scopedWarehouses={scopedWarehouses}
-        onRefresh={() => reload()}
-        onCreate={thenReload(mutations.onCreate)}
-        onUpdate={thenReload(mutations.onUpdate)}
-        onSetDefault={thenReload(mutations.onSetDefault)}
-        onActivate={thenReload(mutations.onActivate)}
-        onDeactivate={thenReload(mutations.onDeactivate)}
-        serverList={{
-          status: query.status,
-          onStatusChange: (status) => setQuery({ status }),
-          // Only an unfiltered empty answer means the shop has no warehouse yet.
-          shopEmpty: query.status === 'ALL' && total === 0,
-        }}
-      />
+      <ShopBulkStatus
+        entity="warehouses"
+        rows={view.kind === 'ready' ? view.page.rows : undefined}
+        allowed={canBulkEdit}
+        reload={reload}
+      >
+        <WarehouseManagementView
+          warehouses={view.kind === 'ready' ? view.page.rows : []}
+          loading={loading}
+          canEdit={canEdit}
+          scopedWarehouses={scopedWarehouses}
+          onRefresh={() => reload()}
+          onCreate={thenReload(mutations.onCreate)}
+          onUpdate={thenReload(mutations.onUpdate)}
+          onSetDefault={thenReload(mutations.onSetDefault)}
+          onActivate={thenReload(mutations.onActivate)}
+          onDeactivate={thenReload(mutations.onDeactivate)}
+          serverList={{
+            status: query.status,
+            canBulkEdit,
+            onStatusChange: (status) => setQuery({ status }),
+            // Only an unfiltered empty answer means the shop has no warehouse yet.
+            shopEmpty: query.status === 'ALL' && total === 0,
+          }}
+        />
+      </ShopBulkStatus>
       <WarehouseListPager query={query} total={total} busy={loading} onChange={setQuery} />
     </div>
   );

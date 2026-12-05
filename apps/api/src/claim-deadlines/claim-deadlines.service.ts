@@ -7,7 +7,7 @@ import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { CLAIM_TIME_ZONE, computeDeadline, coversDay, dayValue, localDate } from './claim-deadline';
+import { coversDay, dayValue, deadlineView, localDate } from './claim-deadline';
 import type { DeadlineQuery } from './claim-deadline-input';
 
 /** RBAC matrix "Verify/submit claim": the deadline is step 2 of a claim (PR-06). No new grant. */
@@ -24,8 +24,6 @@ const POLICY_SELECT = {
   effective_from: true,
   effective_to: true,
 } as const;
-
-const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 /** FEAT-CLM-01 A1: the claim deadline from the shop's approved, effective claim policy. */
 @Injectable()
@@ -91,21 +89,6 @@ export class ClaimDeadlinesService {
           },
         ]
       );
-    return {
-      carrier_code: q.carrier_code,
-      claim_category: q.claim_category,
-      trigger_event: q.trigger_event,
-      trigger_occurred_at: q.trigger_occurred_at.toISOString(),
-      time_zone: CLAIM_TIME_ZONE,
-      deadline_days: policy.deadline_days,
-      ...computeDeadline(q.trigger_occurred_at, policy.deadline_days),
-      evidence_requirements: policy.evidence_requirements,
-      policy: {
-        id: policy.id,
-        version: policy.version,
-        effective_from: day(policy.effective_from) as string,
-        effective_to: day(policy.effective_to),
-      },
-    } as ClaimDeadline;
+    return deadlineView(q, policy);
   }
 }

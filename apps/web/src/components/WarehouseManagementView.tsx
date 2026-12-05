@@ -1,5 +1,7 @@
 'use client';
 
+import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
+
 import React, { useState, useMemo } from 'react';
 import {
   Warehouse as WarehouseIcon,
@@ -61,6 +63,7 @@ export interface WarehouseManagementViewProps {
     onStatusChange: (status: 'ALL' | 'active' | 'inactive') => void;
     /** True only when the unfiltered list is empty; a filtered empty page says nothing. */
     shopEmpty: boolean;
+    canBulkEdit?: boolean;
   };
 }
 
@@ -559,7 +562,7 @@ export function WarehouseManagementView({
       )}
 
       {/* Forbidden Banner (View-Only Mode) */}
-      {!canEdit && (
+      {!canEdit && !serverList?.canBulkEdit && (
         <div
           data-testid="warehouse-forbidden-banner"
           className="flex items-center gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-amber-800 text-xs"
@@ -717,6 +720,7 @@ export function WarehouseManagementView({
         </div>
       )}
 
+      <ShopBulkToolbar />
       {/* List / Grid Cards */}
       {!loading && filteredWarehouses.length > 0 && (
         <div data-testid="warehouse-list-state" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -736,6 +740,7 @@ export function WarehouseManagementView({
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
+                      <ShopBulkCheckbox row={wh} />
                       <span className="font-bold text-sm text-slate-900">{wh.name}</span>
                       <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 rounded-md">
                         {wh.code}
@@ -944,7 +949,7 @@ export function WarehouseManagementView({
           aria-modal="true"
           aria-labelledby="warehouse-modal-title"
           data-testid="warehouse-modal"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto"
         >
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-8">
             {/* Modal Header */}

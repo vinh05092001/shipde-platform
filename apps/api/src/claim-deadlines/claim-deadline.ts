@@ -1,3 +1,5 @@
+import type { ClaimDeadline } from '@shipde/contracts';
+
 /**
  * FEAT-CLM-01 D3: claim deadlines are counted in Viet Nam local days. Asia/Ho_Chi_Minh has been
  * UTC+07:00 without daylight saving since 1975, so a fixed offset is exact for every accepted
@@ -64,4 +66,44 @@ export function coversDay(
     policy.effective_from.getTime() <= value &&
     (policy.effective_to === null || policy.effective_to.getTime() >= value)
   );
+}
+
+/** The approved version fields a deadline is computed from and answered with. */
+export type DeadlinePolicy = {
+  id: string;
+  version: number;
+  deadline_days: number;
+  evidence_requirements: string[];
+  effective_from: Date;
+  effective_to: Date | null;
+};
+
+const isoDay = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+
+/** The contract's `ClaimDeadline` for one trigger instant and its approved version (A1 and A2). */
+export function deadlineView(
+  input: {
+    carrier_code: string;
+    claim_category: string;
+    trigger_event: string;
+    trigger_occurred_at: Date;
+  },
+  policy: DeadlinePolicy
+): ClaimDeadline {
+  return {
+    carrier_code: input.carrier_code,
+    claim_category: input.claim_category,
+    trigger_event: input.trigger_event,
+    trigger_occurred_at: input.trigger_occurred_at.toISOString(),
+    time_zone: CLAIM_TIME_ZONE,
+    deadline_days: policy.deadline_days,
+    ...computeDeadline(input.trigger_occurred_at, policy.deadline_days),
+    evidence_requirements: policy.evidence_requirements,
+    policy: {
+      id: policy.id,
+      version: policy.version,
+      effective_from: isoDay(policy.effective_from) as string,
+      effective_to: isoDay(policy.effective_to),
+    },
+  } as ClaimDeadline;
 }

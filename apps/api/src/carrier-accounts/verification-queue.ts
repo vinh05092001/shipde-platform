@@ -5,7 +5,11 @@ export const CAN_SERVICE_TEST = Symbol('carrier verification consumer availabili
 
 @Injectable()
 export class VerificationQueue {
-  constructor(@Inject(CAN_SERVICE_TEST) readonly canService: (environment: string) => boolean) {}
+  /** True only where a running consumer can test an account of this carrier in this environment. */
+  constructor(
+    @Inject(CAN_SERVICE_TEST)
+    readonly canService: (carrierCode: string, environment: string) => boolean
+  ) {}
 
   enqueue(tx: Prisma.TransactionClient, data: Prisma.CarrierTestRequestUncheckedCreateInput) {
     return tx.carrierTestRequest.create({ data, select: { id: true, account_id: true } });

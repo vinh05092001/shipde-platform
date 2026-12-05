@@ -1,7 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 
-export const RAW_SOURCE_TYPES = ['CARRIER_STATEMENT', 'BANK_STATEMENT'] as const;
+/** FEAT-SRC-02 D14 adds SOURCE_ORDER: order files whose rows are ingested through /orders/ingestions/files. */
+export const RAW_SOURCE_TYPES = ['CARRIER_STATEMENT', 'BANK_STATEMENT', 'SOURCE_ORDER'] as const;
 export type RawSourceType = (typeof RAW_SOURCE_TYPES)[number];
 
 /** D4: the stored content type comes from the extension, never from the client. */
