@@ -125,3 +125,19 @@ test('AC-RET-04-08 the filter keeps a canonical envelope and never echoes or log
     console.error = original;
   }
 });
+
+test('AC-RET-04-10 the GET list maps an undecodable id and never reads a body', async () => {
+  const server = express();
+  registerReturnEvidenceBodyParser(server, 64);
+  server.get('/api/v1/returns/:id/direct-evidence', (req, res) => {
+    res.json({ id: req.params.id, body: req.body ?? null });
+  });
+  const mapped = await request(server).get('/api/v1/returns/%FF/direct-evidence?x=1').expect(200);
+  assert.equal(mapped.body.id, 'invalid');
+  const ok = await request(server)
+    .get(`/api/v1/returns/${ID}/direct-evidence`)
+    .set('Content-Type', 'application/json')
+    .send('{"a":1,"a":2}')
+    .expect(200);
+  assert.deepEqual(ok.body, { id: ID, body: null });
+});

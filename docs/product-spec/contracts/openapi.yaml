@@ -11672,6 +11672,41 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /returns/{return_id}/direct-evidence:
+    get:
+      tags: [Attachments]
+      summary: List a return's direct evidence (FEAT-RET-04)
+      description: >-
+        The return's captured evidence in capture order, possibly none, with the capture fields only
+        (no file name or storage location). Same permission and scope checks as
+        captureReturnDirectEvidence; evidence whose attachment is outside the caller's warehouse or
+        branch grants, or deleted, is omitted. Each read writes one access audit row before the
+        data is returned; when that row cannot be written the answer is 503 SERVICE_UNAVAILABLE.
+        Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: listReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The return's direct evidence, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Attachments]
       summary: Capture direct return evidence (FEAT-RET-04)
@@ -27211,6 +27246,22 @@ components:
         success: { type: boolean, const: true }
         data:
           $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnDirectEvidenceListResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnDirectEvidence'
         meta:
           type: object
           additionalProperties: false
