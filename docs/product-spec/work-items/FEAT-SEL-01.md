@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 49, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-QTE-01` A1 (`feat/feat-qte-01-a1`, PASSed, not yet merged): reuses its route guards, eligibility read, fan-out and error filter. Reads the `FEAT-QTE-02` A1 `sla_days` bounds on main. `FEAT-DASH-02` (carrier performance) is not on main, so history is reported unavailable (D5). |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Plan + Slice A1); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong badge steers an operator to a dearer or slower carrier; an expired price must never be presented as bookable. |
-| Allowed paths | `apps/api/src/quotes/**`, the `MAX_SLA_DAYS` export in `apps/api/src/quote-normalization/quote-normalizer.ts`, `apps/api/test-manifest/1200-quote-comparison.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Codex, fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-sel-01-a1` |
-| Implementation checkout | `.worktrees/sel01` from `feat/feat-qte-01-a1` `343780b4`. |
-| Pull Request | Pending. Proposed title `[FEAT-SEL-01] Compare live quotes and mark the cheapest, fastest and balanced option`. |
+| Allowed paths | Slice B: `apps/web/src/features/quote-comparison/**`, `apps/web/src/app/shipping-options/compare/**`, `apps/web/src/tests/quote-comparison.test.ts`, `apps/web/e2e/quote-comparison.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/quotes/**`, `apps/api/src/quote-normalization/quote-normalizer.ts`, `apps/api/test-manifest/1200-quote-comparison.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-sel-01-b-comparison-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8a26cee3c`. A1: `.worktrees/sel01`. |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-SEL-01] Slice B: live quote comparison UI (cheapest, fastest, balanced on SCR-QUOTE-01)`. |
 
 ## Business outcome
 
@@ -85,23 +85,30 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-01-05 | A1. Owner, three ACTIVE accounts, one hangs. | 200 with three results (one TIMEOUT) and ECO cheapest, EXP fastest, STD balanced; correlation matches header. | integration, HTTP + PostgreSQL |
 | AC-SEL-01-06 | A1. Tenant B names tenant A's account. | 200 with no results, no options, foreign account never asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-01-07 | A1. No session, WAREHOUSE role, negative COD, malformed JSON. | 401, 403, 400 naming the field, 400 canonical; no carrier asked. | integration, HTTP + PostgreSQL |
+| AC-SEL-01-08 | Slice B. Operator compares live quotes on `/shipping-options/compare` (SCR-QUOTE-01) with mixed fees, SLAs, and a timed-out carrier account. | Renders `Rẻ nhất`/`Nhanh nhất`/`Cân bằng` badges, integer VND totals, secondary balanced score, quiet "no performance history yet" note (`history.available === false`), and isolated `UNKNOWN_ERROR`/`TIMEOUT` account row; passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-SEL-01-09 | Slice B. Partial dimensions blocked client-side, `403` missing permission, `503 QUOTE_BUDGET_EXHAUSTED`, and `401` session expiry. | Client guard blocks partial dimensions; `403` displays safe warning banner without leaking raw server text; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-Slice B shows the badges on SCR-QUOTE-01 options, the score as a secondary figure, and a quiet "no performance history yet" note while `history.available` is false. A1 ships no UI.
+Slice B (`/shipping-options/compare`, SCR-QUOTE-01) renders:
+- Route/parcel/COD/declared-value form with full-dimension or weight-only validation.
+- Quiet historical-performance unavailable notice while `history.available` is `false`.
+- Bookable compared options table with `CHEAPEST`/`FASTEST`/`BALANCED` badges, canonical integer `formatVnd` totals, SLA day ranges, secondary `balanced_score`, and quote expiry.
+- Per-account fan-out table showing `AVAILABLE`/`UNKNOWN_ERROR`/`UNSUPPORTED`/`ACCOUNT_ACTION_REQUIRED`, reason codes, and `latency_ms` so slow or timed-out carriers stay explained.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Comparison API | Route, SLA pass-through, badges, score, contract. AC-01 through AC-07. |
-| B — Badges on SCR-QUOTE-01 | Needs its own matrix. |
+| A1 — Comparison API (merged) | Route, SLA pass-through, badges, score, contract. AC-01 through AC-07. |
+| B — Badges on SCR-QUOTE-01 (this branch) | `/shipping-options/compare` live quote comparison UI with cheapest/fastest/balanced badges, secondary score, quiet history note, and per-account fan-out status (AC-08…09). |
 | Later | DASH-02 fills `historical_performance` behind a minimum sample; SEL-02 replaces fixed weights. |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED by mutation.
 - [x] T03 — Implement module and contract; reach GREEN.
-- [ ] T04 — Isolated HTTP + PostgreSQL run of `quote-comparison.supertest.spec.ts` (controller gate).
+- [x] T04 — Isolated HTTP + PostgreSQL run merged in A1.
+- [x] T05 — Slice B: implement `/shipping-options/compare` UI (`quote-comparison-api.ts`, `QuoteComparisonPanel.tsx`, `app/shipping-options/compare/page.tsx`), unit tests (`quote-comparison.test.ts`), and Playwright Chromium + axe suite (`quote-comparison.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -126,6 +133,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/qu
 | AC-SEL-01-01–04 and AC-QTE-01-01–05 | same file and `quotes.unit.spec.ts` | GREEN: 10 passed, 0 failed. |
 | AC-SEL-01-03 (round 1 fix) | `quote-comparison.unit.spec.ts` "a throwing or shifting adapter field fails only its own account" | RED on `e134aa3a`: a throwing `sla_days` getter rejected the fan-out (`Error: getter` at `quote-fanout.ts:103`). GREEN after the fix: 11 passed, 0 failed with `quotes.unit.spec.ts`. |
 | AC-SEL-01-05–07 | `apps/api/src/quotes/quote-comparison.supertest.spec.ts` | Written and type-checked, not run locally: needs the isolated PostgreSQL gate. |
+| AC-SEL-01-08–09 | `apps/web/src/tests/quote-comparison.test.ts`, `apps/web/e2e/quote-comparison.interactions.spec.ts` | Unit tests verify request builder (rejecting partial dimensions) and closed-schema `QuoteComparisonData` decoding (enforcing D3 no-SLA badge/score invariants); Playwright Chromium + axe suite verifies cheapest/fastest/balanced badges, integer VND totals, quiet history note, timed-out account isolation, axe 0 violations, safe `403`, and `401` session end. |
 
 ## Verification commands
 
