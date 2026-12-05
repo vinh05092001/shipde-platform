@@ -1,0 +1,4 @@
+# FEAT-LBL-03 Slice A2 label read/print refusal of a voided waybill
+bun test ./src/labels/label-void-refusal.unit.spec.ts
+bun test ./src/labels/label.unit.spec.ts
+bun test ./src/labels/label-print.unit.spec.ts

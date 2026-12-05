@@ -14,6 +14,7 @@ import {
   receiptView,
   shipmentAccess,
 } from './return-scan-access';
+import { canonicalReceiptId } from './return-condition-input';
 import { keyedScan, scanInput, type KeyedScan, type ScanInput } from './return-scan-input';
 
 type Tx = Prisma.TransactionClient;
@@ -25,6 +26,12 @@ const SHIPMENT_FIELDS = {
   current_status: true,
   branch_id: true,
   warehouse_id: true,
+} as const;
+const RECEIPT_FIELDS = {
+  id: true,
+  received_at: true,
+  received_by: true,
+  device_scanned_at: true,
 } as const;
 
 function isUniqueViolation(error: unknown) {
@@ -119,7 +126,13 @@ export class ReturnScansService {
           'Vận đơn này không ở trạng thái đang hoàn',
           'CHECK_WAYBILL'
         );
-      const receipt = { ...keyed, received_at: new Date(), received_by: actor.userId };
+      const receipt = {
+        ...keyed,
+        received_at: new Date(),
+        received_by: actor.userId,
+        // The device's own reading, kept beside the server time of record, never instead of it (D9).
+        device_scanned_at: input.device_scanned_at ? new Date(input.device_scanned_at) : null,
+      };
       let id: string;
       if (existing) {
         // The claim: only a still-unreceived record moves, so one of two concurrent scans wins.
@@ -157,10 +170,32 @@ export class ReturnScansService {
     });
   }
 
+  /**
+   * D10: one receipt of the session shop by id. Reading follows the order read rule, so tenant-wide
+   * search may read; another shop's, unknown, malformed, unscanned or out-of-scope ids are one 404.
+   */
+  async read(actor: ActorContext, rawReceiptId: string, cid: string) {
+    const merchant_id = actor.merchantId;
+    const id = canonicalReceiptId(rawReceiptId);
+    const data = await inScopeSnapshot(this.db, async (tx: Tx) => {
+      const scopes = await authorize(this.rbac, tx, actor);
+      const row = isUuid(id)
+        ? await tx.returnRecord.findFirst({
+            where: { id, merchant_id, received_at: { not: null } },
+            select: { ...RECEIPT_FIELDS, shipment: { select: SHIPMENT_FIELDS } },
+          })
+        : null;
+      const access = row ? await shipmentAccess(tx, merchant_id, scopes, row.shipment) : 'none';
+      if (!row || access === 'none') notFound();
+      return receiptView(row.shipment, row);
+    });
+    return { data, meta: { correlation_id: cid } };
+  }
+
   private async record(tx: Tx, merchant_id: string, id: string) {
     const row = await tx.returnRecord.findFirst({
       where: { id, merchant_id },
-      select: { id: true, received_at: true, received_by: true },
+      select: RECEIPT_FIELDS,
     });
     if (!row) throw new Error('return receipt missing');
     return row;

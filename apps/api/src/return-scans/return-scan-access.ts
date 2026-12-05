@@ -64,9 +64,12 @@ export async function shipmentAccess(
 }
 
 type ReceiptShipment = Pick<Shipment, 'id' | 'order_id' | 'tracking_code' | 'carrier_code'>;
-type ReceiptRow = Pick<ReturnRecord, 'id' | 'received_at' | 'received_by'>;
+type ReceiptRow = Pick<ReturnRecord, 'id' | 'received_at' | 'received_by' | 'device_scanned_at'>;
 
-/** The receipt as the contract shows it: ids, waybill and the server time and user of the scan. */
+/**
+ * The receipt as the contract shows it: ids, waybill, the server time and user of the scan and the
+ * device time the offline queue reported, or null (D9).
+ */
 export function receiptView(shipment: ReceiptShipment, record: ReceiptRow): ReturnScanReceipt {
   if (!record.received_at || !record.received_by) throw new Error('return receipt incomplete');
   return {
@@ -78,5 +81,6 @@ export function receiptView(shipment: ReceiptShipment, record: ReceiptRow): Retu
     status: 'SCANNED',
     received_at: record.received_at.toISOString(),
     received_by: record.received_by,
+    device_scanned_at: record.device_scanned_at?.toISOString() ?? null,
   };
 }

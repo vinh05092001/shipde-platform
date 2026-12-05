@@ -249,6 +249,12 @@ model Branch {
   phone       String?  @db.VarChar(32)
   is_default  Boolean  @default(false)
   status      String   @default("ACTIVE") @db.VarChar(32)
+  contact_name  String? @db.Text
+  contact_phone String? @db.VarChar(32)
+  address_line  String? @db.Text
+  ward          String? @db.Text
+  district      String? @db.Text
+  city          String? @db.Text
   created_at  DateTime @default(now()) @db.Timestamptz
   updated_at  DateTime @updatedAt @db.Timestamptz
 
@@ -751,6 +757,8 @@ model Import {
   control_totals              Json?     @db.JsonB
   header_mapping              Json?     @db.JsonB
   created_by_user_id          String?   @db.Uuid
+  promoted_at                 DateTime? @db.Timestamptz
+  promoted_by_user_id         String?   @db.Uuid
   created_at                  DateTime  @default(now()) @db.Timestamptz
   updated_at                  DateTime  @updatedAt @db.Timestamptz
 
@@ -2129,6 +2137,12 @@ model ExceptionRedeliveryRequest {
   capability_outcome   String?       @db.VarChar(40)
   requested_by         String        @db.Uuid
   created_at           DateTime      @default(now()) @db.Timestamptz
+  /// FEAT-EXC-04 A2: request version, ticked manual checklist steps and the close.
+  version              Int           @default(1)
+  checklist_done       String[]      @default([]) @db.VarChar(32)
+  carrier_reference    String?       @db.VarChar(64)
+  closed_at            DateTime?     @db.Timestamptz
+  closed_by            String?       @db.Uuid
 
   exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
 
@@ -2158,6 +2172,8 @@ model ReturnRecord {
   // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
   receipt_idempotency_key String?        @db.VarChar(128)
   receipt_request_hash String?           @db.Char(64)
+  // FEAT-RET-02 A2: the device's own scan time from the offline queue, beside the server received_at.
+  device_scanned_at    DateTime?         @db.Timestamptz
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)

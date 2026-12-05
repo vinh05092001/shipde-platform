@@ -4,13 +4,22 @@ import { isJsonMediaType } from '../shipment-drafts/shipment-draft-body-parser';
 import { sendError } from '../shipment-drafts/shipment-draft-http';
 
 export const EXCEPTIONS_PATH = '/api/v1/exceptions';
-/** A redelivery body is one integer and one boolean; 4 KiB is many times that. */
+/**
+ * A redelivery body is an integer and a boolean, or an integer, a step code and a 64-character
+ * reference; 4 KiB is many times that.
+ */
 export const REDELIVERY_BODY_LIMIT = 4 * 1024;
-/** The redelivery pathname below the mount point, as Express matches it (case-insensitive, optional slash). */
-const REDELIVERY = /^\/[^/]+\/redelivery\/?$/i;
-/** The full redelivery target, with optional absolute-form origin. Groups: prefix, case id, rest. */
+/**
+ * The redelivery pathnames below the mount point, as Express matches them (case-insensitive, optional
+ * slash): the request (A1) and its checklist tick and close (A2, D15).
+ */
+const REDELIVERY = /^\/[^/]+\/redelivery(?:\/[^/]+\/(?:checklist|close))?\/?$/i;
+/**
+ * The full redelivery target, with optional absolute-form origin. Groups: prefix, case id,
+ * `/redelivery`, request id and action (A2 routes only), rest.
+ */
 const REDELIVERY_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/exceptions\/)([^/?#]+)(\/redelivery\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/exceptions\/)([^/?#]+)(\/redelivery)(?:\/([^/?#]+)(\/(?:checklist|close)))?(\/?(?:[?#].*)?)$/is;
 const INTEGER = /^-?(?:0|[1-9]\d*)$/;
 const DECIMAL = /^\d+$/;
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
@@ -62,20 +71,28 @@ function reject(req: BodyRequest, res: ServerResponse, problem: BodyProblem) {
   });
 }
 
+function decodable(segment: string): boolean {
+  try {
+    decodeURIComponent(segment);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Express decodes `:id` before Nest runs, and an undecodable segment (`%FF`) would become its own bare
- * 400. Such a segment is replaced by a fixed non-UUID value, so the guards answer 401/403 first and
- * the service then gives the canonical 404 (D8). The raw value is never kept.
+ * Express decodes `:id` and `:requestId` before Nest runs, and an undecodable segment (`%FF`) would
+ * become its own bare 400. Such a segment is replaced by a fixed non-UUID value, so the guards answer
+ * 401/403 first and the service then gives the canonical 404 (D8, D15). The raw value is never kept.
  */
 export function rewriteRedeliveryPath(url: string): string {
   const m = REDELIVERY_TARGET.exec(url);
   if (!m) return url;
-  try {
-    decodeURIComponent(m[2]);
-    return url;
-  } catch {
-    return `${m[1]}invalid${m[3]}`;
-  }
+  const [, prefix, id, redelivery, request, action, rest] = m;
+  if (decodable(id) && (request === undefined || decodable(request))) return url;
+  const safe = (segment: string) => (decodable(segment) ? segment : 'invalid');
+  const tail = request === undefined ? '' : `/${safe(request)}${action}`;
+  return `${prefix}${safe(id)}${redelivery}${tail}${rest}`;
 }
 
 function readBody(req: BodyRequest, res: ServerResponse, next: () => void) {
@@ -112,8 +129,9 @@ function readBody(req: BodyRequest, res: ServerResponse, next: () => void) {
 }
 
 /**
- * Route-scoped reader for POST /exceptions/{id}/redelivery, registered before the global JSON parser:
- * it consumes the body, so that parser never sees it, and answers a malformed, duplicate-key,
+ * Route-scoped reader for POST /exceptions/{id}/redelivery and its checklist and close routes,
+ * registered before the global JSON parser: it consumes the body, so that parser never sees it, and
+ * answers a malformed, duplicate-key,
  * non-integer, non-JSON, compressed or oversized body in the canonical envelope. It matches Express's
  * pathname (`req.path`), so an absolute-form target is read strictly too. Content-Length is read as a
  * decimal (`00` is an empty body).

@@ -161,3 +161,29 @@ test('AC-LBL-01-05 the label route shares the undecodable-id rewrite and the no-
   assert.equal(passed, false);
   assert.equal(status, 400);
 });
+
+test('AC-LBL-03-06 a voided current waybill has no label, by its void reason; no recipient is read', async () => {
+  for (const [reason, code] of [
+    ['CARRIER_SWITCHED', 'CARRIER_SWITCHED'],
+    ['SHIPMENT_CANCELLED', 'CANCELLED'],
+    ['SOMETHING_NEW', 'CANCELLED'],
+  ]) {
+    const voids = [{ carrier_code: 'GHN', tracking_code: 'GHN123ABC', reason }];
+    const f = fixture({ voids });
+    const out = await failure(f.service.read(f.actor, SHIPMENT, 'c1'));
+    assert.equal(out.status, 409, reason);
+    assert.equal(out.code, 'LABEL_NOT_AVAILABLE');
+    assert.deepEqual(
+      (out.fields as Array<{ field: string; code: string }>).map((x) => [x.field, x.code]),
+      [['status', code]]
+    );
+    assert.deepEqual(f.reads, []);
+  }
+});
+
+test('AC-LBL-03-06 a void of an earlier waybill leaves the current waybill printable', async () => {
+  const voids = [{ carrier_code: 'GHTK', tracking_code: 'GHN123ABC', reason: 'CARRIER_SWITCHED' }];
+  const f = fixture({ voids });
+  const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.equal(view.tracking_code, 'GHN123ABC');
+});

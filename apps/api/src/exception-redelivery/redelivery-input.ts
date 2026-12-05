@@ -3,7 +3,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 
 export type RedeliveryInput = { version: number; confirmed: true };
-type FieldError = { field: string; code: string; message: string };
+export type FieldError = { field: string; code: string; message: string };
 
 const KEYS = new Set(['version', 'confirmed']);
 /**
@@ -12,7 +12,7 @@ const KEYS = new Set(['version', 'confirmed']);
  */
 export const MAX_VERSION = 2_147_483_647;
 
-function invalid(fields: FieldError[]): never {
+export function invalid(fields: FieldError[]): never {
   throw new CanonicalApiException(
     400,
     'VALIDATION_ERROR',
