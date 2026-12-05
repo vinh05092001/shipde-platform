@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 133, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions (`FEAT-AUTH-06`), RBAC (`FEAT-RBAC-01`) and the shop profile (`FEAT-ORG-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A later deletion job will act on these periods, so a wrong or foreign value would remove a shop's data too early; a leaked value tells another shop nothing sensitive. |
-| Allowed paths | `apps/api/src/privacy/**`, one import line in `apps/api/src/app.module.ts`, the retention body reader registration in `apps/api/src/body-parsers.ts`, `PUT` in the web CORS methods (`apps/api/src/cors.ts`, `apps/api/src/cors.supertest.spec.ts`), `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206420000_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-sec-01-a1-retention` |
-| Implementation checkout | `.worktrees/sec01-a1` from main `2c1042bb`. |
-| Pull Request | Pending. Proposed title `[FEAT-SEC-01] Slice A1: per-shop retention periods for each data class`. |
+| Allowed paths | Slice B: `apps/web/src/features/privacy-retention/**`, `apps/web/src/app/settings/privacy/**`, `apps/web/src/tests/retention-policies.test.ts`, `apps/web/e2e/retention-policies.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1 (merged): `apps/api/src/privacy/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/cors.ts`, `apps/api/src/cors.supertest.spec.ts`, `apps/api/test-manifest/690-retention-policies.txt`, `prisma/schema.prisma`, `prisma/migrations/20261206420000_feat_sec_01_retention_policies/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-sec-01-b-retention-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8a26cee3c`. A1: `.worktrees/sec01-a1` from main `2c1042bb`. |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-SEC-01] Slice B: per-shop data retention policies UI (/settings/privacy)`. |
 
 ## Business outcome
 
@@ -88,24 +88,30 @@ New table `retention_policies` (additive migration, unique `(merchant_id, data_c
 | AC-SEC-01-04 | A1. Another shop's owner reads and sets its own periods. | It sees only its own (all null at first); its change does not alter the first shop's values or audit rows. | integration, HTTP + PostgreSQL |
 | AC-SEC-01-05 | A1. A session without a shop (or bound to another shop than the user's current one) calls either route, also with a malformed or oversized body. | 403 FORBIDDEN before the body is validated or the service is called; the body problem is reported only to a bound session. | unit, controller + reader |
 | AC-SEC-01-06 | A1. A handler fails with a non-HTTP error; a canonical error carries extra field data; a SESSION_INVALID has no next_action. | 500 INTERNAL_ERROR without detail and one class-only log line; fields rebuilt without values; next_action LOGIN added. | unit, exception filter |
+| AC-SEC-01-07 | Slice B. Shop owner opens `/settings/privacy`, inspects all four retention classes, sets whole days (`30..3650`) via `PUT /api/v1/privacy/retention-policies`, and turns automatic deletion back off (`null`). | Displays all four classes with current periods and timestamps, explicitly notes immutable audit logs are excluded, updates via strict integer or `null` PUT, and passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-SEC-01-08 | Slice B. Read-only viewer receives `403` on PUT, unauthorized user receives `403` on GET, out-of-range days blocked client-side, and `401` session expiry. | Out-of-range days disable submit with inline alert; `403` on PUT shows safe warning without raw server text; `403` on GET shows `ForbiddenPanel`; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-No UI in A1. A retention section in shop settings (view for viewers, edit for owners) is Slice B.
+Shop settings privacy & retention screen (`/settings/privacy`, Slice B):
+- **Overview banner**: clarifies immutable audit logs are excluded from automatic deletion and whole-day bounds (`30..3650` or off).
+- **Four data-class cards**: `SOURCE_ORDER_PII`, `IMPORT_RAW_FILES`, `EXPORT_FILES`, `EVIDENCE_MEDIA`, each showing current badge (`Không tự động xóa` or `N ngày`), last updated timestamp, whole-day input with quick presets (`90d`/`180d`/`365d`/`730d`), save button, and one-click disable (`null`).
+- **Access & session states**: `LoadingPanel`, `ForbiddenPanel` (403 GET), safe warning banners for `403` PUT / `409` / `400` with `CorrelationId`, `ErrorPanel` with retry, and `401` session end via `SessionScreen`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Retention settings (this branch) | Table, GET/PUT API, contract, AC-01…06. About 390 production lines. |
+| A1 — Retention settings (merged) | Table, GET/PUT API, contract, AC-01…06. |
 | A2 — Retention enforcement | Scheduled job that anonymizes recipient PII and removes files past their period, skipping evidence linked to an open case or claim and keeping audit metadata and financial lineage; audited per run. |
 | A3 — Data export and delete requests | Owner-requested personal data export and audited delete request for a recipient (RBAC "Delete/export large PII dataset"). |
-| B — Screen | Retention section in shop settings. |
+| B — Screen (this branch) | Retention section in shop settings at `/settings/privacy` (AC-07…08). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Isolated gate ran the HTTP + PostgreSQL suite and A1 merged.
+- [x] T05 — Slice B: implement `/settings/privacy` UI (`retention-api.ts`, `RetentionPoliciesPanel.tsx`, `app/settings/privacy/page.tsx`), unit tests (`retention-policies.test.ts`), and Playwright Chromium + axe suite (`retention-policies.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -125,6 +131,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/p
 | D5–D6 tenant and session checks | `apps/api/src/privacy/retention-order.unit.spec.ts` | On 4e5a502e the three new synthetic tests failed on the missing GET session merchant, the PUT policy read before session validation, and the ID-only update. After repair, all 12 retention unit tests passed. |
 | Review round 1 (AC-SEC-01-05, D4, D7, CORS) | `apps/api/src/privacy/retention-order.unit.spec.ts` | RED on head 4c8d0454 with the fixes stashed, 5 of 5 fail: shopless session `actual: [200,'OK'], expected: [403,'FORBIDDEN']`; malformed PUT answered by the reader `actual: 400, expected: undefined`; malformed GET body `actual: undefined, expected: 'invalid_json'`; unset class set to null `actual: ['create','audit'], expected: []`; CORS PUT `actual: false`. GREEN: 5 of 5 pass. |
 | AC-SEC-01-01…04 | `apps/api/src/privacy/retention.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/690-retention-policies.txt` with an injected DATABASE_URL in the isolated gate. |
+| AC-SEC-01-07…08 | `apps/web/src/tests/retention-policies.test.ts`, `apps/web/e2e/retention-policies.interactions.spec.ts` | Unit tests verify `30..3650` / `null` parsing and closed-schema `RetentionPolicy` decoding (rejecting `AUDIT_LOGS` and mismatched audit pairs); Playwright Chromium + axe suite verifies loading 4 classes, PUT update + disable to `null` + axe 0 violations, `403` PUT safe warning, `403 ForbiddenPanel`, and `401` session end. |
 
 ## Verification commands
 
