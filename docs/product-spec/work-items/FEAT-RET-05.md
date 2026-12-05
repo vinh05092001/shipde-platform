@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 79, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged `return_records` and `shipments` tables, sessions, RBAC (`FEAT-RBAC-01`), the FEAT-RBAC-02 order scope rule (`apps/api/src/orders/order-scope.ts`) and its read/write split (`orderAccess` in `apps/api/src/shipment-drafts/shipment-draft-access.ts`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A forged or silently edited custody trail hides who held a returned parcel when goods went missing; a leaked trail exposes another shop's staff and returns. |
-| Allowed paths | `apps/api/src/return-custody/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one new model at the end), `prisma/migrations/20261205060000_feat_ret_05_return_custody/**`, `apps/api/test-manifest/1400-return-custody.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-05-a1` |
-| Implementation checkout | `.worktrees/ret05` from main `138796bc`. |
-| Pull Request | Pending. Proposed title `[FEAT-RET-05] Record who held and who viewed each return in a sealed custody chain`. |
+| Allowed paths | B: `apps/web/src/app/returns/[id]/custody/page.tsx`, `apps/web/src/features/return-custody/return-custody-api.ts`, `apps/web/src/features/return-custody/ReturnCustodyPanel.tsx`, `apps/web/src/features/return-custody/ReturnCustodyScreen.tsx`, `apps/web/src/tests/return-custody.test.ts`, `apps/web/e2e/return-custody.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/return-custody/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one new model at the end), `prisma/migrations/20261205060000_feat_ret_05_return_custody/**`, `apps/api/test-manifest/1400-return-custody.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-ret-05-b-custody-ui` |
+| Implementation checkout | B: `.worktrees/20261205-ret05b-delivery` from `origin/main` `c28cbac55`. |
+| Pull Request | A1: merged on main. B: pending, proposed title `[FEAT-RET-05] Slice B: return chain of custody and handover UI (SCR-RET-01)`. |
 
 ## Business outcome
 
@@ -94,18 +94,20 @@ New operations `getReturnCustody` and `recordReturnHandover`, schemas `ReturnCus
 | AC-RET-05-08 | A1. A stored event is rewritten; an UPDATE is attempted in the database. | `page_chain_intact` false; the trigger rejects the UPDATE. | unit + integration |
 | AC-RET-05-09 | A1. `%FF` id, a body on the GET, malformed, duplicate-key, non-JSON and oversized handover bodies. | 404 / 400 / 400 / 400 / 400 / 413 in the canonical envelope with `meta.correlation_id`, no echo. | unit + integration |
 | AC-RET-05-10 | A1. A canonical 409 and a non-HTTP failure reach the filter. | 409 passed through; 500 INTERNAL_ERROR without detail; `private, no-store`. | unit |
+| AC-RET-05-11 | B. Strict decoders for custody history pages (`as_of_seq`, `page_chain_intact`, event `seq`/`prev_hash`/holder invariants) and handover responses. | Valid history and handover payloads decode cleanly; broken hash linkage, ACCESS with holders or HANDOVER without recipient return null. | unit |
+| AC-RET-05-12 | B. Real Chromium custody screen renders seal status, records handover with `Idempotency-Key`, alerts on `page_chain_intact: false`, handles 409 `CUSTODY_SAME_HOLDER`, 404, 403 and 401. | 0 axe violations; handover sends `Idempotency-Key` and refreshes chain; tamper alert shown when seal broken; raw server messages never leaked. | interaction, Chromium |
 
 ## UI states
 
-No UI in A1. The custody panel on SCR-RET-01 (holder, handover action, history with chain status) is Slice B and consumes these operations.
+Slice B ships `/returns/[id]/custody` (SCR-RET-01 custody panel) inside `SessionScreen`: loading, current holder + chain seal badge (`page_chain_intact`), prominent tamper alert when broken, UUID-validated handover form with stable `Idempotency-Key`, anchored `as_of_seq` paginated timeline, 409 same-holder warning, 404 not-found, 403 `ForbiddenPanel`, 401 `signed-out`, and retry recovery.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Custody API (this branch) | Table, two operations, contract, AC-01…10. |
+| A1 — Custody API (merged) | Table, two operations, contract, AC-01…10. |
 | A2 — Producers | Receipt scan and evidence capture append custody events once FEAT-RET-02/04 are merged. |
-| B — Screen | Custody panel on SCR-RET-01. |
+| B — Screen (this branch) | `/returns/[id]/custody` panel on SCR-RET-01 with strict decoders, unit tests and Chromium specs. AC-11…12. |
 
 - [x] T01 — Record D1–D10 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
@@ -137,6 +139,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-05-05 (round 4) | `apps/api/src/return-custody/custody-service.unit.spec.ts`, `custody.supertest.spec.ts` | Unit: a foreign shop's event (seq 9) on the same return id. RED on `3054d4ad`: the handover chained to it, the history showed seq 11, 10 instead of 2, 1. GREEN with `merchant_id` in the head read: seq 2, 1, first `prev_hash` null, and every recorded custody-event `where` carries the session shop. DB: inserting this shop's event onto the other shop's return is rejected with P2003 (HTTP + PostgreSQL suite, CI gate). |
 | AC-RET-05-03, 05, 06, 07, 10 | unit specs | GREEN: pass. |
 | AC-RET-05-01…09 | `apps/api/src/return-custody/custody.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1400-return-custody.txt` in the isolated gate. |
+| AC-RET-05-11 | `apps/web/src/tests/return-custody.test.ts` | B GREEN (2026-12-05): `bun src/tests/return-custody.test.ts` passed all custody page and handover decoder assertions. |
+| AC-RET-05-12 | `apps/web/e2e/return-custody.interactions.spec.ts` | B GREEN (2026-12-05): 6/6 serial Chromium tests passed (sealed chain + handover with `Idempotency-Key` + 0 axe violations, tamper alert, 409 `CUSTODY_SAME_HOLDER`, 404 not-found, 403 forbidden, 401 signed-out). |
 
 ## Verification commands
 
