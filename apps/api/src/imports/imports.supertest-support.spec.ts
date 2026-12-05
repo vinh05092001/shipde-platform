@@ -67,6 +67,7 @@ async function removeTenant(
   }
   await prisma.import.deleteMany({ where });
   await prisma.branch.deleteMany({ where });
+  await prisma.warehouse.deleteMany({ where });
   await prisma.auditLog.deleteMany({ where });
   await prisma.deviceSession.deleteMany({ where });
   await prisma.user.deleteMany({ where });

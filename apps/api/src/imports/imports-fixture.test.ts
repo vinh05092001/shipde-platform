@@ -44,6 +44,10 @@ function table(prefix: string, rows: Rec[] = [], rel: Relations = {}) {
       const list = all(where);
       if (orderBy?.row_number) list.sort((a, b) => a.row_number - b.row_number);
       if (orderBy?.revision) list.sort((a, b) => b.revision - a.revision);
+      if (Array.isArray(orderBy) && orderBy[0]?.created_at === 'desc')
+        list.sort(
+          (a, b) => b.created_at.getTime() - a.created_at.getTime() || b.revision - a.revision
+        );
       return list.slice(skip, take ? skip + take : undefined);
     },
     count: ({ where }: Rec = {}) => all(where).length,
@@ -154,13 +158,17 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   const actor = { userId: 'user-1', merchantId, role: 'OWNER' } as unknown as ActorContext;
 
   // Uploads, then lets the background validation job finish before returning.
-  async function upload(bytes: Buffer, opts: { key?: string; name?: string; mime?: string } = {}) {
+  async function upload(
+    bytes: Buffer,
+    opts: { key?: string; name?: string; mime?: string; template?: string } = {}
+  ) {
+    const template = opts.template ?? 'branches';
     const result = await service.uploadAndProcess(
       merchantId,
       actor,
-      { template_type: 'branches' },
+      { template_type: template },
       bytes,
-      opts.name ?? 'branches.csv',
+      opts.name ?? `${template}.csv`,
       opts.mime ?? 'text/csv',
       opts.key,
       'corr-1'

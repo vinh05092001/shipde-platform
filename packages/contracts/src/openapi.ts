@@ -1407,7 +1407,7 @@ export interface paths {
     };
     /**
      * Download an import template (FEAT-COM-04 Slice A1)
-     * @description Slice A1 serves only the branches template in CSV. Other templates and formats return 400.
+     * @description Returns the branches or warehouses template in CSV. Other templates and formats return 400.
      */
     get: operations['downloadImportTemplate'];
     put?: never;
@@ -1428,7 +1428,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Upload a branch CSV for validation (FEAT-COM-04 Slice A1)
+     * Upload a branch or warehouse CSV for validation (FEAT-COM-04)
      * @description Stores the file privately, records its SHA-256 checksum and validates it in the background. Requires iam:shop_config. An identical checksum returns the existing import with 200 and binds a new Idempotency-Key to it without creating a revision. Reusing a key with different content returns 409 IDEMPOTENCY_CONFLICT.
      */
     post: operations['uploadImport'];
@@ -1485,7 +1485,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List branch imports (FEAT-COM-04 Slice A1) */
+    /** List imports of the selected template (FEAT-COM-04) */
     get: operations['listImports'];
     put?: never;
     post?: never;
@@ -1522,8 +1522,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
-     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+     * Promote the latest staged branch or warehouse import (FEAT-COM-04)
+     * @description All-or-nothing. Requires iam:shop_config and the corresponding store or warehouse scope for every row and any displaced default. Marks the revision PROMOTED and earlier promoted revisions of the same template SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
      */
     post: operations['promoteImport'];
     delete?: never;
@@ -6303,10 +6303,10 @@ export interface components {
         limit: number | null;
       };
     };
-    /** @description Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file. */
+    /** @description Supply content (UTF-8 CSV text) or file_base64. CSV is supported for branches and warehouses. */
     UploadImportInput: {
       /** @enum {string} */
-      template_type: 'branches';
+      template_type: 'branches' | 'warehouses';
       file_name?: string;
       content?: string;
       file_base64?: string;
@@ -16696,7 +16696,7 @@ export interface operations {
       };
       header?: never;
       path: {
-        templateType: 'branches';
+        templateType: 'branches' | 'warehouses';
       };
       cookie?: never;
     };
@@ -16853,7 +16853,7 @@ export interface operations {
   listImports: {
     parameters: {
       query?: {
-        template_type?: 'branches';
+        template_type?: 'branches' | 'warehouses';
         status?: string;
         limit?: number;
         offset?: number;

@@ -3,6 +3,7 @@ import {
   isValidWarehouseCode,
   isValidWarehousePhone,
 } from '@shipde/contracts';
+import { validateCreateWarehouseDto } from '../warehouses/warehouses.dto';
 import type { TemplateDefinition } from './imports.constants';
 import { columnIndexToLetters } from './imports.parser';
 export interface ValidatedRowResult {
@@ -118,6 +119,41 @@ export function validateImportRow(
       } else {
         validateFieldFormat(col.key, val, rowNumber, issues, normalized);
       }
+    }
+  }
+
+  if (template.type === 'warehouses') {
+    const warehouseFields = validateCreateWarehouseDto({
+      code: mappedData.code,
+      name: mappedData.name,
+      contact_name: mappedData.contact_name,
+      contact_phone: mappedData.contact_phone,
+      address_line: mappedData.address_line,
+      ward: mappedData.ward,
+      district: mappedData.district,
+      city: mappedData.city,
+    });
+    const flagged = new Set(issues.map(({ field }) => field));
+    for (const issue of warehouseFields) {
+      if (!flagged.has(issue.field)) issues.push({ ...issue, severity: 'BLOCKING' });
+    }
+    for (const field of ['ward', 'district', 'city']) {
+      if (mappedData[field]?.length > 128) {
+        issues.push({
+          field,
+          code: 'INVALID_LENGTH',
+          message: 'Địa chỉ lấy hàng chỉ cho phép tối đa 128 ký tự cho trường này.',
+          severity: 'BLOCKING',
+        });
+      }
+    }
+    if (normalized.status === 'INACTIVE' && normalized.is_default === true) {
+      issues.push({
+        field: 'is_default',
+        code: 'INVALID_DEFAULT',
+        message: 'Kho mặc định phải đang hoạt động.',
+        severity: 'BLOCKING',
+      });
     }
   }
 

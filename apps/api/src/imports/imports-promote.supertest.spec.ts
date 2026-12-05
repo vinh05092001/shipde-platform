@@ -5,6 +5,73 @@ import type { Prisma } from '@prisma/client';
 import type { PromoteImportResponse } from '@shipde/contracts';
 import type { ImportsSuite } from './imports.supertest-support.spec';
 
+test('COM-04-07/08/09: warehouse promotion enforces effective scope on both the new and old default', async (t) => {
+  const { startImportsSuite } = await import('./imports.supertest-support.spec.js');
+  const s = await startImportsSuite();
+  t.after(() => s.close());
+  const tenant = { merchant_id: s.merchantId };
+  const user = { ...tenant, id: s.owner.userId };
+  const authorized = (method: 'post', path: string, token = s.owner.token) =>
+    s.http()[method](path).set('Authorization', `Bearer ${token}`);
+  const stage = async (code: string) => {
+    const result = await authorized('post', '/api/v1/imports/upload').send({
+      template_type: 'warehouses',
+      file_name: 'warehouses.csv',
+      content:
+        'code,name,status,is_default,contact_name,contact_phone,address_line,ward,district,city\n' +
+        `${code},Warehouse,active,true,Example Contact,0900000000,Example Road,,District,City`,
+    });
+    assert.equal(result.status, 202);
+    const imp = await s.settled(result.body.data.import.id, s.owner.token);
+    assert.equal(imp.status, 'STAGED');
+    return imp.id as string;
+  };
+  const promote = (id: string, token?: string) =>
+    authorized('post', `/api/v1/imports/${id}/promote`, token);
+  const first = await stage('WH-FIRST');
+  assert.equal((await promote(first, s.foreignOwner.token)).status, 404);
+  const denied = await promote(first);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error.code, 'SCOPE_UNAUTHORIZED');
+
+  await s.prisma.user.update({ where: user, data: { warehouse_scopes: ['WH-FIRST'] } });
+  assert.equal((await promote(first)).status, 200);
+  const firstWarehouse = await s.prisma.warehouse.findFirstOrThrow({
+    where: { ...tenant, is_default: true },
+  });
+  assert.equal(firstWarehouse.code, 'WH-FIRST');
+  assert.equal(firstWarehouse.status, 'active');
+
+  const second = await stage('WH-SECOND');
+  await s.prisma.user.update({ where: user, data: { warehouse_scopes: ['WH-SECOND'] } });
+  const disallowedReplacement = await promote(second);
+  assert.equal(disallowedReplacement.status, 403);
+  assert.equal(disallowedReplacement.body.error.code, 'SCOPE_UNAUTHORIZED');
+  assert.equal(await s.prisma.warehouse.count({ where: tenant }), 1);
+  await s.prisma.user.update({
+    where: user,
+    data: { warehouse_scopes: ['WH-SECOND', firstWarehouse.id] },
+  });
+  const promoted = await promote(second);
+  assert.equal(promoted.status, 200);
+  assert.equal(promoted.body.data.promoted_rows_count, 1);
+  assert.equal(promoted.body.data.superseded_revisions_count, 1);
+  const warehouses = await s.prisma.warehouse.findMany({ where: tenant, orderBy: { code: 'asc' } });
+  assert.deepEqual(
+    warehouses.map(({ code, is_default }) => [code, is_default]),
+    [
+      ['WH-FIRST', false],
+      ['WH-SECOND', true],
+    ]
+  );
+  assert.equal(await s.prisma.branch.count({ where: tenant }), 0);
+  const audits = await s.prisma.auditLog.findMany({
+    where: { ...tenant, entity_type: 'warehouse' },
+  });
+  assert.equal(audits.length, 3);
+  assert.doesNotMatch(JSON.stringify(audits), /0900000000|Example (Contact|Road)/);
+});
+
 test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls back and a revision commits once', async (t) => {
   const previous = process.env.DATABASE_URL;
   let suite: ImportsSuite | undefined;

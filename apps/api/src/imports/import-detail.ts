@@ -1,10 +1,10 @@
 import type { Import, Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import { TEMPLATE_DEFINITIONS } from './imports.constants';
+import { IMPORT_TEMPLATE_TYPES, TEMPLATE_DEFINITIONS } from './imports.constants';
 const REVISION_HISTORY_LIMIT = 20;
 export async function findImport(db: Prisma.TransactionClient, merchantId: string, id: string) {
   const imp = await db.import.findFirst({
-    where: { id, merchant_id: merchantId, template_type: 'branches' },
+    where: { id, merchant_id: merchantId, template_type: { in: [...IMPORT_TEMPLATE_TYPES] } },
   });
   if (!imp)
     throw new CanonicalApiException(

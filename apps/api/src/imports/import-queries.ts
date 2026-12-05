@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { ListImportsDto, ListImportRowsDto } from './imports.dto';
-import { branchTemplate } from './imports.constants';
+import { importTemplate } from './imports.constants';
 import { findImport } from './import-detail';
 import { generateCsv, spreadsheetSafe } from './imports.parser';
 const EXPORT_PAGE_SIZE = 500;
@@ -10,10 +10,8 @@ export async function listImports(
   filter: ListImportsDto,
   correlationId?: string
 ): Promise<{ data: any[]; meta: any }> {
-  const where: Prisma.ImportWhereInput = { merchant_id: merchantId, template_type: 'branches' };
-  if (filter.template_type) {
-    branchTemplate(filter.template_type);
-  }
+  const template = importTemplate(filter.template_type || 'branches');
+  const where: Prisma.ImportWhereInput = { merchant_id: merchantId, template_type: template.type };
   if (filter.status) {
     where.status = filter.status;
   }
