@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A second receipt for one parcel double-counts a return and its later claim; a scan accepted for another shop's or another warehouse's parcel corrupts that shop's returns. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**`, A2: `apps/api/test-manifest/868-return-scan-device-time.txt` and `prisma/migrations/20261206280000_feat_ret_02_a2_device_scan_time/**`; A1: one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-scans/**`, A2: `apps/api/test-manifest/868-return-scan-device-time.txt` and `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/**`; A1: one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-ret-02-a2` |
 | Implementation checkout | A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
@@ -56,7 +56,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 8. **D8 — Audit.** One `RETURN_SCAN_RECEIVE` audit row per receipt with the shipment id and, only when it is a UUID, the correlation id. No waybill or free text is written.
 9. **D9 — Device scan time (A2).** The scan body may carry `device_scanned_at`, the time the device read the label, as an RFC 3339 date-time with an explicit offset (`Z` or `±hh:mm`). It is stored next to the server `received_at`, which stays the time of record; `received_at` is never taken from the device. A device time more than 5 minutes after the server time, or more than 30 days before it, is 400 `VALIDATION_ERROR` on `device_scanned_at` (no value echoed): a queue older than 30 days is not trusted. The normalised UTC instant joins the request hash only when present, so A1 receipts and keys keep their hash; the same key with another device time is 409 `IDEMPOTENCY_CONFLICT`. A replay returns the stored device time. A receipt scanned without it shows `device_scanned_at: null`.
 10. **D10 — Read one receipt (A2).** `GET /api/v1/returns/scans/{receipt_id}` (operation `getReturnScanReceipt`) returns the same receipt view as the scan, with 200. Same guards and permission (`shipment:receive_return`); the read runs in one RepeatableRead snapshot after `lockAndAuthorizeActor`. Reading is the merged order read rule (D5 `read` or `write` access, so tenant-wide search may read). A receipt of another shop, an unknown or malformed id, an unscanned return record or a parcel outside the caller's scope is one 404 `RESOURCE_NOT_FOUND`. An undecodable path segment is rewritten by the FEAT-RET-03 path guard, now also matching this route, so it is the same canonical 404 after 401/403. `private, no-store`, no ETag; no audit row for a read.
-11. **D11 — Storage (A2).** One nullable `device_scanned_at TIMESTAMPTZ` column on `return_records`, with a CHECK that it is set only on a received record. Migration `20261206280000_feat_ret_02_a2_device_scan_time`.
+11. **D11 — Storage (A2).** One nullable `device_scanned_at TIMESTAMPTZ` column on `return_records`, with a CHECK that it is set only on a received record. Migration `20261207002800_feat_ret_02_a2_device_scan_time`.
 
 ## Author boundary and scope
 
@@ -87,7 +87,7 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 - `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/migration.sql:1` — columns, CHECK, unique key.
 - `apps/api/src/return-scans/return-scan-device-time.ts:24` — A2 device time parse and window (D9).
 - `apps/api/src/return-scans/return-scans.service.ts` `read` — A2 one receipt by id (D10).
-- `prisma/migrations/20261206280000_feat_ret_02_a2_device_scan_time/migration.sql:1` — A2 column and CHECK (D11).
+- `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/migration.sql:1` — A2 column and CHECK (D11).
 
 ## Acceptance matrix
 

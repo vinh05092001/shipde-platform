@@ -10,11 +10,18 @@ import {
   fetchPeriods,
   fetchWaybills,
 } from './batch-api';
-import { type BatchActions, BatchTable, PeriodTotals } from './BatchTable';
+import { BatchTable, PeriodTotals } from './BatchTable';
 import { WaybillTable, WaybillTotals } from './BatchWaybills';
 import { PERIOD_STATUS, formatDate, shortId } from './labels';
 import { Pager, ReadFailure } from './ReadFailure';
 import { useBatchRead } from './useBatchRead';
+
+/** FEAT-BAT-02 B (D11): row actions see their period; period actions can reload the list. */
+export type RowActions = (batch: SettlementBatch, period: SettlementPeriod) => React.ReactNode;
+export type PeriodActions = (ctx: {
+  period: SettlementPeriod;
+  reload: () => void;
+}) => React.ReactNode;
 
 const periodLabel = (p: SettlementPeriod) =>
   `${formatDate(p.period_start)} – ${formatDate(p.period_end)} · tài khoản ${shortId(p.carrier_account_id)} · ${PERIOD_STATUS[p.status]}`;
@@ -71,9 +78,10 @@ function BatchesPanel(props: {
   period: SettlementPeriod;
   onSession: () => void;
   onBack: () => void;
-  renderActions?: BatchActions;
+  renderActions?: RowActions;
+  renderPeriodActions?: PeriodActions;
 }) {
-  const { token, period, onSession, onBack, renderActions } = props;
+  const { token, period, onSession, onBack, renderActions, renderPeriodActions } = props;
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<SettlementBatch | null>(null);
   const load = useCallback(
@@ -91,6 +99,7 @@ function BatchesPanel(props: {
         <h2 id="batches-heading" className="text-base font-semibold">
           Lô của kỳ {formatDate(period.period_start)} – {formatDate(period.period_end)}
         </h2>
+        {renderPeriodActions?.({ period, reload: read.retry })}
         {read.loading && <LoadingPanel label="Đang tải lô của kỳ" />}
         {read.failure && (
           <ReadFailure
@@ -107,7 +116,7 @@ function BatchesPanel(props: {
               batches={read.data.items}
               openId={open?.id ?? null}
               onOpen={setOpen}
-              renderActions={renderActions}
+              renderActions={renderActions && ((batch) => renderActions(batch, period))}
             />
             <Pager
               page={page}
@@ -135,16 +144,19 @@ function BatchesPanel(props: {
 
 /**
  * SCR-BATCH-01 (FEAT-BAT-01 Slice B, D21–D25): pick a period, read its batches and a batch's
- * member waybills. Read-only; mount with `key={token}` so a new sign-in starts empty.
+ * member waybills. Read-only unless FEAT-BAT-02 B plugs in its record actions; mount with
+ * `key={token}` so a new sign-in starts empty.
  */
 export function SettlementBatchesScreen({
   token,
   onSession,
   renderActions,
+  renderPeriodActions,
 }: {
   token: string;
   onSession: () => void;
-  renderActions?: BatchActions;
+  renderActions?: RowActions;
+  renderPeriodActions?: PeriodActions;
 }) {
   const selectId = useId();
   const [periodId, setPeriodId] = useState('');
@@ -208,6 +220,7 @@ export function SettlementBatchesScreen({
           onSession={onSession}
           onBack={back}
           renderActions={renderActions}
+          renderPeriodActions={renderPeriodActions}
         />
       )}
     </div>

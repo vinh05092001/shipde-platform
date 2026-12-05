@@ -140,6 +140,9 @@ test('AC-DASH-01-01 the Owner counts every order of the shop for today and the l
     time_zone: 'Asia/Ho_Chi_Minh',
     scope: 'SHOP',
     orders: { created_today: 15, created_last_7_days: 22 },
+    // A2 (D7): this fixture's role holds order:view only, so neither section is read.
+    exceptions: null,
+    returns: null,
   });
   assert.equal(evaluated_at, NOW.toISOString());
   for (const where of f.orderWheres) assert.equal(where.merchant_id, SHOP);

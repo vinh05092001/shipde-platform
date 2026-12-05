@@ -1,0 +1,2 @@
+# Retention policies (FEAT-SEC-01)
+bun test ./src/privacy/retention.unit.spec.ts && bun test ./src/privacy/retention-order.unit.spec.ts && bun test ./src/privacy/retention.supertest.spec.ts

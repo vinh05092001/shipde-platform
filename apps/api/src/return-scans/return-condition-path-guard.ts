@@ -1,10 +1,10 @@
 /**
- * The condition route and, since FEAT-RET-02 A2, the receipt read route as Express matches them:
- * optional absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, receipt
- * id, an optional `/condition` plus the rest of the target.
+ * Matches the receipt, condition and condition-correction routes as Express does: optional
+ * absolute-form origin, case-insensitive, optional trailing slash. Groups: prefix, receipt id
+ * and the route suffix plus the rest of the target.
  */
 const CONDITION_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/returns\/scans\/)([^/?#]+)((?:\/condition)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/returns\/scans\/)([^/?#]+)((?:\/condition(?:\/corrections)?)?\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 

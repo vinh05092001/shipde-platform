@@ -1,0 +1,2 @@
+# FEAT-AUD-05 Duplicate deductions
+bun test ./src/carrier-statements/duplicate-deductions.unit.spec.ts && bun test ./src/carrier-statements/duplicate-deductions.supertest.spec.ts
