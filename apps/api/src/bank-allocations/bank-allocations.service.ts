@@ -3,19 +3,27 @@ import { Prisma, type BankAllocation as AllocationRow } from '@prisma/client';
 import type { BankAllocation } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from '../bank-statements/bank-statement-input';
-import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
-import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import { isSessionExpired } from '../session/session.service';
+import {
+  assertBatchPeriodOpen,
+  lockBatchReference,
+} from '../settlement-periods/closed-period-guard';
 import type { AllocationInput } from './allocation-input';
 import { refused, refuseAllocation, safeVnd, type AllocationTotals } from './allocation-rules';
+import {
+  accountInScope,
+  assertSession,
+  batchNotFound,
+  notFound,
+  type AllocationActor,
+  type Tx,
+} from './allocation-scope';
+
+export type { AllocationActor } from './allocation-scope';
 
 /** D7: the RBAC matrix "Allocate bank receipt" grant (Owner, Finance, Accountant). */
 export const ALLOCATE_PERMISSION = 'reconciliation:allocate_bank_receipt';
-
-export type AllocationActor = ActorContext & { merchantId: string; userId: string };
-type Tx = Prisma.TransactionClient;
 
 interface LineRow {
   transaction_id: string | null;
@@ -29,17 +37,6 @@ interface LineRow {
 interface BatchRow {
   carrier_statement_import_id: string;
   net_vnd: bigint | null;
-}
-
-function notFound(field: 'bank_line_id' | 'carrier_account_id'): never {
-  throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy', false, undefined, [
-    { field, code: 'NOT_FOUND', message: 'Không tìm thấy' },
-  ]);
-}
-
-/** D4: every way the batch is not found (account or reference) is this one identical 404. */
-function batchNotFound(): never {
-  return notFound('carrier_account_id');
 }
 
 /** FEAT-BNK-03 A1: confirm the allocation of part of an inbound bank line to a carrier batch. */
@@ -56,15 +53,15 @@ export class BankAllocationsService {
       return await this.db.$transaction(
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
-          await this.assertSession(tx, actor);
-          // D5: the line row lock serializes every allocation from this bank line.
+          await assertSession(tx, actor);
+          // D5: serialize allocations from this line while permitting the reversal's FK key-share lock.
           const [line] = await tx.$queryRaw<LineRow[]>`
             SELECT l.transaction_id, l.amount_vnd, l.direction, l.status, l.is_duplicate,
                    i.status AS import_status
             FROM bank_statement_import_lines l
             JOIN bank_statement_imports i ON i.id = l.import_id AND i.merchant_id = l.merchant_id
             WHERE l.id = ${input.bank_line_id}::uuid AND l.merchant_id = ${merchantId}::uuid
-            FOR UPDATE OF l`;
+            FOR NO KEY UPDATE OF l`;
           if (!line) notFound('bank_line_id');
           if (line.import_status !== 'STAGED') {
             throw new CanonicalApiException(409, 'IMPORT_NOT_STAGED', 'Sao kê bị chặn', false);
@@ -73,11 +70,12 @@ export class BankAllocationsService {
             const message = 'Chỉ phân bổ giao dịch nhận tiền hợp lệ, không trùng lặp';
             throw new CanonicalApiException(409, 'LINE_NOT_ELIGIBLE', message, false);
           }
-          await this.assertAccount(tx, actor, input);
+          // D4: the batch is read only when the account is inside the caller's grants.
+          if (!(await accountInScope(tx, actor, input.carrier_account_id))) batchNotFound();
           // D5: then the batch lock serializes every allocation to this batch. Locks are always
           // taken line first, then batch, and each request takes one of each, so no cycle forms.
-          const key = `bnk03:${merchantId}:${input.carrier_account_id}:${input.batch_ref}`;
-          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          // FEAT-BAT-03 D11: the same reference lock promotion and registration take.
+          await lockBatchReference(tx, merchantId, input.carrier_account_id, input.batch_ref);
           // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
           // request that waited checks against the revision committed meanwhile, not a stale net.
           const batch = await this.latestBatch(tx, merchantId, input);
@@ -97,6 +95,8 @@ export class BankAllocationsService {
             }
             return { created: false, data: view(same, line.transaction_id!, totals) };
           }
+          // FEAT-BAT-03 D10/D12: a new link to a batch of a CLOSED period is refused; replays above.
+          await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
           const refusal = refuseAllocation(input.amount_vnd, totals);
           if (refusal) refused(refusal);
           const row = await tx.bankAllocation.create({
@@ -148,62 +148,15 @@ export class BankAllocationsService {
     }
   }
 
-  /** The session can end between the guard and the transaction (inactivity included). */
-  private async assertSession(tx: Tx, actor: AllocationActor) {
-    const session = actor.sessionId
-      ? await tx.deviceSession.findFirst({
-          where: { id: actor.sessionId, user_id: actor.userId, merchant_id: actor.merchantId },
-          select: {
-            status: true,
-            is_revoked: true,
-            revoked_at: true,
-            expires_at: true,
-            last_active_at: true,
-          },
-        })
-      : null;
-    if (
-      !session ||
-      session.status !== 'ACTIVE' ||
-      session.is_revoked ||
-      session.revoked_at ||
-      isSessionExpired(session, new Date())
-    ) {
-      const message = 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ';
-      throw new CanonicalApiException(401, 'SESSION_INVALID', message, false, 'LOGIN');
-    }
-  }
-
-  /**
-   * D4: the batch is read only when the account is inside the caller's grants. A foreign,
-   * out-of-scope or unknown account and an unknown reference are the same 404.
-   */
-  private async assertAccount(tx: Tx, actor: AllocationActor, input: AllocationInput) {
-    const user = await tx.user.findFirst({
-      where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: {
-        role: true,
-        custom_role_id: true,
-        store_scopes: true,
-        warehouse_scopes: true,
-        carrier_account_scopes: true,
-      },
-    });
-    if (!user || user.role === 'PLATFORM_ADMIN') batchNotFound();
-    const { role, custom_role_id, ...scopes } = user;
-    const scope = accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
-    const account = await tx.carrierAccount.findFirst({
-      where: { AND: [{ id: input.carrier_account_id, merchant_id: actor.merchantId }, scope] },
-      select: { id: true },
-    });
-    if (!account) batchNotFound();
-  }
-
   /**
    * D4: (carrier account, batch reference) of the account's latest STAGED carrier statement
    * revision that carries it. Called only after the batch lock (D5).
    */
-  private async latestBatch(tx: Tx, merchantId: string, input: AllocationInput): Promise<BatchRow> {
+  async latestBatch(
+    tx: Tx,
+    merchantId: string,
+    input: Pick<AllocationInput, 'carrier_account_id' | 'batch_ref'>
+  ): Promise<BatchRow> {
     const [batch] = await tx.$queryRaw<BatchRow[]>`
       SELECT i.id::text AS carrier_statement_import_id,
              (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint AS net_vnd
@@ -221,7 +174,11 @@ export class BankAllocationsService {
     return batch;
   }
 
-  /** Read after both locks: READ COMMITTED sees every allocation committed while we waited. */
+  /**
+   * Read after both locks: READ COMMITTED sees every allocation committed while we waited. The line
+   * total also counts FEAT-CAS-03 case recovery installments, which spend the same line under the
+   * same line lock (FEAT-CAS-03 D15).
+   */
   private async totals(
     tx: Tx,
     merchantId: string,
@@ -231,7 +188,10 @@ export class BankAllocationsService {
   ): Promise<AllocationTotals> {
     const [sums] = await tx.$queryRaw<Array<{ line: bigint; batch: bigint }>>`
       SELECT
-        COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)::bigint AS line,
+        (COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)
+          + (SELECT COALESCE(SUM(r.amount_vnd), 0) FROM finding_case_recoveries r
+             WHERE r.merchant_id = ${merchantId}::uuid AND r.bank_line_id = ${input.bank_line_id}::uuid)
+        )::bigint AS line,
         COALESCE(SUM(amount_vnd) FILTER (
           WHERE carrier_account_id = ${input.carrier_account_id}::uuid AND batch_ref = ${input.batch_ref}
         ), 0)::bigint AS batch

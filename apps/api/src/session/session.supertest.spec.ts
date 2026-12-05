@@ -98,6 +98,12 @@ async function runSessionSupertestSuite() {
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: process.env.AUDIT_IDENTIFIER_HMAC_KEY,
     TRUST_PROXY_HOPS: 1,
+    MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
+    ALLOWED_IMPORT_MIME_TYPES: ['text/csv', 'text/plain'],
+    MALWARE_SCANNER_ENABLED: false,
+    MAX_ATTACHMENT_SIZE_BYTES: 10 * 1024 * 1024,
+    ATTACHMENT_DEFAULT_RETENTION_DAYS: 90,
+    BULK_ACTION_MAX_ITEMS: 100,
   };
   process.env.AUTH_TOKEN_SECRET = testConfig.AUTH_TOKEN_SECRET;
 
@@ -209,6 +215,9 @@ async function runSessionSupertestSuite() {
 
   const server = app.getHttpServer();
 
+  // Declared outside the try so the finally block can clean these users up.
+  let ownerMfaUser: { id: string } | undefined;
+  let adminUser: { id: string } | undefined;
   try {
     // -------------------------------------------------------------------------
     // AC-SESS-01: Session Creation via Real Login Path and Service Entry Point
@@ -1296,7 +1305,7 @@ async function runSessionSupertestSuite() {
     );
     const ownerMfaEmail = `session.owner.mfa.${testSuffix}@shipde.vn`;
     const ownerMfaPassword = 'OwnerMfaPassword123!';
-    const ownerMfaUser = await prisma.user.create({
+    ownerMfaUser = await prisma.user.create({
       data: {
         merchant_id: merchant.id,
         email: ownerMfaEmail,
@@ -1380,7 +1389,7 @@ async function runSessionSupertestSuite() {
     console.log('[TEST P1-2] PLATFORM_ADMIN login & guarded call (v1. token minting & validation)');
     const adminEmail = `session.admin.${testSuffix}@shipde.vn`;
     const adminPassword = 'PlatformAdminPassword123!';
-    const adminUser = await prisma.user.create({
+    adminUser = await prisma.user.create({
       data: {
         merchant_id: null,
         email: adminEmail,

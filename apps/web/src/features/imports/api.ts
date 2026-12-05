@@ -59,7 +59,8 @@ export function asImportRequestError(value: unknown): ImportRequestError {
     : toImportRequestError(undefined, null);
 }
 
-async function request(
+/** Sends one request with the bearer token; reports the status line before any body read. */
+export async function request(
   path: string,
   init: RequestInit,
   token: string | undefined,
@@ -77,7 +78,7 @@ async function request(
   return res;
 }
 
-async function readJson(res: Response): Promise<unknown> {
+export async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {

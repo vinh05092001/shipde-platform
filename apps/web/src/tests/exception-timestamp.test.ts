@@ -72,6 +72,7 @@ test('the decoder accepts early years and rejects what the parser rejects', () =
     priority_score: 1,
     deadline_at: '0100-03-01T00:00:00Z',
     due_state: 'OVERDUE',
+    failed_attempts: 0,
     created_at: '0099-01-02T03:04:05Z',
   };
   const body = (over: Record<string, unknown>, evaluated = '0099-12-31T23:59:59Z') => ({

@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 78, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses the merged `FEAT-COM-06` Slice A1 return upload (#708: private object storage, server SHA-256, idempotency, rollback), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` scopes), `lockAndAuthorizeActor`, the audit correlation rule (#787) and the foundation `return_records` table. Does not need the unmerged FEAT-RET-01/02 branches: branched from `origin/main` `5a152e47`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Direct evidence backs the return issue case and the carrier claim (FEAT-RET-06, FEAT-CLM). Evidence that names the wrong waybill, actor or time, that can be altered after capture, or that is linked to another shop's or warehouse's return weakens or corrupts a claim. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/test-manifest/1191-return-direct-evidence-read.txt` and adapts `apps/api/src/attachments/return-scope.ts` and `apps/api/src/return-issues/return-issue-access.ts` so this read can reuse the same checks in its transaction; it changes no migration, no schema and no `app.module.ts` line. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-04-a1` |
-| Implementation checkout | `.worktrees/ret04`, from `origin/main` `5a152e47`. |
-| Pull Request | Pending. Proposed title `[FEAT-RET-04] Slice A1: capture direct return evidence with server waybill, actor, time and SHA-256`. |
+| Branch | `feat/feat-ret-04-a2` |
+| Implementation checkout | A1: `.worktrees/ret04`, from `origin/main` `5a152e47`. A2: `.worktrees/ret04a2`, from `origin/main` `6171b3e3`. |
+| Pull Request | A1: #858 (merged, branch `feat/feat-ret-04-a1`). A2: pending, proposed title `[FEAT-RET-04] Slice A2: list a return's direct evidence with an access audit row per read`. |
 
 ## Business outcome
 
@@ -93,17 +93,37 @@ New operation `captureReturnDirectEvidence` with schemas `CaptureReturnEvidenceR
 
 No UI in A1. SCR-RET-01 consumes this operation later: 201 shows waybill, time and hash; 400 settles; 403/404 show the ownership banner; 5xx keeps the capture with its key for a resend.
 
+## Slice A2 — Read
+
+Staff who may capture a return's evidence can list it: for each capture the waybill, who captured it, the server time, the SHA-256, the size and the media type, so an issue case or claim reviewer sees what was recorded without the bytes. Every read leaves one access audit row. Downloading the bytes stays with the FEAT-COM-06 A3 reads.
+
+7. **D7 — List operation.** `GET /api/v1/returns/{return_id}/direct-evidence` (operation `listReturnDirectEvidence`) answers 200 `{ success, data: ReturnDirectEvidence[], meta }`, ordered by `server_captured_at`, then `id`, possibly empty. Each item has exactly the A1 capture fields (`formatEvidence` reused); no file name, storage key, object path, bucket or uploader IP is selected or returned. No query parameter is read; the list is not paged (captures per return are few; paging is a later slice if a screen needs it).
+8. **D8 — Same checks as capture, exact row.** Permission (`shipment:receive_return` or `iam:shop_config`, 403 `FORBIDDEN`), then a malformed (no trimming), unknown or other-shop return one 404 `RETURN_NOT_FOUND`, then the exact-ID scope of the return (403 `SCOPE_FORBIDDEN`), using the FEAT-RET-06 `authorizeReturn` helper (the same `returnScopes`, strict `isUuid` and `resolveReturnScope` `exactId` rule as A1). Revalidate the live session and evaluate permissions, return scope, attachment rows and access audit in one non-locking RepeatableRead snapshot. An undecodable id (`%FF`) on the GET is rewritten by the A1 route reader to the fixed unknown id, so it gets the canonical 404 after the guards; the GET body is never read.
+9. **D9 — Per-row evidence scope.** On top of the return check, each evidence row is listed only when its attachment belongs to the session shop and is not `DELETED`, and its stored warehouse and branch pass BR-COM06-05 for the reading actor (the FEAT-RET-06 `evidenceScopeWhere` filter). Evidence stored under a scope the reader lacks is omitted, its id included, never returned as a 403.
+10. **D10 — Access audit before data.** Every successful list writes one `RETURN_EVIDENCE_VIEWED` audit row (entity `RETURN`, the return id) holding the listed evidence ids, their count and the correlation id only when it is a UUID (`auditCorrelationId`, `auditCorrelationReason`); no waybill, checksum or file name. The data leaves only after that row is written; a failed audit write is 503 `SERVICE_UNAVAILABLE` (retryable) with no evidence in the body. A refused read (401, 403, 404) writes no row. Responses are `private, no-store` and sent without an ETag, so no 304 can serve a cached list.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+|---|---|---|---|
+| AC-RET-04-09 | A2. The owner lists a return with two captures. | 200; both items in capture order with exactly the capture fields; no file name or storage key; one `RETURN_EVIDENCE_VIEWED` row with the ids and count, UUID-only correlation, no waybill. | unit + integration, HTTP + PostgreSQL |
+| AC-RET-04-10 | A2. No permission; malformed, padded, unknown or other-shop return; out-of-scope return; `%FF` id. | 403 `FORBIDDEN` before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; `%FF` becomes the fixed unknown id; no audit row. | unit |
+| AC-RET-04-11 | A2. Evidence of another return or shop; an attachment outside the reader's warehouse grant; a `DELETED` attachment. | Never listed; the query is bound to the session shop, the exact return and the per-row scope filter. | unit |
+| AC-RET-04-12 | A2. The audit write fails; a non-UUID correlation id. | 503 `SERVICE_UNAVAILABLE` retryable, no data; the audit stores a null correlation id and a fixed reason. | unit |
+
+A2 key files: `apps/api/src/return-evidence/return-evidence-read.service.ts` (checks, scoped query, audit), `return-evidence.controller.ts` (the GET, sent without ETag), `return-evidence-body-parser.ts` (GET `%FF` rewrite). Deferred: download of the bytes (FEAT-COM-06 A3), paging, the SCR-RET-01 evidence step (Slice B).
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Capture (this branch) | Capture command, evidence table, commit-time authorization, contract, AC-01…08. About 630 hand-written production lines (module 548, migration and schema 68, wiring 13) plus 93 OpenAPI and 97 generated contract lines. |
-| A2 — Read | List a return's evidence with access audit, on the COM-06 A3 reads. |
+| A2 — Read (`feat/feat-ret-04-a2`) | `listReturnDirectEvidence` with per-row scope and an access audit row per read, AC-09…12 (D7–D10). Download of the bytes stays with FEAT-COM-06 A3. |
 | B — Screen | Evidence step on SCR-RET-01. |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Record D7–D10 and the A2 matrix (AC-RET-04-09…12).
+- [x] T05 — Implement A2 with unit rows GREEN; the A2 HTTP + PostgreSQL rows run in the isolated gate.
 
 ## Constitution check
 
@@ -127,6 +147,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-04-02, 03 | `return-evidence.unit.spec.ts` | Round 6 fix. RED before the fix: with the database stub rejecting a malformed UUID as Prisma does, a capture for a valid UUID with a leading space reached the query (the shared `isUuid` trims) and failed with that error, a 500 instead of 404; a capture with `mime_type: 'image/png\n'` passed the trimmed comparison and reached `putObject` with that Content-Type (503 `STORAGE_UNAVAILABLE`). Both new tests failed. GREEN: capture uses the strict `orders/order-input` `isUuid` (no trim), so padded IDs are 404 `RETURN_NOT_FOUND` with no query; `mime_type` must equal `image/png` exactly, padded or case-varied values are 400 `INVALID_FILE_TYPE`, a padded checksum is 400 `VALIDATION_ERROR`, nothing is stored, and a valid capture stores `Content-Type` `image/png`. The shared `branches.service` helper is unchanged. |
 | AC-RET-04-01…08 | both unit files | GREEN: 13 of 13 pass in `return-evidence.unit.spec.ts`; the COM-06 upload unit files stay green (`upload.unit.spec.ts` 7/7, `upload-idempotency.unit.spec.ts`). |
 | AC-RET-04-05 (D5 delete) | migration in in-memory PGlite (`@electric-sql/pglite` 0.3.16) with stub `merchants`, `return_records`, `attachments` | Round 2 fix. RED with `ON DELETE CASCADE` on `attachment_id`: `DELETE FROM attachments` succeeded and the evidence row went 1→0. GREEN with `NO ACTION`: the attachment delete is refused (FK violation), evidence stays 1; a return delete removes its evidence; a merchant delete removes both. The supertest now also asserts the attachment delete is rejected and the row remains. |
+| AC-RET-04-09…12 | `return-evidence-read.unit.spec.ts`, `return-evidence-http.unit.spec.ts` | Slice A2, from `apps/api`: `bun test ./src/return-evidence/return-evidence-read.unit.spec.ts ./src/return-evidence/return-evidence-http.unit.spec.ts` 10 of 10 pass; A1 `return-evidence.unit.spec.ts` stays 13 of 13. RED with the attachment status and scope filter removed: AC-RET-04-11 failed (deleted and out-of-grant evidence listed). RED with a failed audit write swallowed: AC-RET-04-12 failed (evidence returned without its access row). |
+| AC-RET-04-09 | `return-evidence-read.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1191-return-direct-evidence-read.txt`. |
 | AC-RET-04-01, 03, 05 | `return-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1190-return-direct-evidence.txt` for the isolated gate. |
 
 ## Verification commands

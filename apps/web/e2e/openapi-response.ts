@@ -12,6 +12,7 @@ const HANDLED = new Set([
   ...['$ref', 'allOf', 'oneOf', 'type', 'enum', 'required', 'properties', 'additionalProperties'],
   ...['items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern'],
   ...['format', 'dependentRequired', 'dependentSchemas', 'description', 'example', 'default'],
+  ...['const', 'nullable'],
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -59,6 +60,9 @@ function check(raw: Schema, v: unknown, at: string, out: string[]): void {
     });
     if (ok.length !== 1) out.push(`${at}: matches ${ok.length} oneOf branches`);
   }
+  // OpenAPI 3.0 `nullable`, which this contract still uses beside 3.1 type lists.
+  if (s.nullable === true && v === null) return;
+  if (Object.hasOwn(s, 'const') && v !== s.const) out.push(`${at}: not ${String(s.const)}`);
   if (s.type !== undefined) {
     const types = Array.isArray(s.type) ? (s.type as string[]) : [s.type as string];
     if (!types.some((t) => typeOk(t, v))) return void out.push(`${at}: not ${types.join('|')}`);

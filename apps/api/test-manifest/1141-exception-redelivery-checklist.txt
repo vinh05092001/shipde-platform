@@ -1,0 +1,2 @@
+# FEAT-EXC-04 A2 Redelivery checklist (HTTP + PostgreSQL rows live in redelivery.supertest.spec.ts, listed in 1140)
+bun test ./src/exception-redelivery/checklist.unit.spec.ts

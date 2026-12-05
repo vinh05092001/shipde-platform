@@ -1,6 +1,6 @@
 import { serverFieldErrors, type FieldErrors } from './form';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const URL_PATH = `${API_BASE}/api/v1/carrier-accounts`;
 
 export interface CarrierAccountSummary {
@@ -31,7 +31,7 @@ export type Result<T> = { ok: true; data: T } | ({ ok: false } & Failure);
 
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
-function correlationOf(res: Response, body: unknown): string | null {
+export function correlationOf(res: Response, body: unknown): string | null {
   const meta = body && typeof body === 'object' ? (body as { meta?: unknown }).meta : null;
   const fromBody =
     meta && typeof meta === 'object' ? (meta as { correlation_id?: unknown }).correlation_id : null;
@@ -60,18 +60,18 @@ function failure(res: Response, body: unknown): Failure {
   return { kind: 'unknown', correlationId };
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
-const oneOf = (v: unknown, values: readonly string[]) =>
+export const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+export const oneOf = (v: unknown, values: readonly string[]) =>
   typeof v === 'string' && values.includes(v);
 
 /**
  * A1 envelope: `{ data, meta: { correlation_id } }` with the exact success status. Anything else
  * is not a success; for a command it means the outcome is unknown, so the key is kept (B4).
  */
-async function send<T>(
+export async function send<T>(
   input: string,
   init: RequestInit,
   status: number,
@@ -110,7 +110,7 @@ const isAccount = (v: unknown) =>
 const isAccepted = (v: unknown) =>
   isObject(v) && isUuid(v.command_id) && isUuid(v.resource_id) && v.status === 'PENDING';
 
-function headers(token: string | null, extra: Record<string, string> = {}) {
+export function headers(token: string | null, extra: Record<string, string> = {}) {
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),

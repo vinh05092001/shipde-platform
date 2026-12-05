@@ -213,4 +213,96 @@ test('carrier account permission profiles', async (t) => {
       assert.equal(await db.auditLog.count({ where }), priorTransitions);
     }
   );
+
+  await t.test(
+    'AC-CAR-03-04 a delegated manager changes only scoped accounts until revoked',
+    async () => {
+      const warehouse = await db.warehouse.create({
+        data: {
+          merchant_id: shop,
+          code: 'WH-A2',
+          name: 'Carrier fixture',
+          contact_name: 'Test',
+          contact_phone: '0',
+          address_line: 'Test',
+          district: 'Test',
+          city: 'Test',
+          address_json: {},
+        },
+      });
+      const fixture = (warehouse_id: string | null) =>
+        db.carrierAccount.create({
+          data: {
+            merchant_id: shop,
+            warehouse_id,
+            carrier_code: 'GHN',
+            label: randomUUID(),
+            encrypted_credentials: randomUUID(),
+            permission_profile: 'OBSERVE',
+            environment: 'sandbox',
+            tier: 'L0_OBSERVE',
+            status: 'TESTING',
+          },
+        });
+      const scoped = await fixture(warehouse.id);
+      const outside = await fixture(null);
+      const role = await db.role.create({
+        data: {
+          merchant_id: shop,
+          name: randomUUID(),
+          permissions: {
+            create: { permission: { connect: { code: 'iam:grant_action_permission' } } },
+          },
+        },
+      });
+      const manager = await session(shop, 'OPS_CSKH', true, role.id);
+      await db.user.update({
+        where: { id: manager.id },
+        data: { warehouse_scopes: [warehouse.id], carrier_account_scopes: [scoped.id] },
+      });
+      const changed = (id: string) =>
+        db.auditLog.count({
+          where: { merchant_id: shop, entity_id: id, action: 'carrier.permission_profile.changed' },
+        });
+
+      const ok = await put(scoped.id, manager.token, 'ACTION').expect(200);
+      assert.deepEqual(ok.body.data, { id: scoped.id, permission_profile: 'ACTION' });
+      const audit = await db.auditLog.findFirstOrThrow({
+        where: {
+          merchant_id: shop,
+          entity_id: scoped.id,
+          action: 'carrier.permission_profile.changed',
+        },
+      });
+      assert.equal(audit.user_id, manager.id);
+
+      const hidden = await put(outside.id, manager.token, 'ACTION').expect(404);
+      const missing = await put(randomUUID(), manager.token, 'ACTION').expect(404);
+      assert.equal(hidden.body.error.code, missing.body.error.code);
+      assert.equal(hidden.body.error.message, missing.body.error.message);
+      assert.equal(await changed(outside.id), 0);
+
+      // Narrowed scope: the next request no longer reaches the account.
+      await db.user.update({ where: { id: manager.id }, data: { carrier_account_scopes: [] } });
+      const empty = await put(scoped.id, manager.token, 'OBSERVE').expect(403);
+      assert.equal(empty.body.error.code, 'FORBIDDEN');
+
+      // Revoked grant: restore scope, then remove the permission from the delegated role.
+      await db.user.update({
+        where: { id: manager.id },
+        data: { carrier_account_scopes: [scoped.id] },
+      });
+      await db.rolePermission.deleteMany({ where: { role_id: role.id } });
+      const revoked = await put(scoped.id, manager.token, 'OBSERVE').expect(403);
+      assert.equal(revoked.body.error.code, 'FORBIDDEN');
+
+      for (const row of [scoped, outside]) {
+        const stored = await db.carrierAccount.findFirstOrThrow({
+          where: { id: row.id, merchant_id: shop },
+        });
+        assert.equal(stored.permission_profile, row.id === scoped.id ? 'ACTION' : 'OBSERVE');
+      }
+      assert.equal(await changed(scoped.id), 1);
+    }
+  );
 });
