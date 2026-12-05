@@ -13,7 +13,10 @@ import {
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
-import { WarehouseExportLauncher } from '@/features/exports';
+import {
+  WarehouseExportButton,
+  useShopConfigPermission,
+} from '@/features/exports/WarehouseExportLauncher';
 import type { Warehouse, CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -34,6 +37,7 @@ export default function WarehousesSettingsPage({
   initialScopedWarehouses = null,
 }: WarehousesSettingsPageProps) {
   const { user } = useAuth();
+  const canBulkEdit = useShopConfigPermission();
   const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
 
   // Mutation access strictly requires the iam:shop_config permission, never defaults to true
@@ -202,7 +206,7 @@ export default function WarehousesSettingsPage({
         </div>
 
         {/* FEAT-COM-05 B1: scoped warehouse CSV export, gated on the role's iam:shop_config */}
-        <WarehouseExportLauncher />
+        {canBulkEdit && <WarehouseExportButton />}
 
         {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B1). */}
         {initialWarehouses || initialError || initialLoading ? (
@@ -215,6 +219,7 @@ export default function WarehousesSettingsPage({
           />
         ) : (
           <WarehouseListPanel
+            canBulkEdit={canBulkEdit}
             canEdit={derivedCanEdit}
             scopedWarehouses={derivedScopedWarehouses}
             mutations={{
