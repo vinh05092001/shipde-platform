@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 100, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A1 merged (#852) on `FEAT-AUD-01` A1: it reuses that slice's snapshot, permissions, order read rule and expected base freight. Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04` and the carrier account scope of `FEAT-CAR-01`. Slice A2 adds the merged approved rate versions of `FEAT-RATE-02/03/04` (#861). It does not depend on the unmerged `FEAT-AUD-01` A2. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's, warehouse's or carrier account's parcels, statement charges and contract prices; a wrong outcome could make Finance dispute a correct charge. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/expected-fees/**`, `apps/api/test-manifest/1135-fee-discrepancy-vat.txt` (A2), the path rewrite in `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1130-fee-discrepancy.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-03-a2` (Slice A2); Slice A1 was `feat/feat-aud-03-a1`, merged as #852. |
-| Implementation checkout | A2: `.worktrees/aud03a2` from main `6b335c6e`. A1 was `.worktrees/aud03`. |
-| Pull Request | A1: #852 (merged). A2: pending, proposed title `[FEAT-AUD-03] Slice A2: check the VAT a carrier statement charged against the approved rate version`. |
+| Allowed paths | Slice B: `apps/web/src/features/fee-discrepancies/**`, `apps/web/src/app/shipments/[id]/fee-discrepancies/**`, `apps/web/src/tests/fee-discrepancies.test.ts`, `apps/web/e2e/fee-discrepancies.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/expected-fees/**`, `apps/api/test-manifest/1135-fee-discrepancy-vat.txt`, `apps/api/src/tracking/tracking-path-guard.ts`, `apps/api/test-manifest/1130-fee-discrepancy.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-aud-03-b-fee-discrepancy-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8ab0f1728`. A2: `.worktrees/aud03a2`. A1: `.worktrees/aud03`. |
+| Pull Request | A1 #852 (merged), A2 merged. Slice B pending, proposed title `[FEAT-AUD-03] Slice B: shipment fee discrepancy comparison UI (/shipments/[id]/fee-discrepancies)`. |
 
 ## Business outcome
 
@@ -96,19 +96,20 @@ New operation `getShipmentFeeDiscrepancies` with schemas `FeeDiscrepancyReport`,
 | AC-AUD-03-06 | A2. One approved version covering the date, prices exclusive and inclusive of VAT, each rounding mode; a VAT charge equal to, above and below the expectation. | `vat_rule` APPLIED with its terms; VAT expected from the line's charged base; MATCHED, OVERCHARGED or UNDERCHARGED with signed difference counted in the separate totals. | unit + integration |
 | AC-AUD-03-07 | A2. No approved version (draft or in-review only, or none covering the date), two services with different VAT terms, a null non-VAT column. | NO_APPROVED_RATE or RATE_VERSION_AMBIGUOUS on `vat_rule` and as the VAT reason; VAT_BASE_INCOMPLETE for VAT only, other components still compared. | unit + integration |
 | AC-AUD-03-08 | A2. Version query. | Shop, shipment's carrier account, APPROVED, effective_from ≤ rate date, effective_to null or ≥ rate date; grouped by the three VAT terms, at most 2 groups; read only after the account grant passes. | unit |
+| AC-AUD-03-09 | B. Finance opens `/shipments/[id]/fee-discrepancies` with overcharged freight, matched return, undercharged VAT under an APPLIED 8% approved VAT rule, and NO_RULE components, plus 403/401 responses. | Renders BR-RATE-01 suspected notice, separate suspected overcharge and undercharge totals (never netted), APPLIED VAT terms, 6-component table with integer VND formatting, 0 AxeBuilder violations, safe 403 panel without raw server text, and clean 401 session end. | `apps/web/src/tests/fee-discrepancies.test.ts` + `apps/web/e2e/fee-discrepancies.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows the comparison in a later slice.
+Slice B adds `/shipments/[id]/fee-discrepancies` inside `SessionScreen` with loading, ready (separate suspected over/under cards, VAT rule status, truncation notice, 6-component per-line table), empty-lines, forbidden (`403`), not-found/error (`404`/`400`/`503`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Per-shipment component comparison (this branch) | Read-only comparison, contract, AC-01…05. About 330 hand-written production lines plus 290 OpenAPI and generated contract lines. |
-| A2 — VAT rule from approved rate versions (this branch) | D8–D11, AC-06…08: VAT checked against the approved version's VAT terms on the same route. |
-| A3 — Stored findings | Over- and undercharged components stored as findings in the FEAT-AUD-08 audit run (new rule set and version), read by FEAT-AUD-07; surcharge, COD fee and insurance rules once approved rate versions carry their terms. |
-| B — Screen | Fee comparison panel in SCR-AUD-01. |
+| A1 — Per-shipment component comparison (merged #852) | Read-only comparison, contract, AC-01…05. |
+| A2 — VAT rule from approved rate versions (merged) | D8–D11, AC-06…08: VAT checked against the approved version's VAT terms on the same route. |
+| A3 — Stored findings | Over- and undercharged components stored as findings in the FEAT-AUD-08 audit run. |
+| B — Screen (this branch) | Per-shipment fee discrepancy comparison UI at `/shipments/[id]/fee-discrepancies` (SCR-AUD-01); AC-AUD-03-09. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
