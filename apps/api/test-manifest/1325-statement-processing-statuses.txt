@@ -1,0 +1,4 @@
+# FEAT-MAT-04 Waybill processing statuses of a carrier statement (Slice A2)
+bun test ./src/waybill-matching/statement-status.unit.spec.ts
+bun test ./src/manual-matching/manual-queue.unit.spec.ts
+bun test ./src/manual-matching/manual-queue-http.unit.spec.ts

@@ -743,7 +743,7 @@ async function runApiTests() {
     'Testing OutboxService lifecycle helper atomic invariants and regression prevention...'
   );
   {
-    let statusState: OutboxStatusEnum = OutboxStatusEnum.PENDING;
+    let statusState = OutboxStatusEnum.PENDING as OutboxStatusEnum;
     const mockPrismaLifecycle: any = {
       outboxEvent: {
         findUnique: async () => ({ id: 'evt-1', status: statusState, attempts: 0 }),

@@ -832,6 +832,41 @@ export class RateLimitService {
     // No-op to avoid double counting since checkInvitationAcceptLimit atomically consumes quota upfront (Finding 4)
   }
 
+  /**
+   * FEAT-RECIP-01 public tracking route (SECURITY-NFR "rate limit public tracking routes"): per client
+   * IP, at most 120 reads per 60 seconds, consumed atomically before any token lookup. Generous for
+   * carrier-grade NAT; fails closed like every other consume when Redis is configured but unusable.
+   */
+  async checkRecipientTrackingLimit(ip: string): Promise<RateLimitResult> {
+    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const consume = await this.consumeAttemptKey(`ratelimit:recipient:track:ip:${safeIp}`, 120, 60);
+    if (consume.allowed) return { allowed: true };
+    return {
+      allowed: false,
+      retryAfterSeconds: consume.retryAfterSeconds,
+      reason: 'Quá nhiều lượt xem liên kết theo dõi. Vui lòng thử lại sau.',
+    };
+  }
+
+  /**
+   * FEAT-RECIP-02 public action route: per client IP, at most 20 submissions per 10 minutes,
+   * consumed atomically before any token lookup; fails closed like every other consume.
+   */
+  async checkRecipientActionLimit(ip: string): Promise<RateLimitResult> {
+    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const consume = await this.consumeAttemptKey(
+      `ratelimit:recipient:action:ip:${safeIp}`,
+      20,
+      600
+    );
+    if (consume.allowed) return { allowed: true };
+    return {
+      allowed: false,
+      retryAfterSeconds: consume.retryAfterSeconds,
+      reason: 'Quá nhiều yêu cầu từ liên kết theo dõi. Vui lòng thử lại sau.',
+    };
+  }
+
   clear(): void {
     this.memoryStore.clear();
     this.cooldownStore.clear();

@@ -1,0 +1,2 @@
+# FEAT-BNK-02 A2 Suggestion decisions: confirm as a SUGGESTED link or reject
+bun test ./src/bank-match-suggestions/decision.unit.spec.ts && bun test ./src/bank-match-suggestions/bank-match-suggestions.unit.spec.ts && bun test ./src/bank-matches/match-list.unit.spec.ts && bun test ./src/bank-matches/unlink.unit.spec.ts && bun test ./src/bank-match-suggestions/bank-match-suggestions.supertest.spec.ts
