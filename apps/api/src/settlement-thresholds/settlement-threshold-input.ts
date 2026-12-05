@@ -95,5 +95,17 @@ export function listInput(query: Record<string, unknown>) {
   };
 }
 
+/** D13: the effective lookup needs one account and one calendar date; nothing else is accepted. */
+export function effectiveInput(query: Record<string, unknown>) {
+  for (const key of Object.keys(query)) {
+    if (key !== 'carrier_account_id' && key !== 'on')
+      invalid(key === '' ? 'query' : key, 'UNKNOWN_FIELD');
+  }
+  const account = query.carrier_account_id;
+  if (typeof account !== 'string' || !UUID.test(account)) invalid('carrier_account_id');
+  return { carrier_account_id: account.toLowerCase(), on: date(query.on, 'on') };
+}
+
 export type ThresholdInput = ReturnType<typeof thresholdInput>;
+export type EffectiveInput = ReturnType<typeof effectiveInput>;
 export type ListInput = ReturnType<typeof listInput>;

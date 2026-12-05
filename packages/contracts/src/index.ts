@@ -1503,6 +1503,10 @@ export type SettlementThresholdInput = components['schemas']['SettlementThreshol
 export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
 export type SettlementThresholdListResponse =
   components['schemas']['SettlementThresholdListResponse'];
+export type SettlementThresholdEffectiveResponse =
+  components['schemas']['SettlementThresholdEffectiveResponse'];
+export type SettlementThresholdEmptyActionInput =
+  components['schemas']['SettlementThresholdEmptyActionInput'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
