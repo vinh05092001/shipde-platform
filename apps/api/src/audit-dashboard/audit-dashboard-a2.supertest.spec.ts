@@ -26,6 +26,8 @@ let warehouseUser: string;
 let otherOwner: string;
 let ghnPrimaryFindingId: string;
 let ghnSecondaryFindingId: string;
+let branchOnlyShipmentId: string;
+let branchOnlyFindingId: string;
 let returnIssueId: string;
 let unscopedCrossRowFindingId: string;
 let foreignFindingId: string;
@@ -191,6 +193,7 @@ before(async () => {
     warehouse_id: null,
     created_at: octMid,
   });
+  branchOnlyShipmentId = ghtkBranchOnly.id;
   const ghnUnscoped = await makeShipment({
     merchant_id: shop,
     carrier_account_id: ghnAccount.id,
@@ -306,7 +309,7 @@ before(async () => {
     },
   });
   returnIssueId = retIssue.id;
-  await db.discrepancy.create({
+  const branchOnly = await db.discrepancy.create({
     data: {
       merchant_id: shop,
       shipment_id: ghtkBranchOnly.id,
@@ -317,6 +320,7 @@ before(async () => {
       created_at: new Date('2026-10-12T05:00:00.000Z'),
     },
   });
+  branchOnlyFindingId = branchOnly.id;
   const crossRow = await db.discrepancy.create({
     data: {
       merchant_id: shop,
@@ -374,7 +378,7 @@ before(async () => {
   const brSession = await f.session(shop, 'ACCOUNTANT', ['*']);
   await db.user.update({ where: { id: brSession.userId }, data: { store_scopes: [branch.id] } });
   branchScoped = brSession.token;
-  // Warehouse-scoped Accountant (sees ghnInWh only).
+  // Warehouse-scoped Accountant with wildcard branch access.
   warehouseScoped = (await f.session(shop, 'ACCOUNTANT', [wh.id])).token;
   // Ops manager V custom role with reconciliation:view_audit, scoped to wh.
   const ops = await db.role.create({
@@ -503,10 +507,15 @@ test('AC-DASH-03-11/12 cross-tenant isolation, branch/warehouse scopes and acces
     'RESOURCE_NOT_FOUND'
   );
 
-  // Warehouse-scoped Ops manager (reconciliation:view_audit) sees only ghnInWh (2 findings).
+  // Both warehouse-scoped actors have wildcard branch access. A branch-only shipment has no warehouse to check.
   const opsList = await getApi(opsManager, '/findings');
   assert.equal(opsList.status, 200);
-  assert.equal((opsList.body as AuditDashboardFindingsResponse).data.total, 2);
+  const allowed = (opsList.body as AuditDashboardFindingsResponse).data;
+  assert.equal(allowed.total, 3);
+  assert.deepEqual(
+    new Set(allowed.items.map((item) => item.finding.finding_id)),
+    new Set([ghnPrimaryFindingId, ghnSecondaryFindingId, branchOnlyFindingId])
+  );
   assert.equal((await getApi(opsManager, `/findings/${ghnPrimaryFindingId}`)).status, 200);
   denied(
     await getApi(opsManager, `/findings/${unscopedCrossRowFindingId}`),
@@ -514,10 +523,38 @@ test('AC-DASH-03-11/12 cross-tenant isolation, branch/warehouse scopes and acces
     'RESOURCE_NOT_FOUND'
   );
 
-  // Warehouse-scoped Accountant matches Ops manager scope.
   const whList = await getApi(warehouseScoped, '/findings');
   assert.equal(whList.status, 200);
-  assert.equal((whList.body as AuditDashboardFindingsResponse).data.total, 2);
+  assert.deepEqual((whList.body as AuditDashboardFindingsResponse).data, allowed);
+
+  const ungranted = await db.warehouse.create({
+    data: {
+      merchant_id: shop,
+      code: `WH-${randomUUID().slice(0, 8)}`,
+      name: 'Kho ngoài phạm vi',
+      contact_name: 'Test',
+      contact_phone: '0',
+      address_line: 'Test',
+      district: 'Test',
+      city: 'Test',
+      address_json: {},
+    },
+  });
+  await db.shipment.update({
+    where: { id: branchOnlyShipmentId },
+    data: { warehouse_id: ungranted.code },
+  });
+  for (const token of [opsManager, warehouseScoped]) {
+    const list = await getApi(token, '/findings');
+    assert.equal(list.status, 200);
+    const scoped = (list.body as AuditDashboardFindingsResponse).data;
+    assert.equal(scoped.total, 2);
+    assert.deepEqual(
+      new Set(scoped.items.map((item) => item.finding.finding_id)),
+      new Set([ghnPrimaryFindingId, ghnSecondaryFindingId])
+    );
+    denied(await getApi(token, `/findings/${branchOnlyFindingId}`), 404, 'RESOURCE_NOT_FOUND');
+  }
 
   // Unauthenticated, unauthorized role, and revoked session are denied.
   denied(await getApi(null, '/findings'), 401, 'UNAUTHENTICATED');
