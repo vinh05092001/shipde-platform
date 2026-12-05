@@ -1,4 +1,4 @@
-import type { SourceOrderInput } from '@shipde/contracts';
+import type { SourceOrderCreateInput, SourceOrderInput } from '@shipde/contracts';
 
 export const FEE_PAYER_LABELS = {
   SHOP: 'Shop trả phí',
@@ -99,6 +99,9 @@ export function buildInput(values: DraftValues, items: ItemDraft[]) {
   }
   const payer = (['SHOP', 'RECIPIENT', 'OTHER'] as const).find((key) => key === raw('fee_payer'));
   if (!payer) errors.fee_payer = 'Chọn bên trả phí';
+  const acknowledged = raw('prohibited_goods_acknowledged') === 'true';
+  if (!acknowledged)
+    errors.prohibited_goods_acknowledged = 'Cần xác nhận hàng gửi trước khi lưu đơn.';
   const input: SourceOrderInput = {
     source_order_code: need('source_order_code'),
     warehouse_id: need('warehouse_id'),
@@ -125,7 +128,11 @@ export function buildInput(values: DraftValues, items: ItemDraft[]) {
     fee_payer: payer ?? 'SHOP',
     note: raw('note').trim() ? raw('note') : null,
   };
-  return { input: Object.keys(errors).length ? null : input, errors };
+  const createInput: SourceOrderCreateInput | null =
+    acknowledged && !Object.keys(errors).length
+      ? { ...input, prohibited_goods_acknowledged: acknowledged }
+      : null;
+  return { input: createInput, errors };
 }
 
 export const formatVnd = (amount: number) => `${amount.toLocaleString('vi-VN')} ₫`;

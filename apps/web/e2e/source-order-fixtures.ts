@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import { build } from 'esbuild';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import type { SourceOrder } from '@shipde/contracts';
@@ -23,11 +23,15 @@ export const WAREHOUSES = [
 export const ORDER: SourceOrder = {
   id: '5d1c0a2e-0000-4000-8000-0000000000aa',
   source_system: 'MANUAL',
+  version: 1,
+  shipping_status: null,
+  shipping_status_at: null,
   source_order_code: 'DH-1001',
   warehouse_id: WAREHOUSES[0].id,
   branch_id: null,
   recipient: { name: 'Nguyễn Thị Hồng Nhung', phone: '0901234567' },
   address: {
+    canonical: null,
     line1: ' 12 Nguyễn Huệ ',
     province: 'TP. Hồ Chí Minh',
     district: 'Quận 1',
@@ -70,8 +74,6 @@ export const allowHttp = (page: Page, ...statuses: number[]) =>
 /** Registers the bundle, the runtime guard and the default warehouse stub for the calling spec. */
 export function registerOrderHarness() {
   test.beforeAll(async () => {
-    const require = createRequire(resolve('package.json'));
-    const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
     const bundle = await build({
       stdin: {
         contents: `import React from 'react';
@@ -179,6 +181,7 @@ export async function fillOrder(page: Page) {
   await form.getByLabel('Tiền thu hộ COD (VND)').fill('450000');
   await form.getByLabel('Bên trả phí vận chuyển').selectOption('RECIPIENT');
   await form.getByLabel('Ghi chú giao hàng').fill('Gọi trước khi giao');
+  await form.getByRole('checkbox', { name: /hàng cấm/ }).check();
   return form;
 }
 

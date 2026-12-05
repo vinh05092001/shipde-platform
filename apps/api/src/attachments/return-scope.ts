@@ -1,20 +1,27 @@
 import { HttpStatus } from '@nestjs/common';
 import { CanonicalPermissionCode as Permission } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { isUuid } from '../branches/branches.service';
 
-export async function returnScopes(prisma: PrismaService, rbac: RbacService, actor: ActorContext) {
+export async function returnScopes(
+  prisma: Prisma.TransactionClient,
+  rbac: RbacService,
+  actor: ActorContext,
+  options: { readSnapshot?: boolean } = {}
+) {
   const user = await prisma.user.findFirst({
     where: { merchant_id: actor.merchantId, id: actor.userId },
     select: { status: true, warehouse_scopes: true, store_scopes: true },
   });
   const permissions = new Set(
     actor.userId && user && isUserActiveStatus(user.status)
-      ? await rbac.getActorPermissions(actor)
+      ? options.readSnapshot
+        ? await rbac.getActorPermissions(actor, prisma, { tenantPinned: true })
+        : await rbac.getActorPermissions(actor)
       : []
   );
   if (
@@ -68,12 +75,19 @@ function derivedScope(
 }
 
 export async function resolveReturnScope(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   actor: ActorContext,
   dto: UploadAttachmentDto,
-  scopes: Awaited<ReturnType<typeof returnScopes>>
+  scopes: Awaited<ReturnType<typeof returnScopes>>,
+  // exactId: authorize only the return whose ID is entity_id (no tracking-code match), so a
+  // caller that writes by ID authorizes the very row it writes (FEAT-RET-04 AC-RET-04-03).
+  // COM-06 uploads keep the ID-or-tracking-code lookup.
+  opts: { exactId?: boolean } = {}
 ) {
   const entityId = dto.entity_id.trim();
+  // An empty OR matches no row, so a non-UUID exact reference is simply not found.
+  const byId = isUuid(entityId) ? [{ id: entityId }] : [];
+  const returnMatch = opts.exactId ? byId : [...byId, { tracking_code: entityId }];
   const where = (ref: string) => ({
     merchant_id: actor.merchantId,
     OR: [...(isUuid(ref) ? [{ id: ref }] : []), { code: ref }],
@@ -99,9 +113,9 @@ export async function resolveReturnScope(
     where: {
       merchant_id: actor.merchantId,
       shipment: { merchant_id: actor.merchantId },
-      OR: [...(isUuid(entityId) ? [{ id: entityId }] : []), { tracking_code: entityId }],
+      OR: returnMatch,
     },
-    select: { return_warehouse_id: true, shipment: { select: { branch_id: true } } },
+    select: { id: true, return_warehouse_id: true, shipment: { select: { branch_id: true } } },
   });
   if (!returnRecord) {
     throw new CanonicalApiException(
@@ -134,5 +148,5 @@ export async function resolveReturnScope(
         'Người dùng với phạm vi giới hạn phải liên kết tệp đính kèm với kho hoặc chi nhánh được cấp quyền.'
       );
   }
-  return { warehouse_id, branch_id };
+  return { warehouse_id, branch_id, return_id: returnRecord.id };
 }

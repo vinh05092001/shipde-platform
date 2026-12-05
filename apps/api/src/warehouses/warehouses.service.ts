@@ -1,7 +1,16 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, HttpStatus, Inject, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AddressReferenceStore } from '../addresses/reference-store';
+import {
+  lockMerchantWarehouses,
+  lockPickup,
+  warehouseCanonicalChoice,
+  warehouseCanonicalView,
+  warehouseCodesOnCreate,
+  warehouseCodesOnUpdate,
+} from './warehouse-canonical';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
@@ -60,7 +69,14 @@ export function maskWarehouseAuditObject(obj: Record<string, unknown>): Record<s
 
 @Injectable()
 export class WarehousesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  private readonly reference: AddressReferenceStore;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(AddressReferenceStore) reference?: AddressReferenceStore
+  ) {
+    this.reference = reference ?? new AddressReferenceStore(prisma);
+  }
 
   private hashIp(ip: string): string {
     return createHash('sha256')
@@ -86,6 +102,7 @@ export class WarehousesService {
       city: w.city,
       postal_code: w.postal_code ?? null,
       address_json: (w.address_json as Record<string, unknown>) || {},
+      canonical_address: warehouseCanonicalView(w),
       use_different_return_address: w.use_different_return_address,
       return_contact_name: w.return_contact_name ?? null,
       return_contact_phone: w.return_contact_phone ?? null,
@@ -124,7 +141,7 @@ export class WarehousesService {
 
   /**
    * Scopes for the warehouse list only: the system Owner (no custom role) lists every warehouse of
-   * their own shop, as order scope treats them (FEAT-SRC-01 D17). Writes and single reads keep
+   * their own shop, as order scope treats them (FEAT-SRC-01 D22). Writes and single reads keep
    * getActorWarehouseScopes, so shop config permission alone never bypasses scope there.
    */
   private async getActorListScopes(actor: ActorContext): Promise<string[]> {
@@ -242,7 +259,8 @@ export class WarehousesService {
     correlationId: string,
     clientIp: string
   ) {
-    const fieldErrors = validateCreateWarehouseDto(dto);
+    const canonical = warehouseCanonicalChoice(dto);
+    const fieldErrors = [...validateCreateWarehouseDto(dto), ...canonical.errors];
     if (fieldErrors.length > 0) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -325,7 +343,13 @@ export class WarehousesService {
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
-        // Evaluate default count strictly inside transaction to prevent race conditions
+        // Same lock order as every warehouse write (merchant lock first); the count and the
+        // default it clears are read after the wait, so a concurrent create is seen.
+        await lockMerchantWarehouses(tx, merchantId);
+        // FEAT-ADR-01 D12.2: the reference version is held and read on this transaction after the
+        // merchant lock, so a version activated while this create waited gives REFERENCE_CHANGED.
+        // An ambiguous pickup address is refused until one candidate is confirmed.
+        const codes = await warehouseCodesOnCreate(this.reference, dto, canonical.choice, tx);
         const existingCount = await tx.warehouse.count({
           where: { merchant_id: merchantId },
         });
@@ -356,6 +380,7 @@ export class WarehousesService {
             city: dto.city.trim(),
             postal_code: dto.postal_code?.trim() || null,
             address_json: addressJson as unknown as Prisma.InputJsonValue,
+            ...codes,
             use_different_return_address: useDiffReturn,
             return_contact_name: useDiffReturn ? dto.return_contact_name?.trim() || null : null,
             return_contact_phone: useDiffReturn ? dto.return_contact_phone?.trim() || null : null,
@@ -463,7 +488,8 @@ export class WarehousesService {
     correlationId: string,
     clientIp: string
   ) {
-    const fieldErrors = validateUpdateWarehouseDto(dto);
+    const canonical = warehouseCanonicalChoice(dto);
+    const fieldErrors = [...validateUpdateWarehouseDto(dto), ...canonical.errors];
     if (fieldErrors.length > 0) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -645,6 +671,34 @@ export class WarehousesService {
 
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
+        // FEAT-ADR-01 D12.2: the pickup text is read again under the row lock and the codes are
+        // resolved from it here, so a concurrent text change never leaves codes for another address.
+        // Lock order (all warehouse writes): merchant lock, target row, then the other defaults.
+        await lockMerchantWarehouses(tx, merchantId);
+        const pickup = await lockPickup(tx, id, merchantId);
+        if (!pickup) {
+          throw new CanonicalApiException(
+            HttpStatus.NOT_FOUND,
+            'WAREHOUSE_NOT_FOUND',
+            'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+            false
+          );
+        }
+        const codes = await warehouseCodesOnUpdate(
+          this.reference,
+          dto,
+          pickup,
+          canonical.choice,
+          tx
+        );
+        if (codes) Object.assign(dataToUpdate, codes);
+        dataToUpdate.address_json = {
+          ...dataToUpdate.address_json,
+          ward: dataToUpdate.ward !== undefined ? dataToUpdate.ward : pickup.ward,
+          district: dataToUpdate.district ?? pickup.district,
+          city: dataToUpdate.city ?? pickup.city,
+        };
+
         if (dataToUpdate.is_default === true) {
           await tx.warehouse.updateMany({
             where: { merchant_id: merchantId, is_default: true, id: { not: id } },
@@ -750,7 +804,16 @@ export class WarehousesService {
 
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
-        // Unset previous defaults
+        // Same lock order as PATCH: merchant lock, target row, then unset the previous default.
+        await lockMerchantWarehouses(tx, merchantId);
+        if (!(await lockPickup(tx, id, merchantId))) {
+          throw new CanonicalApiException(
+            HttpStatus.NOT_FOUND,
+            'WAREHOUSE_NOT_FOUND',
+            'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+            false
+          );
+        }
         await tx.warehouse.updateMany({
           where: { merchant_id: merchantId, is_default: true, id: { not: id } },
           data: { is_default: false },
@@ -832,6 +895,16 @@ export class WarehousesService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Same lock order as every warehouse write: merchant lock, then the target row.
+      await lockMerchantWarehouses(tx, merchantId);
+      if (!(await lockPickup(tx, id, merchantId))) {
+        throw new CanonicalApiException(
+          HttpStatus.NOT_FOUND,
+          'WAREHOUSE_NOT_FOUND',
+          'Kho hàng không tồn tại hoặc không thuộc cửa hàng này',
+          false
+        );
+      }
       const res = await tx.warehouse.update({
         where: { id_merchant_id: { id, merchant_id: merchantId } },
         data: { status: 'inactive' },

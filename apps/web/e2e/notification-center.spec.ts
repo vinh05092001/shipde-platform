@@ -206,8 +206,7 @@ test.describe('AC-COM-09-06: read state', () => {
   test('mark read and read-all follow the server, and links never mark read', async ({ page }) => {
     await signIn(page);
     const items = [
-      // No page is served under /missing, so this link always targets an unbuilt destination.
-      notice(1, { link_path: '/missing/fixture-1' }),
+      notice(1, { link_path: '/orders/fixture-1' }),
       notice(2, { link_path: '/\\evil.example' }),
       notice(3),
     ];

@@ -4,10 +4,45 @@ const MAX_CSV_ROWS = 50_000;
 const MAX_CSV_FIELDS_PER_ROW = 10_000;
 const MAX_RETAINED_SURPLUS_COLUMNS = 10;
 
+export interface CsvParseOptions {
+  /** A quote may open a field only as its first character; `A, "1"` is broken quoting. */
+  strictQuotes?: boolean;
+  /**
+   * Mark a row past the field limit only when a dropped field is populated, so a run of empty
+   * trailing cells never reads as surplus data.
+   */
+  populatedOverflowOnly?: boolean;
+  /** Blank records count toward the record limit, as they do toward row numbers. */
+  countBlankRecords?: boolean;
+}
+
+/**
+ * Opt-in strictness for a caller that must keep cells exactly as written (FEAT-IMP-05 bank
+ * statements). The defaults keep the behavior shared by FEAT-COM-04 imports and carrier statements.
+ * The inherited CsvParseOptions are the FEAT-IMP-03 source-order profile switches.
+ */
+export interface ParseCsvOptions extends CsvParseOptions {
+  /**
+   * Keep every data cell exactly as written: no trimming, so `" GHN-7"` stays distinct from
+   * `"GHN-7"`, and a quote may only open a cell as its first character. Headers are still
+   * trimmed, and a record whose cells are all blank is still skipped.
+   */
+  keepCellWhitespace?: boolean;
+  /**
+   * Report empty cells beyond the header width (or under an empty header) as surplus `__extra_<n>`
+   * keys with an empty value, so `a,b,` against two headers is a structural error, not dropped.
+   * A blank record wider than the header (`,,,` under two headers) is kept for the same reason.
+   */
+  keepEmptySurplus?: boolean;
+}
+
 /**
  * Standard RFC-4180 CSV parser supporting quoted values, commas, and CRLF.
  */
-export function parseCsv(csvText: string) {
+export function parseCsv(csvText: string, options: ParseCsvOptions = {}) {
+  const keepWhitespace = options.keepCellWhitespace === true;
+  const keepEmptySurplus = options.keepEmptySurplus === true;
+  const cellValue = (value: string) => (keepWhitespace ? value : value.trim());
   // Strip UTF-8 BOM if present
   let text = csvText;
   if (text.charCodeAt(0) === 0xfeff) {
@@ -22,22 +57,29 @@ export function parseCsv(csvText: string) {
   let currentField = '';
   let insideQuotes = false;
   let rowOverflowed = false;
+  // Any character (a quote or delimiter included) starts a record; with countBlankRecords a
+  // final `""` without a trailing newline is a record too.
+  let recordStarted = false;
 
   const pushField = (value: string): void => {
     if (currentRow.length < MAX_CSV_FIELDS_PER_ROW) {
       currentRow.push(value);
-    } else {
+    } else if (!options.populatedOverflowOnly || value.length > 0) {
       rowOverflowed = true;
     }
   };
 
   const finishRow = (): void => {
-    pushField(currentField.trim());
-    if (rawRows.length >= MAX_CSV_ROWS) {
+    pushField(cellValue(currentField));
+    if ((options.countBlankRecords ? ordinal : rawRows.length) >= MAX_CSV_ROWS) {
       throw new Error(`CSV contains too many rows (more than ${MAX_CSV_ROWS})`);
     }
     ordinal++;
-    if (rowOverflowed || currentRow.some((field) => field.length > 0)) {
+    // With keepEmptySurplus, a blank record wider than the header (`,,,,` under four headers) is
+    // kept, so the caller reports its surplus cells instead of losing the record.
+    const widerThanHeader =
+      keepEmptySurplus && rawRows.length > 0 && currentRow.length > rawRows[0].length;
+    if (rowOverflowed || widerThanHeader || currentRow.some((field) => field.trim().length > 0)) {
       if (rowOverflowed) overflowedRowIndexes.add(rawRows.length);
       sourceOrdinals.push(ordinal);
       rawRows.push(currentRow);
@@ -45,11 +87,13 @@ export function parseCsv(csvText: string) {
     currentRow = [];
     currentField = '';
     rowOverflowed = false;
+    recordStarted = false;
   };
 
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     const nextChar = text[i + 1];
+    recordStarted = true;
 
     if (insideQuotes) {
       if (char === '"') {
@@ -75,12 +119,12 @@ export function parseCsv(csvText: string) {
     } else {
       if (char === '"') {
         // RFC 4180: a quote may only open a field; mid-field it means a malformed row.
-        if (currentField.trim().length > 0) {
+        if ((options.strictQuotes ? currentField : cellValue(currentField)).length > 0) {
           throw new Error('CSV contains a quote inside an unquoted field');
         }
         insideQuotes = true;
       } else if (char === ',') {
-        pushField(currentField.trim());
+        pushField(cellValue(currentField));
         currentField = '';
       } else if (char === '\r') {
         if (nextChar === '\n') {
@@ -98,7 +142,11 @@ export function parseCsv(csvText: string) {
   if (insideQuotes) {
     throw new Error('CSV contains an unterminated quoted field');
   }
-  if (currentField.length > 0 || currentRow.length > 0) {
+  if (
+    currentField.length > 0 ||
+    currentRow.length > 0 ||
+    (options.countBlankRecords && recordStarted)
+  ) {
     finishRow();
   }
 
@@ -123,12 +171,12 @@ export function parseCsv(csvText: string) {
           rowObj[header] = value;
         } else {
           // A populated cell under an empty header is a structural error, never dropped.
-          appendSurplusValue(rowObj, c, value);
+          appendSurplusValue(rowObj, c, value, keepEmptySurplus);
         }
-      } else if (value.length > 0) {
+      } else if (value.length > 0 || keepEmptySurplus) {
         // Preserve surplus values beyond the header width so structurally malformed
         // rows survive parsing and are reported instead of disappearing silently.
-        appendSurplusValue(rowObj, c, value);
+        appendSurplusValue(rowObj, c, value, keepEmptySurplus);
       }
     }
     if (overflowedRowIndexes.has(r)) {
@@ -175,8 +223,13 @@ export function columnIndexToLetters(idx: number): string {
   return letters;
 }
 
-function appendSurplusValue(rowObj: Record<string, string>, colIndex: number, value: string): void {
-  if (!value) return;
+function appendSurplusValue(
+  rowObj: Record<string, string>,
+  colIndex: number,
+  value: string,
+  keepEmpty = false
+): void {
+  if (!value && !keepEmpty) return;
   const retained = Object.keys(rowObj).filter(
     (k) => k.startsWith('__extra_') && k !== '__extra_overflow'
   ).length;

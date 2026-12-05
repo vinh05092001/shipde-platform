@@ -1,4 +1,4 @@
-import { ShipmentStatusEnum } from '@prisma/client';
+import type { ShipmentStatusEnum } from '@prisma/client';
 import type { CallOutcome } from '../carrier-health/health-policy';
 import type { PollResult } from './tracking-source';
 
@@ -44,10 +44,6 @@ export const POLLABLE: readonly ShipmentStatusEnum[] = [
   'RETURNING',
 ];
 
-/** Canonical statuses an adapter may report; DRAFT is never a carrier scan. */
-const CANONICAL = new Set<string>(
-  Object.values(ShipmentStatusEnum).filter((status) => status !== 'DRAFT')
-);
 const REFUSALS = new Set<unknown>([
   'NOT_FOUND',
   'REJECTED',
@@ -59,13 +55,10 @@ const REFUSALS = new Set<unknown>([
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-export type CheckedEvent = {
-  raw_status: string;
-  normalized_status: ShipmentStatusEnum;
-  occurred_at: Date;
-};
+/** A checked scan: raw status and time; the mapping version decides its status (A3 D18). */
+export type CheckedEvent = { raw_status: string; occurred_at: Date };
 export type CheckedResult =
-  | { kind: 'EVENTS'; events: CheckedEvent[]; unmapped: number }
+  | { kind: 'EVENTS'; events: CheckedEvent[] }
   | { kind: Exclude<PollResult['kind'], 'EVENTS'> };
 
 const invalid = { kind: 'INVALID_RESPONSE' } as const;
@@ -85,8 +78,8 @@ function occurredAt(value: unknown, nowMs: number): Date | null {
 
 /**
  * D7: the adapter's answer is untrusted input. Every field is read once and type-checked; the
- * result is a fresh copy. Events without a canonical status are counted, not stored (D4), and
- * repeats of one (raw status, occurrence time) pair collapse to the first.
+ * result is a fresh copy, and repeats of one (raw status, occurrence time) pair collapse to the
+ * first. Any status an adapter adds is ignored: the mapping version decides (A3 D18).
  */
 export function checkResult(result: unknown, nowMs: number): CheckedResult {
   const kind: unknown = (result as { kind?: unknown } | null)?.kind;
@@ -96,33 +89,18 @@ export function checkResult(result: unknown, nowMs: number): CheckedResult {
   if (!Array.isArray(list) || list.length > MAX_POLLED_EVENTS) return invalid;
   const events: CheckedEvent[] = [];
   const seen = new Set<string>();
-  let unmapped = 0;
   for (let i = 0; i < list.length; i++) {
-    const item = list[i] as {
-      raw_status?: unknown;
-      status?: unknown;
-      occurred_at?: unknown;
-    } | null;
+    const item = list[i] as { raw_status?: unknown; occurred_at?: unknown } | null;
     if (typeof item !== 'object' || item === null) return invalid;
     const raw = item.raw_status;
-    const status = item.status;
     const at = occurredAt(item.occurred_at, nowMs);
     if (!rawStatus(raw) || !at) return invalid;
-    if (status === null) {
-      unmapped += 1;
-      continue;
-    }
-    if (typeof status !== 'string' || !CANONICAL.has(status)) return invalid;
     const key = `${raw}\u0000${at.getTime()}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    events.push({
-      raw_status: raw,
-      normalized_status: status as ShipmentStatusEnum,
-      occurred_at: at,
-    });
+    events.push({ raw_status: raw, occurred_at: at });
   }
-  return { kind: 'EVENTS', events, unmapped };
+  return { kind: 'EVENTS', events };
 }
 
 /** D6: consecutive failures after this outcome; deferrals and skips leave the count alone. */

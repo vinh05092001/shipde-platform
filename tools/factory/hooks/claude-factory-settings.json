@@ -3,13 +3,13 @@
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Read",
-        "hooks": [{ "type": "command", "command": "node tools/factory/hooks/scope-guard.mjs" }]
+        "hooks": [{ "type": "command", "command": "bun tools/factory/hooks/scope-guard.mjs" }]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "node tools/factory/hooks/format-changed.mjs" }]
+        "hooks": [{ "type": "command", "command": "bun tools/factory/hooks/format-changed.mjs" }]
       }
     ]
   }

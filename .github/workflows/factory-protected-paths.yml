@@ -13,6 +13,12 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
+# Cancel a superseded run on the same pull request. Every push and merge-queue run gets its own
+# group (run_id), so it is never held or cancelled (TASK-AI-278).
+concurrency:
+  group: factory-protected-paths-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
 permissions:
   contents: read
 
@@ -27,9 +33,9 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
+          bun-version: 1.4.5
       - name: Fetch the pull request head as data
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -51,5 +57,5 @@ jobs:
             exit 1
           fi
           echo "base=$BASE_SHA head=$HEAD_SHA"
-          node tools/factory/protected-paths.mjs --base "$BASE_SHA" --head "$HEAD_SHA" \
+          bun tools/factory/protected-paths.mjs --base "$BASE_SHA" --head "$HEAD_SHA" \
             --policy tools/factory/protected-paths.json

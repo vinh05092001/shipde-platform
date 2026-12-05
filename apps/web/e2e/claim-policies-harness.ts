@@ -44,6 +44,21 @@ export const failure = (status: number, code: string, meta = true) => ({
   },
 });
 
+export const AUTHOR = 'reconciliation:author_rate_policy';
+/** The /roles answer with the ACCOUNTANT system role holding `codes`. */
+export const roles = (...codes: string[]) => ({
+  data: {
+    roles: [
+      {
+        id: 'role-accountant',
+        code: 'ACCOUNTANT',
+        is_system: true,
+        permissions: ['reconciliation:view_contract_rates', ...codes].map((code) => ({ code })),
+      },
+    ],
+  },
+});
+
 let script: string;
 
 // Fails a test on a page error, console error, foreign request, undeclared 4xx/5xx or a failed
@@ -57,7 +72,7 @@ export function allow(page: Page, ...statuses: number[]) {
 export function registerClaimsHarness() {
   test.beforeAll(async () => {
     const require = createRequire(resolve('package.json'));
-    const { build } = require(createRequire(require.resolve('tsx')).resolve('esbuild'));
+    const { build } = require('esbuild');
     const bundle = await build({
       stdin: {
         contents: `import React from 'react';
@@ -107,6 +122,12 @@ export function registerClaimsHarness() {
         body: '<!doctype html><html lang="vi"><head><title>Chính sách khiếu nại</title></head><body><div id="root"></div></body></html>',
       })
     );
+    // Slice B2 reads /me and /roles to decide whether to offer the create action; the default
+    // role can read but not author, so the B1 specs see no create button.
+    await page.route(`${ORIGIN}/api/v1/me`, (route) =>
+      route.fulfill({ json: { data: { role: 'ACCOUNTANT', custom_role_id: null } } })
+    );
+    await page.route(`${ORIGIN}/api/v1/roles`, (route) => route.fulfill({ json: roles() }));
     await page.goto(`${ORIGIN}/`);
     await page.evaluate(() => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));

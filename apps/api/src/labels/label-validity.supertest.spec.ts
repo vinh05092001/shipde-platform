@@ -106,6 +106,7 @@ test('FEAT-LBL-03 label invalidation over HTTP + PostgreSQL', async (t) => {
         label: randomUUID(),
         encrypted_credentials: 'x',
         environment: 'sandbox',
+        permission_profile: 'ACTION',
       },
     });
     const userId = randomUUID();

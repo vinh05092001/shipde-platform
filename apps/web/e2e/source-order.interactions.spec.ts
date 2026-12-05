@@ -26,6 +26,7 @@ test('AC-SRC-01-11: an operator saves the form once and the order opens', async 
   expect(posts).toHaveLength(1);
   expect(posts[0].key).toMatch(/^[0-9a-f]{32}$/);
   expect(posts[0].body).toEqual({
+    prohibited_goods_acknowledged: true,
     source_order_code: 'DH-1001',
     warehouse_id: WAREHOUSES[0].id,
     recipient: { name: ORDER.recipient.name, phone: '0901 234 567' },
@@ -64,6 +65,7 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
   await page.getByLabel('Số lượng').fill('1.5');
   await page.getByRole('button', { name: 'Lưu đơn' }).click();
   for (const label of [
+    'Tôi xác nhận hàng gửi không thuộc danh mục hàng cấm.',
     'Mã đơn nguồn',
     'Kho gửi',
     'Tên người nhận',
@@ -265,16 +267,13 @@ test('leaving a dirty form asks first; cancelling keeps the draft', async ({ pag
     const link = Object.assign(document.createElement('a'), { href: '/settings/warehouses' });
     document.body.append(Object.assign(link, { textContent: 'Kho hàng' }));
   });
-  const answers = ['dismiss', 'accept'];
-  page.on('dialog', (dialog) => {
-    expect(dialog.message()).toContain('Đơn chưa được lưu');
-    return answers.shift() === 'accept' ? dialog.accept() : dialog.dismiss();
-  });
   await page.getByRole('link', { name: 'Kho hàng' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Đơn chưa được lưu' });
+  await dialog.getByRole('button', { name: 'Tiếp tục nhập' }).click();
   await expect(page.getByLabel('Mã đơn nguồn')).toHaveValue('DH-1001');
   await page.getByRole('link', { name: 'Kho hàng' }).click();
-  await expect(page).toHaveURL(`${ORIGIN}/settings/warehouses`);
-  expect(answers).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Rời trang' }).click();
+  await expect(page).toHaveURL(ORIGIN + '/settings/warehouses');
 });
 
 test('failures keep a lookup id: header on a non-JSON reply, request id without one', async ({

@@ -21,7 +21,7 @@ const CLEAN_TREE_RULES =
 // Token discipline for writer and repair prompts (TASK-AI-142 H3).
 const TOKEN_DISCIPLINE =
   'Token discipline: before reading a file over about 300 lines (manifests, specs, logs), search it first (grep tool or rg -n) and read only the matching range (read tool with offset and limit, about 80 lines). ' +
-  'Run only the named test files and keep only their summary and failure lines (ℹ pass, ℹ fail, ✖, AssertionError, actual:, expected:); the Controller runs the full suite host-side. ' +
+  'Run only the named test files and keep only their summary and failure lines (N pass, N fail, (fail), error:, Expected:, Received:); the Controller runs the full suite host-side. ' +
   'Do not re-read files or repeat commands; never start a background job and wait on it; stop when the acceptance criteria are met.';
 
 // WD-R04: isolated workers share a provisioned dependency tree, so their
@@ -31,7 +31,7 @@ const TOKEN_DISCIPLINE =
 // resumePrompt (cli dispatch) — so the sentence cannot drift or be dropped
 // at one call site again.
 const ISOLATED_WORKER_VERIFICATION_NOTE =
-  'You can now run pnpm lint, pnpm typecheck, pnpm format:check, pnpm exec biome format --write on your own files, and the focused tests. API supertests skip without a database (CI is the evidence).';
+  'You can now run bun run lint, bun run typecheck, bun run format:check, bun run biome format --write on your own files, and the focused tests. API supertests skip without a database (CI is the evidence).';
 
 const ISOLATED_WORKER_ENV_AND_SKILL_NOTE =
   'Worker shell: Windows PowerShell (do not run bash-only commands like ls -la or grep; use PowerShell cmdlets or the built-in read/grep/edit/write tools). ' +
@@ -219,9 +219,9 @@ function deriveNarrowTestCommands(failures, options) {
 
     const safeName = testName.replace(/["`$\\;&|<>\r\n]/g, '').trim();
     if (safeName) {
-      commands.push(`node --test ${testFile} --test-name-pattern="${safeName}"`);
+      commands.push(`bun test ./${testFile} --test-name-pattern="${safeName}"`);
     } else {
-      commands.push(`node --test ${testFile}`);
+      commands.push(`bun test ./${testFile}`);
     }
   }
   return [...new Set(commands)];
@@ -294,8 +294,8 @@ function compilePrompt(item, ctx) {
   if (c.focusedTestsOnly) {
     lines.push(
       c.isolatedWorker
-        ? 'Run only focused tests for this change (e.g. node --test <file>). Keep only the summary and failure lines; do not run or print the full brain suite (the Controller runs that host-side gate).'
-        : "Run only focused tests for this change. Print concise test output only: node --test ... 2>&1 | grep -E '^ℹ (pass|fail)|^✖ ' (or an equivalent concise reporter). Do not run or print the full brain suite; the Controller runs that host-side gate and returns failing test names only."
+        ? 'Run only focused tests for this change (e.g. bun test ./<file>). Keep only the summary and failure lines; do not run or print the full brain suite (the Controller runs that host-side gate).'
+        : "Run only focused tests for this change. Print concise test output only: bun test ./... 2>&1 | grep -E '^\\(fail\\)| [0-9]+ (pass|fail)$' (or an equivalent concise reporter). Do not run or print the full brain suite; the Controller runs that host-side gate and returns failing test names only."
     );
   }
   lines.push(TOKEN_DISCIPLINE);

@@ -1,4 +1,4 @@
-import type { SourceOrder, SourceOrderInput } from '@shipde/contracts';
+import type { SourceOrder, SourceOrderCreateInput } from '@shipde/contracts';
 import { fieldMessage } from './field-messages';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -99,7 +99,7 @@ export async function fetchSenderWarehouses(): Promise<WarehouseOption[]> {
 }
 
 export async function createSourceOrder(
-  input: SourceOrderInput,
+  input: SourceOrderCreateInput,
   key: string
 ): Promise<SourceOrder> {
   const body = await send<{ data: SourceOrder }>(

@@ -1,0 +1,2 @@
+# FEAT-MAT-02 A2 Statement line source order id matching
+bun test ./src/waybill-matching/statement-source-order.unit.spec.ts && bun test ./src/waybill-matching/statement-source-order.supertest.spec.ts

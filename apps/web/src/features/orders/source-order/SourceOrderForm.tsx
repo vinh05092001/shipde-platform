@@ -9,6 +9,7 @@ import {
   type OrderRequestError,
   type WarehouseOption,
 } from './api';
+import { Sheet } from '@/components/ui/sheet';
 import { Field, Section, TextField } from './fields';
 import {
   buildInput,
@@ -54,7 +55,7 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saving, setSaving] = useState(false);
   const [pristine] = useState(() => JSON.stringify([values, items]));
-  useLeaveGuard(JSON.stringify([values, items]) !== pristine);
+  const leave = useLeaveGuard(JSON.stringify([values, items]) !== pristine);
   // One key per distinct body: an unchanged resubmit after an unknown outcome cannot double-create.
   const attempt = useRef<{ body: string; key: string } | null>(null);
 
@@ -149,6 +150,23 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
             setItems(next);
           }}
         />
+        <label className="flex items-start gap-2 pb-2 text-sm">
+          <input
+            type="checkbox"
+            checked={value('prohibited_goods_acknowledged') === 'true'}
+            aria-invalid={!!errors.prohibited_goods_acknowledged}
+            aria-describedby={errors.prohibited_goods_acknowledged ? 'goods-error' : undefined}
+            onChange={(event) =>
+              set('prohibited_goods_acknowledged')(event.target.checked ? 'true' : '')
+            }
+          />
+          Tôi xác nhận hàng gửi không thuộc danh mục hàng cấm.
+        </label>
+        {errors.prohibited_goods_acknowledged && (
+          <p id="goods-error" className="pb-3 text-sm text-(--status-risk-text)">
+            {errors.prohibited_goods_acknowledged}
+          </p>
+        )}
         <Section title="Kiện hàng">
           {PARCEL.map(text)}
           <p
@@ -195,6 +213,19 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
           {saving ? 'Đang lưu…' : 'Lưu đơn'}
         </button>
       </div>
+      <Sheet open={!!leave.destination} title="Đơn chưa được lưu" onOpenChange={leave.stay}>
+        <div className="space-y-4 p-4">
+          <p>Rời trang sẽ mất nội dung đơn đã nhập.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={leave.stay}>
+              Tiếp tục nhập
+            </button>
+            <button type="button" className="btn-primary" onClick={leave.go}>
+              Rời trang
+            </button>
+          </div>
+        </div>
+      </Sheet>
     </form>
   );
 }

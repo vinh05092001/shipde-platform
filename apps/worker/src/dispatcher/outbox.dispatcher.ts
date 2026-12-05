@@ -2,7 +2,7 @@ import { Injectable, Inject, Optional, OnModuleInit, OnModuleDestroy } from '@ne
 import { Queue } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import {
-  AppConfig,
+  type AppConfig,
   formatStructuredLog,
   normalizeCorrelationId,
   redactSensitiveData,
@@ -24,6 +24,7 @@ import { SmokeJobData } from '../queue/smoke.worker';
 import { NotificationJobData } from '../notifications/notifications.worker';
 import { NotificationProcessor } from '../notifications/notification.processor';
 import { deadLetterUnsentRetry } from '../notifications/notification-email.retry';
+import { type SyncDb, dispatchSourceOrderSync } from './source-order-sync';
 
 // BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
 // and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
@@ -78,6 +79,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         await this.dispatchPendingNotifications();
         await this.recoverStaleProcessing();
         await this.recoverStaleNotificationProcessing();
+        // FEAT-SHP-06 D16: source-order sync events settle in place (no queue, no PROCESSING).
+        await dispatchSourceOrderSync(this.prisma as unknown as SyncDb);
       } catch {
         // Errors logged internally in dispatchPending / recoverStaleProcessing
       } finally {

@@ -13,11 +13,11 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
-| Allowed paths | B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Allowed paths | A3b adds `apps/api/src/users/user-list.policy.ts`, `apps/api/src/users/users.controller.ts`, `apps/api/src/users/users.service.ts` (list method only), `apps/api/src/users/users.dto.ts` (drops the list DTO), `apps/api/src/users/users.unit.spec.ts` (list calls and mock only), `apps/api/src/lists/user-list.unit.spec.ts`, `apps/api/src/lists/user-list.supertest.spec.ts` and `apps/api/test-manifest/1710-user-list.txt`. B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list*.ts` (interaction specs, fixtures, harness), `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-02-b3-branch-list` |
-| Base | `origin/main` `2c1042bb2093158f0da3819f839c1ddbfdef1848` |
-| Pull Request | B3 pending (branch `feat/feat-com-02-b3-branch-list`). Proposed title `[FEAT-COM-02] Slice B3: page, filter and sort the branches screen through the API`. A1 merged as #712, A3a as #737. |
+| Branch | `feat/feat-com-02-b1` |
+| Base | `origin/main` `06373be443a5e3dbf8d2a3114089c8485368d408`, merged with `origin/main` `17c80b87b4ad945f410f5ee696968b8b91512d71` |
+| Pull Request | A1 merged as #712 from `feat/feat-com-02-a1`. A3a merged as #737 from `feat/feat-com-02-a3`. B3 merged as #773 from `feat/feat-com-02-b3-branch-list`. A3b pending (branch `feat/feat-com-02-a3b-users-list`). B1 pending, proposed title `[FEAT-COM-02] Slice B1: page, filter and sort the warehouses screen through the API`. |
 
 ## Business outcome
 
@@ -58,10 +58,20 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 | --- | --- | --- |
 | A1, this branch | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
 | A2 | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
-| A3a, this branch | Adopt the shared parser on the Branches list, keeping its response shape (D9 to D11). | 10 (Branches) |
-| A3b | Adopt the shared parser on the Users list, keeping its response shape. | 10 (Users) |
-| B | Warehouses settings screen drives page, filter and sort through the API. Saved view and column controls, with loading, empty, error and forbidden states. | 11, 12 |
-| B3, this branch | Branches settings screen (SCR-WH-01 branches tab) drives page, status filter and sort through the A3a API, with loading, empty, error and forbidden states (D12). | 11 (Branches) |
+| A3a | Adopt the shared parser on the Branches list, keeping its response shape (D9 to D11). | 10 (Branches) |
+| A3b | Adopt the shared parser on the Users list, keeping its response shape (D13 to D16). | 10 (Users) |
+| B1, this branch | Warehouses settings screen drives page, filter and sort through the A1 API, with loading, empty, error and forbidden states (D17). | 11 |
+| B2 | Saved view and column controls on the same screen, after A2. | 12 |
+| B3 | Branches settings screen (SCR-WH-01 branches tab) drives page, status filter and sort through the A3a API, with loading, empty, error and forbidden states (D12). | 11 (Branches) |
+
+## Slice A3b decisions
+
+Claude adopted these on 2026-12-03 under the Operator's standing delivery authorization.
+
+1. **D13 — Users list stays paged.** `GET /api/v1/users` was always paged (limit 20 when none was sent), so it keeps that instead of D3's unpaged fallback: `meta.limit` is always a number and `meta.total_pages` remains. The response shape (`data`, `meta.page`, `limit`, `total`, `total_pages`, `correlation_id`) is unchanged. Rows and `meta.total` share one predicate in one repeatable-read batch.
+2. **D14 — Filters and sort.** `role` accepts `OWNER`, `OPS_CSKH`, `WAREHOUSE` and `ACCOUNTANT`; `status` accepts the published upper-case values `ACTIVE`, `SUSPENDED`, `DISABLED`, `PENDING_VERIFICATION` and `INVITED`, still matched case-insensitively against the stored value. `FINANCE` is dropped from the contract enum: it is not a stored role and used to fail with a server error; it is now a 400. Sort fields are `full_name`, `email` and `created_at`; without `sort` the newest user comes first, and every order ends with `id` ascending.
+3. **D15 — Search stays and is checked.** The existing `search` parameter (case-insensitive match on name, email or phone) stays beside the shared parameters until FEAT-COM-01. It must be one string of at most 100 code points after trimming; blank is ignored as before; a repeated or longer value is a field error reported together with any shared-parameter errors. Because the limit applies after trimming, the OpenAPI parameter has no raw `maxLength` and its description states the after-trim limit, so every value the API accepts is schema-valid.
+4. **D16 — Guards first, then input.** Session and permission checks (which read only the caller's own user row) run first: no or invalid session gives 401, a caller without `iam:manage_users` gives 403, and a session without a shop gets 403 before the query is parsed. All query parameters are then validated before any read of the users being listed: unknown, repeated or malformed parameters (previously coerced, such as `page=0` or `limit=500`) return one aggregated 400 `VALIDATION_ERROR`. This follows the repo-wide guards-first rule; the actor lookup is authorization, not a read of the listed users. The route uses `ListErrorFilter`, so errors carry `meta.correlation_id` and unexpected failures become 503. The users screen sends only `role`, `status` and `search`; its `STORE_MANAGER` role option, which matches no stored role and already failed, now gets a 400 instead of a server error.
 
 ## Slice B3 decisions
 
@@ -72,6 +82,16 @@ Claude adopted these on 2026-12-03 under the Operator's standing delivery author
 3. **D12.3 — Stale and failed answers.** A new request aborts the previous one and an answer to an older request is dropped. A 403 on the current request locks the list in a dedicated forbidden state as soon as its status arrives, and no further list request is sent until the page is reopened; a 403 answering a superseded or aborted request is dropped. A 401, or a missing session, offers "Đăng nhập lại", which signs out and opens the login entry at `/`; no list request is sent without a session. Any other failure or malformed answer shows "Không tải được danh sách chi nhánh" with the correlation ID and "Thử lại"; server text is never shown.
 4. **D12.4 — After a committed change.** Create, edit, set-default, activate and deactivate reload the current page with the same query. When a page after the first comes back empty, the screen moves to the new last page (page 1 when the total is 0), at most once per load. After that step, a page-1 answer with `total: 0` is the normal empty state (nothing matches any more, which is true and needs no retry); any other answer that is still empty is an error with retry, and a page whose row count does not match its total and offset is rejected by the decoder. Pages are capped at the API maximum of 10,000. If the refresh after a committed change fails, the error says the change was saved ("Thay đổi chi nhánh đã được lưu.") and offers "Tải lại danh sách" instead of claiming nothing changed.
 5. **D12.5 — Fixture rendering.** The page's `initial*` props (used only by the static unit test) still render the fixed list, so the FEAT-ORG-02 state tests keep their meaning.
+
+## Slice B1 decisions
+
+Claude adopted these on 2026-12-02 under the Operator's standing delivery authorization.
+
+1. **D17.1 — Explicit paging.** The screen always sends `page` and `limit` (default 20; choices 10, 20, 50), so it never relies on the unpaged fallback of D3. A status filter, sort or page-size change returns to page 1. "Mặc định" sends no `sort` and keeps the server order (default warehouse first).
+2. **D17.2 — Rows as answered.** Rows and the total are shown as the server returns them. An answer is accepted only when `success` is true, `meta.correlation_id` is present, `meta.page` and `meta.limit` echo the request, `meta.total` is a non-negative integer, the row count is exactly what the total puts on the requested page, and every row matches the `Warehouse` contract field by field (UUID ids, typed text, flags, enums and JSON objects); anything else is an error, never data, so an off-contract row cannot crash rendering. The pager never offers a page above the API maximum of 10,000 (`MAX_LIST_PAGE`) and says so when the total exceeds it. A new warehouse starts as the default only when the unfiltered list is empty; an empty filtered page says nothing about the shop. The client-side search and per-status counts are hidden on this screen because they could only see one page; free-text search stays with FEAT-COM-01.
+3. **D17.3 — Stale and failed answers.** A new request aborts the previous one and an answer to an older or aborted request is dropped, a 403 included. A 403 to the current request replaces the list with a dedicated forbidden state as soon as its status line arrives, before the body, and stops further requests until the page is reopened. 401 signs the user out and links to the login entry (`/`); without a session no request is sent. Any other failure or malformed answer shows "Không tải được danh sách kho hàng" with the correlation ID and "Thử lại"; server text is never shown.
+4. **D17.4 — After a committed change.** Create, edit, set-default, activate and deactivate reload the current page with the same query. When a page past the end comes back empty (consistent with its total), the screen moves to the new last page, page 1 when the total is zero; the target is always an earlier page, so this ends. If that refresh fails, the error keeps "Thay đổi kho hàng đã được lưu." and offers "Tải lại danh sách" instead of saying nothing changed.
+5. **D17.5 — Fixture rendering.** The page's existing `initial*` props (used only by the static unit test) still render the fixed list, so the FEAT-WH-01 state tests keep their meaning.
 
 ## Out of scope for A1
 
@@ -91,7 +111,7 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 | AC-COM-02-08 | A2. A user lists, applies and deletes own views; another user or tenant targets them. | The owner manages the views. Others get 404 and change nothing. | integration |
 | AC-COM-02-09 | A2. A stored view names a field no longer in the list policy. | Applying it returns a canonical validation error. No query uses the stale field. | unit |
 | AC-COM-02-10 | A3a (Branches), A3b (Users). The list receives the shared parameters. | Same paging, filter, sort, scope and error behavior. Existing response fields remain. | unit + integration, HTTP + PostgreSQL |
-| AC-COM-02-11 | B. A user pages, filters and sorts the warehouses screen (B3: the branches screen). | Each control issues an API request. The table shows server rows and totals with loading, empty, error and forbidden states. | e2e, browser + API. B3: browser + stubbed API (`apps/web/e2e/branch-list.interactions.spec.ts`, `branch-list-recovery.interactions.spec.ts`); live-API journey pending |
+| AC-COM-02-11 | B1 (warehouses), B3 (branches). A user pages, filters and sorts the screen. | Each control issues an API request. The table shows server rows and totals with loading, empty, error and forbidden states. | e2e, browser + API. B3: browser + stubbed API (`apps/web/e2e/branch-list.interactions.spec.ts`, `branch-list-recovery.interactions.spec.ts`); live-API journey pending. B1: browser + stubbed API (`apps/web/e2e/warehouse-list.interactions.spec.ts`, `warehouse-list-recovery.interactions.spec.ts`); live-API journey pending |
 | AC-COM-02-12 | B. A user saves a view with hidden columns, reloads and reapplies it. | The same rows and columns return. A save failure is visible and nothing is lost. | e2e, browser + API |
 
 ## Constitution check
@@ -105,6 +125,7 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 ## WHERE (key files)
 
 - `apps/web/src/features/branch-list/useBranchList.ts` — B3 request, abort and stale drop, 403 lock on the status line, last-page step. `branch-list-query.ts` — query path and strict answer check. `BranchListPanel.tsx`, `BranchListPager.tsx` — states and controls. `apps/web/e2e/branch-list-harness.ts` — shared stubbed harness for both branch-list suites.
+- `apps/web/src/features/warehouse-list/useWarehouseList.ts` — B1 request, stale drop, 403 lock, last-page step, saved-change mark. `list-query.ts` — query path, closed-schema answer check, page cap. `WarehouseListPanel.tsx`, `WarehouseListPager.tsx` — states and controls.
 
 - `apps/api/src/lists/list-query.ts:51` — shared parser, ordering and metadata.
 - `apps/api/src/lists/list-error.filter.ts:29` — envelope with `meta.correlation_id`.
@@ -114,6 +135,9 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 - `apps/api/src/branches/branch-list.policy.ts:9` — A3a branch list policy; `:35` scope match (D11).
 - `apps/api/src/branches/branches.service.ts:150` — `listBranches` shared predicate and snapshot.
 - `apps/api/src/branches/branches.controller.ts:108` — validation before actor and branch reads, `ListErrorFilter`.
+- `apps/api/src/users/user-list.policy.ts` — A3b users list policy, `search` check and shared predicate (D13 to D15).
+- `apps/api/src/users/users.controller.ts` `listUsers` — after the guards, shopless 403, then validation before any read of the listed users (D16).
+- `apps/api/src/users/users.service.ts` `listUsers` — rows and total in one repeatable-read batch.
 
 ## Verify & RED
 
@@ -123,6 +147,13 @@ From `apps/web`: `pnpm.cmd test:interactions --workers=1` (9 branch-list tests o
 
 Round 1 review repair (`branch-list-recovery.interactions.spec.ts`, 9 tests; the 401 test moved there; shared harness in `branch-list-harness.ts`). RED, each with one fix reverted: without the form close and submit guard, the open edit form came back after a read-only answer; without the once-per-load step guard, a shrinking list never showed the error; without the UUID and correlation ID checks, the malformed answers rendered; with the sign-in link pointing elsewhere, the URL stayed on `/settings/branches`; without the after-write mark, the refresh error lacked "Thay đổi chi nhánh đã được lưu."; with the header on `branches.length`, page 3 showed `5 chi nhánh`; without the offset row-count check, page 2 rendered rows for a total of 20; without the total-0 step, page 2 of an emptied list stayed; without the 10,000 cap, the pager showed `Trang 1/12500`. All pass on the repaired head: 50 interaction tests (branch list 17 + others 33), 0 failed, 0 skipped. The superseded-403 guard has no deterministic stubbed test: a superseded request is aborted before its stubbed reply can arrive.
 
+### Slice B1
+
+From `apps/web`: `pnpm.cmd test:interactions --workers=1` (8 warehouse-list tests over an esbuild bundle of the real page with stubbed routes; each fails on console or page errors, foreign requests and undeclared HTTP errors). RED, each with one change reverted on this head: without `page` and `limit` in the request, 5 of 8 failed; without the move to the last page, the reload test failed with `Trang 3/2 · 40 kho`; without abort and the request sequence, the stale-answer test failed (`Expected: 0, Received: 1`). All 8 pass on this head.
+
+Round-1 repair (Codex 1 P0 + 7 P1): `warehouse-list-recovery.interactions.spec.ts` adds 9 tests (off-contract row and envelope, row count against total, zero total on page 2, superseded 403, 403 status-line lock, 401 sign-out, failed refresh after a write, page cap, default preselect on a filtered empty list); fixtures and harness moved to `warehouse-list-fixtures.ts` and `warehouse-list-harness.ts`. RED: with the production files of `921afa11` restored and the new tests kept, all 9 failed; with only the `success`/`correlation_id` checks removed, the off-contract test failed. GREEN: `test:interactions --workers=1` 49 passed, 0 failed, 0 skipped.
+
+### Slice A1
 
 From `apps/api` (`pnpm.cmd` on Windows):
 
@@ -136,6 +167,10 @@ A3a: with `branches.service.ts` and `branches.controller.ts` reverted to the bas
 
 A3a CI fix (job 143571899187): RED in CI, where "omitted parameters keep the previous branch response" got branch 3 and the UUID-coded branch in swapped order. The API order is deterministic and is the D5 order: default first, then `created_at` ascending, then `id`. The fixtures were created one after another without an explicit `created_at`, so two rows could share a millisecond and fall back to their random UUIDs. The fixtures in both list Supertests now get distinct `created_at` values, one second apart in creation order. The warehouse fallback test had the same latent race. GREEN cannot be shown locally because the Supertests need the isolated database. The expected order is now fixed by the fixture data, not by timing.
 
+A3b: with `users.service.ts` and `users.controller.ts` reverted to the base and the new files present, `src/lists/user-list.unit.spec.ts` failed 3 of 4 (no shared order or repeatable-read batch, no shopless 403 or validation before the read); the parser test passed because it exercises only the new policy. All 4 pass on this head. `users.unit.spec.ts` passes with its list calls on a parsed query and its mock accepting the batch `$transaction`. `user-list.supertest.spec.ts` is written and type-checked for the isolated database gate and was not run locally.
+
+A3b round 1 Codex review: CHANGES_REQUIRED (head `9b630e7c`). (1) D16 said "validation before any user read" while `PermissionsGuard` reads the caller's own user row first; per the guards-first rule the order is kept and D16 now states it precisely. A new Supertest through the real guards proves no session gives 401, an `OPS_CSKH` caller gives 403, and then `page=0&limit=500&sort=phone` gives one 400 naming `limit`, `page` and `sort`, with `UsersService.listUsers` never called before a valid query (type-checked locally; runs in the isolated database gate). (2) The OpenAPI `search` parameter had `maxLength: 100` on the raw value, rejecting values D15 accepts (a leading space plus 100 letters); the raw `maxLength` is removed and the description states the after-trim limit. RED: the new unit test `the published search schema admits every value the parser accepts` failed on `9b630e7c` (`maxLength` present); GREEN on the repaired head, 5 of 5. Round 2: pending.
+
 ## Verification commands
 
 From `apps/api`:
@@ -146,6 +181,8 @@ pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/warehouses/warehouses.unit
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/warehouse-list.supertest.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.unit.spec.ts src/branches/branches.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.supertest.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.unit.spec.ts src/users/users.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.supertest.spec.ts
 ```
 
 The Supertest commands need an injected `DATABASE_URL` with migrations applied. From the repository root:
@@ -162,4 +199,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-An unpaged request still returns every authorized warehouse, as before; Slice B moves the screen to explicit paging. After A3a the branch list behaves the same way. Saved views, column settings, the Users list and the warehouses UI remain in A2, A3b and B. B3 is proven against a stubbed transport; a live-API browser journey is pending. The branches screen hides free-text search until FEAT-COM-01.
+An unpaged request still returns every authorized warehouse, as before; Slices B1 and B3 move the warehouses and branches screens to explicit paging. After A3a the branch list behaves the same way. Saved views and column settings remain in A2 and B2. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (D16). B1 and B3 are proven against a stubbed transport; live-API browser journeys are pending. Both screens hide free-text search until FEAT-COM-01.

@@ -1,0 +1,2 @@
+# FEAT-BAT-03 A2 closed settlement period guard (bank allocations, batch writers)
+bun test ./src/settlement-periods/closed-period-guard.unit.spec.ts && bun test ./src/settlement-batches/settlement-batches.closed.unit.spec.ts
