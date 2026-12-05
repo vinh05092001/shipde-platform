@@ -369,6 +369,7 @@ test('AC-COM-04-10f: 500 uncertain outcome reconciles to STAGED and succeeds on 
   await expect(uncertain).toContainText('Chưa xác định');
   await expect(uncertain).toContainText('corr-promote-500');
   await expect(uncertain).not.toContainText('BACKEND_DIAGNOSTIC_SECRET_TEXT');
+  await expect(page.getByTestId('promote-confirm-submit')).toBeDisabled();
   await expect(page.getByTestId('import-promote-success')).toHaveCount(0);
 
   // Operator reconciles first -> still STAGED -> then retries and commits.
@@ -376,6 +377,7 @@ test('AC-COM-04-10f: 500 uncertain outcome reconciles to STAGED and succeeds on 
   await expect(page.getByTestId('import-promote-reconcile-status')).toContainText(
     'vẫn ở trạng thái Sẵn sàng áp dụng'
   );
+  await expect(page.getByTestId('promote-confirm-submit')).toBeEnabled();
   await page.getByTestId('promote-confirm-submit').click();
   expect(calls).toHaveLength(2);
   await expect(page.getByTestId('import-promote-success')).toContainText('10 dòng chi nhánh');

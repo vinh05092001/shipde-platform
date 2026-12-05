@@ -37,6 +37,7 @@ export function PromoteImportDialog({
   const busy = pending || reconciling;
   const isConflict = activeError?.kind === 'conflict';
   const isUncertain = activeError?.kind === 'uncertain';
+  const retryBlocked = isUncertain && reconcileFeedback?.kind !== 'still_staged';
   const alreadyConfirmed = isConflict || isUncertain;
   const hasPriorPromoted = detail.revisions.some(
     (rev) => rev.id !== detail.id && rev.status === 'PROMOTED'
@@ -45,7 +46,7 @@ export function PromoteImportDialog({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || retryBlocked) return;
     if (!alreadyConfirmed && !checked) {
       setMissingCheck(true);
       return;
@@ -214,7 +215,7 @@ export function PromoteImportDialog({
             type="submit"
             data-testid="promote-confirm-submit"
             className={`btn-primary ${FOCUS_RING}`}
-            disabled={busy}
+            disabled={busy || retryBlocked}
           >
             {pending
               ? 'Đang áp dụng…'
