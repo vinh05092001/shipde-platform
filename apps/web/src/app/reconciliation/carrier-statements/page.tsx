@@ -4,8 +4,9 @@ import React from 'react';
 import { SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { CarrierStatementCard } from '@/features/carrier-statements/CarrierStatementCard';
+import { StatementHistory } from '@/features/carrier-statements/StatementHistory';
 
-/** SCR-IMPORT-01 Data sources, carrier statement card (FEAT-IMP-04 Slice B1, D29). */
+/** SCR-IMPORT-01 Data sources: carrier statement card (FEAT-IMP-04 Slice B1, D29) and history (Slice B2, D34). */
 export default function CarrierStatementsPage() {
   const { token, isHydrating, logout } = useAuth();
   if (isHydrating) return null;
@@ -19,7 +20,10 @@ export default function CarrierStatementsPage() {
         </p>
       </div>
       {token ? (
-        <CarrierStatementCard key={token} token={token} onSignIn={logout} />
+        <>
+          <CarrierStatementCard key={token} token={token} onSignIn={logout} />
+          <StatementHistory key={`history-${token}`} token={token} onSignIn={logout} />
+        </>
       ) : (
         <SignInPanel />
       )}
