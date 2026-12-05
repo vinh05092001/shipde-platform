@@ -2745,6 +2745,37 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /imports/{id}/promote:
+    post:
+      tags: [Imports]
+      summary: Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
+      description: >-
+        All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default
+        branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an
+        IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with
+        a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+      operationId: promoteImport
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Import promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoteImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /imports/{id}/rows:
     get:
       tags: [Imports]
@@ -8882,7 +8913,9 @@ paths:
         batch never exceeds its net transfer (COD minus fees). The same link with the same amount
         returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
         reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
-        found.
+        found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED; a replay of an existing link still returns it.
       requestBody:
         required: true
         content:
@@ -8912,8 +8945,10 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           description: >-
-            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
-            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch
+            reference has a promoted or manually registered settlement batch in a CLOSED period),
+            LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent
+            write won.
           content:
             application/json:
               schema:
@@ -8935,7 +8970,9 @@ paths:
         the same reason code and note returns the stored reversal with 200; anything else is 409
         ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver
         grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants
-        is not found.
+        is not found. FEAT-BAT-03 A2: a link of a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED and stays; a replay of a completed reversal still returns it.
       parameters:
         - name: id
           in: path
@@ -8963,7 +9000,10 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won.
+          description: >-
+            ALLOCATION_REVERSED, PERIOD_CLOSED (the batch reference has a promoted or manually
+            registered settlement batch in a CLOSED period), or CONFLICT (retryable) when a
+            concurrent write won.
           content:
             application/json:
               schema:
@@ -11768,6 +11808,41 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /returns/{return_id}/direct-evidence:
+    get:
+      tags: [Attachments]
+      summary: List a return's direct evidence (FEAT-RET-04)
+      description: >-
+        The return's captured evidence in capture order, possibly none, with the capture fields only
+        (no file name or storage location). Same permission and scope checks as
+        captureReturnDirectEvidence; evidence whose attachment is outside the caller's warehouse or
+        branch grants, or deleted, is omitted. Each read writes one access audit row before the
+        data is returned; when that row cannot be written the answer is 503 SERVICE_UNAVAILABLE.
+        Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: listReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The return's direct evidence, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Attachments]
       summary: Capture direct return evidence (FEAT-RET-04)
@@ -14000,6 +14075,13 @@ components:
         created_by_user_id:
           type: string
           nullable: true
+        promoted_by_user_id:
+          type: string
+          nullable: true
+        promoted_at:
+          type: string
+          nullable: true
+          format: date-time
         created_at:
           type: string
           format: date-time
@@ -14105,6 +14187,31 @@ components:
               type: integer
             limit:
               type: integer
+    PromoteImportResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [id, status, promoted_rows_count, promoted_at, superseded_revisions_count]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PROMOTED]
+            promoted_rows_count:
+              type: integer
+            promoted_at:
+              type: string
+              format: date-time
+            superseded_revisions_count:
+              type: integer
+        meta:
+          $ref: '#/components/schemas/Meta'
     DeleteBranchResponse:
       type: object
       required:
@@ -27425,6 +27532,22 @@ components:
         success: { type: boolean, const: true }
         data:
           $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnDirectEvidenceListResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnDirectEvidence'
         meta:
           type: object
           additionalProperties: false

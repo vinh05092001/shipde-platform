@@ -9,6 +9,7 @@ import { StatementResult } from './StatementResult';
 import { isAccountId, readStatementFile, type ReadFile } from './statement-file';
 import type { StatementUploadBody, UploadFailure, UploadResult } from './statement-upload-api';
 import { createUploadSession } from './upload-session';
+import { StatementValidationPanel } from './ValidationPanel';
 
 /** The failure panel (D33): fixed text per kind, the correlation id, and the one safe action. */
 export function UploadFailurePanel({
@@ -56,8 +57,15 @@ export function UploadFailurePanel({
 export function CarrierStatementCard({ token, onSignIn }: { token: string; onSignIn: () => void }) {
   const accountInputId = useId();
   const fileInputId = useId();
-  const [session] = useState(() => createUploadSession(token));
-  useEffect(() => () => session.end(), [session]);
+  const uploadSession = useRef<ReturnType<typeof createUploadSession> | null>(null);
+  useEffect(() => {
+    const session = createUploadSession(token);
+    uploadSession.current = session;
+    return () => {
+      session.end();
+      uploadSession.current = null;
+    };
+  }, [token]);
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<ReadFile | null>(null);
   const [sent, setSent] = useState<StatementUploadBody | null>(null);
@@ -69,11 +77,14 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
   const ready = accountValid && file?.ok === true && !busy;
 
   const send = async (body: StatementUploadBody) => {
+    const session = uploadSession.current;
+    if (session === null) return;
     setBusy(true);
     setSent(body);
     setResult(null);
     setDropped(false);
     const answer = await session.upload(body);
+    if (uploadSession.current !== session) return;
     setBusy(false);
     // Card ended or another sign-in: nothing from the answer is shown.
     if (answer === null) setDropped(true);
@@ -162,6 +173,15 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
           data={result.data}
           duplicate={result.duplicate}
           correlationId={result.correlationId}
+        />
+      )}
+      {result?.ok === true && (
+        // FEAT-IMP-02 B1 (D13): the A1 report of the import just shown; a new answer remounts it.
+        <StatementValidationPanel
+          key={result.data.id}
+          token={token}
+          importId={result.data.id}
+          onSignIn={onSignIn}
         />
       )}
       {result?.ok === false && (
