@@ -19,7 +19,8 @@ export function useShopConfigPermission() {
     const abort = new AbortController();
     loadPermissionCodes(abort.signal)
       .then((codes) => {
-        if (!abort.signal.aborted) setGrantedToken(codes.includes('iam:shop_config') ? token : null);
+        if (!abort.signal.aborted)
+          setGrantedToken(codes.includes('iam:shop_config') ? token : null);
       })
       .catch(() => undefined);
     return () => abort.abort();
