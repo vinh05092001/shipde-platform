@@ -3,6 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { returnRefProblem, type EvidenceProblem } from './evidence-command';
 import {
+  bulkDeleteReturnEvidence,
+  deleteReturnEvidence,
+  EvidenceDeleteError,
+  pruneSelectionToPage,
+  requiresReconciliation,
+  retainApplicableFailedSelection,
+  toggleAllPageSelection,
+  togglePageSelection,
+  type BulkDeleteErrorCode,
+  type BulkDeleteItemOutcome,
+} from './evidence-delete-api';
+import type { DeleteConfirmationTarget } from './EvidenceDeleteDialog';
+import {
   DEFAULT_PAGE_SIZE,
   downloadReturnEvidence,
   EvidenceReadError,
@@ -43,6 +56,68 @@ export interface EvidenceDownloadState {
   error: { attachmentId: string; error: EvidenceReadError } | null;
 }
 
+export interface BulkDeleteFailedDetail {
+  id: string;
+  fileName: string;
+  errorCode: BulkDeleteErrorCode;
+  retryable: boolean;
+}
+
+export type EvidenceDeleteOutcome =
+  | {
+      kind: 'single_deleted';
+      fileName: string;
+      correlationId: string;
+    }
+  | {
+      kind: 'single_error';
+      fileName: string;
+      error: EvidenceDeleteError;
+    }
+  | {
+      kind: 'bulk_result';
+      totalRequested: number;
+      succeededCount: number;
+      failedItems: BulkDeleteFailedDetail[];
+      retainedCount: number;
+      correlationId: string;
+    }
+  | {
+      kind: 'bulk_error';
+      requestedCount: number;
+      error: EvidenceDeleteError;
+    }
+  | {
+      kind: 'reconciled';
+      correlationId: string;
+    };
+
+export interface ReconciliationLock {
+  mode: 'single' | 'bulk';
+  count: number;
+  fileNames: string[];
+  correlationId: string;
+}
+
+export interface EvidenceDeleteState {
+  confirming: DeleteConfirmationTarget | null;
+  deleting: boolean;
+  outcome: EvidenceDeleteOutcome | null;
+  reconciliationRequired: ReconciliationLock | null;
+  feedbackFocusNonce: number;
+}
+
+type PendingSelectionPlan =
+  | {
+      kind: 'retain_failed';
+      results: BulkDeleteItemOutcome[];
+      correlationId: string;
+    }
+  | {
+      kind: 'drop_id';
+      id: string;
+    };
+
 function liveToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -82,14 +157,33 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     error: null,
   });
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleteState, setDeleteState] = useState<EvidenceDeleteState>({
+    confirming: null,
+    deleting: false,
+    outcome: null,
+    reconciliationRequired: null,
+    feedbackFocusNonce: 0,
+  });
+
   const mountedRef = useRef(true);
   const listAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
+  const deleteAbortRef = useRef<AbortController | null>(null);
   const listSeqRef = useRef(0);
   const detailSeqRef = useRef(0);
   const downloadSeqRef = useRef(0);
+  const deleteSeqRef = useRef(0);
+  const mutatingRef = useRef(false);
+  const reconciliationRef = useRef<ReconciliationLock | null>(null);
+  const pendingSelectionPlanRef = useRef<PendingSelectionPlan | null>(null);
+  const listItemsRef = useRef<ReturnEvidenceItem[]>([]);
   const pendingRevokersRef = useRef<Set<() => void>>(new Set());
+
+  useEffect(() => {
+    listItemsRef.current = list.items;
+  }, [list.items]);
 
   const revokeAllBlobs = useCallback(() => {
     for (const revoke of pendingRevokersRef.current) {
@@ -110,14 +204,23 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     downloadAbortRef.current = null;
   }, []);
 
+  const abortDelete = useCallback(() => {
+    deleteSeqRef.current += 1;
+    deleteAbortRef.current?.abort();
+    deleteAbortRef.current = null;
+    mutatingRef.current = false;
+  }, []);
+
   const abortAll = useCallback(() => {
     listSeqRef.current += 1;
     listAbortRef.current?.abort();
     listAbortRef.current = null;
     abortDetail();
     abortDownload();
+    abortDelete();
+    pendingSelectionPlanRef.current = null;
     revokeAllBlobs();
-  }, [abortDetail, abortDownload, revokeAllBlobs]);
+  }, [abortDetail, abortDownload, abortDelete, revokeAllBlobs]);
 
   const isSessionLive = useCallback(() => mountedRef.current && liveToken() === token, [token]);
 
@@ -157,6 +260,22 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     ).then(
       (result) => {
         if (!isCurrent()) return;
+
+        // If deletions emptied a trailing page while earlier pages still exist, step back cleanly.
+        if (result.items.length === 0 && result.total > 0 && result.page > 1) {
+          const lastValidPage = Math.max(1, Math.ceil(result.total / result.pageSize));
+          setList((prev) => ({
+            ...prev,
+            loading: true,
+            page: lastValidPage,
+            pageSize: DEFAULT_PAGE_SIZE,
+            error: null,
+          }));
+          setPage(lastValidPage);
+          return;
+        }
+
+        listItemsRef.current = result.items;
         setList({
           loading: false,
           items: result.items,
@@ -166,6 +285,48 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
           correlationId: result.correlationId,
           error: null,
         });
+
+        if (reconciliationRef.current !== null) {
+          reconciliationRef.current = null;
+          pendingSelectionPlanRef.current = null;
+          setSelectedIds([]);
+          setDeleteState((prev) => ({
+            ...prev,
+            confirming: null,
+            reconciliationRequired: null,
+            outcome: { kind: 'reconciled', correlationId: result.correlationId },
+            feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+          }));
+          return;
+        }
+
+        const plan = pendingSelectionPlanRef.current;
+        pendingSelectionPlanRef.current = null;
+        if (plan?.kind === 'retain_failed') {
+          const retained = retainApplicableFailedSelection(plan.results, result.items);
+          setSelectedIds(retained);
+          setDeleteState((prev) => {
+            if (
+              prev.outcome?.kind === 'bulk_result' &&
+              prev.outcome.correlationId === plan.correlationId
+            ) {
+              return {
+                ...prev,
+                outcome: { ...prev.outcome, retainedCount: retained.length },
+              };
+            }
+            return prev;
+          });
+        } else if (plan?.kind === 'drop_id') {
+          setSelectedIds((prev) =>
+            pruneSelectionToPage(
+              prev.filter((id) => id !== plan.id),
+              result.items
+            )
+          );
+        } else {
+          setSelectedIds([]);
+        }
       },
       (caught: unknown) => {
         if (!isCurrent()) return;
@@ -178,6 +339,9 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
           onSignedOut();
           return;
         }
+        pendingSelectionPlanRef.current = null;
+        listItemsRef.current = [];
+        setSelectedIds([]);
         setList({
           loading: false,
           items: [],
@@ -207,11 +371,23 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
   ]);
 
   const beginListTransition = useCallback(
-    (nextPage: number) => {
+    (nextPage: number, options: { preserveDeleteOutcome?: boolean } = {}) => {
       abortDetail();
       abortDownload();
       setDetail({ selectedId: null, loading: false, data: null, error: null });
       setDownload({ downloadingId: null, done: null, error: null });
+      if (!options.preserveDeleteOutcome) {
+        abortDelete();
+        pendingSelectionPlanRef.current = null;
+        listItemsRef.current = [];
+        setSelectedIds([]);
+        setDeleteState((prev) => ({
+          ...prev,
+          confirming: null,
+          deleting: false,
+          outcome: null,
+        }));
+      }
       setList((prev) => ({
         ...prev,
         loading: true,
@@ -220,7 +396,7 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
         error: null,
       }));
     },
-    [abortDetail, abortDownload]
+    [abortDetail, abortDownload, abortDelete]
   );
 
   const applyFilter = useCallback(
@@ -274,6 +450,7 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
 
   const inspect = useCallback(
     (item: ReturnEvidenceItem) => {
+      if (mutatingRef.current) return;
       detailSeqRef.current += 1;
       const seq = detailSeqRef.current;
       detailAbortRef.current?.abort();
@@ -315,6 +492,7 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
 
   const startDownload = useCallback(
     (item: ReturnEvidenceItem) => {
+      if (mutatingRef.current) return;
       downloadSeqRef.current += 1;
       const seq = downloadSeqRef.current;
       downloadAbortRef.current?.abort();
@@ -372,6 +550,258 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     setDownload((prev) => ({ ...prev, done: null, error: null }));
   }, []);
 
+  const toggleSelectItem = useCallback((id: string) => {
+    if (mutatingRef.current || reconciliationRef.current !== null) return;
+    setSelectedIds((prev) => togglePageSelection(prev, id, listItemsRef.current));
+  }, []);
+
+  const toggleSelectAllOnPage = useCallback(() => {
+    if (mutatingRef.current || reconciliationRef.current !== null) return;
+    setSelectedIds((prev) => toggleAllPageSelection(prev, listItemsRef.current));
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    if (mutatingRef.current) return;
+    setSelectedIds([]);
+  }, []);
+
+  const requestSingleDelete = useCallback(
+    (item: ReturnEvidenceItem) => {
+      if (mutatingRef.current || list.loading || reconciliationRef.current !== null) return;
+      if (!listItemsRef.current.some((row) => row.id === item.id)) return;
+      setDeleteState((prev) => ({
+        ...prev,
+        confirming: { mode: 'single', items: [item] },
+      }));
+    },
+    [list.loading]
+  );
+
+  const requestBulkDelete = useCallback(() => {
+    if (mutatingRef.current || list.loading || reconciliationRef.current !== null) return;
+    const validIds = new Set(pruneSelectionToPage(selectedIds, listItemsRef.current));
+    const items = listItemsRef.current.filter((item) => validIds.has(item.id));
+    if (items.length === 0) return;
+    setDeleteState((prev) => ({
+      ...prev,
+      confirming: { mode: 'bulk', items },
+    }));
+  }, [list.loading, selectedIds]);
+
+  const cancelDeleteConfirmation = useCallback(() => {
+    if (mutatingRef.current) return;
+    setDeleteState((prev) => ({ ...prev, confirming: null }));
+  }, []);
+
+  const dismissDeleteOutcome = useCallback(() => {
+    setDeleteState((prev) => ({ ...prev, outcome: null }));
+  }, []);
+
+  const confirmDelete = useCallback(() => {
+    const target = deleteState.confirming;
+    if (!target || target.items.length === 0) return;
+    if (mutatingRef.current || reconciliationRef.current !== null) return;
+
+    mutatingRef.current = true;
+    abortDownload();
+    deleteSeqRef.current += 1;
+    const seq = deleteSeqRef.current;
+    deleteAbortRef.current?.abort();
+    const ctl = new AbortController();
+    deleteAbortRef.current = ctl;
+
+    setDeleteState((prev) => ({
+      ...prev,
+      deleting: true,
+      outcome: null,
+    }));
+
+    const isCurrent = () => !ctl.signal.aborted && deleteSeqRef.current === seq && isSessionLive();
+
+    const triggerPostDeleteRefresh = () => {
+      beginListTransition(page, { preserveDeleteOutcome: true });
+      setReloadNonce((n) => n + 1);
+    };
+
+    if (target.mode === 'single') {
+      const item = target.items[0];
+      deleteReturnEvidence(token, item.id, true, ctl.signal).then(
+        (result) => {
+          if (!isCurrent()) return;
+          mutatingRef.current = false;
+          pendingSelectionPlanRef.current = { kind: 'drop_id', id: result.id };
+          setSelectedIds((prev) => prev.filter((id) => id !== result.id));
+          setDeleteState((prev) => ({
+            ...prev,
+            confirming: null,
+            deleting: false,
+            outcome: {
+              kind: 'single_deleted',
+              fileName: item.fileName,
+              correlationId: result.correlationId,
+            },
+            feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+          }));
+          triggerPostDeleteRefresh();
+        },
+        (caught: unknown) => {
+          if (!isCurrent()) return;
+          mutatingRef.current = false;
+          const error =
+            caught instanceof EvidenceDeleteError
+              ? caught
+              : new EvidenceDeleteError('unknown', 'web-delete-error');
+          if (error.kind === 'unauthenticated') {
+            abortAll();
+            onSignedOut();
+            return;
+          }
+          if (requiresReconciliation(error)) {
+            const lock: ReconciliationLock = {
+              mode: 'single',
+              count: 1,
+              fileNames: [item.fileName],
+              correlationId: error.correlationId,
+            };
+            reconciliationRef.current = lock;
+            setDeleteState((prev) => ({
+              ...prev,
+              confirming: null,
+              deleting: false,
+              outcome: null,
+              reconciliationRequired: lock,
+              feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+            }));
+            return;
+          }
+          setDeleteState((prev) => ({
+            ...prev,
+            confirming: null,
+            deleting: false,
+            outcome: {
+              kind: 'single_error',
+              fileName: item.fileName,
+              error,
+            },
+            feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+          }));
+          if (
+            error.kind === 'not_found' ||
+            error.kind === 'delete_pending' ||
+            error.kind === 'storage_unavailable' ||
+            error.kind === 'scope_forbidden'
+          ) {
+            pendingSelectionPlanRef.current = { kind: 'drop_id', id: item.id };
+            setSelectedIds((prev) => prev.filter((id) => id !== item.id));
+            triggerPostDeleteRefresh();
+          }
+        }
+      );
+      return;
+    }
+
+    const targets = target.items;
+    const targetIds = targets.map((item) => item.id);
+    const fileNameById = new Map(targets.map((item) => [item.id, item.fileName]));
+
+    bulkDeleteReturnEvidence(token, targetIds, true, ctl.signal).then(
+      (report) => {
+        if (!isCurrent()) return;
+        mutatingRef.current = false;
+        const failedItems: BulkDeleteFailedDetail[] = [];
+        for (const entry of report.results) {
+          if (entry.status === 'FAILED') {
+            failedItems.push({
+              id: entry.id,
+              fileName: fileNameById.get(entry.id) ?? entry.id,
+              errorCode: entry.errorCode,
+              retryable: entry.retryable,
+            });
+          }
+        }
+        const immediateRetained = retainApplicableFailedSelection(
+          report.results,
+          listItemsRef.current
+        );
+        pendingSelectionPlanRef.current = {
+          kind: 'retain_failed',
+          results: report.results,
+          correlationId: report.correlationId,
+        };
+        setSelectedIds(immediateRetained);
+        setDeleteState((prev) => ({
+          ...prev,
+          confirming: null,
+          deleting: false,
+          outcome: {
+            kind: 'bulk_result',
+            totalRequested: targets.length,
+            succeededCount: report.succeededIds.length,
+            failedItems,
+            retainedCount: immediateRetained.length,
+            correlationId: report.correlationId,
+          },
+          feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+        }));
+        triggerPostDeleteRefresh();
+      },
+      (caught: unknown) => {
+        if (!isCurrent()) return;
+        mutatingRef.current = false;
+        const error =
+          caught instanceof EvidenceDeleteError
+            ? caught
+            : new EvidenceDeleteError('unknown', 'web-bulk-delete-error');
+        if (error.kind === 'unauthenticated') {
+          abortAll();
+          onSignedOut();
+          return;
+        }
+        if (requiresReconciliation(error)) {
+          const lock: ReconciliationLock = {
+            mode: 'bulk',
+            count: targets.length,
+            fileNames: targets.map((item) => item.fileName),
+            correlationId: error.correlationId,
+          };
+          reconciliationRef.current = lock;
+          setDeleteState((prev) => ({
+            ...prev,
+            confirming: null,
+            deleting: false,
+            outcome: null,
+            reconciliationRequired: lock,
+            feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+          }));
+          return;
+        }
+        if (error.kind === 'forbidden') {
+          setSelectedIds([]);
+        }
+        setDeleteState((prev) => ({
+          ...prev,
+          confirming: null,
+          deleting: false,
+          outcome: {
+            kind: 'bulk_error',
+            requestedCount: targets.length,
+            error,
+          },
+          feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+        }));
+      }
+    );
+  }, [
+    deleteState.confirming,
+    token,
+    page,
+    abortAll,
+    abortDownload,
+    beginListTransition,
+    isSessionLive,
+    onSignedOut,
+  ]);
+
   return {
     filterInput,
     setFilterInput,
@@ -388,5 +818,15 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     download,
     startDownload,
     dismissDownload,
+    selectedIds,
+    toggleSelectItem,
+    toggleSelectAllOnPage,
+    clearSelection,
+    deleteState,
+    requestSingleDelete,
+    requestBulkDelete,
+    cancelDeleteConfirmation,
+    confirmDelete,
+    dismissDeleteOutcome,
   };
 }
