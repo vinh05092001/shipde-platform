@@ -52,7 +52,8 @@ export function commandText(contentType: string | undefined, raw: Buffer): strin
   }
 }
 
-function tooLarge(req: CommandBodyRequest, res: ServerResponse) {
+/** The canonical 413 for an oversized command body; also used by FEAT-ADM-01 A2 (D12). */
+export function tooLarge(req: IncomingMessage, res: ServerResponse) {
   const raw = req.headers[CORRELATION_ID_HEADER];
   const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);
   res.writeHead(413, {

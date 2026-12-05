@@ -185,6 +185,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.

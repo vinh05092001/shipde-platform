@@ -3240,6 +3240,102 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    post:
+      tags: [Carrier Catalog]
+      operationId: createAdminCarrierCatalogDraft
+      summary: Tạo phiên bản nháp danh mục từ phiên bản đang dùng (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D7, D8, D11). Copies every row of the live revision into a new draft
+        revision. The identifier is CATALOG-YYYY-MM-DD, a real date sorting after the live revision,
+        unused in every catalog table. Tenant reads keep serving the live revision. Writes the
+        platform audit row PLATFORM_CARRIER_CATALOG_DRAFT_CREATED. The body is read as UTF-8
+        application/json, at most 4096 bytes, and validated after authorization.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogDraftInput'
+      responses:
+        '201':
+          description: Draft created with the copied row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogDraftResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions/{revision}/{kind}/{id}:
+    patch:
+      tags: [Carrier Catalog]
+      operationId: editAdminCarrierCatalogDraftRow
+      summary: Sửa một dòng của phiên bản nháp danh mục (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D9-D11). Changes editable fields of one row of a DRAFT revision. The body
+        names at least one editable field of the kind and nothing else; a mapping takes disposition
+        and canonical_code together (UNMAPPED with null, or MAPPED with a code present in the same
+        draft for its domain). 404 for an unknown kind, malformed revision, non-UUID id or a row not
+        in the draft; 409 CATALOG_REVISION_NOT_EDITABLE for a revision that is not a draft,
+        including the live one. Writes PLATFORM_CARRIER_CATALOG_ROW_UPDATED with the changed fields
+        before and after.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: kind
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CarrierCatalogRowKind'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogRowValues'
+      responses:
+        '200':
+          description: The row after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRowResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -15269,6 +15365,124 @@ components:
             truncated:
               type: boolean
               description: True when more than 100 revisions exist and older ones were left out.
+    CarrierCatalogDraftInput:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision]
+      properties:
+        catalog_revision:
+          type: string
+          pattern: '^CATALOG-[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    CarrierCatalogDraft:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, source_revision, status, counts]
+      properties:
+        catalog_revision:
+          type: string
+        source_revision:
+          type: string
+          description: The live revision the rows were copied from.
+        status:
+          type: string
+          enum: [DRAFT]
+        counts:
+          $ref: '#/components/schemas/CarrierCatalogRevisionCounts'
+    CarrierCatalogDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogDraft'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    CarrierCatalogRevisionCounts:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+      properties:
+        carriers:
+          type: integer
+          minimum: 0
+        services:
+          type: integer
+          minimum: 0
+        statuses:
+          type: integer
+          minimum: 0
+        fee_components:
+          type: integer
+          minimum: 0
+        mappings:
+          type: integer
+          minimum: 0
+        unmapped_mappings:
+          type: integer
+          minimum: 0
+    CarrierCatalogRowKind:
+      type: string
+      enum: [carriers, services, statuses, fee-components, mappings]
+    CarrierCatalogRowValues:
+      type: object
+      additionalProperties: false
+      description: >-
+        Editable fields; which ones apply depends on the kind. carriers name, description
+        (nullable), is_active; services name, description, is_active; statuses label, description;
+        fee-components name, description, is_refundable, vat_applicable; mappings disposition and
+        canonical_code.
+      properties:
+        name:
+          type: string
+          maxLength: 150
+        label:
+          type: string
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        is_active:
+          type: boolean
+        is_refundable:
+          type: boolean
+        vat_applicable:
+          type: boolean
+        disposition:
+          type: string
+          enum: [MAPPED, UNMAPPED]
+        canonical_code:
+          type: [string, 'null']
+          maxLength: 50
+    CarrierCatalogRow:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, kind, id, values]
+      properties:
+        catalog_revision:
+          type: string
+        kind:
+          $ref: '#/components/schemas/CarrierCatalogRowKind'
+        id:
+          type: string
+          format: uuid
+        values:
+          $ref: '#/components/schemas/CarrierCatalogRowValues'
+    CarrierCatalogRowResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogRow'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     CarrierAccountInput:
       type: object
       # prettier-ignore
