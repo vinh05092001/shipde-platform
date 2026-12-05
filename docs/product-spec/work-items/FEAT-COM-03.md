@@ -15,8 +15,8 @@
 | Risk | HIGH — authorization, tenant isolation, privilege ceiling and destructive action safety |
 | Allowed paths | `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
 | Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
-| Branch | `feat/feat-com-03-a4-branch-warehouse-bulk` |
-| Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: #831 (merged); Slice A4: new PR; #468 (Slice B) |
+| Branch | `feat/feat-com-03-b1-users-bulk-status` |
+| Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: #831 (merged); Slice A4: #842 (merged from `feat/feat-com-03-a4-branch-warehouse-bulk`). Slice B1: new PR `[FEAT-COM-03] Slice B1: admins activate or suspend many users at once from the users list`; it supersedes the users part of #468. |
 
 ## Slice A (API)
 
@@ -92,13 +92,22 @@ Slice A4 round 1 repair RED (2026-12-03, reviewed `2f40224c`): the new `bulk-sho
 | --- | --- | --- |
 | A2 | User `assign_scopes` with the actor's privilege ceiling (#746) | AC-COM-03-11 and shared scope and audit criteria 05, 13 |
 | A3 | `export_csv` for users, with masked identifiers, RFC 4180 escaping, formula protection and scope filtering on replay (#831) | AC-COM-03-12 and replay criteria 05, 06 |
-| A4 | Branch and warehouse actions, including default-entity safeguards and export (this PR) | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
+| A4 | Branch and warehouse actions, including default-entity safeguards and export (#842) | Shared AC-COM-03-01 through 09, 12 through 14 and BR-COM03-09 |
 
-### What Remains for Slice B (UI Slice)
-- **Branch / PR**: `feat/feat-com-03` / PR #468.
-- **Acceptance IDs**: `AC-COM-03-15` through `AC-COM-03-22`.
-- **UI Components & Pages**: Multi-select table headers and row checkboxes, `BulkActionBar`, `BulkConfirmModal`, `BulkAssignScopesModal`, `BulkResultsModal`, and integration into `UserManagementTab` across users, branches, and warehouses lists.
-- **UI States & Scenarios**: Selection counts, progress spinners, granular outcome badges, partial-failure retry workflow (retrying only failed IDs), dynamic API permission checking without hardcoded role strings, and axe-core accessibility compliance (`verify-a11y.ts`).
+### B1 — users list: bulk activate and suspend (web)
+
+- **Allowed paths**: `apps/web/src/components/users/bulk-status/`, `apps/web/src/components/UserManagementTab.tsx` (selection column, bar and dialog wiring only), `apps/web/e2e/user-bulk-status*.ts`, `apps/web/e2e/admin-mfa-reset.interactions.spec.ts` (fixture for the new `/me` and `/roles` reads), `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/user-bulk-status.test.ts` and its entry in the `apps/web/package.json` test script, this Work Item, its register row and `TRACEABILITY.md`.
+- **Scope**: SCR-USR-01 members tab gets row and header checkboxes, a selection bar (count, Kích hoạt lại, Tạm dừng, Bỏ chọn), a confirmation dialog on the existing `Sheet` (focus trap, Escape, focus return), an in-flight state and a per-item result with retry of the failed users only. It calls the merged `POST /api/v1/bulk-actions` for `users` with `activate` or `deactivate`. Acceptance AC-COM-03-15 to 21 for users and the dialog a11y part of AC-COM-03-22.
+- **Out of scope**: branch and warehouse lists (A4), `assign_scopes` (A2) and `export_csv` (A3); each gets its own web slice.
+- **Decisions** (Claude, 2026-12-02, under the Operator's standing authorization):
+  - **D-B1-1 Permission**: the bar and checkboxes render only when `iam:manage_users` resolves from `GET /me` + `GET /roles` through `resolveRolePermissions`, the app shell's rule. Login `user.role` or `user.permissions` are never used. Any off-contract or failed answer denies; `custom_role_id` must be present and a UUID or `null` (`""` denies). A 403 status on either read locks bulk actions for the session before its body is read; a 401 resets and signs out. Bulk controls also render only where the tab shows the list: its pre-existing login-role gate (`isManageUsersForbidden`, on `main` before B1) still hides the table for some roles, so a custom-role holder whose login role is gated gets no bulk controls rather than a bar with no rows. Aligning that gate with `/me` + `/roles` is left to a later users-list slice.
+  - **D-B1-2 Frozen command**: ids (lower-cased and de-duplicated, as the API echoes them), action, reason, `Idempotency-Key` and request id are fixed at submit. A network failure, 5xx or off-contract 200 keeps the command, and "Gửi lại đúng yêu cầu này" resends exactly it, so the API replays the stored batch. 400 and 409 settle; the next submit gets a new key. Retrying failed users is a new batch with a new key, because its body differs.
+  - **D-B1-3 Strict decoding**: the 200 body must match `BulkActionResponse` with closed objects (`meta` allows `correlation_id` and the runtime `timestamp`), each item's `data` must be `{id, status}` (plus `note: ALREADY_ACTIVE` for activation) `batch_id` must be a UUID, and the results must hold exactly one outcome per sent id (no id twice, so never both SUCCEEDED and FAILED) with consistent counts and disjoint id lists. Anything else is "outcome unknown", never data.
+  - **D-B1-4 Server text**: item and request errors show our Vietnamese copy per code; an unknown code gets a generic line (own-property lookup, so `__proto__` and other inherited names get it too). Only codes matching `^[A-Z][A-Z0-9_]{0,63}$` and a safe correlation id are shown; server messages never are.
+  - **D-B1-5 Locking**: a 403 on the batch locks the dialog and the bar for the session, even if it arrives after the dialog state changed. While a batch is pending the dialog cannot close, Enter and repeat clicks send nothing and the selection is frozen. A 401 resets the bulk state and signs out. A new or ended session aborts in-flight requests and drops their answers. The lock and an unsettled frozen command live in an in-memory store keyed by the session token (never browser storage), so leaving the Team section and returning keeps them; another token, a 401 or a settled batch clears them. When the dialog closes and its opener is disabled or gone, focus returns to the selection count or the lock notice.
+  - **D-B1-6 Cap**: more than 100 selected users (the API's default `BULK_ACTION_MAX_ITEMS`) disables the actions with a visible hint, rather than sending a request the API would refuse. The suspension reason is checked as the API checks it: at most 500 UTF-16 code units of the trimmed NFC reason that is sent.
+- **Evidence**: `pnpm --filter @shipde/web test:interactions --workers=1` runs `e2e/user-bulk-status.interactions.spec.ts` (8 tests: permission gate, 403 on permission read, select/confirm/suspend with Enter and double-click ignored and partial-failure retry, activation with ALREADY_ACTIVE, lost and off-contract answers resent with one key, 403 lock, 400/409 settle with new keys, 401 sign-out) with axe on the dialog. Causal RED: four mutants (gate ignores the permission, action not bound in the decoder, 403 not locking, retry minting a new key) each failed the matching test and passed once restored.
+- **Round-1 review (Codex, 8 P1, at `b5797e65`)**: fixed with `e2e/user-bulk-status-session.interactions.spec.ts` (6 tests: lock survives leaving the list, frozen key survives leaving the list, `/me` 401 signs out, `__proto__` item code, focus return after success and after 403, no bulk controls where the list is hidden) and `src/tests/user-bulk-status.test.ts` (duplicate-id and non-UUID `batch_id` decoding, `custom_role_id` `""`/missing/non-UUID, `/me` 401, UTF-16 reason length, store lifetime). Causal RED: with the fixes reverted every new interaction test failed for its own reason and 8 unit assertions failed (the store assertions target the new module); all pass with the fixes.
 
 ## WHERE (key files)
 
@@ -301,5 +310,10 @@ The current commands, exact outcomes, complete finding inventory and AC-01 throu
 - Resolved 2026-12-01 under the Operator's standing authorization: `docs/product-spec/contracts/openapi.yaml` is an allowed path, and it documents `POST /api/v1/bulk-actions` for Slice A1 (users, activate/deactivate). Later slices extend the enums.
 - Resolved 2026-12-01 under the Operator's standing authorization: the migration is `20261201000000_feat_com_03_bulk_actions`, dated after every migration on `main`. It creates only `bulk_action_batches`; `branches` and `warehouses` already come from FEAT-ORG-02 and FEAT-WH-01.
 - `NEEDS_DECISION` if review finding 4 intends deduplication without a key: the linked specifications define same-key replay, not an at-most-once window for identical bodies without keys. No new mandatory-key rule or implicit deduplication window was invented.
-- User-facing acceptance `AC-COM-03-15` through `AC-COM-03-22` remains in Slice B (PR #468).
+- User-facing acceptance `AC-COM-03-15` through `AC-COM-03-21` for users is covered by Slice B1; the branch and warehouse lists, scope assignment and export screens, and the full-page a11y run of AC-COM-03-22 remain for later web slices.
 - Orders, shipments and carrier actions remain excluded. Remote CI and fresh independent review have not run for this repair.
+
+
+## Slice B1 verification on the current web shell
+
+The shared users screen passes the UI audit after replacing decorative icons and the browser invitation prompt with the existing Sheet. Focused native Chromium passed 21 bulk-status and MFA scenarios. The production Next route was inspected at desktop 1440 and mobile 390 with no horizontal overflow or browser errors. A separate browser check verified that keeping an invitation sends no request and confirming sends one cancellation.
