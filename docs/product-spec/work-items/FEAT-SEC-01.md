@@ -122,6 +122,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/p
 |---|---|---|
 | AC-SEC-01-02 | `apps/api/src/privacy/retention.unit.spec.ts` | RED with the raw literal and duplicate-key checks removed: `actual: undefined, expected: 'retention_days'` for `90.0`. GREEN: pass. |
 | AC-SEC-01-05, AC-SEC-01-06 | `apps/api/src/privacy/retention.unit.spec.ts` | GREEN: pass. |
+| D5–D6 tenant and session checks | `apps/api/src/privacy/retention-order.unit.spec.ts` | On 4e5a502e the three new synthetic tests failed on the missing GET session merchant, the PUT policy read before session validation, and the ID-only update. After repair, all 12 retention unit tests passed. |
 | Review round 1 (AC-SEC-01-05, D4, D7, CORS) | `apps/api/src/privacy/retention-order.unit.spec.ts` | RED on head 4c8d0454 with the fixes stashed, 5 of 5 fail: shopless session `actual: [200,'OK'], expected: [403,'FORBIDDEN']`; malformed PUT answered by the reader `actual: 400, expected: undefined`; malformed GET body `actual: undefined, expected: 'invalid_json'`; unset class set to null `actual: ['create','audit'], expected: []`; CORS PUT `actual: false`. GREEN: 5 of 5 pass. |
 | AC-SEC-01-01…04 | `apps/api/src/privacy/retention.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/690-retention-policies.txt` with an injected DATABASE_URL in the isolated gate. |
 
@@ -148,4 +149,4 @@ git diff --check
 
 ## Residual limitations
 
-Periods have no effect on data until A2. The HTTP + PostgreSQL suite and the migration were not executed locally. The GET reuses the non-locking actor reader from `carrier-address-mapping/read-actor.ts` (imported, not changed); moving it to a shared RBAC location is a follow-up.
+Periods have no effect on data until A2. The HTTP + PostgreSQL suite and the migration were not executed locally. GET calls `assertLiveSession` and the tenant-pinned `RbacService.getActorPermissions` in the policy snapshot. PUT calls `assertLiveSession` after the locked authorizer and before reading the current policy.

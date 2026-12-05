@@ -2,10 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type RetentionPolicy as RetentionRow } from '@prisma/client';
 import type { RetentionPolicy } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
-import { readActorPermissions } from '../carrier-address-mapping/read-actor';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { assertLiveSession } from '../tracking/tracking-actor';
 import { DATA_CLASSES, isUuid, type DataClass, type RetentionInput } from './retention-input';
 
 /** D5: shop configuration viewers read; only the shop configuration grant changes a period. */
@@ -42,8 +42,9 @@ export class RetentionService {
   async list(actor: RetentionActor): Promise<RetentionPolicy[]> {
     return this.db.$transaction(
       async (tx) => {
-        const perms = await readActorPermissions(tx, this.rbac, actor);
-        if (!perms.has(VIEW_PERMISSION)) throw forbidden();
+        await assertLiveSession(tx, actor);
+        const perms = await this.rbac.getActorPermissions(actor, tx, { tenantPinned: true });
+        if (!perms.includes(VIEW_PERMISSION)) throw forbidden();
         const rows = await tx.retentionPolicy.findMany({
           where: { merchant_id: actor.merchantId },
         });
@@ -67,18 +68,18 @@ export class RetentionService {
         async (tx) => {
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+          await assertLiveSession(tx, actor);
           if (!permSet.has(CONFIG_PERMISSION)) throw forbidden();
           const key = { merchant_id: merchantId, data_class: input.data_class };
-          const before = await tx.retentionPolicy.findUnique({
-            where: { merchant_id_data_class: key },
-          });
+          const where = { merchant_id_data_class: key };
+          const before = await tx.retentionPolicy.findUnique({ where });
           // A missing row is the period null: setting an unset class to null writes nothing.
           if ((before?.retention_days ?? null) === input.retention_days) {
             return toPolicy(input.data_class, before ?? undefined);
           }
           const data = { retention_days: input.retention_days, updated_by: userId };
           const row = before
-            ? await tx.retentionPolicy.update({ where: { id: before.id }, data })
+            ? await tx.retentionPolicy.update({ where, data })
             : await tx.retentionPolicy.create({ data: { ...key, ...data } });
           // Structured values only; a client correlation id is kept only when it is a UUID.
           await tx.auditLog.create({

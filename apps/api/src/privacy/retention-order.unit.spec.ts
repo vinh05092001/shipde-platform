@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { enableWebCors } from '../cors';
-import type { RbacService } from '../rbac/rbac.service';
+import { RbacService } from '../rbac/rbac.service';
+import { INACTIVITY_DAYS } from '../session/session.service';
 import { type RetentionBodyRequest, registerRetentionBodyParser } from './retention-body-parser';
 import { RetentionController } from './retention.controller';
 import { RetentionService } from './retention.service';
@@ -73,7 +74,7 @@ const user = '11111111-1111-4111-8111-111111111111';
 const shopA = '22222222-2222-4222-8222-222222222222';
 const shopB = '33333333-3333-4333-8333-333333333333';
 const body = '{"data_class":"EXPORT_FILES","retention_days":90}';
-const actorContext = { userId: user, merchantId: shopA };
+const actorContext = { userId: user, merchantId: shopA, sessionId: 'session-a' };
 
 test('AC-SEC-01-05 a shopless or other-shop session never inherits the user current shop', async () => {
   const calls: string[] = [];
@@ -145,6 +146,7 @@ test('D4 setting an unset class to null writes no row and no audit', async () =>
   };
   const tx = {
     $queryRaw: async () => [],
+    deviceSession: { findFirst: async () => ({ id: actorContext.sessionId }) },
     retentionPolicy: {
       findUnique: async () => null,
       create: record('create'),
@@ -169,6 +171,124 @@ test('D4 setting an unset class to null writes no row and no audit', async () =>
     updated_by: null,
     updated_at: null,
   });
+});
+
+test('D6 GET binds the session, user, custom grant and policies to the shop in one snapshot', async () => {
+  const tx = {
+    deviceSession: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        assert.equal(where.id, actorContext.sessionId);
+        assert.equal(where.user_id, user);
+        assert.equal(where.merchant_id, shopA);
+        return { id: actorContext.sessionId };
+      },
+    },
+    user: {
+      findFirst: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, { id: user, merchant_id: shopA });
+        return { status: 'active', merchant_id: shopA, custom_role_id: 'role-a' };
+      },
+    },
+    role: {
+      findFirst: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, { id: 'role-a', merchant_id: shopA });
+        return { permissions: [{ permission: { code: 'iam:shop_view' } }] };
+      },
+    },
+    retentionPolicy: {
+      findMany: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, { merchant_id: shopA });
+        return [];
+      },
+    },
+  };
+  const db = {
+    $transaction: (fn: (t: typeof tx) => unknown, options: unknown) => {
+      assert.deepEqual(options, { isolationLevel: 'RepeatableRead' });
+      return fn(tx);
+    },
+  };
+  const service = new RetentionService(db as never, new RbacService(db as never));
+  assert.equal((await service.list(actorContext)).length, 4);
+});
+
+test('D6 PUT rechecks session validity under the locks before touching policy or audit rows', async () => {
+  const calls: string[] = [];
+  const tx = {
+    $queryRaw: async () => void calls.push('shop lock'),
+    deviceSession: {
+      findFirst: async ({
+        where,
+      }: {
+        where: { expires_at: { gt: Date }; last_active_at: { gt: Date } };
+      }) => {
+        calls.push('session');
+        const now = where.expires_at.gt;
+        assert.deepEqual(where, {
+          id: actorContext.sessionId,
+          user_id: user,
+          merchant_id: shopA,
+          status: 'ACTIVE',
+          is_revoked: false,
+          revoked_at: null,
+          expires_at: { gt: now },
+          last_active_at: { gt: new Date(now.getTime() - INACTIVITY_DAYS * 86400000) },
+        });
+        return null;
+      },
+    },
+  };
+  const db = {
+    $transaction: (fn: (t: typeof tx) => unknown, options: unknown) => {
+      assert.deepEqual(options, { isolationLevel: 'ReadCommitted' });
+      return fn(tx);
+    },
+  };
+  const rbac = {
+    lockAndAuthorizeActor: async () => {
+      calls.push('authorize');
+      return { permSet: new Set(['iam:shop_config']) };
+    },
+  };
+  const service = new RetentionService(db as never, rbac as never);
+  await assert.rejects(
+    service.set(actorContext, { data_class: 'EXPORT_FILES', retention_days: 30 }, 'corr'),
+    (err: unknown) =>
+      err instanceof CanonicalApiException &&
+      err.getStatus() === 401 &&
+      err.code === 'SESSION_INVALID' &&
+      err.next_action === 'LOGIN'
+  );
+  assert.deepEqual(calls, ['shop lock', 'authorize', 'session']);
+});
+
+test('D6 PUT reads and updates the existing policy by merchant and data class', async () => {
+  const whereKey = { merchant_id_data_class: { merchant_id: shopA, data_class: 'EXPORT_FILES' } };
+  const row = { id: 'policy-a', retention_days: 90, updated_by: user, updated_at: new Date() };
+  const tx = {
+    $queryRaw: async () => [],
+    deviceSession: { findFirst: async () => ({ id: actorContext.sessionId }) },
+    retentionPolicy: {
+      findUnique: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, whereKey);
+        return row;
+      },
+      update: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, whereKey);
+        return { ...row, retention_days: 30 };
+      },
+    },
+    auditLog: { create: async () => ({}) },
+  };
+  const db = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) };
+  const rbac = { lockAndAuthorizeActor: async () => ({ permSet: new Set(['iam:shop_config']) }) };
+  const service = new RetentionService(db as never, rbac as never);
+  const result = await service.set(
+    actorContext,
+    { data_class: 'EXPORT_FILES', retention_days: 30 },
+    'corr'
+  );
+  assert.equal(result.retention_days, 30);
 });
 
 test('CORS lets the web origin send the PUT', () => {
