@@ -16,7 +16,7 @@
 | Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261207000000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-recip-01-a1` |
-| Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery remerge in `.worktrees/recip01-delivery` against `338cafcd23e36945b732c1d98b1afa40577dd06f`. |
+| Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery checkout `.worktrees/recip01-delivery` on `feat/feat-recip-01-a1-delivery` remerged `603f5ea6a23186d148e823907addd131c745e54c` into `4c94d8427be04accd273fca13d896bf8046d46b1`. |
 | Pull Request | #788. Proposed title `[FEAT-RECIP-01] Slice A1: protected recipient tracking links with a minimum-data public view`. |
 
 ## Business outcome
@@ -104,7 +104,7 @@ No UI in A1. The recipient page (loading, live, stale, final, expired-link and e
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
 - [x] T05 — Review round 1 fixes: HEAD body guard, per-IP rate limit on the public read (D8).
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Run the HTTP suite against isolated PostgreSQL and Redis. All eight HTTP tests passed on the delivery remerge.
 
 ## Constitution check
 
@@ -124,8 +124,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RECIP-01-01, 02, 04 | `apps/api/src/recipient/recipient.unit.spec.ts` | GREEN: 9 of 9 pass. |
 | AC-RECIP-01-04 (round 1, HEAD) | `apps/api/src/recipient/recipient-limit.unit.spec.ts` | RED before the fix: HEAD with `content-length: 2` or chunked passed the body guard (status 0, expected 400). GREEN: 400 after the guard lists GET and HEAD. |
 | SECURITY-NFR (round 1, D8) | `apps/api/src/recipient/recipient-limit.unit.spec.ts` | RED before the fix: the 121st read from one IP reached the token lookup; an unusable Redis store did not reject. GREEN: 429 RATE_LIMITED with Retry-After, lookup count unchanged; fail closed with no lookup. 12 of 12 unit tests pass. |
-| AC-RECIP-01-04, D8 | `apps/api/src/recipient/recipient-limit.supertest.spec.ts` | Written and type-checked: limit consumed before the lookup, exhausted limit gives 429 with Retry-After and no lookup, HEAD with a body gives 400. Not run locally (no database by rule). |
-| AC-RECIP-01-01…04 | `apps/api/src/recipient/recipient.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/780-recipient-tracking-link.txt` for the isolated gate. |
+| AC-RECIP-01-04, D8 | `apps/api/src/recipient/recipient-limit.supertest.spec.ts` | 3/3 passed on the delivery remerge with PostgreSQL 16 and Redis 7.4.2. The limit ran before lookup, exhaustion returned 429 with Retry-After, and HEAD with a body returned 400. |
+| AC-RECIP-01-01…04 | `apps/api/src/recipient/recipient.supertest.spec.ts` | 5/5 passed on the same isolated services after applying the repository migrations. Both HTTP suites and both unit suites ran with the four Bun commands in `apps/api/test-manifest/780-recipient-tracking-link.txt` against a frozen install of the merged source. |
 
 ## Verification commands
 
@@ -156,4 +156,4 @@ Review rounds:
 
 ## Residual limitations
 
-The public route is limited per IP only (D8), not per token or link. Links cannot yet be revoked by staff (the column exists; A2 adds the action). The holder of a link is not verified as the recipient, which is why D5 masks the waybill. The HTTP + PostgreSQL suite was not executed locally.
+The public route is limited per IP only (D8), not per token or link. Links cannot yet be revoked by staff (the column exists; A2 adds the action). The holder of a link is not verified as the recipient, which is why D5 masks the waybill.

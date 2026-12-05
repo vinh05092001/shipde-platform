@@ -2298,6 +2298,7 @@ model FindingCase {
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   periods              FindingCasePeriod[]
+  recoveries           FindingCaseRecovery[]
 
   @@unique([discrepancy_id])
   // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
@@ -2321,6 +2322,26 @@ model FindingCasePeriod {
   @@unique([case_id, period])
   @@index([merchant_id, period])
   @@map("finding_case_periods")
+}
+
+// FEAT-CAS-03 A2: one recovery installment of an accepted case, proven by an inbound bank line of
+// the same shop (BR-BNK-04). The line's posted time is the installment's received time (D15).
+model FindingCaseRecovery {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id  String   @db.Uuid
+  case_id      String   @db.Uuid
+  bank_line_id String   @db.Uuid
+  amount_vnd   BigInt
+  received_at  DateTime @db.Timestamptz
+  recorded_by  String   @db.Uuid
+  recorded_at  DateTime @default(now()) @db.Timestamptz
+
+  finding_case FindingCase             @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  bank_line    BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Restrict)
+
+  @@unique([case_id, bank_line_id])
+  @@index([merchant_id, bank_line_id])
+  @@map("finding_case_recoveries")
 }
 
 // ----------------------------------------------------------------------------
@@ -2864,6 +2885,7 @@ model BankStatementImportLine {
   reference_unlinks BankReferenceUnlink[]
   suggestion_rejections BankMatchSuggestionRejection[]
   bank_transaction BankTransaction?
+  case_recoveries  FindingCaseRecovery[]
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])

@@ -52,6 +52,14 @@ export function isManualEdge(from: CaseState, to: CaseState): boolean {
   return MANUAL_EDGES.get(from)?.has(to) ?? false;
 }
 
+/**
+ * FEAT-CAS-03 D17: closing a fully recovered case. Not a bare decision: the service accepts it only
+ * while the recorded installments total exactly the accepted amount.
+ */
+export function isRecoveredClose(from: CaseState, to: CaseState): boolean {
+  return from === 'RECOVERED_FULL' && to === 'CLOSED_RECOVERED';
+}
+
 type Field = { field: string; code: string; message: string };
 
 function invalid(fields: Field[]): never {
