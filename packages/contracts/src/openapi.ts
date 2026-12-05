@@ -1774,6 +1774,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/rate-contract-documents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-01. Contract documents of the session shop, newest first. Owners see every carrier account; other readers only accounts in their carrier-account grants, and an empty grant list returns an empty page (D2). Storage bucket and key are never returned. GET responses carry Cache-Control private, no-store and no ETag. */
+    get: operations['listRateContractDocuments'];
+    put?: never;
+    /** @description FEAT-RATE-01. Stores one PDF privately under the shop's storage prefix and registers it as a DRAFT contract document for a carrier account in scope. MIME type is derived from the bytes; active PDF content is refused. The same Idempotency-Key and body return the stored document with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404. A body that is not UTF-8 JSON (any other media type, an unsupported Content-Encoding or malformed JSON) returns 400; a body over the size limit, decoded size for gzip, deflate or br, returns 413 PAYLOAD_TOO_LARGE. Both carry meta.correlation_id. */
+    post: operations['registerRateContractDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rate-contract-documents/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-01. One contract document. Foreign, missing and out-of-scope IDs return the same 404 RATE_CONTRACT_DOCUMENT_NOT_FOUND. GET responses carry Cache-Control private, no-store and no ETag. */
+    get: operations['getRateContractDocument'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/raw-imports': {
     parameters: {
       query?: never;
@@ -3028,6 +3063,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/recipient-links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issue a protected recipient tracking link for one shipment
+     * @description FEAT-RECIP-01 A1. Requires shipment:track_exceptions and the same branch/warehouse read scope as getTracking; the session is re-checked and the actor, role and permissions are locked in one RepeatableRead transaction. Foreign, missing, out-of-scope and malformed ids return the same 404. Each call issues a new 256-bit token valid for 14 days; only its SHA-256 is stored and the token is returned once, here. The request takes no body (400 VALIDATION_ERROR otherwise). Responses are Cache-Control private, no-store, without ETag.
+     */
+    post: operations['createRecipientTrackingLink'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/recipient-tracking/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recipient-safe tracking view behind a protected link
+     * @description FEAT-RECIP-01 A1, public and read-only: the token is the only grant. A malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. Minimum necessary data: carrier, the waybill masked to its last four characters, canonical current status, freshness and at most 50 canonical events newest first; no shipment, order or shop id, no recipient contact, money, raw carrier text or payload. Current status and freshness follow getTracking. Responses are Cache-Control private, no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body (GET or HEAD) gets 400 VALIDATION_ERROR. Each read first consumes a per-client-IP limit of 120 per 60 seconds, before any token lookup; beyond it, or when the limit store is unavailable, the answer is 429 RATE_LIMITED with Retry-After.
+     */
+    get: operations['getRecipientTracking'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/carrier-statements/{id}/billable-events': {
     parameters: {
       query?: never;
@@ -3706,6 +3781,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/privacy/retention-policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEC-01. The session shop's retention period for every data class, in a fixed order; a class never set has retention_days null (no automatic deletion). Requires iam:shop_view. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['listRetentionPolicies'];
+    /** @description FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit row when the value changes; an unchanged value (a class never set counts as null) writes nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. A malformed or oversized body is reported (400/413) only after the 401 and 403 checks. */
+    put: operations['setRetentionPolicy'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/cod-ledger': {
     parameters: {
       query?: never;
@@ -3905,6 +3998,23 @@ export interface paths {
     };
     /** @description FEAT-IMP-04 A2. Stored lines of one statement import in row order, with normalized values in integer VND, the raw cells, the raw hash and every issue of the line. Filters combine with AND: line status, exact batch reference, and an issue code the line carries. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:import_settlement_bank and the carrier account scope. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
     get: operations['listCarrierStatementImportLines'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}/duplicate-deductions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-AUD-05. The deduction ledger of one carrier statement import of the session shop and its abnormal repetitions: a fee component charged (amount above 0) to the same waybill on more than one usable line (not ERROR, with a waybill). The first line in row order is the expected charge, every later one a suspected repeat (never a verdict). Each finding keeps its line lineage (line id, row, batch, report date, amount, raw hash). Read-only, no request body. An unknown id, another shop's import and an import of a carrier account outside the caller's scope are the same 404. Requires reconciliation:run_review_audit. */
+    get: operations['getCarrierStatementDuplicateDeductions'];
     put?: never;
     post?: never;
     delete?: never;
@@ -6585,6 +6695,63 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    RateContractDocumentInput: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      title: string;
+      /** @description Contract version label, unique per carrier account. */
+      version: string;
+      /** Format: date */
+      effective_from: string;
+      /**
+       * Format: date
+       * @description Inclusive end date; not before effective_from.
+       */
+      effective_to?: string | null;
+      file_name: string;
+      /** @description PDF bytes, at most MAX_ATTACHMENT_SIZE_BYTES after decoding. */
+      content_base64: string;
+      checksum_sha256?: string;
+    };
+    RateContractDocument: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      title: string;
+      version: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+      /** @enum {string} */
+      status: 'DRAFT';
+      file: {
+        file_name: string;
+        /** @enum {string} */
+        mime_type: 'application/pdf';
+        size_bytes: number;
+        checksum_sha256: string;
+        /** @enum {string} */
+        scan_status: 'HEURISTIC_PASSED';
+      };
+      /** Format: uuid */
+      uploaded_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RateContractDocumentResponse: {
+      data: components['schemas']['RateContractDocument'];
+      meta: components['schemas']['Meta'];
+    };
+    RateContractDocumentListResponse: {
+      data: components['schemas']['RateContractDocument'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
     SourceOrderInput: {
       /** @description Unique within the shop across all sources. */
       source_order_code: string;
@@ -8530,6 +8697,29 @@ export interface components {
         replayed: boolean;
       };
     };
+    /** @enum {string} */
+    RetentionDataClass: 'SOURCE_ORDER_PII' | 'IMPORT_RAW_FILES' | 'EXPORT_FILES' | 'EVIDENCE_MEDIA';
+    RetentionPolicyInput: {
+      data_class: components['schemas']['RetentionDataClass'];
+      /** @description Whole days written as an integer literal; null turns automatic deletion off. */
+      retention_days: number | null;
+    };
+    RetentionPolicy: {
+      data_class: components['schemas']['RetentionDataClass'];
+      retention_days: number | null;
+      /** Format: uuid */
+      updated_by: string | null;
+      /** Format: date-time */
+      updated_at: string | null;
+    };
+    RetentionPolicyResponse: {
+      data: components['schemas']['RetentionPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    RetentionPolicyListResponse: {
+      data: components['schemas']['RetentionPolicy'][];
+      meta: components['schemas']['Meta'];
+    };
     ClaimAcceptedUnpaid: {
       /** Format: date-time */
       accepted_at: string | null;
@@ -8947,6 +9137,53 @@ export interface components {
     };
     CodResultPageResponse: {
       data: components['schemas']['CodResultPage'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementDeductionEntry: {
+      /** Format: uuid */
+      line_id: string;
+      row_number: number;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      amount_vnd: number;
+      raw_sha256: string;
+      /** @enum {string} */
+      occurrence: 'FIRST' | 'REPEAT';
+    };
+    CarrierStatementDeductionFinding: {
+      waybill: string;
+      /** @enum {string} */
+      fee_component: 'BASE' | 'SURCHARGE' | 'COD' | 'INSURANCE' | 'RETURN' | 'VAT';
+      /** @enum {string} */
+      kind: 'IDENTICAL_LINE' | 'SAME_AMOUNT' | 'DIFFERENT_AMOUNT';
+      occurrence_count: number;
+      charged_total_vnd: number;
+      suspected_repeat_vnd: number;
+      /** @description The first 20 lines of the repetition in row order; the first is FIRST. */
+      entries: components['schemas']['CarrierStatementDeductionEntry'][];
+      entries_truncated: boolean;
+    };
+    CarrierStatementDuplicateDeductions: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      import_status: 'STAGED' | 'BLOCKED';
+      rule_version: number;
+      line_count: number;
+      scanned_line_count: number;
+      excluded_line_count: number;
+      finding_count: number;
+      suspected_repeat_total_vnd: number;
+      /** @description The first 200 findings, ordered by their first row, then fee component. */
+      findings: components['schemas']['CarrierStatementDeductionFinding'][];
+      findings_truncated: boolean;
+    };
+    CarrierStatementDuplicateDeductionsResponse: {
+      data: components['schemas']['CarrierStatementDuplicateDeductions'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -11280,6 +11517,48 @@ export interface components {
       data: components['schemas']['FindingCase'];
       meta: {
         correlation_id: string;
+      };
+    };
+    RecipientTrackingLink: {
+      /** Format: uuid */
+      link_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description Shown once; the path segment of getRecipientTracking. */
+      token: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    RecipientTrackingLinkResponse: {
+      data: components['schemas']['RecipientTrackingLink'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    RecipientTracking: {
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description The waybill with all but its last four characters as '*'; fully masked up to eight. */
+      tracking_code_masked: string;
+      current_status: components['schemas']['ShipmentStatus'];
+      /** Format: date-time */
+      current_status_at: string | null;
+      /** @enum {string} */
+      freshness: 'NO_EVENTS' | 'FRESH' | 'STALE' | 'FINAL';
+      events: {
+        status: components['schemas']['ShipmentStatus'];
+        /** Format: date-time */
+        occurred_at: string;
+      }[];
+      events_truncated: boolean;
+      /** Format: date-time */
+      link_expires_at: string;
+    };
+    RecipientTrackingResponse: {
+      data: components['schemas']['RecipientTracking'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
       };
     };
     BillableEventsRecordResult: {
@@ -16072,6 +16351,105 @@ export interface operations {
       };
     };
   };
+  listRateContractDocuments: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+        carrier_account_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contract documents in scope */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  registerRateContractDocument: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RateContractDocumentInput'];
+      };
+    };
+    responses: {
+      /** @description Replay of an earlier registration with the same key and body */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      /** @description Contract document registered as DRAFT */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRateContractDocument: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contract document */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listRawImports: {
     parameters: {
       query?: {
@@ -18654,6 +19032,61 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  createRecipientTrackingLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Link issued */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientTrackingLinkResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRecipientTracking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recipient-safe tracking view */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      404: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   recordBillableEvents: {
     parameters: {
       query?: never;
@@ -20149,6 +20582,65 @@ export interface operations {
       409: components['responses']['Error'];
     };
   };
+  listRetentionPolicies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One entry per data class */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setRetentionPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetentionPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description The stored setting */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listCodLedger: {
     parameters: {
       query?: {
@@ -20894,6 +21386,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CarrierStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierStatementDuplicateDeductions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Duplicate deduction findings of the import */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
         };
       };
       400: components['responses']['Error'];
