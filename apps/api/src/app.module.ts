@@ -97,6 +97,7 @@ import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
+import { ExceptionOutcomesModule } from './exception-outcomes/exception-outcomes.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { ReportsModule } from './reports/reports.module';
@@ -192,6 +193,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     WaybillMatchModule,
     StatementMatchModule,
     ClaimEvidenceModule,
+    ExceptionOutcomesModule,
     LabelsModule,
     TrackingPollModule,
     ReportsModule,

@@ -102,6 +102,7 @@ import {
   registerClaimEvidenceBodyGuard,
   registerClaimEvidencePathGuard,
 } from './claim-evidence/claim-evidence-guards';
+import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/exception-outcomes-body-guard';
 
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
@@ -116,6 +117,7 @@ import {
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-EXC-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-EXC-05 adds the body-free exception outcome metrics guard in the same position.
  * FEAT-EXC-03 D7 guards the exception assignment path and reads its body before the global parser.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
@@ -273,6 +275,7 @@ export function applyBodyParsers(
   registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
+  registerExceptionOutcomesBodyGuard(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
   // parser; the controller reads it after the guards and the shop check (D2).
   registerBankStatementBodyParser(app, maxImportFileBytes ?? 10 * 1024 * 1024);

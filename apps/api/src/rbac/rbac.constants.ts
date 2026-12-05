@@ -286,6 +286,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view',
+      // RBAC matrix "Track/view exceptions": Finance views (FEAT-EXC-05 D8); actions use other codes.
+      'shipment:track_exceptions',
       'reconciliation:view_contract_rates',
       'reconciliation:approve_rate_policy',
       'reconciliation:import_settlement_bank',

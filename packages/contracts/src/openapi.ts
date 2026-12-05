@@ -2935,6 +2935,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/reports/exception-outcomes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Rescue success, time to outcome and prevented returns of delivery exceptions
+     * @description FEAT-EXC-05 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot before the query string is read. Counts the shop's exception cases created in [from, to) that the caller may read: tenant-wide (Owner or search:tenant_wide), or every branch or warehouse a case names is granted; a case naming neither counts for tenant-wide readers only, and a stored reference matching no shop row is covered only by a '*' grant (the order read rule). Statuses fold into open (OPEN, ASSIGNED, CONTACTING, WAITING_CUSTOMER, REATTEMPT_REQUESTED, WAITING_REATTEMPT), rescued (RESCUED), returned (RETURNING, RETURNED) and unresolved (UNRESOLVED). rescue_rate_bps is rescued per resolved case in whole basis points, rounded down; avg_seconds_to_outcome averages updated_at minus created_at over resolved cases; both are null with no resolved case. prevented_returns counts rescued DELIVERY_FAIL cases. Bounds are exact with every fractional digit, and window restates the requested instants in UTC. Defaults to the 30 days before meta.evaluated_at; at most 92 days; UTC instants must fall in years 0000-9999. Unknown, repeated or non-RFC 3339 parameters and a body get 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store, without ETag.
+     */
+    get: operations['getExceptionOutcomes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/exception-detection': {
     parameters: {
       query?: never;
@@ -11356,6 +11376,39 @@ export interface components {
         evaluated_at: string;
       };
     };
+    ExceptionOutcomeCounts: {
+      cases: number;
+      open: number;
+      rescued: number;
+      returned: number;
+      unresolved: number;
+      resolved: number;
+      rescue_rate_bps: number | null;
+      avg_seconds_to_outcome: number | null;
+    };
+    ExceptionOutcomeMetrics: {
+      window: {
+        /** Format: date-time */
+        from: string;
+        /** Format: date-time */
+        to: string;
+      };
+      totals: components['schemas']['ExceptionOutcomeCounts'] & {
+        prevented_returns: number;
+      };
+      by_type: ({
+        /** @enum {string} */
+        exception_type: 'PICKUP_DELAY' | 'STUCK_IN_TRANSIT' | 'DELIVERY_FAIL' | 'STATUS_MISMATCH';
+      } & components['schemas']['ExceptionOutcomeCounts'])[];
+    };
+    ExceptionOutcomesResponse: {
+      data: components['schemas']['ExceptionOutcomeMetrics'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
     ExceptionDetectionCase: {
       /** Format: uuid */
       id: string;
@@ -18845,6 +18898,36 @@ export interface operations {
         };
       };
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getExceptionOutcomes: {
+    parameters: {
+      query?: {
+        /** @description Inclusive start, RFC 3339 date-time with offset. */
+        from?: string;
+        /** @description Exclusive end, RFC 3339 date-time with offset. */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Outcome metrics over the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionOutcomesResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
