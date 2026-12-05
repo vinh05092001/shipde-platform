@@ -22,15 +22,21 @@ import { formatAttachment } from './upload-result';
 const readableScans = new Set(['HEURISTIC_PASSED', 'CLEAN']);
 
 /** A1 writes `merchants/<merchant>/attachments/<id>/<opaque name>` into the configured bucket. */
-function ownsObject(row: Attachment, merchantId: string, bucket: string) {
+export function ownsObject(row: Attachment, merchantId: string, bucket: string) {
   const prefix = `merchants/${merchantId}/attachments/${row.id}/`;
   const name = row.storage_key.startsWith(prefix) ? row.storage_key.slice(prefix.length) : '';
-  return row.storage_bucket === bucket && name.length > 0 && !name.includes('/');
+  return (
+    row.storage_bucket === bucket &&
+    name.length > 0 &&
+    name !== '.' &&
+    name !== '..' &&
+    !/[\\/]/.test(name)
+  );
 }
 
 const fail = (status: number, code: string, message: string, retryable = false) =>
   new CanonicalApiException(status, code, message, retryable);
-const notFound = () =>
+export const attachmentNotFound = () =>
   fail(HttpStatus.NOT_FOUND, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp đính kèm.');
 
 @Injectable()
@@ -100,7 +106,7 @@ export class AttachmentReadService {
   async download(actor: ActorContext, id: string, ipAddress: string, correlationId: string) {
     const row = await this.authorized(actor, id);
     // A row whose object lies outside this tenant's A1 prefix or bucket is never read.
-    if (!ownsObject(row, actor.merchantId, this.config.S3_BUCKET)) throw notFound();
+    if (!ownsObject(row, actor.merchantId, this.config.S3_BUCKET)) throw attachmentNotFound();
     const scan = (row.metadata as Record<string, unknown> | null)?.scan_status;
     if (typeof scan !== 'string' || !readableScans.has(scan))
       throw fail(
@@ -144,7 +150,7 @@ export class AttachmentReadService {
       const row = await tx.attachment.findFirst({
         where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
       });
-      if (!row) throw notFound();
+      if (!row) throw attachmentNotFound();
       if (!rowInScope(row, scopes))
         throw fail(
           HttpStatus.FORBIDDEN,

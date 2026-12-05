@@ -8,6 +8,7 @@ import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { registerRateContractBodyParser } from './rate-contracts/rate-contract-body-parser';
 import { ATTACHMENT_UPLOAD_PATHS, uploadBodyLimit } from './attachments/attachments.dto';
+import { registerAttachmentDeleteParser } from './attachments/delete-confirmation';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
 import { registerDecisionBodyParser } from './bank-match-suggestions/decision-body-parser';
@@ -261,6 +262,7 @@ export function applyBodyParsers(
   registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerAttachmentDeleteParser(app);
   registerJsonUploadParser(app, ATTACHMENT_UPLOAD_PATHS, uploadLimit);
   registerRetentionBodyParser(app);
   registerRateContractBodyParser(app, maxAttachmentBytes);

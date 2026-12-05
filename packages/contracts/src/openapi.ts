@@ -4959,7 +4959,8 @@ export interface paths {
     get: operations['getAttachment'];
     put?: never;
     post?: never;
-    delete?: never;
+    /** Confirm deletion of one private return attachment */
+    delete: operations['deleteAttachment'];
     options?: never;
     head?: never;
     patch?: never;
@@ -24293,6 +24294,60 @@ export interface operations {
       /** @description INTERNAL_ERROR for an unexpected failure */
       500: components['responses']['Error'];
       /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  deleteAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @constant */
+          confirm: true;
+        };
+      };
+    };
+    responses: {
+      /** @description Object removed and deletion audited */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @constant */
+            success: true;
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @constant */
+              status: 'DELETED';
+            };
+            meta: {
+              correlation_id: string;
+            };
+          };
+        };
+      };
+      /** @description CONFIRMATION_REQUIRED or VALIDATION_ERROR */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without return evidence permission or SCOPE_FORBIDDEN outside a linked location */
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND for unknown, deleted, foreign or unowned return evidence */
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim */
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description STORAGE_UNAVAILABLE on object deletion failure or SERVICE_UNAVAILABLE */
       503: components['responses']['Error'];
     };
   };

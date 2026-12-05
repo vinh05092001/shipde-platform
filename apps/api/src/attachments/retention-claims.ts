@@ -10,6 +10,7 @@ export type DueAttachment = {
   expires_at: Date;
   /** The database clock at this row's claim, written to `updated_at`: the settle's fence. */
   claimed_at: Date;
+  reclaimed?: boolean;
 };
 export type DueIntent = {
   id: string;
@@ -46,7 +47,7 @@ export function claimExpired(db: Db, limit: number, scope: ClaimScope = {}) {
   const merchant = scope.merchantId ?? null;
   return db.$queryRaw<DueAttachment[]>`
     WITH due AS (
-      SELECT id, merchant_id FROM attachments
+      SELECT id, merchant_id, status FROM attachments
       WHERE ((status = 'ACTIVE' AND expires_at <= statement_timestamp())
          OR (status = 'PURGING'
            AND updated_at <= statement_timestamp() - ${PURGE_LEASE_MS}::integer * INTERVAL '1 millisecond'))
@@ -59,11 +60,20 @@ export function claimExpired(db: Db, limit: number, scope: ClaimScope = {}) {
     SET status = 'PURGING', updated_at = date_trunc('milliseconds', clock_timestamp())
     FROM due WHERE a.id = due.id AND a.merchant_id = due.merchant_id
     RETURNING a.id::text AS id, a.merchant_id::text AS merchant_id, a.storage_key,
-      a.storage_bucket, a.expires_at, a.updated_at AS claimed_at`;
+      a.storage_bucket, a.expires_at, a.updated_at AS claimed_at, due.status = 'PURGING' AS reclaimed`;
+}
+
+/** User and retention claims compete for the same ACTIVE row and settle with the same fence. */
+export function claimConfirmed(db: Db, merchantId: string, id: string) {
+  return db.$queryRaw<{ claimed_at: Date }[]>`
+    UPDATE attachments SET status = 'PURGING', updated_at = date_trunc('milliseconds', clock_timestamp())
+    WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
+      AND entity_type = 'RETURN' AND status = 'ACTIVE'
+    RETURNING updated_at AS claimed_at`;
 }
 
 /** DELETED only while this run's claim still holds; 0 when a later claim superseded it. */
-export function markPurged(db: Db, row: DueAttachment) {
+export function markPurged(db: Db, row: Pick<DueAttachment, 'id' | 'merchant_id' | 'claimed_at'>) {
   return db.$executeRaw`
     UPDATE attachments SET status = 'DELETED', deleted_at = CURRENT_TIMESTAMP,
       updated_at = CURRENT_TIMESTAMP

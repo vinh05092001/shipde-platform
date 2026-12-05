@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 25 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
-| Assigned author | `CODEX` (Slice A1). Slice A3: `CLAUDE` (2026-12-01, under the Operator's standing delivery authorization). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). Slice A4a: `CLAUDE` (2026-12-03, under the Operator's standing authorization). |
+| Assigned author | A4b1: `CODEX` (operator assignment, 2026-12-05). `CODEX` (Slice A1). Slice A3: `CLAUDE` (2026-12-01, under the Operator's standing delivery authorization). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). Slice A4a: `CLAUDE` (2026-12-03, under the Operator's standing authorization). |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO |
 | Risk | HIGH |
 | Risk domains | `tenant isolation`, `rbac`, `FEAT-RBAC-02 scopes`, `s3 private storage`, `tamper-proof sha256`, `access audit`, `retention lifecycle`, `malware/mime validation` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-COM-06.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/config/src/*`, `packages/contracts/src/*`, `packages/testkit/src/*`, `prisma/schema.prisma`, `prisma/migrations/20261202000000_feat_com_06_return_upload/*`, `prisma/migrations/20261029010000_feat_com_06_attachments/*` and `prisma/migrations/20261030120000_feat_com_06_orphan_cleanup/*` (remove old migrations), `docs/product-spec/contracts/openapi.yaml`, `apps/api/package.json`, `apps/api/src/attachments/*`, `apps/api/src/app.module.ts`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/main.ts` (raises the JSON body limit so a base64 file up to `MAX_ATTACHMENT_SIZE_BYTES` reaches the upload size check) Slice B1: `apps/web/src/features/return-evidence/**`; `apps/web/src/app/page.tsx` (mounting on the returns view only); `apps/web/e2e/return-evidence*.ts`; `apps/web/playwright.interactions.config.ts` (test match only); `docs/product-spec/docs/00-control/TRACEABILITY.md` (this feature's row). Slice A4a adds `apps/api/test-manifest/1720-attachment-retention.txt`. |
+| Allowed paths | `docs/product-spec/work-items/FEAT-COM-06.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/config/src/*`, `packages/contracts/src/*`, `packages/testkit/src/*`, `prisma/schema.prisma`, `prisma/migrations/20261202000000_feat_com_06_return_upload/*`, `prisma/migrations/20261029010000_feat_com_06_attachments/*` and `prisma/migrations/20261030120000_feat_com_06_orphan_cleanup/*` (remove old migrations), `docs/product-spec/contracts/openapi.yaml`, `apps/api/package.json`, `apps/api/src/attachments/*`, `apps/api/src/app.module.ts`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/main.ts` (raises the JSON body limit so a base64 file up to `MAX_ATTACHMENT_SIZE_BYTES` reaches the upload size check) Slice B1: `apps/web/src/features/return-evidence/**`; `apps/web/src/app/page.tsx` (mounting on the returns view only); `apps/web/e2e/return-evidence*.ts`; `apps/web/playwright.interactions.config.ts` (test match only); `docs/product-spec/docs/00-control/TRACEABILITY.md` (this feature's row). Slice A4a adds `apps/api/test-manifest/1720-attachment-retention.txt`. A4b1 adds `apps/api/src/body-parsers.ts` (delete reader registration) and `apps/api/test-manifest/1721-attachment-delete.txt`. |
 | Reviewer | A3: Cross-family exact-head review: Claude reviewed A1 and Codex reviews A3. B1: Claude — independent exact-head review |
-| Branch | `feat/feat-com-06-a4a-verified` |
-| Starting head | A4a: `8d8962ce07f1ac992689db0bf06d276d443af350`. A3: `80c3feec515e291e0d7baeba4cf0384f42c921da`. A1 started at `09b679eb9f026edb574bc4e4af13452394248c93`. B1: `09b679eb9f026edb574bc4e4af13452394248c93` |
+| Branch | `feat/feat-com-06-a4b-confirmed-delete` |
+| Starting head | A4b1: `3b8be6dff9914cccbc16e957fa4dd73b03fc3e7f` (merged A4a). A4a: `8d8962ce07f1ac992689db0bf06d276d443af350`. A3: `80c3feec515e291e0d7baeba4cf0384f42c921da`. A1 started at `09b679eb9f026edb574bc4e4af13452394248c93`. B1: `09b679eb9f026edb574bc4e4af13452394248c93` |
 | Integration base | A3: A3 branches from `origin/main` at `80c3feec515e291e0d7baeba4cf0384f42c921da`, which contains A1 (PR #708). B1: `origin/main` started at `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` and advanced to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75` during verification. Branch merge base is `86c881cdeb7a1e7ff6728d11620693253b5497e2`. |
 
 ## Slice A (API)
@@ -31,13 +31,14 @@
 | A2d | PDF return evidence behind a real PDF parser (see "Slice A2d requirements"). | PDF cases of 01, 02, 04, 05 and 06 |
 | A3, in progress on this checkout | List, metadata and download of return evidence with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
 | A4a | Scheduled retention purge of expired attachments and reconciliation of abandoned or rolled-back upload intents. No route. | 19, purge and reconciliation cases of 22, 24 and 25 |
-| A4b (after A3) | Confirmed single and bulk delete and quarantine, reusing the A3 read scope and filter. | 15 through 18, 20, 21, delete cases of 22 through 25 |
+| A4b1 | Confirmed single delete of return evidence. | 15 through 18, single-delete cases of 22 through 25 |
+| A4b remaining | Bulk delete and quarantine. | 20, 21 and remaining lifecycle cases |
 
 Controller decision of 2026-12-02 under operator authority (BR-IDEM-02). The optional `Idempotency-Key` header is unique per merchant. Reserve the key and request hash in the upload cleanup intent before writing to S3. On completion, commit the stored result with the attachment and audit. A matching replay returns that result after scope checks. A different request gets 409 `IDEMPOTENCY_CONFLICT` without writes. An unkeyed upload keeps its independent object and receipt. The existing JSON contract has no body key.
 
 A storage failure keeps the durable cleanup intent. A concurrent retry can return retryable 503 `UPLOAD_PENDING` while the original upload is incomplete. A key whose upload failed replays its original error with `retryable: false` and a `next_action` to upload again with a new `Idempotency-Key`. An ambiguous commit reply never deletes the object of a committed attachment, with or without a key. Recovery of abandoned intents belongs to A4.
 
-Other entities and formats fail input validation. Delete, purge and bulk routes return 404 until A4.
+Other entities and formats fail input validation. A4a runs purge as a job. A4b1 exposes the single-delete route.
 
 ### Slice A3 decisions
 
@@ -128,6 +129,16 @@ A4a key files: `apps/api/src/attachments/retention-claims.ts` (claim and fenced 
 A4a review: round 1 (Codex, `78fc3474`) CHANGES_REQUIRED, four P1: later batches got shortened leases (run-start claim time); a put landing after reconciliation left untracked bytes and no storage deadline enforced the hour; both claim updates joined on `id` only; the integration spec ran a database-wide purge. Fixes: per-claim database clock (D-A4.3); 5-minute put deadline plus self-delete on `UPLOAD_EXPIRED` (D-A4.4); joins on `id` and `merchant_id` (D-A4.5); merchant-scoped runs in the spec. Round 2: pending.
 
 Residual: the integration spec uses an in-memory object store, so a live S3 delete is not exercised. Expired rows are hidden only once claimed; until a run claims them, A1 and A3 reads still see an expired `ACTIVE` row. No legal hold exists yet; when one is added, the claim must skip held rows.
+
+### Slice A4b1 — single confirmed delete
+
+`DELETE /api/v1/attachments/{id}` accepts one JSON field, `confirm: true`. Success returns the attachment ID, `DELETED` status and correlation envelope. The service rechecks the live session, either A3 return permission, both the attachment and current parent return location scopes, and the object's configured bucket and tenant/attachment prefix. A missing or ambiguous parent fails closed, including an ID that also names another return by tracking code.
+
+The authorization transaction claims one `ACTIVE` row using A4a's database-clock fence and records `ATTACHMENT_DELETE_CONFIRMED` with the confirming actor and masked IP. After object removal, the matching claim settles the row and writes `ATTACHMENT_DELETED` together. A repeat after completion gets 404. A request overlapping a live purge gets retryable 409 `ATTACHMENT_DELETE_PENDING`. A storage error returns retryable 503 `STORAGE_UNAVAILABLE` and leaves the row hidden. After the existing 30-minute lease, retention can finish the confirmed deletion with the original actor, masked IP and correlation ID, even before the retention deadline.
+
+On the starting head, the authenticated Supertest confirmation case expected 400 and received 404. The A4b1 manifest runs the confirmation unit test and authenticated Supertest cases for denial, storage failure, duplicate calls, competing claims and stale settlement. Local verification uses PostgreSQL 16 with applied migrations and a loopback S3 test double.
+
+From `apps/api`, `bun test` with the 12 attachment spec paths and `--timeout 30000` passed all 50 tests. API and spec type checks, changed API file lint, incremental formatting, the generated OpenAPI contract check and strict Work Item validation passed.
 
 ## Business outcome
 

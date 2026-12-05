@@ -61,7 +61,11 @@ export function writeAttachmentAudit(
   created: Attachment,
   ipAddress: string,
   correlationId: string,
-  action: 'ATTACHMENT_UPLOADED' | 'ATTACHMENT_ACCESSED' = 'ATTACHMENT_UPLOADED'
+  action:
+    | 'ATTACHMENT_UPLOADED'
+    | 'ATTACHMENT_ACCESSED'
+    | 'ATTACHMENT_DELETE_CONFIRMED'
+    | 'ATTACHMENT_DELETED' = 'ATTACHMENT_UPLOADED'
 ) {
   return tx.auditLog.create({
     data: {
@@ -72,16 +76,19 @@ export function writeAttachmentAudit(
       entity_type: 'ATTACHMENT',
       entity_id: created.id,
 
-      new_value: maskAttachmentAuditObject({
-        file_size: Number(created.file_size),
-        mime_type: created.mime_type,
-        checksum_sha256: created.checksum_sha256,
-        entity_type: created.entity_type,
-        warehouse_id: created.warehouse_id,
-        branch_id: created.branch_id,
-        retention_days: created.retention_days,
-        correlation_id: auditCorrelationId(correlationId),
-      }) as Prisma.InputJsonValue,
+      new_value:
+        action === 'ATTACHMENT_DELETE_CONFIRMED' || action === 'ATTACHMENT_DELETED'
+          ? { cause: 'USER_CONFIRMED', correlation_id: auditCorrelationId(correlationId) }
+          : (maskAttachmentAuditObject({
+              file_size: Number(created.file_size),
+              mime_type: created.mime_type,
+              checksum_sha256: created.checksum_sha256,
+              entity_type: created.entity_type,
+              warehouse_id: created.warehouse_id,
+              branch_id: created.branch_id,
+              retention_days: created.retention_days,
+              correlation_id: auditCorrelationId(correlationId),
+            }) as Prisma.InputJsonValue),
       ip_address: createHash('sha256')
         .update(ipAddress || '127.0.0.1')
         .digest('hex')

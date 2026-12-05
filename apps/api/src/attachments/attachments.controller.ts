@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Param,
   Query,
@@ -13,8 +14,11 @@ import {
   Inject,
 } from '@nestjs/common';
 import { Request, type Response } from 'express';
+import type { operations } from '@shipde/contracts';
 import { AttachmentsService } from './attachments.service';
 import { AttachmentReadService } from './attachment-read.service';
+import { AttachmentDeleteService } from './attachment-delete.service';
+import { readDeleteConfirmation } from './delete-confirmation';
 import { attachmentListQuery } from './read-query';
 import { type UploadAttachmentDto, validateUploadAttachmentDto } from './attachments.dto';
 import { SessionGuard } from '../session/session.guard';
@@ -40,6 +44,7 @@ export class AttachmentsController {
   constructor(
     @Inject(AttachmentsService) private readonly attachmentsService: AttachmentsService,
     @Inject(AttachmentReadService) private readonly reads: AttachmentReadService,
+    @Inject(AttachmentDeleteService) private readonly deletes: AttachmentDeleteService,
     @Inject(RbacService) private readonly rbacService: RbacService,
     @Inject(APP_CONFIG) private readonly config: AppConfig
   ) {}
@@ -117,6 +122,29 @@ export class AttachmentsController {
     return res
       .status(HttpStatus.OK)
       .json({ success: true, data, meta: { correlation_id: correlationId } });
+  }
+
+  @Delete(':id')
+  async deleteAttachment(
+    @Req() req: UploadRequest,
+    @Res() res: Response,
+    @Param('id') id: string
+  ): Promise<Response> {
+    const { actor, correlationId } = await this.context(req);
+    const data = await this.deletes.remove(
+      actor,
+      id,
+      await readDeleteConfirmation(req),
+      extractClientIp(req),
+      correlationId
+    );
+    const result: operations['deleteAttachment']['responses'][200]['content']['application/json'] =
+      { success: true, data, meta: { correlation_id: correlationId } };
+    return res
+      .status(HttpStatus.OK)
+      .set('Cache-Control', 'private, no-store')
+      .type('application/json')
+      .end(JSON.stringify(result));
   }
 
   @Get(':id/download')
