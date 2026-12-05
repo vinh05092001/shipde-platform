@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 113, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `53ced3d8`, bank statement lines, merged with main `7f5cedcd`), which carries the merged `FEAT-IMP-04` A1 carrier statement batches. Independent of the unmerged `FEAT-BNK-01` exact-reference links and `FEAT-BNK-02` suggestions. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. An allocation counts money as received for a carrier batch: allocating more than a bank transaction holds, or more than a batch is owed, would prove receipts that never happened (BR-BNK-03, BR-BNK-04), and a link to another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-allocations/**`, one import and one module line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two additive exports in `apps/api/src/bank-statements/bank-statement-body-parser.ts` (round 3: `setBankBodyAside` and an optional `parse` argument to `readBankStatementBody`; FEAT-IMP-05 behaviour unchanged), `apps/api/test-manifest/1460-bank-allocation.txt`, `prisma/schema.prisma` (one model, four relation lines, one key on bank statement lines), `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/test-manifest/1461-bank-allocation-a2.txt`, `prisma/schema.prisma` (one model, its relation lines), `prisma/migrations/20261205130000_feat_bnk_03_allocation_reversals/`. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-03-a1` (A1, merged #874); `feat/feat-bnk-03-a2` (A2) |
-| Implementation checkout | A1: `.worktrees/bnk03` from `feat/feat-imp-05-a1` `53ced3d8`; A2: `.worktrees/bnk03a2` from `origin/main` `0577cae1` |
-| Pull Request | A1: #874 (merged). A2: pending, proposed title `[FEAT-BNK-03] Slice A2: see a receipt's or a batch's allocations and let a Finance approver reverse a wrong one` |
+| Allowed paths | Slice B: `apps/web/src/features/bank-allocations/**`, `apps/web/src/app/reconciliation/bank-allocations/**`, `apps/web/src/tests/bank-allocations.test.ts`, `apps/web/e2e/bank-allocations.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/bank-allocations/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/bank-statements/bank-statement-body-parser.ts`, `apps/api/test-manifest/1460-bank-allocation.txt`, `apps/api/test-manifest/1461-bank-allocation-a2.txt`, `prisma/schema.prisma`, `prisma/migrations/20261205120000_feat_bnk_03_bank_allocations/`, `prisma/migrations/20261205130000_feat_bnk_03_allocation_reversals/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-bnk-03-b-allocations-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `5aafd59d6`. A2: `.worktrees/bnk03a2`. |
+| Pull Request | A1 #874 (merged), A2 merged. Slice B pending, proposed title `[FEAT-BNK-03] Slice B: many-to-many bank allocation UI (/reconciliation/bank-allocations)`. |
 
 ## Business outcome
 
@@ -76,7 +76,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | A2 — List and reverse (this branch) | List a line's or a batch's allocations with remaining amounts and the over-allocated flag (D11); a Finance approver reverses a link with reason and audit (D12–D15); AC-BNK-03-07…11. |
 | A3 — Promoted sources | Link promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge, through the planned batch route. |
 | A4 — Correct an amount | Atomic in-place amount correction by a Finance approver (D16). |
-| B — SCR-BATCH-01 | The many-to-many allocation editor. |
+| B — SCR-BATCH-01 (this branch) | Many-to-many bank allocation editor and reversal UI at `/reconciliation/bank-allocations`; AC-BNK-03-12. |
 
 ## In scope
 
@@ -104,7 +104,7 @@ In A2: in-place amount correction (A4) and listing reversal history (the reversa
 
 ## UI states
 
-No UI in A1. Slice B (SCR-BATCH-01) covers editing, over-allocation, ineligible line, blocked import, forbidden, session expired and retryable errors.
+Slice B adds `/reconciliation/bank-allocations` (SCR-BATCH-01) inside `SessionScreen` covering allocation creation, line-side and batch-side listing with remaining totals and `over_allocated` alerts, Finance-approver reversal with reason code and required note, `409 LINE_OVER_ALLOCATED` / `BATCH_OVER_ALLOCATED` / `LINE_NOT_ELIGIBLE` / `IMPORT_NOT_STAGED`, forbidden (`403`), and signed-out (`401`) recovery states.
 
 ## API, event and data impact
 
@@ -125,6 +125,7 @@ New operation `allocateBankLine` and schemas `BankLineAllocationInput`, `BankAll
 | AC-BNK-03-09 | A2. A Finance approver reverses a link with a reason. | 200 with the reversal; the link is copied to the reversal record and deleted, freeing its amount; one audit row with ids, amount and reason code but no note. | unit |
 | AC-BNK-03-10 | A2. The same reversal is sent again, or with another reason; two reversals race. | 200 with the stored reversal and no write; 409 ALLOCATION_REVERSED; the link row lock serializes them and a lost key race is 409 CONFLICT. | unit |
 | AC-BNK-03-11 | A2. Reversal by an Accountant (no approver grant), a shopless session, an inactive session; a foreign, unknown or out-of-scope link; a bad reason code, a blank note, an unknown key, an oversized body. | 403, 403 before the body is read, 401 SESSION_INVALID; identical 404; 400 VALIDATION_ERROR naming the field, 413; no value echoed. | unit |
+| AC-BNK-03-12 | B. Finance creates an allocation, queries line allocations, reverses the link with reason code and note, and handles `409 LINE_OVER_ALLOCATED` and `401` safely. | Renders BR-BNK-02/03 notice, integer VND remaining totals, over-allocated warning when `over_allocated: true`, AxeBuilder 0 violations, safe `LINE_OVER_ALLOCATED` warning and clean 401 session end without raw server text. | `apps/web/src/tests/bank-allocations.test.ts` + `apps/web/e2e/bank-allocations.interactions.spec.ts` |
 
 ## Task breakdown
 
