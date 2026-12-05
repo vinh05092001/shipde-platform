@@ -202,6 +202,7 @@ test('AC-BNK-01-01/02/03 exact references match once; ambiguous and near referen
       eligible_count: 3,
       matched_count: 1,
       already_matched_count: 0,
+      unlinked_count: 0,
       ambiguous_count: 1,
       no_match_count: 1,
       outcomes: [

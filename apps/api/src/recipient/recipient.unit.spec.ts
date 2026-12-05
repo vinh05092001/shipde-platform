@@ -228,7 +228,11 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 /** The path guards and the recipient body guard as `applyBodyParsers` registers them, in order. */
 function chain() {
   const all: unknown[][] = [];
-  const app = { use: (...args: unknown[]) => void all.push(args), useBodyParser: () => undefined };
+  const app = {
+    set: () => undefined,
+    use: (...args: unknown[]) => void all.push(args),
+    useBodyParser: () => undefined,
+  };
   applyBodyParsers(app as never, 1024);
   const fns = all
     .filter((args) => args.length === 1 && typeof args[0] === 'function')

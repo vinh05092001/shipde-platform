@@ -48,6 +48,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       'GET',
       'PATCH',
       'POST',
+      'PUT',
     ]);
     assert.deepStrictEqual(list(res.headers['access-control-allow-headers']), [
       'Authorization',

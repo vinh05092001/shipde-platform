@@ -12,6 +12,8 @@ export interface CreateWarehouseDto {
   district: string;
   city: string;
   postal_code?: string | null;
+  /** FEAT-ADR-01 A2: the candidate confirmed in the address picker; checked on save. */
+  canonical_address?: unknown;
   use_different_return_address?: boolean;
   return_contact_name?: string | null;
   return_contact_phone?: string | null;
@@ -43,6 +45,7 @@ export interface UpdateWarehouseDto {
   district?: string;
   city?: string;
   postal_code?: string | null;
+  canonical_address?: unknown;
   use_different_return_address?: boolean;
   return_contact_name?: string | null;
   return_contact_phone?: string | null;
@@ -77,6 +80,12 @@ export interface FormattedWarehouse {
   city: string;
   postal_code: string | null;
   address_json: Record<string, unknown>;
+  canonical_address: {
+    reference_version: string;
+    province_code: string;
+    district_code: string | null;
+    ward_code: string | null;
+  } | null;
   use_different_return_address: boolean;
   return_contact_name: string | null;
   return_contact_phone: string | null;

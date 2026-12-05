@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { components } from '@shipde/contracts';
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
+import { ClaimEvidenceService } from '../claim-evidence/claim-evidence.service';
 import { isUuid } from '../orders/order-input';
 import {
   inScopeSnapshot,
@@ -15,6 +16,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { submissionGate } from './claim-submission-gate';
 import {
   submitRequestHash,
   type CarrierSubmissionStatus,
@@ -92,7 +94,8 @@ function view(row: SubmissionRow, replayed: boolean): SubmitResult {
 export class ClaimSubmissionsService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(ClaimEvidenceService) private readonly evidence: ClaimEvidenceService
   ) {}
 
   /**
@@ -160,6 +163,10 @@ export class ClaimSubmissionsService {
     if (claim.deadline_at.getTime() <= now.getTime())
       fail(409, 'CLAIM_DEADLINE_PASSED', 'Đã quá hạn khiếu nại, không thể gửi');
     if (!claim.has_amount) fail(409, 'CLAIM_INCOMPLETE', 'Hồ sơ khiếu nại chưa có số tiền yêu cầu');
+    // D14: the merged FEAT-CLM-02 verdict, in this snapshot, over evidence the submitter may see.
+    const checklist = await this.evidence.assemble(tx, merchant_id, scopes, claim.id);
+    if (!checklist) return notFound();
+    const policy = submissionGate(checklist.view.completeness);
 
     const row = await tx.claimSubmission.create({
       data: {
@@ -193,6 +200,7 @@ export class ClaimSubmissionsService {
           submission_id: row.id,
           mode: MODE,
           carrier_status: CARRIER_STATUS,
+          ...policy,
           correlation_id: auditCorrelationId(correlationId),
         },
       },

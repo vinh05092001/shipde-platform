@@ -9,6 +9,7 @@ import {
   ExportJobStatus,
   type CreateExportJobResponse,
   type ExportJobResponse,
+  type ExportJobListResponse,
 } from '@shipde/contracts';
 import { resolveExportJobTtlSeconds, resolveExportRuleVersion } from '@shipde/config';
 import { exportAudit } from './export-audit';
@@ -24,11 +25,16 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { assertWarehouseDownloadScope, redactWarehouseRowResults } from './warehouse-export.rows';
 import { auditCorrelationId } from '../audit/audit-correlation';
+import { assertAuditExportReader, canReadAuditExports } from './audit-log-export.rows';
+import { readExportHistory } from './export-history';
+import type { ExportHistoryQuery } from './export-history.query';
 
 /** The capability each exportable resource requires, checked on create, inspect and download. */
 const EXPORT_PERMISSIONS: Record<string, string> = {
   [ExportResource.USERS]: 'iam:manage_users',
   [ExportResource.WAREHOUSES]: 'iam:shop_config',
+  // Audit logs also need the full reader rule, applied by authorize and mayExport (D-A4b-1).
+  [ExportResource.AUDIT_LOGS]: 'audit:view',
 };
 
 @Injectable()
@@ -46,7 +52,7 @@ export class ExportsService {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         ExportErrorCode.UNSUPPORTED_RESOURCE,
-        'Chỉ hỗ trợ xuất người dùng hoặc kho hàng'
+        'Chỉ hỗ trợ xuất người dùng, kho hàng hoặc nhật ký kiểm toán'
       );
     if (format !== ExportFormat.CSV)
       throw new CanonicalApiException(
@@ -54,6 +60,10 @@ export class ExportsService {
         ExportErrorCode.UNSUPPORTED_FORMAT,
         'Chỉ hỗ trợ định dạng CSV'
       );
+    if (resource === ExportResource.AUDIT_LOGS) {
+      await assertAuditExportReader(this.prisma, this.rbacService, actor);
+      return;
+    }
     if (!(await this.rbacService.actorHasPermissions(actor, [permission]))) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
@@ -147,6 +157,44 @@ export class ExportsService {
     }
 
     return job;
+  }
+
+  /** Whether the viewer can export the resource now, without throwing a 403 (D-A4-1, D-A4b-1). */
+  private async mayExport(actor: ActorContext, resource: string, permission: string) {
+    if (!(await this.rbacService.actorHasPermissions(actor, [permission]))) return false;
+    return (
+      resource !== ExportResource.AUDIT_LOGS ||
+      canReadAuditExports(this.prisma, this.rbacService, actor)
+    );
+  }
+
+  /** Lists retained jobs for the resources the viewer can export now (D-A4-1). */
+  async listExportJobs(
+    merchantId: string,
+    actor: ActorContext,
+    query: ExportHistoryQuery,
+    correlationId: string
+  ): Promise<ExportJobListResponse> {
+    const resources: ExportResource[] = [];
+    for (const [resource, permission] of Object.entries(EXPORT_PERMISSIONS)) {
+      if (query.resource && query.resource !== resource) continue;
+      if (await this.mayExport(actor, resource, permission))
+        resources.push(resource as ExportResource);
+    }
+    if (resources.length === 0)
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        ExportErrorCode.FORBIDDEN,
+        'Tài khoản không có quyền xem lịch sử xuất dữ liệu cho tài nguyên này'
+      );
+    const hasPiiUnmask = await this.rbacService.actorHasPermissions(actor, ['pii:unmask']);
+    const data = await readExportHistory(
+      this.prisma,
+      merchantId,
+      { resources, hasPiiUnmask },
+      query
+    );
+    return { data, meta: { correlation_id: correlationId, timestamp: new Date().toISOString() } };
   }
 
   async getExportJob(

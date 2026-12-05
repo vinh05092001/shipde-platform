@@ -89,6 +89,9 @@ test('filters send carrier and category; filtered empty state clears filters', a
   await expect(page.getByTestId('policy-table')).toBeVisible();
   await page.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
   await expect.poll(() => seen.at(-1)?.searchParams.get('carrier_code')).toBe('VIETTEL_POST');
+  // The table renders only once the answer body is read; changing a filter before that aborts the
+  // in-flight request (D3), which the harness counts as a failed request.
+  await expect(page.getByTestId('policy-table')).toBeVisible();
   await page.getByLabel('Loại khiếu nại').selectOption('LOST');
   await expect(page.getByTestId('state-empty')).toContainText('Không có phiên bản nào khớp');
   expect(seen.at(-1)?.searchParams.get('claim_category')).toBe('LOST');
@@ -98,6 +101,8 @@ test('filters send carrier and category; filtered empty state clears filters', a
   expect(seen.at(-1)?.searchParams.has('carrier_code')).toBe(false);
   expect(seen.at(-1)?.searchParams.has('claim_category')).toBe(false);
   await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await expect.poll(() => seen.at(-1)?.searchParams.get('carrier_code')).toBe('GHN');
+  await expect(page.getByTestId('policy-table')).toBeVisible();
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
   await expect.poll(() => seen.at(-1)?.searchParams.has('carrier_code')).toBe(false);
 });

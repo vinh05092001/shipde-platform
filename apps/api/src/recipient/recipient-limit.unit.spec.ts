@@ -13,7 +13,11 @@ const READ = `/api/v1/recipient-tracking/${TOKEN}`;
 /** The recipient body guard as `applyBodyParsers` registers it. */
 function bodyGuard() {
   const all: unknown[][] = [];
-  const app = { use: (...args: unknown[]) => void all.push(args), useBodyParser: () => undefined };
+  const app = {
+    set: () => undefined,
+    use: (...args: unknown[]) => void all.push(args),
+    useBodyParser: () => undefined,
+  };
   applyBodyParsers(app as never, 1024);
   const guard = all.find((args) => (args[0] as { name?: string }).name === 'recipientBodyGuard');
   assert.ok(guard);

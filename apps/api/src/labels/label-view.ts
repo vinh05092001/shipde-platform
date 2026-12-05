@@ -3,8 +3,10 @@ import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { maskIdentifier } from '../invitations/invitations.service';
 
-/** D2: the only rendering this slice produces; a carrier-sourced label is a later slice. */
+/** D2: the approved normalized rendering, and the fallback whenever the carrier gives no label. */
 export const LABEL_SOURCE = 'SHIPDE_NORMALIZED' as const;
+/** D10: the carrier's own label, fetched through the adapter `getLabel`. */
+export const CARRIER_SOURCE = 'CARRIER' as const;
 /** D3: the barcode encodes the stored (already upper-case, space-free) tracking code. */
 export const BARCODE_SYMBOLOGY = 'CODE128' as const;
 

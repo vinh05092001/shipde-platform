@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-RECIP-02` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 69, S05, Tracking, recipient and exceptions |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-RECIP-01` Slice A1 (branch `feat/feat-recip-01-a1`, PASSed, not yet merged): the link table, token shape and hash, path guard. Uses the merged `FEAT-CAR-06` capability registry and check (`CapabilityRegistry.check`, D9). |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses `FEAT-RECIP-01` Slice A1 (merged in #788 at `29b62ec0d`): the link table, token shape and hash, path guard. Uses the merged `FEAT-CAR-06` capability registry and check (`CapabilityRegistry.check`, D9). |
 | Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public: the link token is the only grant, so a leaked link lets anyone file a request for that parcel. A request the carrier cannot honour must not be accepted. Instructions are free text that can hold contact data. No carrier call, no money. |
-| Allowed paths | `apps/api/src/recipient/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `prisma/schema.prisma` (one model, three back-relations), `prisma/migrations/20261204060000_feat_recip_02_recipient_actions/**`, `apps/api/test-manifest/1160-recipient-action.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/recipient/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `prisma/schema.prisma` (one model, three back-relations), `prisma/migrations/20261207000100_feat_recip_02_recipient_actions/**`, `apps/api/test-manifest/1160-recipient-action.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-recip-02-a1` |
-| Implementation checkout | `.worktrees/recip02`, stacked on `feat/feat-recip-01-a1` at `e08d1404`. |
-| Pull Request | Pending. Proposed title `[FEAT-RECIP-02] Slice A1: recipient reschedule and delivery instructions behind the tracking link, gated by carrier capability`. |
+| Implementation checkout | `.worktrees/recip02`, remerged with `origin/main` at `736601d33`. |
+| Pull Request | #855. `[FEAT-RECIP-02] Slice A1: recipient reschedule and delivery instructions behind the tracking link, gated by carrier capability`. |
 
 ## Business outcome
 
@@ -77,7 +77,7 @@ New operation `createRecipientAction` (`security: []`, inline `Idempotency-Key`,
 - `apps/api/src/recipient/recipient-action-input.ts:73` — closed body; `:108` delivery window.
 - `apps/api/src/recipient/recipient-action-parser.ts:45` — strict route-scoped JSON reader.
 - `apps/api/src/recipient/recipient-guards.ts` — path rewrite target for the action route; registers the reader.
-- `prisma/migrations/20261204060000_feat_recip_02_recipient_actions/migration.sql` — table, CHECKs, indexes, FKs.
+- `prisma/migrations/20261207000100_feat_recip_02_recipient_actions/migration.sql` — table, CHECKs, indexes, FKs.
 
 ## Acceptance matrix
 
@@ -103,7 +103,7 @@ No UI in A1. The recipient form (choose a day or write a note, pending, recorded
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — All five recipient-action HTTP tests passed against isolated PostgreSQL 16 and Redis.
 
 ## Constitution check
 
@@ -115,7 +115,7 @@ No UI in A1. The recipient form (choose a day or write a note, pending, recorded
 
 ## Verify & RED
 
-Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/recipient/recipient-action.unit.spec.ts`.
+From `apps/api`, run the three Bun commands in `test-manifest/1160-recipient-action.txt`.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -126,21 +126,29 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RECIP-02-04 (round 1, D8) | `apps/api/src/recipient/recipient-action-controller.unit.spec.ts` | RED with the client correlation id reused: the Idempotency-Key and the token were echoed and passed to the audit. GREEN: a fresh server UUID in body, header, error filter and audit. |
 | AC-RECIP-02-01 (round 2, contract) | `apps/api/src/recipient/recipient-action.unit.spec.ts` | RED with the round-2 contract (inline oneOf alternatives, discriminator without mapping): `no inline oneOf alternative` fails. GREEN: both alternatives are `$ref` to named schemas, the mapping sends RESCHEDULE and DELIVERY_INSTRUCTIONS to them, each declares its `type` value, and the parser accepts the matching body; `pnpm contract:check` no drift. |
 | AC-RECIP-02-01, 04 | `apps/api/src/recipient/recipient-action.unit.spec.ts`, `recipient-action-controller.unit.spec.ts` | GREEN: 11 of 11 pass, with the FEAT-RECIP-01 unit specs still 12 of 12. |
-| AC-RECIP-02-01…04 | `apps/api/src/recipient/recipient-action.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1160-recipient-action.txt` for the isolated gate. |
+| AC-RECIP-02-01…04 | `apps/api/src/recipient/recipient-action.supertest.spec.ts` | All five HTTP tests passed against fresh PostgreSQL 16 and isolated Redis using the checked-in Bun test manifest. |
 
 ## Verification commands
 
 ```sh
 python docs/product-spec/scripts/validate_docs.py
 node tools/ai-brain/validate-work-item.js --wi FEAT-RECIP-02 --file docs/product-spec/work-items/FEAT-RECIP-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
-pnpm contract:check
-pnpm format:check
-pnpm lint
-pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/recipient/recipient-action.unit.spec.ts src/recipient/recipient-action-controller.unit.spec.ts src/recipient/recipient-action.supertest.spec.ts
-pnpm ai:check
-git diff --check
+bun run db:generate
+bun --bun prisma validate --schema=prisma/schema.prisma
+bun --bun prisma migrate deploy --schema=prisma/schema.prisma
+bun run contract:check
+bun run format:check
+bun run security:secrets
+(cd apps/api && bun run typecheck)
+(cd apps/api && bun test ./src/recipient/recipient-action.unit.spec.ts)
+(cd apps/api && bun test ./src/recipient/recipient-action-controller.unit.spec.ts)
+(cd apps/api && bun test ./src/recipient/recipient-action.supertest.spec.ts)
+git -c safe.directory=* diff --check origin/main...HEAD
 ```
+
+The original isolated replay stopped after 67 migrations with SQLSTATE `42P01` when the action foreign key referenced the tracking-link table. The operator authorized moving only the unmerged #855 migration after #788. On the remerged tree, Prisma applied all 125 migrations to an empty database. PostgreSQL confirmed the validated foreign key from `recipient_actions.link_id` to `recipient_tracking_links`. The deployed migration and original SQL have SHA-256 `5d92118193ae2fe641b55c32d613401e2299a86a7364ee3b34ab4a28e4638ff4`.
+
+The #855 manifest passed all 11 unit and five HTTP tests. The #788 regression manifest passed all 12 unit and eight HTTP tests. API and spec typechecks passed. Regenerating the TypeScript contract and running `bun run contract:check` verified 251 paths with no drift.
 
 ## Author checklist, review record and receipt
 
@@ -158,4 +166,4 @@ Review rounds:
 
 ## Residual limitations
 
-Nothing reaches the carrier yet (D1): a recorded request is a record for the shop and for Slice A2. Staff cannot yet see recorded requests through the API. The public route is limited per IP and per link count, not per token over time. The holder of a link is not verified as the recipient. The HTTP + PostgreSQL suite was not executed locally.
+Nothing reaches the carrier yet (D1): a recorded request is a record for the shop and for Slice A2. Staff cannot yet see recorded requests through the API. The public route is limited per IP and per link count, not per token over time. The holder of a link is not verified as the recipient. Independent exact-head review and CI remain pending.

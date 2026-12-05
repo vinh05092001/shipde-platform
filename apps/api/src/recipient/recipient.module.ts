@@ -10,7 +10,7 @@ import { RecipientLinkController, RecipientTrackingController } from './recipien
 import { RecipientLinkService } from './recipient-link.service';
 
 @Module({
-  imports: [PrismaModule, AuthModule, CarrierCapabilitiesModule, RbacModule, SessionModule],
+  imports: [AuthModule, CarrierCapabilitiesModule, PrismaModule, RbacModule, SessionModule],
   controllers: [RecipientLinkController, RecipientTrackingController, RecipientActionController],
   providers: [RecipientLinkService, RecipientActionService],
 })
