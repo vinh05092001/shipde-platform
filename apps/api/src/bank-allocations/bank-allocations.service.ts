@@ -174,7 +174,11 @@ export class BankAllocationsService {
     return batch;
   }
 
-  /** Read after both locks: READ COMMITTED sees every allocation committed while we waited. */
+  /**
+   * Read after both locks: READ COMMITTED sees every allocation committed while we waited. The line
+   * total also counts FEAT-CAS-03 case recovery installments, which spend the same line under the
+   * same line lock (FEAT-CAS-03 D15).
+   */
   private async totals(
     tx: Tx,
     merchantId: string,
@@ -184,7 +188,10 @@ export class BankAllocationsService {
   ): Promise<AllocationTotals> {
     const [sums] = await tx.$queryRaw<Array<{ line: bigint; batch: bigint }>>`
       SELECT
-        COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)::bigint AS line,
+        (COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)
+          + (SELECT COALESCE(SUM(r.amount_vnd), 0) FROM finding_case_recoveries r
+             WHERE r.merchant_id = ${merchantId}::uuid AND r.bank_line_id = ${input.bank_line_id}::uuid)
+        )::bigint AS line,
         COALESCE(SUM(amount_vnd) FILTER (
           WHERE carrier_account_id = ${input.carrier_account_id}::uuid AND batch_ref = ${input.batch_ref}
         ), 0)::bigint AS batch
