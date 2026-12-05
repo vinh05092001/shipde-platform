@@ -3,7 +3,7 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from '@/components/shell/navigation';
-import type { EvidenceCommand } from './evidence-command';
+import type { EvidenceCommand, EvidenceMimeType } from './evidence-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -47,6 +47,7 @@ export interface EvidenceDone {
   attachmentId: string;
   returnRef: string;
   fileName: string;
+  mimeType: EvidenceMimeType;
   size: number;
   checksum: string;
   expiresAt: string | null;
@@ -104,7 +105,7 @@ function parseAttachment(body: unknown, command: EvidenceCommand): EvidenceDone 
     typeof data.merchant_id === 'string' &&
     typeof data.file_name === 'string' &&
     data.file_size === command.size &&
-    data.mime_type === 'image/png' &&
+    data.mime_type === command.mimeType &&
     typeof checksum === 'string' &&
     /^[0-9a-f]{64}$/.test(checksum) &&
     (command.checksum === null || checksum === command.checksum) &&
@@ -126,6 +127,7 @@ function parseAttachment(body: unknown, command: EvidenceCommand): EvidenceDone 
     attachmentId: data.id as string,
     returnRef: command.returnRef,
     fileName: command.fileName,
+    mimeType: command.mimeType,
     size: command.size,
     checksum,
     expiresAt: data.expires_at as string | null,

@@ -1,15 +1,69 @@
+import type { components } from '@shipde/contracts';
+
 /** Client-side limit; the API default MAX_ATTACHMENT_SIZE_BYTES. The API stays authoritative. */
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
 export const MAX_RETURN_REF_CODE_POINTS = 255;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+export type EvidenceMimeType = components['schemas']['UploadAttachmentRequest']['mime_type'];
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const WEBP_FIRST_CHUNKS = new Set(['VP8 ', 'VP8L', 'VP8X']);
+
+interface EvidenceFormat {
+  readonly extensions: readonly string[];
+  readonly matchesBytes: (bytes: Uint8Array) => boolean;
+}
+
+function hasPngSignature(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= PNG_SIGNATURE.length &&
+    PNG_SIGNATURE.every((value, index) => bytes[index] === value)
+  );
+}
+
+function hasJpegSignature(bytes: Uint8Array): boolean {
+  return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+}
+
+function asciiAt(bytes: Uint8Array, start: number, end: number): string {
+  let out = '';
+  for (let i = start; i < end; i += 1) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+}
+
+function hasWebpSignature(bytes: Uint8Array): boolean {
+  if (bytes.length < 20) return false;
+  if (asciiAt(bytes, 0, 4) !== 'RIFF' || asciiAt(bytes, 8, 12) !== 'WEBP') return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(4, true) !== bytes.length - 8) return false;
+  return WEBP_FIRST_CHUNKS.has(asciiAt(bytes, 12, 16));
+}
+
+const EVIDENCE_FORMATS: Readonly<Record<EvidenceMimeType, EvidenceFormat>> = {
+  'image/png': { extensions: ['.png'], matchesBytes: hasPngSignature },
+  'image/jpeg': { extensions: ['.jpg', '.jpeg'], matchesBytes: hasJpegSignature },
+  'image/webp': { extensions: ['.webp'], matchesBytes: hasWebpSignature },
+};
+
+export const EVIDENCE_MIME_TYPES = Object.keys(EVIDENCE_FORMATS) as readonly EvidenceMimeType[];
+
+export const EVIDENCE_FILE_ACCEPT = EVIDENCE_MIME_TYPES.flatMap((mime) => [
+  mime,
+  ...EVIDENCE_FORMATS[mime].extensions,
+]).join(',');
+
+export type ReturnRefProblem = 'ref_empty' | 'ref_invalid';
 
 export type EvidenceProblem =
-  | 'ref_empty'
-  | 'ref_invalid'
+  | ReturnRefProblem
   | 'file_missing'
   | 'not_png'
   | 'file_empty'
   | 'too_large';
+
+export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsupported_format';
 
 /**
  * One upload request, fixed when the user submits. A retry after a lost answer sends exactly
@@ -19,6 +73,7 @@ export type EvidenceProblem =
 export interface EvidenceCommand {
   readonly returnRef: string;
   readonly fileName: string;
+  readonly mimeType: EvidenceMimeType;
   readonly size: number;
   /** Lowercase SHA-256 hex, or null where the browser has no Web Crypto (non-HTTPS origin). */
   readonly checksum: string | null;
@@ -29,12 +84,42 @@ export interface EvidenceCommand {
 }
 
 /** Tracking code or return id as the API matches it: trimmed, 1–255 code points, printable. */
-export function returnRefProblem(raw: string): EvidenceProblem | null {
+export function returnRefProblem(raw: string): ReturnRefProblem | null {
   const ref = raw.trim();
   if (!ref) return 'ref_empty';
   if (Array.from(ref).length > MAX_RETURN_REF_CODE_POINTS) return 'ref_invalid';
   if (/[\u0000-\u001f\u007f]/.test(ref)) return 'ref_invalid';
   return null;
+}
+
+/** Case-insensitive extension lookup matching the API's PNG/JPEG/WebP format table. */
+export function mimeTypeForFileName(fileName: string): EvidenceMimeType | null {
+  const base = fileName
+    .replace(/^.*[\\/]/, '')
+    .trim()
+    .toLowerCase();
+  const dot = base.lastIndexOf('.');
+  if (dot === -1) return null;
+  const extension = base.slice(dot);
+  for (const mime of EVIDENCE_MIME_TYPES) {
+    if (EVIDENCE_FORMATS[mime].extensions.includes(extension)) return mime;
+  }
+  return null;
+}
+
+/** Detects the canonical evidence MIME type from the actual file header/container bytes. */
+export function detectEvidenceMimeFromBytes(bytes: Uint8Array): EvidenceMimeType | null {
+  for (const mime of EVIDENCE_MIME_TYPES) {
+    if (EVIDENCE_FORMATS[mime].matchesBytes(bytes)) return mime;
+  }
+  return null;
+}
+
+/** Returns the canonical MIME only when filename extension and content signature agree. */
+export function detectEvidenceMime(fileName: string, bytes: Uint8Array): EvidenceMimeType | null {
+  const byExtension = mimeTypeForFileName(fileName);
+  if (!byExtension) return null;
+  return detectEvidenceMimeFromBytes(bytes) === byExtension ? byExtension : null;
 }
 
 function hex(bytes: Uint8Array): string {
@@ -57,7 +142,7 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string | null> {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
 
-export type CommandResult = { command: EvidenceCommand } | { problem: EvidenceProblem };
+export type CommandResult = { command: EvidenceCommand } | { problem: EvidenceUploadProblem };
 
 /** Reads the file once and freezes the exact request; the file may change on disk afterwards. */
 export async function createEvidenceCommand(
@@ -67,16 +152,19 @@ export async function createEvidenceCommand(
   const refProblem = returnRefProblem(rawRef);
   if (refProblem) return { problem: refProblem };
   if (!file) return { problem: 'file_missing' };
-  if (!/\.png$/i.test(file.name)) return { problem: 'not_png' };
+  if (!mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
   if (file.size === 0) return { problem: 'file_empty' };
   if (file.size > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!PNG_SIGNATURE.every((value, index) => bytes[index] === value)) return { problem: 'not_png' };
+  if (bytes.length === 0) return { problem: 'file_empty' };
+  if (bytes.length > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
+  const mimeType = detectEvidenceMime(file.name, bytes);
+  if (!mimeType) return { problem: 'unsupported_format' };
   const returnRef = rawRef.trim();
   const checksum = await sha256(bytes);
   const body = JSON.stringify({
     file_name: file.name,
-    mime_type: 'image/png',
+    mime_type: mimeType,
     content_base64: base64(bytes),
     ...(checksum ? { checksum_sha256: checksum } : {}),
     entity_type: 'RETURN',
@@ -86,6 +174,7 @@ export async function createEvidenceCommand(
     command: Object.freeze({
       returnRef,
       fileName: file.name,
+      mimeType,
       size: bytes.length,
       checksum,
       body,
