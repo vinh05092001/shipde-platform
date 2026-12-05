@@ -58,6 +58,7 @@ export interface WarehouseManagementViewProps {
    * FEAT-COM-02 B1: the server pages and filters the rows. The status filter is driven by the
    * caller, rows are shown as received, and the client-only search and per-page counts are hidden.
    */
+  renderFields?: (warehouse: Warehouse) => React.ReactNode;
   serverList?: {
     status: 'ALL' | 'active' | 'inactive';
     onStatusChange: (status: 'ALL' | 'active' | 'inactive') => void;
@@ -86,6 +87,7 @@ export function WarehouseManagementView({
   onActivate,
   onDeactivate,
   serverList,
+  renderFields,
 }: WarehouseManagementViewProps) {
   // Filter & Search states
   const [localStatusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
@@ -730,171 +732,180 @@ export function WarehouseManagementView({
               <div
                 key={wh.id}
                 data-testid={`warehouse-card-${wh.id}`}
-                className={`bg-white border rounded-2xl p-5 shadow-xs transition space-y-4 ${
+                className={`relative bg-white border rounded-2xl p-5 shadow-xs transition space-y-4 ${
                   wh.is_default
                     ? 'border-orange-300/80 ring-1 ring-orange-200/50'
                     : 'border-slate-200/80 hover:border-slate-300'
                 }`}
               >
-                {/* Card Header */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <ShopBulkCheckbox row={wh} />
-                      <span className="font-bold text-sm text-slate-900">{wh.name}</span>
-                      <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 rounded-md">
-                        {wh.code}
-                      </span>
-                      {wh.is_default && (
-                        <span
-                          data-testid={`badge-default-warehouse-${wh.id}`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-700 rounded-md"
-                        >
-                          <Star className="w-3 h-3 fill-orange-500 text-orange-500" />
-                          <span>Kho mặc định</span>
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        data-testid={`badge-status-warehouse-${wh.id}`}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-md ${
-                          wh.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-500 border border-slate-200'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            wh.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                        <span>{wh.status === 'active' ? 'Đang hoạt động' : 'Tạm ngưng'}</span>
-                      </span>
-                    </div>
+                {renderFields ? (
+                  <div className="flex items-start gap-2 pr-8">
+                    <ShopBulkCheckbox row={wh} />
+                    <div className="min-w-0 flex-1">{renderFields(wh)}</div>
                   </div>
-
-                  {/* Top Action Buttons */}
-                  {canEdit && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(wh)}
-                        data-testid={`edit-warehouse-button-${wh.id}`}
-                        className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                        aria-label={`Chỉnh sửa kho ${wh.name}`}
-                        title="Chỉnh sửa kho"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Pickup Address Section */}
-                <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-orange-600" />
-                    <span>Địa chỉ lấy hàng (Pickup):</span>
-                  </div>
-                  <p className="pl-5 text-slate-700 font-medium">
-                    {wh.address_line}
-                    {wh.ward ? `, ${wh.ward}` : ''}, {wh.district}, {wh.city}
-                    {wh.postal_code ? ` (Mã bưu chính: ${wh.postal_code})` : ''}
-                  </p>
-                  <div className="pl-5 flex items-center gap-4 text-slate-500 flex-wrap">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="font-medium text-slate-700">{wh.contact_name}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3 h-3 text-slate-400" />
-                      <span>{wh.contact_phone}</span>
-                    </span>
-                    {wh.contact_email && (
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="w-3 h-3 text-slate-400" />
-                        <span>{wh.contact_email}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Return Address Section */}
-                <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                  <div className="font-semibold text-slate-800 flex items-center gap-1.5">
-                    <RotateCcw className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Địa chỉ nhận hoàn (Return):</span>
-                  </div>
-                  {wh.use_different_return_address ? (
-                    <div className="pl-5 space-y-1">
-                      <p className="text-slate-700 font-medium">
-                        {wh.return_address_line}
-                        {wh.return_ward ? `, ${wh.return_ward}` : ''}, {wh.return_district},{' '}
-                        {wh.return_city}
-                      </p>
-                      <div className="flex items-center gap-4 text-slate-500">
-                        {wh.return_contact_name && (
-                          <span className="font-medium text-slate-700">
-                            {wh.return_contact_name}
+                ) : (
+                  <>
+                    {/* Card Header */}
+                    <div className="flex items-start gap-3 pr-8">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <ShopBulkCheckbox row={wh} />
+                          <span className="font-bold text-sm text-slate-900">{wh.name}</span>
+                          <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 rounded-md">
+                            {wh.code}
                           </span>
-                        )}
-                        {wh.return_contact_phone && (
+                          {wh.is_default && (
+                            <span
+                              data-testid={`badge-default-warehouse-${wh.id}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-700 rounded-md"
+                            >
+                              <Star className="w-3 h-3 fill-orange-500 text-orange-500" />
+                              <span>Kho mặc định</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            data-testid={`badge-status-warehouse-${wh.id}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-md ${
+                              wh.status === 'active'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-500 border border-slate-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                wh.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span>{wh.status === 'active' ? 'Đang hoạt động' : 'Tạm ngưng'}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Pickup Address Section */}
+                    <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-orange-600" />
+                        <span>Địa chỉ lấy hàng (Pickup):</span>
+                      </div>
+                      <p className="pl-5 text-slate-700 font-medium">
+                        {wh.address_line}
+                        {wh.ward ? `, ${wh.ward}` : ''}, {wh.district}, {wh.city}
+                        {wh.postal_code ? ` (Mã bưu chính: ${wh.postal_code})` : ''}
+                      </p>
+                      <div className="pl-5 flex items-center gap-4 text-slate-500 flex-wrap">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="font-medium text-slate-700">{wh.contact_name}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          <span>{wh.contact_phone}</span>
+                        </span>
+                        {wh.contact_email && (
                           <span className="inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            <span>{wh.return_contact_phone}</span>
+                            <Mail className="w-3 h-3 text-slate-400" />
+                            <span>{wh.contact_email}</span>
                           </span>
                         )}
                       </div>
                     </div>
-                  ) : (
-                    <p className="pl-5 text-slate-500 italic">Cùng địa chỉ với điểm lấy hàng</p>
-                  )}
-                </div>
 
-                {/* Schedule & Printer Settings Overview */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  {/* Schedule */}
-                  <div className="space-y-1">
-                    <div className="font-semibold text-slate-700 flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-slate-400" />
-                      <span>Lịch lấy hàng:</span>
-                    </div>
-                    <div>
-                      {wh.cutoff_time ? (
-                        <span>
-                          Giờ cắt ca lấy:{' '}
-                          <span className="font-bold text-slate-800">{wh.cutoff_time}</span>
-                        </span>
+                    {/* Return Address Section */}
+                    <div className="space-y-1.5 text-xs text-slate-600 pt-2 border-t border-slate-100">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <RotateCcw className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Địa chỉ nhận hoàn (Return):</span>
+                      </div>
+                      {wh.use_different_return_address ? (
+                        <div className="pl-5 space-y-1">
+                          <p className="text-slate-700 font-medium">
+                            {wh.return_address_line}
+                            {wh.return_ward ? `, ${wh.return_ward}` : ''}, {wh.return_district},{' '}
+                            {wh.return_city}
+                          </p>
+                          <div className="flex items-center gap-4 text-slate-500">
+                            {wh.return_contact_name && (
+                              <span className="font-medium text-slate-700">
+                                {wh.return_contact_name}
+                              </span>
+                            )}
+                            {wh.return_contact_phone && (
+                              <span className="inline-flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-slate-400" />
+                                <span>{wh.return_contact_phone}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       ) : (
-                        <span className="italic">Chưa cài đặt giờ cắt ca</span>
+                        <p className="pl-5 text-slate-500 italic">Cùng địa chỉ với điểm lấy hàng</p>
                       )}
                     </div>
-                    {wh.schedule_notes && (
-                      <p className="text-slate-600 line-clamp-1" title={wh.schedule_notes}>
-                        Ghi chú: {wh.schedule_notes}
-                      </p>
-                    )}
-                  </div>
 
-                  {/* Printer */}
-                  <div className="space-y-1">
-                    <div className="font-semibold text-slate-700 flex items-center gap-1">
-                      <Printer className="w-3 h-3 text-slate-400" />
-                      <span>In nhãn nhiệt:</span>
+                    {/* Schedule & Printer Settings Overview */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                      {/* Schedule */}
+                      <div className="space-y-1">
+                        <div className="font-semibold text-slate-700 flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          <span>Lịch lấy hàng:</span>
+                        </div>
+                        <div>
+                          {wh.cutoff_time ? (
+                            <span>
+                              Giờ cắt ca lấy:{' '}
+                              <span className="font-bold text-slate-800">{wh.cutoff_time}</span>
+                            </span>
+                          ) : (
+                            <span className="italic">Chưa cài đặt giờ cắt ca</span>
+                          )}
+                        </div>
+                        {wh.schedule_notes && (
+                          <p className="text-slate-600 line-clamp-1" title={wh.schedule_notes}>
+                            Ghi chú: {wh.schedule_notes}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Printer */}
+                      <div className="space-y-1">
+                        <div className="font-semibold text-slate-700 flex items-center gap-1">
+                          <Printer className="w-3 h-3 text-slate-400" />
+                          <span>In nhãn nhiệt:</span>
+                        </div>
+                        <div>
+                          Khổ giấy:{' '}
+                          <span className="font-bold text-slate-800">{wh.printer_paper_size}</span>{' '}
+                          ({wh.printer_dpi} DPI)
+                          {wh.printer_name && (
+                            <span className="text-slate-500 font-normal"> - {wh.printer_name}</span>
+                          )}
+                        </div>
+                        {wh.printer_auto_print && (
+                          <div className="text-emerald-600 font-semibold">
+                            Tự động in khi duyệt đơn
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      Khổ giấy:{' '}
-                      <span className="font-bold text-slate-800">{wh.printer_paper_size}</span> (
-                      {wh.printer_dpi} DPI)
-                      {wh.printer_name && (
-                        <span className="text-slate-500 font-normal"> - {wh.printer_name}</span>
-                      )}
-                    </div>
-                    {wh.printer_auto_print && (
-                      <div className="text-emerald-600 font-semibold">Tự động in khi duyệt đơn</div>
-                    )}
+                  </>
+                )}
+                {canEdit && (
+                  <div className="absolute right-4 top-4 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(wh)}
+                      data-testid={`edit-warehouse-button-${wh.id}`}
+                      className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                      aria-label={`Chỉnh sửa kho ${wh.name}`}
+                      title="Chỉnh sửa kho"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
                   </div>
-                </div>
+                )}
 
                 {/* Card Actions Footer */}
                 {canEdit && (
