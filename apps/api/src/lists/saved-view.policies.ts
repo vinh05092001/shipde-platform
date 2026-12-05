@@ -1,4 +1,7 @@
 import { CanonicalApiException } from '../auth/auth.service';
+import { branchReadPermissions } from '../branches/activity/activity.service';
+import { BRANCH_LIST_POLICY } from '../branches/branch-list.policy';
+import { parseUserListQuery, USER_LIST_POLICY } from '../users/user-list.policy';
 import { WAREHOUSE_LIST_POLICY } from '../warehouses/warehouse-list.policy';
 import type { ListPolicy } from './list-query';
 
@@ -7,6 +10,9 @@ export interface SavedViewList {
   key: string;
   policy: ListPolicy<string, string>;
   columns: readonly string[];
+  readPermissions?: readonly string[];
+  extraQueryKeys?: readonly string[];
+  validateQuery?: (query: Record<string, string>) => unknown;
 }
 
 /**
@@ -32,6 +38,36 @@ export const SAVED_VIEW_LISTS: ReadonlyMap<string, SavedViewList> = new Map([
         'city',
         'created_at',
         'updated_at',
+      ],
+    },
+  ],
+  [
+    'branches',
+    {
+      key: 'branches',
+      policy: BRANCH_LIST_POLICY,
+      readPermissions: branchReadPermissions,
+      columns: ['name', 'code', 'status', 'is_default', 'phone', 'address', 'created_at'],
+    },
+  ],
+  [
+    'users',
+    {
+      key: 'users',
+      policy: USER_LIST_POLICY,
+      readPermissions: ['iam:manage_users'],
+      extraQueryKeys: ['search'],
+      validateQuery: parseUserListQuery,
+      columns: [
+        'full_name',
+        'email',
+        'role',
+        'status',
+        'store_scopes',
+        'warehouse_scopes',
+        'carrier_account_scopes',
+        'last_active_at',
+        'created_at',
       ],
     },
   ],

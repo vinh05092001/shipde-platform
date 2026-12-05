@@ -5,7 +5,7 @@ import type { ArgumentsHost } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { savedViewInput } from './saved-view-input';
+import { applySavedView, savedViewInput } from './saved-view-input';
 import { savedViewList } from './saved-view.policies';
 import { SavedViewsExceptionFilter } from './saved-views.filter';
 import { SavedViewsService } from './saved-views.service';
@@ -70,7 +70,7 @@ test('AC-COM-02-07 an invalid view is rejected per field by the list policy with
 });
 
 test('an unknown list key is 404 RESOURCE_NOT_FOUND, also for prototype names', () => {
-  for (const key of ['users', '__proto__', 'constructor', 'hasOwnProperty', undefined]) {
+  for (const key of ['unregistered', '__proto__', 'constructor', 'hasOwnProperty', undefined]) {
     assert.equal(rejection(() => savedViewList(key), 404).code, 'RESOURCE_NOT_FOUND');
   }
 });
@@ -197,4 +197,29 @@ test('D19 errors keep the canonical envelope; a revoked session says LOGIN; cras
   } finally {
     console.error = original;
   }
+});
+
+test('new saved view domains reuse their own list query and display columns', () => {
+  const branches = savedViewList('branches');
+  const users = savedViewList('users');
+  const branchView = savedViewInput(
+    { ...valid, query: { status: 'INACTIVE', sort: 'code' }, columns: ['code', 'name'] },
+    branches
+  );
+  assert.deepEqual(branchView.query, { status: 'INACTIVE', sort: 'code' });
+  const userView = savedViewInput(
+    {
+      ...valid,
+      query: { status: 'ACTIVE', role: 'ACCOUNTANT', search: 'Hà Nội' },
+      columns: ['full_name', 'role'],
+    },
+    users
+  );
+  assert.match(applySavedView(userView, users).query_string, /search=H%C3%A0\+N%E1%BB%99i$/);
+  assert.equal(
+    rejection(() => savedViewInput({ ...userView, columns: ['password_hash'] }, users)).fields?.[0]
+      ?.field,
+    'columns'
+  );
+  assert.equal(rejection(() => savedViewInput(userView, branches)).fields?.[0]?.field, 'query');
 });
