@@ -175,7 +175,7 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
         import CarrierStatementsPage from './src/app/reconciliation/carrier-statements/page';
         window.history.replaceState(null, '', '/reconciliation/carrier-statements');
         createRoot(document.getElementById('root')).render(
-          <AuthProvider><CarrierStatementsPage /></AuthProvider>
+          <React.StrictMode><AuthProvider><CarrierStatementsPage /></AuthProvider></React.StrictMode>
         );`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
@@ -185,7 +185,7 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
     platform: 'browser',
     define: {
       'process.env': '{}',
-      'process.env.NODE_ENV': '"test"',
+      'process.env.NODE_ENV': '"development"',
       'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(ORIGIN),
     },
     tsconfig: resolve('tsconfig.json'),

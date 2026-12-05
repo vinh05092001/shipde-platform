@@ -27,8 +27,15 @@ export function useStatementValidation(token: string, importId: string) {
   }, [token, importId]);
 
   useEffect(() => {
-    start();
-    return () => current.current?.abort();
+    // Strict Mode can clean up and re-run the mount effect before the first request.
+    let disposed = false;
+    queueMicrotask(() => {
+      if (!disposed) start();
+    });
+    return () => {
+      disposed = true;
+      current.current?.abort();
+    };
   }, [start]);
 
   const reload = useCallback(() => {

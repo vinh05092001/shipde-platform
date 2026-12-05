@@ -57,8 +57,15 @@ export function UploadFailurePanel({
 export function CarrierStatementCard({ token, onSignIn }: { token: string; onSignIn: () => void }) {
   const accountInputId = useId();
   const fileInputId = useId();
-  const [session] = useState(() => createUploadSession(token));
-  useEffect(() => () => session.end(), [session]);
+  const uploadSession = useRef<ReturnType<typeof createUploadSession> | null>(null);
+  useEffect(() => {
+    const session = createUploadSession(token);
+    uploadSession.current = session;
+    return () => {
+      session.end();
+      uploadSession.current = null;
+    };
+  }, [token]);
   const [accountId, setAccountId] = useState('');
   const [file, setFile] = useState<ReadFile | null>(null);
   const [sent, setSent] = useState<StatementUploadBody | null>(null);
@@ -70,11 +77,14 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
   const ready = accountValid && file?.ok === true && !busy;
 
   const send = async (body: StatementUploadBody) => {
+    const session = uploadSession.current;
+    if (session === null) return;
     setBusy(true);
     setSent(body);
     setResult(null);
     setDropped(false);
     const answer = await session.upload(body);
+    if (uploadSession.current !== session) return;
     setBusy(false);
     // Card ended or another sign-in: nothing from the answer is shown.
     if (answer === null) setDropped(true);
