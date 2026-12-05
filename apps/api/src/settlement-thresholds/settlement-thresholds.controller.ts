@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Inject,
+  Param,
   Post,
   Query,
   Req,
@@ -13,6 +14,7 @@ import {
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type {
+  SettlementThresholdEffectiveResponse,
   SettlementThresholdListResponse,
   SettlementThresholdResponse,
 } from '@shipde/contracts';
@@ -21,7 +23,11 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { type BodyRequest, throwBodyProblem } from './settlement-threshold-body-parser';
-import { listInput, thresholdInput } from './settlement-threshold-input';
+import {
+  APPROVE_PERMISSION,
+  SettlementThresholdApprovalService,
+} from './settlement-threshold-approval.service';
+import { effectiveInput, invalid, listInput, thresholdInput } from './settlement-threshold-input';
 import { SettlementThresholdsExceptionFilter } from './settlement-thresholds.filter';
 import {
   AUTHOR_PERMISSION,
@@ -32,13 +38,15 @@ import {
 type ThresholdRequest = Request &
   BodyRequest & { correlationId?: string; actorContext?: ActorContext };
 
-/** FEAT-SET-02 A1: createSettlementThreshold and listSettlementThresholds. */
+/** FEAT-SET-02: create, list, approve (A2) and read the effective threshold (A2). */
 @Controller('api/v1/policies/settlement-thresholds')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(SettlementThresholdsExceptionFilter)
 export class SettlementThresholdsController {
   constructor(
-    @Inject(SettlementThresholdsService) private readonly thresholds: SettlementThresholdsService
+    @Inject(SettlementThresholdsService) private readonly thresholds: SettlementThresholdsService,
+    @Inject(SettlementThresholdApprovalService)
+    private readonly approval: SettlementThresholdApprovalService
   ) {}
 
   /**
@@ -89,6 +97,38 @@ export class SettlementThresholdsController {
       data,
       meta: { correlation_id, page: q.page, page_size: q.page_size },
     };
+    this.send(res, 200, out);
+  }
+
+  /** D11, D13: the version in effect for one account on one date, or null. */
+  @Get('effective')
+  @RequirePermissions(VIEW_PERMISSION)
+  async effective(
+    @Req() req: ThresholdRequest,
+    @Res() res: Response,
+    @Query() query: Record<string, unknown>
+  ) {
+    const actor = this.actor(req);
+    const data = await this.approval.effective(actor, effectiveInput(query));
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const out: SettlementThresholdEffectiveResponse = { data, meta: { correlation_id } };
+    this.send(res, 200, out);
+  }
+
+  /** D10, D13: no body or `{}`; the approver must differ from the author. */
+  @Post(':id/approve')
+  @RequirePermissions(APPROVE_PERMISSION)
+  async approve(@Req() req: ThresholdRequest, @Res() res: Response, @Param('id') id: string) {
+    const actor = this.actor(req);
+    const body = req.body;
+    if (
+      body !== undefined &&
+      (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length > 0)
+    )
+      invalid('body', 'UNEXPECTED_BODY');
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.approval.approve(actor, id, correlation_id);
+    const out: SettlementThresholdResponse = { data, meta: { correlation_id } };
     this.send(res, 200, out);
   }
 }

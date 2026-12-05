@@ -31,6 +31,8 @@ type Opts = {
   taken?: number;
   abort?: Error;
   script?: Array<Error | undefined>;
+  /** FEAT-LBL-03: a void recorded for S2's current waybill, with this reason. */
+  switched?: string;
 };
 
 /** One shop: a WAREHOUSE user granted WH_A; S1, S2 and VOID (cancelled) there, HIDDEN at WH_B. */
@@ -89,6 +91,12 @@ function fixture(opts: Opts = {}) {
       },
     },
     shipmentEvent: { findFirst: async () => null },
+    shipmentLabelVoid: {
+      findMany: async ({ where }: { where: { merchant_id: string; shipment_id: string } }) =>
+        opts.switched && where.merchant_id === SHOP && where.shipment_id === S2
+          ? [{ carrier_code: 'GHN', tracking_code: `GHN${S2.slice(0, 4)}`, reason: opts.switched }]
+          : [],
+    },
     order: {
       findFirst: async () => ({
         recipient_name: 'Nguyễn Văn A',
@@ -412,4 +420,27 @@ test('AC-LBL-02-05 a recorded body error is answered only after the shop check, 
     });
   }
   assert.equal(prints, 0);
+});
+
+test('AC-LBL-03-06 a print or reprint of a voided waybill refuses the whole request and records nothing', async () => {
+  for (const [reason, code] of [
+    ['CARRIER_SWITCHED', 'CARRIER_SWITCHED'],
+    ['SHIPMENT_CANCELLED', 'CANCELLED'],
+  ]) {
+    const f = fixture({ switched: reason });
+    // S1 is printed once first, so the refused request is a reprint of S1 plus the voided S2.
+    await f.print({ shipment_ids: [S1] });
+    const out = await failure(f.print({ shipment_ids: [S1, S2] }));
+    assert.deepEqual(
+      [out.status, out.code, out.fields],
+      [409, 'LABEL_NOT_AVAILABLE', [`shipment_ids[1].status:${code}`]]
+    );
+    assert.deepEqual(
+      f.prints.map((p) => p.shipment_id),
+      [S1]
+    );
+    assert.equal(f.audits.length, 1);
+    const alone = await failure(f.print({ shipment_ids: [S2] }));
+    assert.deepEqual(alone.fields, [`shipment_ids[0].status:${code}`]);
+  }
 });

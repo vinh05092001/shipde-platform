@@ -44,7 +44,8 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
  * Route-scoped reader for `POST /api/v1/returns/{return_id}/direct-evidence` (FEAT-RET-04 D6),
  * registered in `applyBodyParsers` before the global JSON parser. An undecodable id (`%FF`)
  * becomes a fixed unknown id, so the guards answer first and then the canonical 404; malformed,
- * duplicate-key or oversized JSON gets the canonical envelope.
+ * duplicate-key or oversized JSON gets the canonical envelope. On the A2 `GET` list that id
+ * rewrite is all it does; a GET body is never read (D8).
  */
 export function registerReturnEvidenceBodyParser(
   app: { use: (...args: any[]) => unknown },
@@ -55,12 +56,14 @@ export function registerReturnEvidenceBodyParser(
     // Match the pathname Express routes on, so an absolute-form target cannot skip this reader.
     const url = req.url ?? '';
     const match = CAPTURE_PATH.exec(req.path ?? url.split('?')[0]);
-    if (req.method !== 'POST' || !match) return next();
+    const read = req.method === 'GET' || req.method === 'HEAD';
+    if (!match || (req.method !== 'POST' && !read)) return next();
     if (!decodable(match[2])) {
       // Rebuild the target in origin form, so no scheme://authority prefix can keep the raw id.
       const queryAt = url.indexOf('?');
       req.url = `${match[1]}${UNKNOWN}${match[3]}${queryAt < 0 ? '' : url.slice(queryAt)}`;
     }
+    if (read) return next();
     // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
     const declared = req.headers['content-length'];
     if (declared !== undefined && /^[0-9]+$/.test(declared) && Number(declared) > limit) {

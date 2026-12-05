@@ -43,7 +43,7 @@ async function bootTestApp() {
     for (let attempt = 1; attempt <= 10; attempt++) {
       if ((await prisma.checkReadiness()) === 'up') {
         await app.get(RbacService).ensurePlatformSeed();
-        return { app, prisma };
+        return { app, prisma, rbac: app.get(RbacService) };
       }
       await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
     }
@@ -74,7 +74,7 @@ async function removeTenant(
 }
 
 export async function startImportsSuite() {
-  const { app, prisma } = await bootTestApp();
+  const { app, prisma, rbac } = await bootTestApp();
   const merchantId = randomUUID();
   const otherTenant = randomUUID();
   const suffix = merchantId.slice(0, 8);
@@ -163,6 +163,7 @@ export async function startImportsSuite() {
       merchantId,
       suffix,
       prisma,
+      rbac,
       owner,
       staff,
       foreignOwner,

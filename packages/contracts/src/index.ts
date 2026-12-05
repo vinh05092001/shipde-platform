@@ -838,11 +838,17 @@ export const ImportAuditEvent = {
   IMPORT_UPLOADED: 'IMPORT_UPLOADED',
   IMPORT_VALIDATED: 'IMPORT_VALIDATED',
   IMPORT_PROCESSING_FAILED: 'IMPORT_PROCESSING_FAILED',
+  IMPORT_PROMOTED: 'IMPORT_PROMOTED',
 } as const;
 export type ImportAuditEvent = (typeof ImportAuditEvent)[keyof typeof ImportAuditEvent];
 
 export const ImportErrorCode = {
   IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
+  IMPORT_BLOCKED: 'IMPORT_BLOCKED',
+  IMPORT_ALREADY_PROMOTED: 'IMPORT_ALREADY_PROMOTED',
+  IMPORT_NOT_ELIGIBLE: 'IMPORT_NOT_ELIGIBLE',
+  REVISION_NOT_LATEST: 'REVISION_NOT_LATEST',
+  SCOPE_UNAUTHORIZED: 'SCOPE_UNAUTHORIZED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
   FILE_TOO_LARGE: 'FILE_TOO_LARGE',
   INVALID_FILE_TYPE: 'INVALID_FILE_TYPE',
@@ -867,6 +873,7 @@ export type {
   ImportDetailResponse,
   ListImportsResponse,
   ListImportRowsResponse,
+  PromoteImportResponse,
 } from './imports';
 // --- Export Contracts (FEAT-COM-05) ---
 /**
@@ -998,6 +1005,8 @@ export type ExportJobListResponse = components['schemas']['ExportJobListResponse
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
+export type ReturnDirectEvidenceListResponse =
+  components['schemas']['ReturnDirectEvidenceListResponse'];
 export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];
@@ -1496,6 +1505,10 @@ export type SettlementThresholdInput = components['schemas']['SettlementThreshol
 export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
 export type SettlementThresholdListResponse =
   components['schemas']['SettlementThresholdListResponse'];
+export type SettlementThresholdEffectiveResponse =
+  components['schemas']['SettlementThresholdEffectiveResponse'];
+export type SettlementThresholdEmptyActionInput =
+  components['schemas']['SettlementThresholdEmptyActionInput'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
@@ -1581,6 +1594,9 @@ export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnLi
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
 export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
+// FEAT-EXC-04 A2: manual checklist tick and close of a redelivery request.
+export type ExceptionRedeliveryStepInput = components['schemas']['ExceptionRedeliveryStepInput'];
+export type ExceptionRedeliveryCloseInput = components['schemas']['ExceptionRedeliveryCloseInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
 export type RoleDashboardExceptions = components['schemas']['RoleDashboardExceptions'];

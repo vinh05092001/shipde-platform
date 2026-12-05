@@ -4,6 +4,7 @@ import { formatStructuredLog } from '@shipde/config';
 import { logCorrelation } from '../admin-jobs/admin-jobs-exception.filter';
 import { isUuid } from '../orders/order-input';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
+import { STEP_CODES, type StepCode } from './checklist-input';
 import { MAX_VERSION } from './redelivery-input';
 
 type FieldError = { field: string; code: string; message?: string };
@@ -15,11 +16,19 @@ type Payload = {
   fields?: FieldError[];
   current_version?: number;
   request_id?: string;
+  missing_steps?: StepCode[];
 };
 
 const str = (value: unknown): value is string => typeof value === 'string';
 const isVersion = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_VERSION;
+
+/** A non-empty list of known checklist step codes (D12 CHECKLIST_INCOMPLETE). */
+function stepList(value: unknown): StepCode[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const out = STEP_CODES.filter((code) => (value as unknown[]).includes(code));
+  return out.length === value.length ? out : null;
+}
 
 function fieldErrors(value: unknown): FieldError[] | null {
   if (!Array.isArray(value)) return null;
@@ -35,7 +44,8 @@ function fieldErrors(value: unknown): FieldError[] | null {
 
 /**
  * Rebuilds a canonical error from known keys only (string code and message, boolean retryable,
- * optional string next_action, well-formed fields, an integer current_version, a UUID request_id);
+ * optional string next_action, well-formed fields, an integer current_version, a UUID request_id,
+ * known missing_steps);
  * anything else is not canonical, so no raw message or submitted value is ever forwarded.
  */
 export function canonicalPayload(value: unknown): Payload | null {
@@ -48,6 +58,8 @@ export function canonicalPayload(value: unknown): Payload | null {
   if (fields === null) return null;
   if (e.current_version !== undefined && !isVersion(e.current_version)) return null;
   if (e.request_id !== undefined && !isUuid(e.request_id)) return null;
+  const missing = e.missing_steps === undefined ? undefined : stepList(e.missing_steps);
+  if (missing === null) return null;
   return {
     code: e.code,
     message: e.message,
@@ -56,6 +68,7 @@ export function canonicalPayload(value: unknown): Payload | null {
     ...(fields && { fields }),
     ...(isVersion(e.current_version) && { current_version: e.current_version }),
     ...(isUuid(e.request_id) && { request_id: e.request_id }),
+    ...(missing && { missing_steps: missing }),
   };
 }
 

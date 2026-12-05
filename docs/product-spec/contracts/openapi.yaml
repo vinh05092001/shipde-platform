@@ -2745,6 +2745,37 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /imports/{id}/promote:
+    post:
+      tags: [Imports]
+      summary: Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
+      description: >-
+        All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default
+        branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an
+        IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with
+        a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+      operationId: promoteImport
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Import promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoteImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /imports/{id}/rows:
     get:
       tags: [Imports]
@@ -4425,8 +4456,11 @@ paths:
         canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan
         returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline
         queue's scan id: the same key and waybill return the same receipt (201), the key with another
-        waybill returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the
-        same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that
+        waybill returns 409 IDEMPOTENCY_CONFLICT. An offline scan may send device_scanned_at, the
+        device's own scan time with an offset, within 30 days before and 5 minutes after the server
+        time; it is stored beside the server received_at and joins the request hash, so the key with
+        another device time is also 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable
+        waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that
         is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE
         (retryable). Responses are not cacheable.
       parameters:
@@ -4462,6 +4496,36 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}:
+    get:
+      tags: [Tracking]
+      operationId: getReturnScanReceipt
+      summary: Read one return scan receipt (FEAT-RET-02)
+      description: >-
+        Requires shipment:receive_return. The receipt must be a scanned return record of the session
+        shop whose shipment the caller can read (tenant-wide search may read); foreign, unknown,
+        unscanned, out-of-scope or malformed ids return the same 404. Nothing is written. Unexpected
+        failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+      responses:
+        '200':
+          description: The receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnScanReceiptEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -5699,7 +5763,9 @@ paths:
         is the getTracking current_status (the latest event's canonical status, else the stored
         one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or
         by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or
-        CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no
+        CANCELLED) before any recipient data is read; so does a shipment whose current waybill
+        was voided (FEAT-LBL-03 A2: CARRIER_SWITCHED for a switched-away waybill, CANCELLED for
+        any other void); a shipment whose warehouse resolves to no
         row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER).
         The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender
         is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the
@@ -5747,7 +5813,8 @@ paths:
         shipment ids; each label is built exactly as getShipmentLabel builds it, in request order,
         and the first shipment that cannot be printed decides the whole request (nothing is
         recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field
-        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one
+        shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment, one
+        whose current waybill was voided (FEAT-LBL-03 A2, code CARRIER_SWITCHED or CANCELLED) or one
         without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field
         shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded
         with the next print number of its shipment (1 is the first print; reprint is true after
@@ -5896,6 +5963,124 @@ paths:
             IDEMPOTENCY_CONFLICT, REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN
             (with request_id when a request is open), VERSION_CONFLICT (with current_version) or
             CASE_VERSION_EXHAUSTED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryConflictError'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /exceptions/{id}/redelivery/{request_id}/checklist:
+    post:
+      tags: [Tracking]
+      operationId: tickExceptionRedeliveryChecklistStep
+      summary: Tick one step of a redelivery request's manual checklist
+      description: >-
+        FEAT-EXC-04 A2 (D11). Same permission, snapshot and case scope as requestExceptionRedelivery.
+        The body names the request `version` the caller saw and one `step`; `carrier_reference`
+        (1..64 characters after trimming, no control characters) is required for
+        RECORD_CARRIER_REFERENCE and not allowed for any other step. Steps may be ticked in any order.
+        A CARRIER_COMMAND request has no checklist (409 CHECKLIST_NOT_APPLICABLE). A step already
+        done answers 200 with `replayed: true` and writes nothing when the reference is the stored
+        one, else 409 STEP_ALREADY_DONE. A closed checklist is 409 CHECKLIST_CLOSED and a different
+        version is 409 VERSION_CONFLICT with current_version. A tick records the step and the
+        reference, takes request version + 1 and writes one audit row without the reference text.
+        No Idempotency-Key: the state and the version make a retry safe. Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: request_id
+          in: path
+          required: true
+          description: The redelivery request id; malformed, foreign or another case's ids are 404.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionRedeliveryStepInput'
+      responses:
+        '200':
+          description: The request with the step done (or the replayed state)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CHECKLIST_NOT_APPLICABLE, STEP_ALREADY_DONE, CHECKLIST_CLOSED or VERSION_CONFLICT (with
+            current_version)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryConflictError'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /exceptions/{id}/redelivery/{request_id}/close:
+    post:
+      tags: [Tracking]
+      operationId: closeExceptionRedeliveryChecklist
+      summary: Close a complete manual redelivery checklist; the case awaits the reattempt
+      description: >-
+        FEAT-EXC-04 A2 (D12). Same permission, snapshot and case scope as requestExceptionRedelivery.
+        The body confirms (`confirmed: true`) the request `version` the caller saw. A request already
+        CHECKLIST_DONE answers 200 with `replayed: true` and writes nothing. Then, in order: a
+        CARRIER_COMMAND request is 409 CHECKLIST_NOT_APPLICABLE; a different version is 409
+        VERSION_CONFLICT with current_version; a step not done is 409 CHECKLIST_INCOMPLETE with
+        missing_steps; a RESCUED, RETURNING, RETURNED or UNRESOLVED case is 409 CASE_CLOSED. Closing
+        sets CHECKLIST_DONE and closed_at and takes request version + 1; the case becomes
+        REATTEMPT_REQUESTED with version + 1 (left unchanged when already REATTEMPT_REQUESTED or
+        WAITING_REATTEMPT; a case at version 2147483647 is 409 CASE_VERSION_EXHAUSTED before any
+        write). One audit row per close. Responses are Cache-Control private, no-store and carry no
+        ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: request_id
+          in: path
+          required: true
+          description: The redelivery request id; malformed, foreign or another case's ids are 404.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionRedeliveryCloseInput'
+      responses:
+        '200':
+          description: The closed request (or the replayed state)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionRedeliveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CHECKLIST_NOT_APPLICABLE, VERSION_CONFLICT (with current_version), CHECKLIST_INCOMPLETE
+            (with missing_steps), CASE_CLOSED or CASE_VERSION_EXHAUSTED
           content:
             application/json:
               schema:
@@ -8786,7 +8971,9 @@ paths:
         batch never exceeds its net transfer (COD minus fees). The same link with the same amount
         returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
         reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
-        found.
+        found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED; a replay of an existing link still returns it.
       requestBody:
         required: true
         content:
@@ -8816,8 +9003,10 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           description: >-
-            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
-            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch
+            reference has a promoted or manually registered settlement batch in a CLOSED period),
+            LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent
+            write won.
           content:
             application/json:
               schema:
@@ -8839,7 +9028,9 @@ paths:
         the same reason code and note returns the stored reversal with 200; anything else is 409
         ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver
         grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants
-        is not found.
+        is not found. FEAT-BAT-03 A2: a link of a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED and stays; a replay of a completed reversal still returns it.
       parameters:
         - name: id
           in: path
@@ -8867,7 +9058,10 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won.
+          description: >-
+            ALLOCATION_REVERSED, PERIOD_CLOSED (the batch reference has a promoted or manually
+            registered settlement batch in a CLOSED period), or CONFLICT (retryable) when a
+            concurrent write won.
           content:
             application/json:
               schema:
@@ -11219,6 +11413,91 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/{id}/approve:
+    post:
+      tags: [Reconciliation]
+      operationId: approveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED).
+        Requires reconciliation:approve_rate_policy by a user other than the author (403
+        SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED
+        version of the same carrier account with the same effective_from is 409
+        EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is
+        404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415.
+        Deadlocks are retried, then 503 (retryable).
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdEmptyActionInput'
+      responses:
+        '200':
+          description: Version approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/effective:
+    get:
+      tags: [Reconciliation]
+      operationId: getEffectiveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the
+        APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are
+        never effective. An account outside the session shop or the caller's carrier-account
+        grants is null, like an account without an approved threshold. Requires
+        reconciliation:view_contract_rates. A request body is 400.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: on
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The effective version, or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipping-options/recommendation-weights:
     get:
       tags: [Shipping]
@@ -11720,6 +11999,41 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /returns/{return_id}/direct-evidence:
+    get:
+      tags: [Attachments]
+      summary: List a return's direct evidence (FEAT-RET-04)
+      description: >-
+        The return's captured evidence in capture order, possibly none, with the capture fields only
+        (no file name or storage location). Same permission and scope checks as
+        captureReturnDirectEvidence; evidence whose attachment is outside the caller's warehouse or
+        branch grants, or deleted, is omitted. Each read writes one access audit row before the
+        data is returned; when that row cannot be written the answer is 503 SERVICE_UNAVAILABLE.
+        Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+      operationId: listReturnDirectEvidence
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: return_id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The return's direct evidence, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnDirectEvidenceListResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Attachments]
       summary: Capture direct return evidence (FEAT-RET-04)
@@ -13952,6 +14266,13 @@ components:
         created_by_user_id:
           type: string
           nullable: true
+        promoted_by_user_id:
+          type: string
+          nullable: true
+        promoted_at:
+          type: string
+          nullable: true
+          format: date-time
         created_at:
           type: string
           format: date-time
@@ -14057,6 +14378,31 @@ components:
               type: integer
             limit:
               type: integer
+    PromoteImportResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [id, status, promoted_rows_count, promoted_at, superseded_revisions_count]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PROMOTED]
+            promoted_rows_count:
+              type: integer
+            promoted_at:
+              type: string
+              format: date-time
+            superseded_revisions_count:
+              type: integer
+        meta:
+          $ref: '#/components/schemas/Meta'
     DeleteBranchResponse:
       type: object
       required:
@@ -16288,11 +16634,26 @@ components:
           type: string
           description: Waybill as scanned; visible ASCII without spaces, matched upper-case.
           pattern: '^[\x21-\x7E]{1,128}$'
+        device_scanned_at:
+          type: string
+          format: date-time
+          description: >-
+            When the device read the label (offline queue), RFC 3339 with an offset; within 30 days
+            before and 5 minutes after the server time.
     ReturnScanReceipt:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, shipment_id, order_id, waybill, carrier_code, status, received_at, received_by]
+      required:
+        - id
+        - shipment_id
+        - order_id
+        - waybill
+        - carrier_code
+        - status
+        - received_at
+        - received_by
+        - device_scanned_at
       properties:
         id:
           type: string
@@ -16319,6 +16680,10 @@ components:
           type: string
           format: uuid
           description: User who scanned the parcel.
+        device_scanned_at:
+          type: [string, 'null']
+          format: date-time
+          description: The device's own scan time in UTC as the offline queue reported it, or null.
     ReturnScanReceiptEnvelope:
       type: object
       additionalProperties: false
@@ -22269,7 +22634,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at]
+      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at, approved_by, approved_at]
       properties:
         id:
           type: string
@@ -22282,7 +22647,7 @@ components:
           minimum: 1
         status:
           type: string
-          enum: [DRAFT]
+          enum: [DRAFT, APPROVED]
         minimum_remittance_vnd:
           type: integer
           minimum: 0
@@ -22298,6 +22663,12 @@ components:
         created_at:
           type: string
           format: date-time
+        approved_by:
+          type: [string, 'null']
+          format: uuid
+        approved_at:
+          type: [string, 'null']
+          format: date-time
     SettlementThresholdResponse:
       type: object
       required: [data, meta]
@@ -22306,6 +22677,20 @@ components:
           $ref: '#/components/schemas/SettlementThreshold'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementThresholdEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/SettlementThreshold'
+            - type: 'null'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementThresholdEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
     SettlementThresholdListResponse:
       type: object
       required: [data, meta]
@@ -26890,11 +27275,42 @@ components:
         confirmed:
           type: boolean
           const: true
+    ExceptionRedeliveryStepInput:
+      type: object
+      additionalProperties: false
+      required: [version, step]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        step:
+          type: string
+          # prettier-ignore
+          enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
+        carrier_reference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Required for RECORD_CARRIER_REFERENCE only; trimmed, no control characters.
+    ExceptionRedeliveryCloseInput:
+      type: object
+      additionalProperties: false
+      required: [version, confirmed]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: The redelivery request version the caller saw.
+        confirmed:
+          type: boolean
+          const: true
     ExceptionRedelivery:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, case_id, path, status, capability_outcome, checklist, case_status, case_version, created_at, replayed]
+      required: [id, case_id, path, status, capability_outcome, version, checklist, carrier_reference, closed_at, case_status, case_version, created_at, replayed]
       properties:
         id:
           type: string
@@ -26907,17 +27323,21 @@ components:
           enum: [CARRIER_COMMAND, MANUAL_CHECKLIST]
         status:
           type: string
-          enum: [PENDING_DISPATCH, CHECKLIST_OPEN]
+          enum: [PENDING_DISPATCH, CHECKLIST_OPEN, CHECKLIST_DONE]
         capability_outcome:
           type: [string, 'null']
           enum: [UNSUPPORTED, PARTNER_CONFIRMATION_REQUIRED, TEMPORARILY_UNAVAILABLE, null]
+        version:
+          type: integer
+          minimum: 1
+          description: The request version; A2 checklist ticks and the close each add one.
         checklist:
           type: array
           maxItems: 10
           items:
             type: object
             additionalProperties: false
-            required: [code, label]
+            required: [code, label, done]
             properties:
               code:
                 type: string
@@ -26925,6 +27345,14 @@ components:
                 enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
               label:
                 type: string
+              done:
+                type: boolean
+        carrier_reference:
+          type: [string, 'null']
+          maxLength: 64
+        closed_at:
+          type: [string, 'null']
+          format: date-time
         case_status:
           type: string
           # prettier-ignore
@@ -26946,7 +27374,9 @@ components:
         meta:
           $ref: '#/components/schemas/Meta'
     ExceptionRedeliveryConflictError:
-      description: 409 with the case version or the open request id when the code carries them.
+      description: >-
+        409 with the case or request version, the open request id or the missing checklist steps
+        when the code carries them.
       allOf:
         - $ref: '#/components/schemas/ErrorResponse'
         - type: object
@@ -26961,6 +27391,14 @@ components:
                 request_id:
                   type: string
                   format: uuid
+                missing_steps:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  items:
+                    type: string
+                    # prettier-ignore
+                    enum: [CONTACT_CARRIER, CONFIRM_RECIPIENT, RECORD_CARRIER_REFERENCE, MONITOR_NEXT_ATTEMPT]
     RedeliverNotificationDeliveryInput:
       type: object
       required:
@@ -27293,6 +27731,22 @@ components:
         success: { type: boolean, const: true }
         data:
           $ref: '#/components/schemas/ReturnDirectEvidence'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    ReturnDirectEvidenceListResponse:
+      type: object
+      additionalProperties: false
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean, const: true }
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReturnDirectEvidence'
         meta:
           type: object
           additionalProperties: false

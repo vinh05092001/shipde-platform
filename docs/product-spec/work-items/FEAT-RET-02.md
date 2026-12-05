@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 76, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`, `apps/api/src/orders/order-scope.ts`), the locked actor re-read (`lockAndAuthorizeActor`) and the foundation `shipments` and `return_records` tables. Does not depend on the open `FEAT-RET-01` (expected queue) or `FEAT-COM-06` (return evidence) branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A second receipt for one parcel double-counts a return and its later claim; a scan accepted for another shop's or another warehouse's parcel corrupts that shop's returns. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-scans/**`, A2: `apps/api/test-manifest/868-return-scan-device-time.txt` and `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/**`; A1: one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-02-a1` |
-| Implementation checkout | `.worktrees/ret02` from main `2aaac0b7`. |
-| Pull Request | Pending. Proposed title `[FEAT-RET-02] Slice A1: scan a returned parcel once and get exactly one receipt`. |
+| Branch | `feat/feat-ret-02-a2` |
+| Implementation checkout | A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
+| Pull Request | A1 #865 (merged from `feat/feat-ret-02-a1`). A2 pending, proposed title `[FEAT-RET-02] Slice A2: keep the device time of an offline return scan and open one receipt`. |
 
 ## Business outcome
 
@@ -54,12 +54,17 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 6. **D6 — Transport.** A route-scoped body reader before the global JSON parser classifies an oversized body (> 4 KiB) 413, malformed JSON or a repeated key 400, and a non-JSON or compressed body 415, all in the canonical envelope. The reader never answers: it buffers at most 4 KiB, drains the rest unread, records the problem in a module-private `WeakMap` and continues, so `SessionGuard` and `PermissionsGuard` answer 401/403 first (D4) and the handler raises the problem after the shop check; Content-Length is read as a plain decimal (`00` is empty, `0x10` is refused). A catch-all filter rebuilds canonical errors from known keys (a `receipt_id` only when it is a UUID), maps the rest to `HTTP_ERROR` or 503, and logs only the exception class with a UUID correlation id. Responses are written with `res.end` and `private, no-store`.
 7. **D7 — Concurrency.** One RepeatableRead snapshot (`inScopeSnapshot`) decides the scan: actor lock, shipment, scope, key, existing receipt, write and audit. Concurrent scans of one parcel resolve through the unique `return_records.shipment_id` (P2002, retried once in a new snapshot that sees the winner and answers 409) or, for an existing unreceived record, the conditional claim `received_at IS NULL` (a concurrent update aborts the snapshot with a serialization failure, which `inScopeSnapshot` retries). A reused key races through the unique `(merchant_id, receipt_idempotency_key)` the same way and is replayed.
 8. **D8 — Audit.** One `RETURN_SCAN_RECEIVE` audit row per receipt with the shipment id and, only when it is a UUID, the correlation id. No waybill or free text is written.
+9. **D9 — Device scan time (A2).** The scan body may carry `device_scanned_at`, the time the device read the label, as an RFC 3339 date-time with an explicit offset (`Z` or `±hh:mm`). It is stored next to the server `received_at`, which stays the time of record; `received_at` is never taken from the device. A device time more than 5 minutes after the server time, or more than 30 days before it, is 400 `VALIDATION_ERROR` on `device_scanned_at` (no value echoed): a queue older than 30 days is not trusted. The normalised UTC instant joins the request hash only when present, so A1 receipts and keys keep their hash; the same key with another device time is 409 `IDEMPOTENCY_CONFLICT`. A replay returns the stored device time. A receipt scanned without it shows `device_scanned_at: null`.
+10. **D10 — Read one receipt (A2).** `GET /api/v1/returns/scans/{receipt_id}` (operation `getReturnScanReceipt`) returns the same receipt view as the scan, with 200. Same guards and permission (`shipment:receive_return`); the read runs in one RepeatableRead snapshot after `lockAndAuthorizeActor`. Reading is the merged order read rule (D5 `read` or `write` access, so tenant-wide search may read). A receipt of another shop, an unknown or malformed id, an unscanned return record or a parcel outside the caller's scope is one 404 `RESOURCE_NOT_FOUND`. An undecodable path segment is rewritten by the FEAT-RET-03 path guard, now also matching this route, so it is the same canonical 404 after 401/403. `private, no-store`, no ETag; no audit row for a read.
+11. **D11 — Storage (A2).** One nullable `device_scanned_at TIMESTAMPTZ` column on `return_records`, with a CHECK that it is set only on a received record. Migration `20261207002800_feat_ret_02_a2_device_scan_time`.
 
 ## Author boundary and scope
 
 In scope: `POST /api/v1/returns/scans`; two nullable columns, a CHECK and a unique index on `return_records`; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: the expected queue (FEAT-RET-01), condition checklist and inspection states (FEAT-RET-03), direct evidence capture (FEAT-RET-04, FEAT-COM-06), issue cases, device scan time, scanning by return warehouse, events, reports (REP-RET-01) and SCR-RET-01.
+A2 in scope: the optional device scan time on `scanReturn` (D9), `GET /api/v1/returns/scans/{receipt_id}` (D10), one column and CHECK (D11), OpenAPI and generated types, unit tests and an HTTP + PostgreSQL suite (manifest 868).
+
+Out of scope: the expected queue (FEAT-RET-01), condition checklist and inspection states (FEAT-RET-03), direct evidence capture (FEAT-RET-04, FEAT-COM-06), issue cases, scanning by return warehouse, listing receipts, events, reports (REP-RET-01) and SCR-RET-01 (Slice B).
 
 ## Business rules and edge cases
 
@@ -80,6 +85,9 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 - `apps/api/src/return-scans/return-scan-body-parser.ts:67` — route-scoped body reader.
 - `apps/api/src/return-scans/return-scan-error.filter.ts:66` — canonical catch-all filter.
 - `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/migration.sql:1` — columns, CHECK, unique key.
+- `apps/api/src/return-scans/return-scan-device-time.ts:24` — A2 device time parse and window (D9).
+- `apps/api/src/return-scans/return-scans.service.ts` `read` — A2 one receipt by id (D10).
+- `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/migration.sql:1` — A2 column and CHECK (D11).
 
 ## Acceptance matrix
 
@@ -89,6 +97,9 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 | AC-RET-02-02 | A1. The same scan resent; another key for the same parcel; the key reused for another waybill; two devices racing on one parcel. | Replay returns the same receipt; 409 RETURN_ALREADY_RECEIVED with receipt_id; 409 IDEMPOTENCY_CONFLICT; exactly one 201 and one 409, one record. | unit + integration |
 | AC-RET-02-03 | A1. Another shop's waybill, an unknown waybill, a parcel of an ungranted warehouse, tenant-wide search only, a parcel in transit, an existing unreceived record. | 404 RESOURCE_NOT_FOUND (same for the first three); 403 SCOPE_FORBIDDEN; 409 RETURN_NOT_EXPECTED; the existing record is completed. Nothing written on refusal. | unit + integration |
 | AC-RET-02-04 | A1. Unknown key, spaces or non-ASCII in the waybill, short scan key, repeated JSON key, malformed JSON, body over 4 KiB, non-JSON content type, non-decimal Content-Length. | 400 VALIDATION_ERROR naming fields only; 413; 415; all in the canonical envelope. | unit + integration |
+| AC-RET-02-06 | A2. An offline scan sends `device_scanned_at` with an offset; a resend of it; the same key with another device time; a scan without it. | 201 with `received_at` the server time and `device_scanned_at` the device instant in UTC, stored on the record; the resend replays it; 409 IDEMPOTENCY_CONFLICT; `device_scanned_at: null`. | unit + integration |
+| AC-RET-02-07 | A2. A device time without offset, not a date, not a string, more than 5 minutes ahead or more than 30 days behind the server. | 400 VALIDATION_ERROR naming `device_scanned_at` only, no value echoed; nothing written. | unit + integration |
+| AC-RET-02-08 | A2. The owner or a granted operator opens a receipt by id; another shop's receipt, an unknown or malformed id, an unscanned record, a receipt outside the caller's grants, an undecodable path segment; no session; no permission. | 200 with the receipt view (including the device time), no-store; one 404 RESOURCE_NOT_FOUND for every refusal; 401; 403. Nothing is written. | unit + integration |
 | AC-RET-02-05 | A1. No session, a role without the permission (with a bad key), a revoked session; an unexpected failure. | 401; 403 FORBIDDEN before input validation; 401 SESSION_INVALID with LOGIN; 503 SERVICE_UNAVAILABLE retryable, nothing internal leaked. | unit + integration |
 
 ## UI states
@@ -100,12 +111,15 @@ No UI in A1. SCR-RET-01 (scan input, ownership/duplicate banner, offline queue) 
 | Slice | Deliverable |
 |---|---|
 | A1 — Scan receipt (this branch) | Scan command, duplicate prevention, ownership and scope, contract, AC-01…05. About 625 hand-written production lines (module 597, migration and schema 21, wiring 7) plus 221 OpenAPI and generated contract lines. |
-| A2 — Device time and lookup | Store the device scan time for offline scans; read one receipt. |
+| A2 — Device time and lookup (this branch) | Store the device scan time for offline scans (D9); read one receipt by id (D10); AC-06…08. |
 | B — Screen | Scan input, banners and offline queue on SCR-RET-01. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Record D9–D11 and the A2 matrix.
+- [x] T05 — A2: device time, receipt read, migration, contract and tests (unit GREEN; manifest 868 for the gate). About 148 hand-written production lines (module), 9 migration and schema lines, 113 OpenAPI and generated contract lines, 395 test lines.
+- [ ] T06 — Run the A2 HTTP + PostgreSQL rows (in the 840 suite) in the isolated gate.
 
 ## Constitution check
 
@@ -126,6 +140,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-02-04 | `return-scan-http.unit.spec.ts` | RED with the repeated-key check removed: `{"waybill":"A","waybill":"B"}` was accepted. GREEN: pass. |
 | AC-RET-02-05 (merge review m1) | `return-scan-http.unit.spec.ts` | RED at `d34fa92d`: the reader answered a 5000-byte declared body itself (`res.end`) instead of continuing to the guards. GREEN: every oversized, chunked-oversized, non-JSON, malformed, hex-length and repeated-key body continues and raises 413/415/400 only from `throwScanBodyProblem`. Supertest adds anonymous 401 and unpermitted 403 for a malformed, oversized and non-JSON body; the authorized 400/413/415 rows are unchanged. |
 | AC-RET-02-01…05 | both unit files | GREEN: 7 of 7 pass. |
+| AC-RET-02-06 | `return-scan-receipt.unit.spec.ts`, `return-scan-device-time.unit.spec.ts` | RED with the device time dropped from the receipt write: the stored and returned `device_scanned_at` were null. GREEN: pass; an A1 scan keeps its `sha256('{"waybill":…}')` hash. |
+| AC-RET-02-07 | `return-scan-device-time.unit.spec.ts` | GREEN: no offset, impossible dates, hour 24, second 60, non-strings, 5 min + 1 s ahead and 30 days + 1 s behind are `device_scanned_at` INVALID; both window edges pass. |
+| AC-RET-02-08 | `return-scan-receipt.unit.spec.ts` | RED with the path guard limited to `/condition` again: `/returns/scans/%FF` was not rewritten. GREEN: pass. |
+| AC-RET-02-01…08 | five `return-scans` unit files (with FEAT-RET-03) | GREEN: 18 of 18 pass with `bun test` from `apps/api`. |
+| AC-RET-02-06…08 | `return-scans.supertest.spec.ts` | Written and type-checked (`tsgo -p tsconfig.spec.json`), not run locally (no database by rule). |
 | AC-RET-02-01…05 | `return-scans.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/840-return-scan-receipt.txt` for the isolated gate. |
 
 ## Verification commands
@@ -155,4 +174,4 @@ Review record:
 
 ## Residual limitations
 
-Receipts can be taken only once FEAT-TRK-01…03 set canonical return statuses. The device scan time of an offline scan is not stored (A2). The HTTP + PostgreSQL suite was not executed locally.
+Receipts can be taken only once FEAT-TRK-01…03 set canonical return statuses. The device scan time is informational: it is the device's clock, bounded but not proven (D9). The HTTP + PostgreSQL suite was not executed locally.
