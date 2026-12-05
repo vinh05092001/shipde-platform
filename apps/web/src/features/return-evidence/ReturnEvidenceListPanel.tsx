@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
@@ -10,6 +11,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -22,6 +24,8 @@ import {
 import { formatVietnamTime } from '@/features/tracking/timestamp';
 import { loadUploadAccess, type UploadAccess } from './evidence-api';
 import type { EvidenceProblem } from './evidence-command';
+import type { BulkDeleteErrorCode, EvidenceDeleteFailure } from './evidence-delete-api';
+import { EvidenceDeleteDialog } from './EvidenceDeleteDialog';
 import type {
   EvidenceReadError,
   EvidenceReadFailure,
@@ -29,12 +33,13 @@ import type {
 } from './evidence-read-api';
 import {
   useReturnEvidenceRead,
+  type EvidenceDeleteState,
   type EvidenceDetailState,
   type EvidenceDownloadState,
 } from './useReturnEvidenceRead';
 
 const ACCESS_TEXT =
-  'Xem và tải bằng chứng hàng hoàn cần quyền nhận hàng hoàn hoặc cấu hình cửa hàng.';
+  'Xem, tải và xóa bằng chứng hàng hoàn cần quyền nhận hàng hoàn hoặc cấu hình cửa hàng.';
 
 const FILTER_PROBLEM_TEXT: Record<EvidenceProblem, string> = {
   ref_empty: 'Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.',
@@ -87,6 +92,47 @@ const DOWNLOAD_ERROR_TEXT: Record<EvidenceReadFailure, string> = {
     'Kho lưu trữ tạm thời không đọc được tệp (503). Chưa có tệp nào được lưu, vui lòng thử lại sau.',
   unexpected_json: 'Máy chủ trả về dữ liệu lỗi thay vì tệp nhị phân. Hệ thống đã chặn lưu tệp này.',
   unavailable: 'Không tải được tệp bằng chứng. Kiểm tra kết nối rồi thử lại.',
+};
+
+const SINGLE_DELETE_ERROR_TEXT: Record<EvidenceDeleteFailure, string> = {
+  unauthenticated: 'Phiên đăng nhập đã hết hạn. Không thể xác nhận xóa.',
+  forbidden: 'Bạn không có quyền xóa bằng chứng hàng hoàn này (403). Tệp chưa bị xóa.',
+  scope_forbidden:
+    'Tệp bằng chứng hoặc hồ sơ hàng hoàn nằm ngoài phạm vi kho/chi nhánh của bạn (403). Tệp chưa bị xóa.',
+  not_found:
+    'Không tìm thấy tệp bằng chứng hoặc tệp đã được xóa trước đó (404). Danh sách đã được làm mới.',
+  delete_pending:
+    'Tệp này đang trong tiến trình xóa bởi yêu cầu khác hoặc lịch dọn dẹp (409). Danh sách đã được làm mới.',
+  confirmation_required: 'Hệ thống yêu cầu xác nhận rõ ràng trước khi xóa tệp (400).',
+  rejected: 'Yêu cầu xóa tệp không hợp lệ (400). Chưa có tệp nào bị xóa.',
+  storage_unavailable:
+    'Yêu cầu xóa đã được ghi nhận nhưng kho lưu trữ tạm thời gián đoạn (503). Hệ thống đã ẩn tệp chờ dọn dẹp tự động và đang làm mới danh sách.',
+  unknown: 'Chưa xác định được kết quả xóa từ máy chủ.',
+};
+
+const BULK_DELETE_ERROR_TEXT: Record<EvidenceDeleteFailure, string> = {
+  unauthenticated: 'Phiên đăng nhập đã hết hạn.',
+  forbidden: 'Bạn không có quyền xóa hàng loạt bằng chứng hàng hoàn (403). Chưa có tệp nào bị xóa.',
+  scope_forbidden: 'Tài khoản không thuộc phạm vi xóa các tệp đã chọn (403).',
+  not_found: 'Không tìm thấy tệp bằng chứng cần xóa (404).',
+  delete_pending: 'Các tệp đã chọn đang được xử lý xóa (409).',
+  confirmation_required: 'Cần xác nhận rõ ràng trước khi xóa hàng loạt (400).',
+  rejected:
+    'Danh sách tệp gửi lên không hợp lệ hoặc vượt quá giới hạn (400). Chưa có tệp nào bị xóa.',
+  storage_unavailable: 'Kho lưu trữ tạm thời gián đoạn (503).',
+  unknown: 'Chưa xác định được kết quả xóa hàng loạt từ máy chủ.',
+};
+
+const BULK_ITEM_ERROR_TEXT: Record<BulkDeleteErrorCode, string> = {
+  VALIDATION_ERROR: 'Mã tệp không hợp lệ.',
+  ATTACHMENT_NOT_FOUND: 'Không tìm thấy tệp hoặc đã bị xóa trước đó.',
+  SCOPE_FORBIDDEN: 'Ngoài phạm vi kho hoặc chi nhánh được cấp.',
+  FORBIDDEN: 'Không có quyền xóa tệp bằng chứng này.',
+  SESSION_INVALID: 'Phiên đăng nhập không còn hiệu lực.',
+  ATTACHMENT_DELETE_PENDING: 'Tệp đang trong tiến trình xóa khác.',
+  STORAGE_UNAVAILABLE: 'Kho lưu trữ tạm thời gián đoạn sau khi giữ chỗ xóa.',
+  SERVICE_UNAVAILABLE: 'Dịch vụ kiểm tra quyền tạm thời gián đoạn, có thể thử lại sau.',
+  INTERNAL_ERROR: 'Lỗi xử lý tạm thời từ máy chủ, vui lòng kiểm tra danh sách rồi thử lại.',
 };
 
 const MIME_LABEL: Record<string, string> = {
@@ -215,16 +261,233 @@ function DownloadFeedback({
   return null;
 }
 
+function DeleteFeedback({
+  deleteState,
+  listLoading,
+  feedbackRef,
+  onReconcileRefresh,
+  onDismiss,
+}: {
+  deleteState: EvidenceDeleteState;
+  listLoading: boolean;
+  feedbackRef: React.RefObject<HTMLDivElement | null>;
+  onReconcileRefresh: () => void;
+  onDismiss: () => void;
+}) {
+  if (deleteState.reconciliationRequired) {
+    const lock = deleteState.reconciliationRequired;
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="alert"
+        data-testid="evidence-delete-reconcile-banner"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-(--text-primary) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p className="flex items-start gap-2 font-semibold text-(--status-warn-text)">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Chưa xác định được kết quả xóa từ máy chủ</span>
+        </p>
+        <p>
+          Kết nối bị gián đoạn hoặc phản hồi không khớp hợp đồng sau khi gửi yêu cầu xóa{' '}
+          <span className="font-semibold tabular-nums">{lock.count}</span> tệp. Hệ thống không tự
+          động gửi lại yêu cầu xóa và tạm khóa thao tác xóa cho đến khi bạn tải lại danh sách để đối
+          chiếu trạng thái thực tế.
+        </p>
+        <CorrelationId value={lock.correlationId} />
+        <div>
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="evidence-reconcile-refresh"
+            disabled={listLoading}
+            onClick={onReconcileRefresh}
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            <span>{listLoading ? 'Đang đối chiếu…' : 'Tải lại để đối chiếu'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const outcome = deleteState.outcome;
+  if (!outcome) return null;
+
+  if (outcome.kind === 'reconciled') {
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="status"
+        data-testid="evidence-delete-reconciled"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-(--status-ok-text) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p className="flex items-start gap-2">
+          <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Đã đối chiếu lại danh sách bằng chứng mới nhất từ máy chủ. Kiểm tra các tệp còn tồn tại
+            trước khi thực hiện thao tác xóa tiếp theo.
+          </span>
+        </p>
+        <CorrelationId value={outcome.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đã hiểu
+        </button>
+      </div>
+    );
+  }
+
+  if (outcome.kind === 'single_deleted') {
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="status"
+        data-testid="evidence-delete-result"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-(--status-ok-text) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p className="flex items-start gap-2">
+          <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">
+            Đã xóa <strong className="break-all">{outcome.fileName}</strong> khỏi kho lưu trữ và ghi
+            nhận nhật ký xóa.
+          </span>
+        </p>
+        <CorrelationId value={outcome.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đã hiểu
+        </button>
+      </div>
+    );
+  }
+
+  if (outcome.kind === 'single_error') {
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="alert"
+        data-testid="evidence-delete-result"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-(--status-risk-text) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p className="min-w-0 break-words">
+          Không xóa được <strong className="break-all">{outcome.fileName}</strong>:{' '}
+          {SINGLE_DELETE_ERROR_TEXT[outcome.error.kind]}
+        </p>
+        <CorrelationId value={outcome.error.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đóng thông báo
+        </button>
+      </div>
+    );
+  }
+
+  if (outcome.kind === 'bulk_error') {
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="alert"
+        data-testid="evidence-delete-result"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-(--status-risk-text) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p>
+          Không thể xóa <span className="tabular-nums">{outcome.requestedCount}</span> tệp đã chọn:{' '}
+          {BULK_DELETE_ERROR_TEXT[outcome.error.kind]}
+        </p>
+        <CorrelationId value={outcome.error.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đóng thông báo
+        </button>
+      </div>
+    );
+  }
+
+  const allSucceeded = outcome.failedItems.length === 0;
+  if (allSucceeded) {
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role="status"
+        data-testid="evidence-delete-result"
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-(--status-ok-text) focus:outline-2 focus:outline-(--border-focus)"
+      >
+        <p className="flex items-start gap-2">
+          <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Đã xóa <strong className="tabular-nums">{outcome.succeededCount}</strong> /{' '}
+            <span className="tabular-nums">{outcome.totalRequested}</span> tệp bằng chứng đã chọn và
+            ghi nhận nhật ký xóa.
+          </span>
+        </p>
+        <CorrelationId value={outcome.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đã hiểu
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={feedbackRef}
+      tabIndex={-1}
+      role="alert"
+      data-testid="evidence-delete-result"
+      className="scroll-mt-20 space-y-2.5 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-(--text-primary) focus:outline-2 focus:outline-(--border-focus)"
+    >
+      <p className="flex items-start gap-2 font-semibold text-(--status-warn-text)">
+        <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>
+          {outcome.succeededCount > 0
+            ? `Đã xóa ${outcome.succeededCount} / ${outcome.totalRequested} tệp · ${outcome.failedItems.length} tệp thất bại`
+            : `Không xóa được tệp nào (0 / ${outcome.totalRequested} tệp)`}
+        </span>
+      </p>
+      <ul
+        data-testid="evidence-delete-failed-list"
+        className="space-y-1.5 rounded-md border border-(--border-subtle) bg-(--bg-card) p-2.5 text-xs"
+      >
+        {outcome.failedItems.map((failed) => (
+          <li key={failed.id} className="space-y-0.5">
+            <p className="break-all font-semibold text-(--text-primary)">{failed.fileName}</p>
+            <p className="text-(--status-risk-text)">{BULK_ITEM_ERROR_TEXT[failed.errorCode]}</p>
+          </li>
+        ))}
+      </ul>
+      {outcome.retainedCount > 0 && (
+        <p className="text-xs text-(--text-secondary)">
+          Đã giữ lại lựa chọn cho{' '}
+          <strong className="tabular-nums text-(--text-primary)">{outcome.retainedCount}</strong>{' '}
+          tệp thất bại có thể thử lại trên trang hiện tại để bạn chủ động thao tác sau khi kiểm tra.
+        </p>
+      )}
+      <CorrelationId value={outcome.correlationId} />
+      <button type="button" className="btn-secondary" onClick={onDismiss}>
+        Đóng thông báo
+      </button>
+    </div>
+  );
+}
+
 function DetailPanel({
   detail,
   downloadingId,
+  deleteLocked,
+  deleting,
   onDownload,
+  onDelete,
   onRetry,
   onClose,
 }: {
   detail: EvidenceDetailState;
   downloadingId: string | null;
+  deleteLocked: boolean;
+  deleting: boolean;
   onDownload: (item: ReturnEvidenceItem) => void;
+  onDelete: (item: ReturnEvidenceItem) => void;
   onRetry: () => void;
   onClose: () => void;
 }) {
@@ -321,17 +584,32 @@ function DetailPanel({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--border-subtle) pt-3">
             <CorrelationId value={detail.data.correlationId} />
-            <button
-              type="button"
-              className="btn-primary"
-              data-testid="evidence-detail-download"
-              disabled={downloadingId !== null}
-              aria-label={`Tải xuống ${detail.data.item.fileName}`}
-              onClick={() => onDownload(detail.data!.item)}
-            >
-              <Download aria-hidden="true" className="h-4 w-4" />
-              <span>{downloadingId === detail.data.item.id ? 'Đang tải xuống…' : 'Tải xuống'}</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="evidence-detail-delete"
+                disabled={deleteLocked || deleting}
+                aria-label={`Xóa tệp ${detail.data.item.fileName}`}
+                onClick={() => onDelete(detail.data!.item)}
+              >
+                <Trash2 aria-hidden="true" className="h-4 w-4" />
+                <span>Xóa</span>
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="evidence-detail-download"
+                disabled={downloadingId !== null || deleting}
+                aria-label={`Tải xuống ${detail.data.item.fileName}`}
+                onClick={() => onDownload(detail.data!.item)}
+              >
+                <Download aria-hidden="true" className="h-4 w-4" />
+                <span>
+                  {downloadingId === detail.data.item.id ? 'Đang tải xuống…' : 'Tải xuống'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -356,15 +634,50 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
     download,
     startDownload,
     dismissDownload,
+    selectedIds,
+    toggleSelectItem,
+    toggleSelectAllOnPage,
+    clearSelection,
+    deleteState,
+    requestSingleDelete,
+    requestBulkDelete,
+    cancelDeleteConfirmation,
+    confirmDelete,
+    dismissDeleteOutcome,
   } = useReturnEvidenceRead(token, onSignedOut);
 
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
+  const desktopSelectAllRef = useRef<HTMLInputElement | null>(null);
+  const mobileSelectAllRef = useRef<HTMLInputElement | null>(null);
+
   const totalPages = Math.max(1, Math.ceil(list.total / list.pageSize));
+  const selectedSet = new Set(selectedIds);
+  const allOnPageSelected = list.items.length > 0 && selectedIds.length === list.items.length;
+  const someOnPageSelected = selectedIds.length > 0 && !allOnPageSelected;
+  const needsReconciliation = deleteState.reconciliationRequired !== null;
+  const deleteLocked = deleteState.deleting || list.loading || needsReconciliation;
   const selectedItem = detail.selectedId
     ? (list.items.find((row) => row.id === detail.selectedId) ?? null)
     : null;
 
+  useEffect(() => {
+    if (desktopSelectAllRef.current) desktopSelectAllRef.current.indeterminate = someOnPageSelected;
+    if (mobileSelectAllRef.current) mobileSelectAllRef.current.indeterminate = someOnPageSelected;
+  }, [someOnPageSelected]);
+
+  // Restore keyboard focus deterministically to the delete outcome / reconciliation banner
+  // after confirmation finishes (even when the deleted row has left the DOM).
+  useEffect(() => {
+    if (deleteState.feedbackFocusNonce === 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      feedbackRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [deleteState.feedbackFocusNonce]);
+
   const onFilterSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (deleteState.deleting) return;
     applyFilter();
   };
 
@@ -375,8 +688,8 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           Danh sách bằng chứng hàng hoàn
         </h2>
         <p className="text-(--text-secondary)">
-          Tra cứu các tệp bằng chứng hàng hoàn trong phạm vi kho và chi nhánh của phiên hiện tại.
-          Mọi lượt tải xuống đều xác thực SHA-256 và ghi nhận nhật ký truy cập.
+          Tra cứu, tải xuống và xác nhận xóa các tệp bằng chứng hàng hoàn trong phạm vi kho và chi
+          nhánh của phiên hiện tại. Mọi lượt tải và xóa đều được ghi nhận nhật ký kiểm toán.
         </p>
       </div>
 
@@ -393,6 +706,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             type="text"
             className="modern-input w-full font-mono"
             data-testid="evidence-filter-input"
+            disabled={deleteState.deleting}
             value={filterInput}
             onChange={(event) => setFilterInput(event.target.value)}
             placeholder="Để trống để xem toàn bộ bằng chứng hàng hoàn"
@@ -403,7 +717,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             type="submit"
             className="btn-primary"
             data-testid="evidence-filter-submit"
-            disabled={list.loading}
+            disabled={list.loading || deleteState.deleting}
           >
             <Search aria-hidden="true" className="h-4 w-4" />
             <span>Tra cứu</span>
@@ -413,7 +727,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
               type="button"
               className="btn-secondary"
               data-testid="evidence-filter-clear"
-              disabled={list.loading}
+              disabled={list.loading || deleteState.deleting}
               onClick={clearFilter}
             >
               <span>Xóa lọc</span>
@@ -423,7 +737,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             type="button"
             className="btn-secondary"
             data-testid="evidence-refresh"
-            disabled={list.loading}
+            disabled={list.loading || deleteState.deleting}
             onClick={reload}
           >
             <RefreshCw aria-hidden="true" className="h-4 w-4" />
@@ -437,6 +751,14 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           {FILTER_PROBLEM_TEXT[filterProblem]}
         </p>
       )}
+
+      <DeleteFeedback
+        deleteState={deleteState}
+        listLoading={list.loading}
+        feedbackRef={feedbackRef}
+        onReconcileRefresh={reload}
+        onDismiss={dismissDeleteOutcome}
+      />
 
       <DownloadFeedback download={download} onDismiss={dismissDownload} />
 
@@ -512,10 +834,61 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             <CorrelationId value={list.correlationId} />
           </div>
 
+          {selectedIds.length > 0 && (
+            <div
+              data-testid="evidence-bulk-bar"
+              role="region"
+              aria-label="Thao tác hàng loạt cho bằng chứng đã chọn"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--border-strong) bg-(--bg-subtle) px-3 py-2.5"
+            >
+              <p className="text-sm text-(--text-primary)">
+                Đã chọn <strong className="tabular-nums">{selectedIds.length}</strong> tệp trên
+                trang này
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="evidence-clear-selection"
+                  disabled={deleteState.deleting}
+                  onClick={clearSelection}
+                >
+                  Bỏ chọn
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+                  data-testid="evidence-bulk-delete"
+                  disabled={deleteLocked}
+                  onClick={requestBulkDelete}
+                >
+                  <Trash2 aria-hidden="true" className="h-4 w-4" />
+                  <span>
+                    Xóa đã chọn (<span className="tabular-nums">{selectedIds.length}</span>)
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="hidden overflow-x-auto md:block">
             <table className="modern-table" data-testid="evidence-table">
               <thead>
                 <tr>
+                  <th scope="col" className="w-11">
+                    <label className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center">
+                      <input
+                        ref={desktopSelectAllRef}
+                        type="checkbox"
+                        className="h-4 w-4"
+                        data-testid="evidence-select-all-desktop"
+                        aria-label="Chọn tất cả tệp trên trang này"
+                        checked={allOnPageSelected}
+                        disabled={deleteLocked}
+                        onChange={toggleSelectAllOnPage}
+                      />
+                    </label>
+                  </th>
                   <th scope="col">Tên tệp</th>
                   <th scope="col">Hồ sơ hàng hoàn</th>
                   <th scope="col">Định dạng & dung lượng</th>
@@ -527,9 +900,23 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
               <tbody>
                 {list.items.map((item) => {
                   const isDownloading = download.downloadingId === item.id;
-                  const isSelected = detail.selectedId === item.id;
+                  const isInspecting = detail.selectedId === item.id;
+                  const isChecked = selectedSet.has(item.id);
                   return (
                     <tr key={item.id} data-testid={`evidence-row-${item.id}`}>
+                      <td>
+                        <label className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4"
+                            data-testid={`evidence-select-${item.id}`}
+                            aria-label={`Chọn tệp ${item.fileName}`}
+                            checked={isChecked}
+                            disabled={deleteLocked}
+                            onChange={() => toggleSelectItem(item.id)}
+                          />
+                        </label>
+                      </td>
                       <td className="max-w-xs break-all font-medium">{item.fileName}</td>
                       <td className="break-all font-mono">{item.entityId ?? '—'}</td>
                       <td className="tabular-nums">
@@ -546,8 +933,9 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                           <button
                             type="button"
                             className="btn-secondary"
-                            aria-expanded={isSelected}
+                            aria-expanded={isInspecting}
                             aria-label={`Xem chi tiết ${item.fileName}`}
+                            disabled={deleteState.deleting}
                             onClick={() => inspect(item)}
                           >
                             <Eye aria-hidden="true" className="h-4 w-4" />
@@ -556,12 +944,23 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                           <button
                             type="button"
                             className="btn-primary"
-                            disabled={download.downloadingId !== null}
+                            disabled={download.downloadingId !== null || deleteState.deleting}
                             aria-label={`Tải xuống ${item.fileName}`}
                             onClick={() => startDownload(item)}
                           >
                             <Download aria-hidden="true" className="h-4 w-4" />
                             <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+                            data-testid={`evidence-delete-${item.id}`}
+                            disabled={deleteLocked}
+                            aria-label={`Xóa tệp ${item.fileName}`}
+                            onClick={() => requestSingleDelete(item)}
+                          >
+                            <Trash2 aria-hidden="true" className="h-4 w-4" />
+                            <span>Xóa</span>
                           </button>
                         </div>
                       </td>
@@ -572,55 +971,101 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             </table>
           </div>
 
-          <ul className="space-y-3 md:hidden" data-testid="evidence-mobile-list">
-            {list.items.map((item) => {
-              const isDownloading = download.downloadingId === item.id;
-              const isSelected = detail.selectedId === item.id;
-              return (
-                <li
-                  key={item.id}
-                  data-testid={`evidence-card-${item.id}`}
-                  className="space-y-2 rounded-lg border border-(--border-subtle) p-3"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <p className="min-w-0 flex-1 break-all font-semibold text-(--text-primary)">
-                      {item.fileName}
-                    </p>
-                    <ClearanceBadge item={item} />
-                  </div>
-                  <p className="break-all text-xs text-(--text-secondary)">
-                    Hồ sơ: <code className="font-mono">{item.entityId ?? '—'}</code>
-                  </p>
-                  <p className="text-xs tabular-nums text-(--text-secondary)">
-                    {formatMime(item.mimeType)} · {formatFileSize(item.fileSize)} ·{' '}
-                    {formatVietnamTime(item.createdAt)}
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      className="btn-secondary flex-1 justify-center"
-                      aria-expanded={isSelected}
-                      aria-label={`Xem chi tiết ${item.fileName}`}
-                      onClick={() => inspect(item)}
-                    >
-                      <Eye aria-hidden="true" className="h-4 w-4" />
-                      <span>Xem chi tiết</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary flex-1 justify-center"
-                      disabled={download.downloadingId !== null}
-                      aria-label={`Tải xuống ${item.fileName}`}
-                      onClick={() => startDownload(item)}
-                    >
-                      <Download aria-hidden="true" className="h-4 w-4" />
-                      <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="space-y-3 md:hidden">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) px-3 py-2 text-xs font-semibold text-(--text-primary)">
+              <input
+                ref={mobileSelectAllRef}
+                type="checkbox"
+                className="h-4 w-4 shrink-0"
+                data-testid="evidence-select-all-mobile"
+                checked={allOnPageSelected}
+                disabled={deleteLocked}
+                onChange={toggleSelectAllOnPage}
+              />
+              <span>
+                Chọn tất cả trên trang này (
+                <span className="tabular-nums">{list.items.length}</span>)
+              </span>
+            </label>
+
+            <ul className="space-y-3" data-testid="evidence-mobile-list">
+              {list.items.map((item) => {
+                const isDownloading = download.downloadingId === item.id;
+                const isInspecting = detail.selectedId === item.id;
+                const isChecked = selectedSet.has(item.id);
+                return (
+                  <li
+                    key={item.id}
+                    data-testid={`evidence-card-${item.id}`}
+                    className="space-y-2 rounded-lg border border-(--border-subtle) p-3"
+                  >
+                    <div className="flex items-start gap-2">
+                      <label className="inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          data-testid={`evidence-mobile-select-${item.id}`}
+                          aria-label={`Chọn tệp ${item.fileName}`}
+                          checked={isChecked}
+                          disabled={deleteLocked}
+                          onChange={() => toggleSelectItem(item.id)}
+                        />
+                      </label>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <p className="break-all font-semibold text-(--text-primary)">
+                          {item.fileName}
+                        </p>
+                        <div>
+                          <ClearanceBadge item={item} />
+                        </div>
+                        <p className="break-all text-xs text-(--text-secondary)">
+                          Hồ sơ: <code className="font-mono">{item.entityId ?? '—'}</code>
+                        </p>
+                        <p className="text-xs tabular-nums text-(--text-secondary)">
+                          {formatMime(item.mimeType)} · {formatFileSize(item.fileSize)} ·{' '}
+                          {formatVietnamTime(item.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        className="btn-secondary justify-center whitespace-nowrap"
+                        aria-expanded={isInspecting}
+                        aria-label={`Xem chi tiết ${item.fileName}`}
+                        disabled={deleteState.deleting}
+                        onClick={() => inspect(item)}
+                      >
+                        <Eye aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        <span>Xem chi tiết</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary justify-center whitespace-nowrap"
+                        disabled={download.downloadingId !== null || deleteState.deleting}
+                        aria-label={`Tải xuống ${item.fileName}`}
+                        onClick={() => startDownload(item)}
+                      >
+                        <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger col-span-2 justify-center whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+                        data-testid={`evidence-mobile-delete-${item.id}`}
+                        disabled={deleteLocked}
+                        aria-label={`Xóa tệp ${item.fileName}`}
+                        onClick={() => requestSingleDelete(item)}
+                      >
+                        <Trash2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
 
           <nav
             aria-label="Phân trang bằng chứng hàng hoàn"
@@ -635,7 +1080,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                 type="button"
                 className="btn-secondary"
                 data-testid="evidence-prev-page"
-                disabled={list.page <= 1 || list.loading}
+                disabled={list.page <= 1 || list.loading || deleteState.deleting}
                 onClick={() => goToPage(list.page - 1)}
               >
                 Trang trước
@@ -644,7 +1089,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                 type="button"
                 className="btn-secondary"
                 data-testid="evidence-next-page"
-                disabled={list.page >= totalPages || list.loading}
+                disabled={list.page >= totalPages || list.loading || deleteState.deleting}
                 onClick={() => goToPage(list.page + 1)}
               >
                 Trang sau
@@ -655,7 +1100,10 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           <DetailPanel
             detail={detail}
             downloadingId={download.downloadingId}
+            deleteLocked={deleteLocked}
+            deleting={deleteState.deleting}
             onDownload={startDownload}
+            onDelete={requestSingleDelete}
             onRetry={() => {
               if (selectedItem) inspect(selectedItem);
             }}
@@ -663,11 +1111,20 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           />
         </div>
       )}
+
+      {deleteState.confirming && (
+        <EvidenceDeleteDialog
+          target={deleteState.confirming}
+          deleting={deleteState.deleting}
+          onConfirm={confirmDelete}
+          onCancel={cancelDeleteConfirmation}
+        />
+      )}
     </section>
   );
 }
 
-/** SCR-RET-01 read half of FEAT-COM-06 (Slice B2a): browse, inspect metadata and download return evidence. */
+/** SCR-RET-01 read & confirmed-delete half of FEAT-COM-06 (Slices B2a + B2b). */
 export function ReturnEvidenceListPanel() {
   const { user, merchant, token, logout, isHydrating } = useAuth();
   const owner = user ? `${merchant?.id ?? user.merchant_id ?? ''}:${user.id}` : null;
