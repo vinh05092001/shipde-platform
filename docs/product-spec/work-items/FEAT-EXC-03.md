@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 72, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`) and the foundation `exception_cases`, `shipments` and `audit_logs` tables. D3 uses the [workbox list and decoder](FEAT-EXC-02.md) already present in the #820 integration base. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong scope lets a user take or hand over another warehouse's or shop's case; a lost update silently replaces an owner. Database write only: no carrier call, no money. |
-| Allowed paths | `apps/api/src/exception-tasks/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/930-exception-task-workflow.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Operator-approved #820 extension for the D3 read path: `apps/api/src/exceptions/exceptions.service.ts`, `apps/api/src/exceptions/exceptions.controller.ts`, `apps/web/src/features/exceptions/exceptions-api.ts`, `apps/web/src/tests/exception-workbox-decode.test.ts`. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-03-a1-assign` |
-| Implementation checkout | `.worktrees/exc03-delivery` for the PR #820 remerge. |
-| Pull Request | #820. `[FEAT-EXC-03] Slice A1: assign or acknowledge a delivery exception case`. |
+| Allowed paths | Slice B: `apps/web/src/features/exception-assignment/**`, `apps/web/src/app/exceptions/[id]/assignment/**`, `apps/web/src/tests/exception-assignment.test.ts`, `apps/web/e2e/exception-assignment.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1 (merged #820): `apps/api/src/exception-tasks/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/930-exception-task-workflow.txt`, `apps/api/src/exceptions/**`, `apps/web/src/features/exceptions/exceptions-api.ts`, `apps/web/src/tests/exception-workbox-decode.test.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-exc-03-b-assignment-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8a26cee3c`. A1: `.worktrees/exc03-delivery`. |
+| Pull Request | A1 #820 (merged). Slice B pending, proposed title `[FEAT-EXC-03] Slice B: delivery exception assignment and version-conflict recovery UI (SCR-EXC-01)`. |
 
 ## Business outcome
 
@@ -88,23 +88,30 @@ For D3, `GET /api/v1/exceptions` selects `exception_cases.version` alongside `as
 | AC-EXC-03-04 | A1. Another shop's owner, a user who cannot read the case, a case naming no place for a scoped user, malformed ids. | 404 RESOURCE_NOT_FOUND, case unchanged; tenant-wide reading never grants the write. | unit + integration |
 | AC-EXC-03-05 | A1. No session, no permission, repeated keys, `1.0`, malformed or oversized JSON, unknown key, revoked session. | 401, 403, 400 naming body or field without echo, 413, 401 SESSION_INVALID; all canonical with meta.correlation_id. | unit + integration |
 | AC-EXC-03-01, AC-EXC-03-03 | Read the scoped workbox after assignment, reassign using the observed case version, then submit a stale handover. | Only listed cases have versions. Reassignment advances the version with the owner. The stale handover gets 409 VERSION_CONFLICT. | Assignment HTTP + PostgreSQL regression and web decoder tests |
+| AC-EXC-03-06 | Slice B. Operator opens `/exceptions/[id]/assignment`, submits an assignment with observed `version`, encounters `409 VERSION_CONFLICT` with `current_version`, applies the latest version, and succeeds. | Displays `409 VERSION_CONFLICT` warning with `current_version` and one-click sync button (no raw server text leaked), updates status/assignee/version on 200, and passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-EXC-03-07 | Slice B. `403 SCOPE_FORBIDDEN`, `409 CASE_CLOSED`, `400 ASSIGNEE_NOT_ELIGIBLE`, `404 RESOURCE_NOT_FOUND`, and `401` session expiry. | Displays fixed Vietnamese warning banners with `CorrelationId` without leaking server messages; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-No UI in A1. The SCR-EXC-01 drawer's owner control is Slice B.
+SCR-EXC-01 (`/exceptions/[id]/assignment`, Slice B):
+- **Assignment form**: assignee UUID input, observed integer case version input (`1..2147483647`), submit button with `aria-busy`, and navigation links to `/exceptions` and `/exceptions/[id]/redelivery`.
+- **Conflict recovery (`409 VERSION_CONFLICT`)**: warning banner displaying `current_version` with one-click button to sync the version input and retry safely.
+- **Success summary**: updated status label, `assigned_to`, incremented `version`, and `updated_at` timestamp.
+- **Error & session states**: `409 CASE_CLOSED`, `400 ASSIGNEE_NOT_ELIGIBLE`, `403 SCOPE_FORBIDDEN`/`FORBIDDEN`, `404`, `503` without raw server text, and `401` login recovery via `SessionScreen`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Assign and acknowledge (this branch) | Assignment command, contract, AC-01…05. About 600 API lines plus 205 OpenAPI and generated contract lines. |
+| A1 — Assign and acknowledge (merged #820) | Assignment command, contract, AC-01…05. |
 | A2 — Snooze, note, resolve, reopen | Enum aligned with the state machine (one migration), note table, transitions and audit. |
-| B — Drawer actions | SCR-EXC-01 owner, snooze, note and resolve controls. |
+| B — Assignment screen (this branch) | SCR-EXC-01 `/exceptions/[id]/assignment`: owner assignment/handover form, optimistic version sync on `409 VERSION_CONFLICT`, and safe scope/closed-case banners (AC-06…07). |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Isolated gate ran the HTTP + PostgreSQL suite and A1 merged (#820).
+- [x] T05 — Slice B: implement `/exceptions/[id]/assignment` UI (`exception-assignment-api.ts`, `ExceptionAssignmentPanel.tsx`, `ExceptionAssignmentScreen.tsx`, `app/exceptions/[id]/assignment/page.tsx`), unit tests (`exception-assignment.test.ts`), and Playwright Chromium + axe suite (`exception-assignment.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -125,6 +132,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-03-05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | Review round 2: RED on the pre-fix reader with an empty body (`Content-Length: 0`) and `Content-Encoding: br`: the reader called `next()` (status unset, expected 400 naming `body` with meta.correlation_id). GREEN after refusing the content coding first: 400 `VALIDATION_ERROR`, field `body:NOT_JSON`, meta.correlation_id, for br, gzip and deflate; an empty identity body still passes to the route. Observed with `bun test` on a harness driving the registered reader (the Nest-decorated spec does not load under Bun; the committed node:test case runs on CI). |
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | GREEN: 6 of 6 pass before round 2; the round 2 case (7th) runs on CI. |
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/930-exception-task-workflow.txt` for the isolated gate. |
+| AC-EXC-03-06…07 | `apps/web/src/tests/exception-assignment.test.ts`, `apps/web/e2e/exception-assignment.interactions.spec.ts` | Unit tests verify `1..2147483647` integer version parsing and closed-schema `ExceptionAssignment` decoding; Playwright Chromium + axe suite verifies `409 VERSION_CONFLICT` recovery using `current_version` + assignment success + axe 0 violations, `403 SCOPE_FORBIDDEN` safe banner, and `401` session end. |
 
 On the PR #820 remerge with main at `338cafcd2`, Bun 1.4.5 passed all eight assignment unit tests and the HTTP acceptance suite against a dedicated PostgreSQL 16 instance with all repository migrations applied. From `apps/api`, the focused commands were `bun test ./src/exception-tasks/exception-tasks.unit.spec.ts` and `bun test ./src/exception-tasks/exception-tasks.supertest.spec.ts`.
 
