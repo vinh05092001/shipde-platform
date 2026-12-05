@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import type { Prisma } from '@prisma/client';
+import type { PromoteImportResponse } from '@shipde/contracts';
 import type { ImportsSuite } from './imports.supertest-support.spec';
 
 test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls back and a revision commits once', async (t) => {
@@ -57,16 +59,32 @@ test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls bac
   assert.equal(before.code, a);
 
   const { promoteImport } = await import('./import-promotion.js');
-  const failingAudit = s.prisma.$extends({
-    query: {
-      auditLog: {
-        create({ args, query }) {
-          if (args.data.action === 'IMPORT_PROMOTED') throw new Error('Simulated audit failure');
-          return query(args);
-        },
-      },
+  let attemptedImportAudit = false;
+  const failingAudit = {
+    $transaction(
+      apply: (tx: Prisma.TransactionClient) => Promise<PromoteImportResponse>,
+      options: { timeout: number }
+    ) {
+      return s.prisma.$transaction((tx) => {
+        // Intercept the delegate inside the transaction where promotion actually writes.
+        const auditLog = {
+          create(args: Prisma.AuditLogCreateArgs) {
+            if (args.data.action === 'IMPORT_PROMOTED') {
+              attemptedImportAudit = true;
+              throw new Error('Simulated audit failure');
+            }
+            return tx.auditLog.create(args);
+          },
+        };
+        const failingTx = new Proxy(tx, {
+          get(target, key) {
+            return key === 'auditLog' ? auditLog : Reflect.get(target, key);
+          },
+        });
+        return apply(failingTx);
+      }, options);
     },
-  });
+  };
   await assert.rejects(
     promoteImport(
       failingAudit as unknown as typeof s.prisma,
@@ -77,6 +95,7 @@ test('COM-04-07/08/09: an owner promotes without grants, audit failure rolls bac
     ),
     { code: 'INTERNAL_ERROR' }
   );
+  assert.equal(attemptedImportAudit, true);
   assert.equal(
     (await s.prisma.branch.findFirstOrThrow({ where: { ...tenant, is_default: true } })).id,
     before.id

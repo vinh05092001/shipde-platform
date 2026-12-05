@@ -118,6 +118,8 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 
 A1b evidence for COM-04-07 through COM-04-09 is in `import-promotion.unit.spec.ts` and `imports-promote.supertest.spec.ts`. The route is implemented in `imports.controller.ts`, transaction and lineage in `import-promotion.ts` and row, scope and default checks in `branch-promotion-plan.ts`. The migration adds only nullable columns, preserving existing branches and revisions.
 
+The rollback test reproduced the hosted failure locally with an isolated PostgreSQL 16 database. The original failure injection missed the transaction's audit write. The repaired test injects the failure at the actual transaction delegate and verifies that branch changes, revision status and audit rows roll back. All six focused promotion cases passed.
+
 RED/GREEN on 2026-12-02: `pnpm.cmd --dir apps/api exec tsx --tsconfig tsconfig.json --test src/imports/import-promotion.unit.spec.ts` failed all three cases before wiring promotion (`promoteImport is not a function`), then passed all three. HTTP/PostgreSQL coverage includes foreign tenant, permissions, scoped rows, rollback on audit failure, default replacement and audited supersession. Execution is reserved for the isolated controller gate.
 
 RED/GREEN for the `6683e6c7` review repairs (2026-12-03), same command: with the starting `import-promotion.ts` the two new cases fail (audit actors `['OWNER', 'OWNER']` instead of the locked `['MANAGER', 'MANAGER']`; a deadlock-aborted transaction answers `500 INTERNAL_ERROR`). With the repair all five pass, and `src/imports/*.unit.spec.ts` passes 37 of 37.
