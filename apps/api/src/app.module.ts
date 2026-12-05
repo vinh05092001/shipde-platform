@@ -43,6 +43,7 @@ import { MissingStatementSweepModule } from './missing-statements/missing-statem
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
 import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
 import { CarrierFallbackModule } from './carrier-fallback/carrier-fallback.module';
@@ -56,6 +57,7 @@ import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
 import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
+import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
@@ -65,6 +67,7 @@ import { SettlementPeriodsModule } from './settlement-periods/settlement-periods
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
+import { RetentionModule } from './privacy/retention.module';
 import { ManualMatchModule } from './manual-matching/manual-match.module';
 import { AddressesModule } from './addresses/addresses.module';
 import { ReturnScansModule } from './return-scans/return-scans.module';
@@ -84,18 +87,23 @@ import { RecommendationWeightsModule } from './recommendation-weights/recommenda
 import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
+import { ExceptionTasksModule } from './exception-tasks/exception-tasks.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { RecipientModule } from './recipient/recipient.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
+import { CarrierPerformanceModule } from './carrier-performance/carrier-performance.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
 import { AuditRunsModule } from './audit-runs/audit-runs.module';
 import { WaybillMatchModule } from './waybill-matching/waybill-match.module';
 import { StatementMatchModule } from './waybill-matching/statement-match.module';
 import { ClaimEvidenceModule } from './claim-evidence/claim-evidence.module';
+import { ExceptionOutcomesModule } from './exception-outcomes/exception-outcomes.module';
 import { LabelsModule } from './labels/labels.module';
 import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
+import { DetectionModule } from './exception-detection/detection.module';
 
 @Module({
   imports: [
@@ -124,6 +132,7 @@ import { BillingModule } from './billing/billing.module';
     CarrierCatalogModule,
     AdminCatalogModule,
     CarrierAccountsModule,
+    CarrierWebhooksModule,
     CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
@@ -138,6 +147,7 @@ import { BillingModule } from './billing/billing.module';
     FindingsModule,
     SupportModule,
     CarrierIsolationModule,
+    RateContractsModule,
     QuotesModule,
     CarrierCapabilitiesModule,
     RedeliveryModule,
@@ -149,6 +159,7 @@ import { BillingModule } from './billing/billing.module';
     SettlementBatchesModule,
     AdminJobsModule,
     CarrierStatementsModule,
+    RetentionModule,
     ManualMatchModule,
     OrdersModule,
     SourceOrderImportsModule,
@@ -172,13 +183,17 @@ import { BillingModule } from './billing/billing.module';
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
+    ExceptionTasksModule,
     TrackingModule,
+    RecipientModule,
     FindingCasesModule,
+    CarrierPerformanceModule,
     ExpectedFeeModule,
     AuditRunsModule,
     WaybillMatchModule,
     StatementMatchModule,
     ClaimEvidenceModule,
+    ExceptionOutcomesModule,
     LabelsModule,
     TrackingPollModule,
     ReportsModule,
@@ -186,6 +201,7 @@ import { BillingModule } from './billing/billing.module';
     ReturnsModule,
     ClaimSubmissionsModule,
     BillingModule,
+    DetectionModule,
   ],
   controllers: [HealthController],
   providers: [

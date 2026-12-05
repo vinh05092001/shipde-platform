@@ -186,6 +186,7 @@ model Merchant {
   routing_policy_versions        RoutingPolicyVersion[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
+  retention_policies RetentionPolicy[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
   audit_runs        AuditRun[]
@@ -207,6 +208,8 @@ model Merchant {
   notifications     Notification[]
   export_jobs       ExportJob[]
   raw_source_files  RawSourceFile[]
+  recipient_tracking_links RecipientTrackingLink[]
+  recipient_actions RecipientAction[]
   raw_source_file_revisions RawSourceFileRevision[]
   statement_imports CarrierStatementImport[]
   label_prints      ShipmentLabelPrint[]
@@ -1089,7 +1092,9 @@ model CarrierAccount {
   // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
   legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  webhook_events       CarrierWebhookEvent[]
   credential_versions  CarrierCredentialVersion[]
+  contract_documents   RateContractDocument[]
   settlement_policy_versions SettlementPolicyVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
   pickup_requests      PickupRequest[]
@@ -1107,6 +1112,28 @@ model CarrierAccount {
   @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
+}
+
+// FEAT-TRK-01: append-only ledger of verified carrier webhook deliveries, raw bytes kept as received.
+model CarrierWebhookEvent {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  carrier_account_id String   @db.Uuid
+  dedupe_key         String   @db.VarChar(135)
+  provider_event_id  String?  @db.VarChar(128)
+  body_sha256        String   @db.Char(64)
+  raw_body           Bytes
+  signed_at          DateTime @db.Timestamptz
+  timestamp_text     String?  @db.VarChar(12)
+  sender_signature   String?  @db.VarChar(67)
+  received_at        DateTime @default(now()) @db.Timestamptz
+
+  // Tenant comes from the account row; the composite key keeps merchant_id consistent with it.
+  account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([carrier_account_id, dedupe_key])
+  @@index([merchant_id, received_at])
+  @@map("carrier_webhook_events")
 }
 
 // Encrypted credential material bound to tenant, account and version (FEAT-CAR-02 D5).
@@ -1218,6 +1245,36 @@ model RateCard {
 
   @@index([carrier_account_id, effective_from, effective_to])
   @@map("rate_cards")
+}
+
+// FEAT-RATE-01 A1: private carrier contract source file with registration metadata (D1-D6).
+model RateContractDocument {
+  id                 String    @id @db.Uuid
+  merchant_id        String    @db.Uuid
+  carrier_account_id String    @db.Uuid
+  title              String    @db.VarChar(200)
+  version            String    @db.VarChar(32)
+  effective_from     DateTime  @db.Date
+  effective_to       DateTime? @db.Date
+  status             String    @default("DRAFT") @db.VarChar(16)
+  file_name          String    @db.VarChar(255)
+  mime_type          String    @db.VarChar(64)
+  file_size          Int
+  checksum_sha256    String    @db.Char(64)
+  storage_bucket     String    @db.VarChar(128)
+  storage_key        String    @db.VarChar(512)
+  scan_status        String    @db.VarChar(32)
+  uploaded_by        String    @db.Uuid
+  idempotency_key    String    @db.VarChar(128)
+  request_hash       String    @db.Char(64)
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@unique([merchant_id, carrier_account_id, version])
+  @@index([merchant_id, created_at])
+  @@map("rate_contract_documents")
 }
 
 model RateTier {
@@ -1804,6 +1861,8 @@ model Shipment {
   pickup_items         PickupRequestItem[]
   handover_items       PickupHandoverItem[]
   poll_state           TrackingPollState?
+  recipient_links      RecipientTrackingLink[]
+  recipient_actions    RecipientAction[]
   audit_runs           AuditRun[]
   missing_statement_evaluations MissingStatementEvaluation[]
   waybill_link         ShipmentWaybillLink?
@@ -1818,6 +1877,49 @@ model Shipment {
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
   @@map("shipments")
+}
+
+/// FEAT-RECIP-01: a protected recipient tracking link. Only the SHA-256 of the token is stored.
+model RecipientTrackingLink {
+  id          String    @id @default(uuid()) @db.Uuid
+  merchant_id String    @db.Uuid
+  shipment_id String    @db.Uuid
+  token_hash  String    @unique @db.Char(64)
+  expires_at  DateTime  @db.Timestamptz
+  revoked_at  DateTime? @db.Timestamptz
+  created_by  String    @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  actions  RecipientAction[]
+
+  @@index([merchant_id, shipment_id])
+  @@map("recipient_tracking_links")
+}
+
+/// FEAT-RECIP-02: a recipient's reschedule or delivery instructions, recorded through a link.
+/// type IN (RESCHEDULE, DELIVERY_INSTRUCTIONS), status IN (RECORDED); hashes only for key and command.
+model RecipientAction {
+  id            String    @id @default(uuid()) @db.Uuid
+  merchant_id   String    @db.Uuid
+  shipment_id   String    @db.Uuid
+  link_id       String    @db.Uuid
+  type          String    @db.VarChar(32)
+  status        String    @default("RECORDED") @db.VarChar(16)
+  delivery_date DateTime? @db.Date
+  instructions  String?   @db.Text
+  key_hash      String    @db.Char(64)
+  fingerprint   String    @db.Char(64)
+  created_at    DateTime  @default(now()) @db.Timestamptz
+
+  merchant Merchant              @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  shipment Shipment              @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
+  link     RecipientTrackingLink @relation(fields: [link_id], references: [id], onDelete: Cascade)
+
+  @@unique([link_id, key_hash])
+  @@index([merchant_id, shipment_id, created_at])
+  @@map("recipient_actions")
 }
 
 // FEAT-SHP-06: one confirmed cancel command on a shipment, keyed per shop. Status, reason and failure
@@ -2284,6 +2386,7 @@ model FindingCase {
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   periods              FindingCasePeriod[]
+  recoveries           FindingCaseRecovery[]
 
   @@unique([discrepancy_id])
   // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
@@ -2307,6 +2410,26 @@ model FindingCasePeriod {
   @@unique([case_id, period])
   @@index([merchant_id, period])
   @@map("finding_case_periods")
+}
+
+// FEAT-CAS-03 A2: one recovery installment of an accepted case, proven by an inbound bank line of
+// the same shop (BR-BNK-04). The line's posted time is the installment's received time (D15).
+model FindingCaseRecovery {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id  String   @db.Uuid
+  case_id      String   @db.Uuid
+  bank_line_id String   @db.Uuid
+  amount_vnd   BigInt
+  received_at  DateTime @db.Timestamptz
+  recorded_by  String   @db.Uuid
+  recorded_at  DateTime @default(now()) @db.Timestamptz
+
+  finding_case FindingCase             @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  bank_line    BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Restrict)
+
+  @@unique([case_id, bank_line_id])
+  @@index([merchant_id, bank_line_id])
+  @@map("finding_case_recoveries")
 }
 
 // ----------------------------------------------------------------------------
@@ -2626,6 +2749,21 @@ model SettlementThresholdVersion {
   @@map("settlement_threshold_versions")
 }
 
+// FEAT-SEC-01 A1: one retention period per shop and data class; null = no automatic deletion.
+model RetentionPolicy {
+  id             String   @id @default(uuid()) @db.Uuid
+  merchant_id    String   @db.Uuid
+  data_class     String   @db.VarChar(32)
+  retention_days Int?
+  updated_by     String   @db.Uuid
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, data_class])
+  @@map("retention_policies")
+}
+
 // ----------------------------------------------------------------------------
 // 7b. Attachments & Evidence Management (FEAT-COM-06, ADR-005, ADR-007)
 // ----------------------------------------------------------------------------
@@ -2850,6 +2988,7 @@ model BankStatementImportLine {
   reference_unlinks BankReferenceUnlink[]
   suggestion_rejections BankMatchSuggestionRejection[]
   bank_transaction BankTransaction?
+  case_recoveries  FindingCaseRecovery[]
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])

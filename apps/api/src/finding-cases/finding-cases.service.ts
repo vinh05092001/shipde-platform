@@ -15,7 +15,12 @@ import {
   type MoneyLevels,
   RECORDABLE_LEVELS,
 } from './case-money';
-import { TRANSITION_PERMISSION, isManualEdge, type CaseState } from './case-transitions';
+import {
+  TRANSITION_PERMISSION,
+  isManualEdge,
+  isRecoveredClose,
+  type CaseState,
+} from './case-transitions';
 import { CASE_SELECT, FINDING_SELECT, caseView, vnd, type FindingRow } from './case-view';
 
 type Tx = Prisma.TransactionClient;
@@ -89,7 +94,13 @@ export class FindingCasesService {
       });
       if (!row)
         throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
-      if (!isManualEdge(from, to))
+      // D17: RECOVERED_FULL closes only while the installments total exactly the accepted amount.
+      const closing = isRecoveredClose(from, to);
+      const unpaid =
+        closing &&
+        row.status === from &&
+        (row.received_vnd === null || row.received_vnd !== row.accepted_vnd);
+      if ((!isManualEdge(from, to) && !closing) || unpaid)
         throw new CanonicalApiException(
           409,
           'TRANSITION_NOT_ALLOWED',
@@ -141,6 +152,17 @@ export class FindingCasesService {
         throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
       if (CLOSED_STATES.has(row.status))
         throw new CanonicalApiException(409, 'CASE_CLOSED', 'Hồ sơ đã đóng, không thể sửa số tiền');
+      // FEAT-CAS-03 D16: installments were measured against the accepted amount, which then stays.
+      if (
+        row.received_vnd !== null &&
+        levels.accepted_vnd !== undefined &&
+        levels.accepted_vnd !== row.accepted_vnd
+      )
+        throw new CanonicalApiException(
+          409,
+          'RECOVERY_STARTED',
+          'Đã ghi khoản thu hồi, không thể sửa số tiền hãng chấp nhận'
+        );
       const changed = RECORDABLE_LEVELS.filter(
         (k) => levels[k] !== undefined && levels[k] !== row[k]
       );
