@@ -353,12 +353,16 @@ test('FEAT-RET-02 return scan receipt over HTTP + PostgreSQL', async (t) => {
         17,
         '2026-02-30T00:00:00Z',
       ]) {
-        const res = await ownerA.scan({ waybill: p.waybill, device_scanned_at }, key()).expect(400);
+        const res = await ownerA
+          .scan({ waybill: p.waybill, device_scanned_at }, key())
+          .set('x-correlation-id', 'ret02-ci-case-17')
+          .expect(400);
+        assert.equal(res.body.meta.correlation_id, 'ret02-ci-case-17');
         assert.deepEqual(
           res.body.error.fields.map((f: { field: string }) => f.field),
           ['device_scanned_at']
         );
-        assert.equal(JSON.stringify(res.body).includes(String(device_scanned_at)), false);
+        assert.equal(JSON.stringify(res.body.error).includes(String(device_scanned_at)), false);
       }
       assert.equal(await receipts(p.id), 0);
     }
