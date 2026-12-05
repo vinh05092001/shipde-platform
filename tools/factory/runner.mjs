@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // Mini AI Factory runner, v1.
 //
-// One writer at a time on the whole machine. For a work item it: validates the
-// item, checks its spec source exists at the base, claims the item and the
-// single writer slot, prepares or re-checks an isolated worktree, calls the
+// Defaults to one writer at a time on the whole machine. It validates the
+// item, checks its spec source exists at the base, claims the item and a
+// writer slot, prepares or re-checks an isolated worktree, calls the
 // writer adapter with a short brief, runs the local gate with steps from the
 // trusted verify catalog, and repairs at most budget.repairRounds times.
 // Every round is appended to .factory/telemetry.jsonl.
@@ -27,6 +27,7 @@ import { resolveRepro, runRepro } from './repro.mjs';
 import { reviewAndStage } from './staged-publication.mjs';
 import { runAgyJob } from './adapters/agy-launcher.mjs';
 import { launcherProblem, runAgyWriter } from './adapters/agy-writer.mjs';
+import { claimParallelWriter, WRITER_SLOT } from './writer-slots.mjs';
 
 // Risk levels that need the top model tier (POLICY.md, D6).
 const TOP_TIER_RISKS = new Set(['L3', 'L4']);
@@ -44,7 +45,7 @@ import {
 } from './state.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const WRITER_SLOT = 'WRITER-SLOT';
+export { WRITER_SLOT };
 
 /** The writer slot is per machine, not per checkout: one directory in the user profile. */
 export function defaultSlotRoot(env = process.env) {
@@ -282,6 +283,7 @@ function sampleFreeMemory() {
  * @param {string} [o.workdir]         override (tests); otherwise a worktree is created
  * @param {object} [o.modelTiers]      parsed model-tiers.json, for adapters whose args use {model}/{effort}
  * @param {object} [o.staging]         trusted repository, modelFamilies and reviewer transports
+ * @param {boolean} [o.parallelSlots]  trusted controller opt-in after the legacy slot is fenced
  */
 export async function runItem({
   repoRoot,
@@ -293,6 +295,7 @@ export async function runItem({
   env = process.env,
   now = Date.now,
   slotRoot = defaultSlotRoot(env),
+  parallelSlots = false,
   runProcess = runWithTimeout,
   runAgy = runAgyJob,
   isolate = makePrivateDir,
@@ -332,12 +335,25 @@ export async function runItem({
   }
   // The slot records which repository and item own it, so a reconcile from any
   // checkout reads the right checkpoint before freeing it.
-  const slot = claim(slotRoot, WRITER_SLOT, {
-    runId,
-    meta: { repoRoot: path.resolve(repoRoot), itemId: item.id },
-  });
+  const slot =
+    parallelSlots === true
+      ? claimParallelWriter(slotRoot, {
+          adapter: item.writer.adapter,
+          profile: pinnedProfile,
+          itemId: item.id,
+          repoRoot: path.resolve(repoRoot),
+          runId,
+        })
+      : claim(slotRoot, WRITER_SLOT, {
+          runId,
+          meta: { repoRoot: path.resolve(repoRoot), itemId: item.id },
+        });
   if (!slot.ok) {
     release(repoRoot, item.id, runId);
+    if (slot.reason === 'ITEM_BUSY')
+      return { status: Status.CLAIMED_ELSEWHERE, holder: slot.holder };
+    if (slot.reason === 'PARALLEL_FENCE_REQUIRED' || slot.reason === 'INVALID_RESERVATION')
+      return { status: Status.BLOCKED_ISOLATION, reasons: [slot.reason] };
     return { status: Status.WRITER_SLOT_BUSY, holder: slot.holder };
   }
 
@@ -732,7 +748,8 @@ export async function runItem({
       published: false,
     });
     if (!keepClaims) {
-      release(slotRoot, WRITER_SLOT, runId);
+      if (parallelSlots === true) slot.release();
+      else release(slotRoot, WRITER_SLOT, runId);
       release(repoRoot, item.id, runId);
     }
   }
