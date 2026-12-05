@@ -29,6 +29,7 @@ tags:
   - name: Reports
   - name: Admin
   - name: Billing
+  - name: Lists
 paths:
   /exports:
     post:
@@ -501,6 +502,89 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+    get:
+      tags: [Lists]
+      operationId: listSavedListViews
+      summary: List the caller's own saved views of a list, newest first
+      description: Only views saved by the session user in the session shop, at most 50 per list. A platform session without a shop gets 403.
+      responses:
+        '200':
+          description: The caller's views
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewListResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Lists]
+      operationId: createSavedListView
+      summary: Save a named view of filters, sort, limit and visible columns
+      description: >-
+        query is checked by the list's own policy exactly as the list route checks its parameters;
+        columns must come from the list's column allowlist. Names are unique per user and list (409
+        CONFLICT), and a user keeps at most 50 views per list (409 CONFLICT). Field errors name the
+        field only, never the submitted value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedListViewCreate' }
+      responses:
+        '201':
+          description: Saved view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views/{view_id}:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+      - in: path
+        name: view_id
+        required: true
+        description: A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND.
+        schema: { type: string }
+    get:
+      tags: [Lists]
+      operationId: applySavedListView
+      summary: Apply one of the caller's saved views
+      description: >-
+        Re-validates the stored query and columns against the list's current policy and returns them
+        with query_string in canonical order (page, limit, sort, then filters). A field or value the
+        policy no longer supports returns 400 VALIDATION_ERROR with per-field errors.
+      responses:
+        '200':
+          description: The view, re-validated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewApplyResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Lists]
+      operationId: deleteSavedListView
+      summary: Delete one of the caller's saved views
+      description: Deleting a view that is already gone returns 404.
+      responses:
+        '204': { description: The view is deleted }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-webhooks/{account_id}:
     post:
       tags: [Tracking]
@@ -4834,6 +4918,99 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /orders/{id}/quote-snapshots:
+    post:
+      tags: [Shipping]
+      operationId: captureQuoteSnapshot
+      summary: Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch
+        and warehouse grants (tenant-wide search does not grant this write) and the account an
+        ACTIVE connected account of the shop inside the caller's carrier-account scope. The server
+        asks the carrier itself for that one account and service and stores the exact request and
+        response bodies with SHA-256 digests, the normalized price and who chose it when; no price
+        is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
+        replays with 200 when its order, account and service match, otherwise 409
+        IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or
+        account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked.
+        No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that
+        does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the
+        evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired
+        price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a
+        caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or
+        compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[\x21-\x7E]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteSnapshotCaptureRequest'
+      responses:
+        '200':
+          description: Replay of the snapshot already stored under this Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '201':
+          description: Snapshot recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /quote-snapshots/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getQuoteSnapshot
+      summary: Read one chosen-quote snapshot with its integrity check (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires order:view and the snapshot's order inside the caller's read scope. Both stored
+        bodies are re-hashed on every read and integrity is VERIFIED or MISMATCH. Bodies are
+        returned only to a caller holding pii:unmask, otherwise null; digests are always returned.
+        A foreign, missing, malformed or out-of-scope id is the same 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
   /shipping-options/routing-decision:
     post:
       tags: [Shipping]
@@ -12775,6 +12952,12 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    SavedViewListKey:
+      in: path
+      name: list_key
+      required: true
+      description: List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND.
+      schema: { type: string, enum: [warehouses] }
     Id:
       name: id
       in: path
@@ -13240,6 +13423,85 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewCreate:
+      type: object
+      additionalProperties: false
+      required: [name, query, columns]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: >-
+            Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code
+            points, with no leading or trailing whitespace, control characters or lone surrogates.
+            The wire bound is 320 code points because one NFC code point decomposes into at most 4
+            (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted.
+            A longer NFC form returns 400 VALIDATION_ERROR on field name.
+        query:
+          type: object
+          description: List parameters as the list route takes them (warehouses - page, limit, sort, status).
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 11
+          uniqueItems: true
+          description: Visible columns in display order, from the list's column allowlist.
+          items: { type: string }
+    SavedListView:
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+    SavedListViewApplied:
+      description: A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object.
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at, query_string]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        query_string: { type: string, description: 'URL-encoded parameters in canonical order, ready for the list route.' }
+    SavedListViewResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewApplyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListViewApplied' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/SavedListView' }
         meta: { $ref: '#/components/schemas/Meta' }
     CarrierWebhookReceipt:
       type: object
@@ -15811,6 +16073,75 @@ components:
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
+    QuoteSnapshotCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
+      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service.
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+    QuoteSnapshotBody:
+      type: object
+      additionalProperties: false
+      required: [body, sha256]
+      properties:
+        body:
+          type: [string, 'null']
+          description: The exact text exchanged with the carrier; null without pii:unmask.
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    QuoteSnapshot:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, order_id, carrier_account_id, carrier_code, service_code, request, response, normalized, total_payable_vnd, fee_catalog_revision, adapter_version, received_at, expires_at, expiry_source, captured_by, captured_at, integrity]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        service_code: { type: string }
+        request: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        response: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        normalized:
+          type: object
+          description: The FEAT-QTE-02 normalized quote recomputed by the server (components, VAT, SLA, pickup window, expiry).
+        total_payable_vnd: { type: integer, minimum: 0 }
+        fee_catalog_revision: { type: string }
+        adapter_version: { type: string }
+        received_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        expiry_source: { type: string, enum: [PROVIDER, PLATFORM_POLICY] }
+        captured_by: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        integrity:
+          type: string
+          enum: [VERIFIED, MISMATCH]
+          description: Both stored bodies re-hashed on this read; MISMATCH means the evidence is not trusted.
+    QuoteSnapshotEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/QuoteSnapshot' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionRequest:
       type: object
       additionalProperties: false

@@ -3,6 +3,7 @@
 import type { RecipientTracking, RecipientTrackingResponse } from '@shipde/contracts';
 import { useEffect, useState } from 'react';
 import { CARRIER_LABEL, FRESHNESS_BADGE, STATUS_LABEL, formatTime } from '../tracking/labels';
+import { RecipientActionForm } from './RecipientActionForm';
 
 const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -144,7 +145,18 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
         <h1 className="text-3xl font-semibold tracking-tight">Theo dõi vận đơn</h1>
       </header>
       {state.kind === 'ready' ? (
-        <Overview tracking={state.tracking} />
+        <>
+          <Overview tracking={state.tracking} />
+          {token &&
+            ['PICKING', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(
+              state.tracking.current_status
+            ) && (
+              <RecipientActionForm
+                token={token}
+                onExpired={() => setState({ kind: 'unavailable' })}
+              />
+            )}
+        </>
       ) : state.kind === 'loading' ? (
         <p className="modern-card p-5" role="status">
           Đang tải hành trình…

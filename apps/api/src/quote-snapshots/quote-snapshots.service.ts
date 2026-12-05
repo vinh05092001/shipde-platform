@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
@@ -100,13 +100,13 @@ export function toSnapshotView(row: QuoteSnapshotRow): QuoteSnapshotView {
 }
 
 /**
- * FEAT-QTE-03 A1 persistence. No route: the selection step (A2) calls `record` after its own
- * session, permission and order-scope checks. Every query is bound to the caller's merchant, and
+ * FEAT-QTE-03 A1 persistence. The A2 selection route calls `record` after its own session,
+ * permission and order-scope checks. Every query is bound to the caller's merchant, and
  * the composite foreign keys reject an order or carrier account of another shop.
  */
 @Injectable()
 export class QuoteSnapshotsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async record(input: QuoteSnapshotInput, nowMs = Date.now()): Promise<QuoteSnapshotRecord> {
     const built = buildQuoteSnapshot(input, nowMs);
@@ -159,6 +159,21 @@ export class QuoteSnapshotsService {
     if (!isUuid(merchantId) || !isUuid(id)) return null;
     const row = await this.prisma.quoteSnapshot.findFirst({
       where: { id: id.toLowerCase(), merchant_id: merchantId.toLowerCase() },
+      select: VIEW,
+    });
+    return row ? toSnapshotView(row) : null;
+  }
+
+  /** One shop's snapshot by capture key (A2 D13), or null when none is held under it. */
+  async findByCaptureKey(
+    merchantId: string,
+    captureKey: string
+  ): Promise<QuoteSnapshotView | null> {
+    if (!isUuid(merchantId)) return null;
+    const row = await this.prisma.quoteSnapshot.findUnique({
+      where: {
+        merchant_id_capture_key: { merchant_id: merchantId.toLowerCase(), capture_key: captureKey },
+      },
       select: VIEW,
     });
     return row ? toSnapshotView(row) : null;
