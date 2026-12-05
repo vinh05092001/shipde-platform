@@ -54,8 +54,9 @@ export async function createAccount(
   receipt: { key_hash: string; fingerprint: string }
 ): Promise<Accepted> {
   const merchant_id = caller.merchantId;
+  // D21: the alias is unique per tenant and carrier, as the database key is.
   const taken = await tx.carrierAccount.findFirst({
-    where: { merchant_id, label: intent.alias },
+    where: { merchant_id, carrier_code: 'GHN', label: intent.alias },
     select: { id: true },
   });
   if (taken) {

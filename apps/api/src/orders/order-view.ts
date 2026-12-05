@@ -1,5 +1,6 @@
 import type { Order, OrderItem } from '@prisma/client';
 import type { SourceOrder, SourceOrderSummary } from '@shipde/contracts';
+import { canonicalView } from '../addresses/canonical-address';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { FEE_PAYERS } from './order-input';
 
@@ -27,6 +28,12 @@ export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean
       province: order.recipient_province,
       district: order.recipient_district,
       ward: order.recipient_ward,
+      canonical: canonicalView({
+        reference_version: order.recipient_address_reference,
+        province_code: order.recipient_province_code,
+        district_code: order.recipient_district_code,
+        ward_code: order.recipient_ward_code,
+      }),
     },
     items: order.items.map(({ line_no, name, sku, quantity }) => ({
       line_no,
@@ -49,7 +56,11 @@ export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean
     note: order.note,
     created_by: order.created_by,
     created_at: order.created_at.toISOString(),
+    version: order.version,
     pii_masked: !unmask,
+    // FEAT-SHP-06 D15: the status a Ship Dễ command last synced to this order; null when none.
+    shipping_status: order.shipping_status ?? null,
+    shipping_status_at: order.shipping_status_at?.toISOString() ?? null,
   };
 }
 

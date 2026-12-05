@@ -1,0 +1,4 @@
+# FEAT-AVL-01 Serviceability evaluation
+bun test ./src/serviceability/evaluate.unit.spec.ts
+bun test ./src/serviceability/serviceability.service.unit.spec.ts
+bun test ./src/serviceability/serviceability.supertest.spec.ts

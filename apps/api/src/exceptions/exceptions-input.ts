@@ -1,4 +1,4 @@
-import { ExceptionCaseStatusEnum, ExceptionTypeEnum } from '@prisma/client';
+import { CarrierCodeEnum, ExceptionCaseStatusEnum, ExceptionTypeEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 
 const TYPES = Object.values(ExceptionTypeEnum);
@@ -6,9 +6,46 @@ const STATUSES = Object.values(ExceptionCaseStatusEnum);
 /** D3: cases in these states are finished and leave the default workbox. */
 export const CLOSED: readonly ExceptionCaseStatusEnum[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
 
-const FIELDS = ['page', 'page_size', 'type', 'status'];
+const CARRIERS = Object.values(CarrierCodeEnum);
+const DUE_STATES = ['OVERDUE', 'DUE_SOON', 'ON_TRACK'] as const;
+/** D12: the A2 filters, each optional and present on the query only when sent. */
+const RANGES = {
+  min_age_hours: 87600,
+  max_age_hours: 87600,
+  cod_min: Number.MAX_SAFE_INTEGER,
+  cod_max: Number.MAX_SAFE_INTEGER,
+  min_attempts: 1000,
+  max_attempts: 1000,
+} as const;
+type RangeKey = keyof typeof RANGES;
+const PAIRS: [RangeKey, RangeKey][] = [
+  ['min_age_hours', 'max_age_hours'],
+  ['cod_min', 'cod_max'],
+  ['min_attempts', 'max_attempts'],
+];
+const FIELDS = [
+  'page',
+  'page_size',
+  'type',
+  'status',
+  'carrier_code',
+  'warehouse_id',
+  'assigned_to',
+  'due_state',
+  ...Object.keys(RANGES),
+];
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 
-export type WorkboxQuery = {
+export type DueStateFilter = (typeof DUE_STATES)[number];
+export type WorkboxFilters = Partial<Record<RangeKey, number>> & {
+  carrier_code?: CarrierCodeEnum;
+  /** A lowercase UUID naming a warehouse row (D12). */
+  warehouse_id?: string;
+  /** A lowercase user id, or `UNASSIGNED`. */
+  assigned_to?: string;
+  due_state?: DueStateFilter;
+};
+export type WorkboxQuery = WorkboxFilters & {
   page: number;
   page_size: number;
   type?: ExceptionTypeEnum;
@@ -40,7 +77,48 @@ function oneOf<T extends string>(raw: unknown, allowed: readonly T[], field: str
   return raw as T;
 }
 
-/** Strict query: known keys only, each at most once; page <= 100000, page_size 1..200 (default 50). */
+/** A whole number from 0 to `max`, without sign, exponent or leading zeros. */
+function count(raw: unknown, max: number, field: string) {
+  if (typeof raw !== 'string' || !/^(?:0|[1-9][0-9]{0,15})$/.test(raw)) invalid(field);
+  const n = Number(raw);
+  if (n > max) invalid(field);
+  return n;
+}
+
+function reference(raw: unknown, field: string, extra?: string) {
+  if (typeof raw !== 'string') invalid(field);
+  if (raw === extra) return raw;
+  const id = raw.toLowerCase();
+  // A warehouse reference must already be lowercase: an uppercase one would be a code (D4).
+  if (!UUID.test(id) || (field === 'warehouse_id' && id !== raw)) invalid(field);
+  return id;
+}
+
+/** D12: the A2 filters; a min above its max names the max field. */
+function filters(query: Record<string, unknown>): WorkboxFilters {
+  const out: WorkboxFilters = {};
+  if (query.carrier_code !== undefined)
+    out.carrier_code = oneOf(query.carrier_code, CARRIERS, 'carrier_code');
+  if (query.warehouse_id !== undefined)
+    out.warehouse_id = reference(query.warehouse_id, 'warehouse_id');
+  if (query.assigned_to !== undefined)
+    out.assigned_to = reference(query.assigned_to, 'assigned_to', 'UNASSIGNED');
+  if (query.due_state !== undefined)
+    out.due_state = oneOf(query.due_state, DUE_STATES, 'due_state');
+  for (const key of Object.keys(RANGES) as RangeKey[])
+    if (query[key] !== undefined) out[key] = count(query[key], RANGES[key], key);
+  for (const [min, max] of PAIRS) {
+    const low = out[min];
+    const high = out[max];
+    if (low !== undefined && high !== undefined && low > high) invalid(max);
+  }
+  return out;
+}
+
+/**
+ * Strict query: known keys only, each at most once; page <= 100000, page_size 1..200 (default 50);
+ * the D12 filters are added only when sent.
+ */
 export function workboxQuery(query: Record<string, unknown>): WorkboxQuery {
   const unknown = Object.keys(query).find((key) => !FIELDS.includes(key));
   if (unknown !== undefined) invalid('query');
@@ -49,5 +127,6 @@ export function workboxQuery(query: Record<string, unknown>): WorkboxQuery {
     page_size: bounded(query.page_size, 50, 200, 'page_size'),
     type: oneOf(query.type, TYPES, 'type'),
     status: oneOf(query.status, STATUSES, 'status'),
+    ...filters(query),
   };
 }

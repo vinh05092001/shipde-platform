@@ -142,7 +142,7 @@ test('AC-SHP-06-04: a same-key retry past the attempt cap still reads the carrie
     lock: () => [shipment],
     'warehouse.findMany': () => [{ id: 'w-1', code: 'W1' }],
     'shipment.findFirst': () => ({ id: S, branch_id: null, warehouse_id: 'W1' }),
-    'carrierAccount.findFirst': () => ({ environment: 'sandbox' }),
+    'carrierAccount.findFirst': () => ({ environment: 'sandbox', permission_profile: 'ACTION' }),
     'shipmentCancelRequest.findFirst': () => ({ ...row }),
     // FEAT-LBL-03: the confirmed outcome voids the label in the same transaction.
     'shipmentLabelVoid.createManyAndReturn': () => [{ id: 'void-1' }],

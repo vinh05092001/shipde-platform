@@ -4,147 +4,19 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { registerTrackingBodyGuard } from '../tracking/tracking-body-guard';
 import { rewriteTrackingPath } from '../tracking/tracking-path-guard';
-import { LabelService } from './label.service';
-import { labelView, safeVnd, type LabelShipmentRow } from './label-view';
-
-const SHOP = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a';
-const USER = '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b';
-const SHIPMENT = '1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c';
-const ORDER = '1f1f1f1f-1f1f-4f1f-8f1f-1f1f1f1f1f1f';
-const WH_A = '1d1d1d1d-1d1d-4d1d-8d1d-1d1d1d1d1d1d';
-const WH_B = '1e1e1e1e-1e1e-4e1e-8e1e-1e1e1e1e1e1e';
-const NOW = new Date('2026-12-03T10:00:00Z');
-
-const shipmentRow: LabelShipmentRow = {
-  id: SHIPMENT,
-  order_id: ORDER,
-  order_code: 'DH-001',
-  carrier_code: 'GHN',
-  tracking_code: 'GHN123ABC',
-  current_status: 'PICKING',
-  declared_weight_g: 500,
-  cod_amount: 250000n,
-  created_at: new Date('2026-12-03T08:00:00Z'),
-};
-const orderRow = {
-  recipient_name: 'Nguyễn Văn A',
-  recipient_phone: '0912345678',
-  recipient_address: '12 Lê Lợi',
-  recipient_ward: 'Bến Nghé',
-  recipient_district: 'Quận 1',
-  recipient_province: 'Hồ Chí Minh',
-};
-const senderRow = {
-  name: 'Kho Hà Nội',
-  contact_name: 'Chị B',
-  contact_phone: '0987654321',
-  address_line: '1 Phố Huế',
-  ward: null,
-  district: 'Hai Bà Trưng',
-  city: 'Hà Nội',
-};
-
-type Opts = {
-  wh?: string | null;
-  status?: string;
-  event?: string;
-  permissions?: string[];
-  sender?: boolean;
-};
-
-/** A one-shop database: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
-function fixture(opts: Opts = {}) {
-  const wh = opts.wh === undefined ? WH_A : opts.wh;
-  const permissions = opts.permissions ?? ['shipment:print_handover'];
-  const audits: Array<{ data: { entity_id: string; new_value: unknown } }> = [];
-  const reads: string[] = [];
-  const userRow = {
-    role: 'WAREHOUSE',
-    custom_role_id: null,
-    merchant_id: SHOP,
-    status: 'active',
-    store_scopes: ['*'],
-    warehouse_scopes: [WH_A],
-  };
-  const userLookup = async ({ where }: { where: { merchant_id?: string } }) =>
-    where.merchant_id === SHOP ? userRow : null;
-  const rows = [
-    { id: WH_A, code: 'HN-01' },
-    { id: WH_B, code: 'HCM-01' },
-  ];
-  const findMany = async ({
-    where,
-  }: {
-    where: { OR: Array<{ id?: { in: string[] }; code?: { in: string[] } }> };
-  }) =>
-    rows.filter((row) =>
-      where.OR.some((c) => c.id?.in.includes(row.id) || c.code?.in.includes(row.code))
-    );
-  const tx = {
-    deviceSession: { findFirst: async () => ({ id: 's1' }) },
-    user: { findUnique: userLookup, findFirst: userLookup },
-    warehouse: {
-      findMany,
-      findFirst: async ({ where }: { where: { id: string; merchant_id: string } }) => {
-        reads.push('warehouse');
-        return opts.sender !== false && where.id === WH_A && where.merchant_id === SHOP
-          ? senderRow
-          : null;
-      },
-    },
-    branch: { findMany },
-    shipment: {
-      findFirst: async ({ where }: { where: { id: string; merchant_id: string } }) =>
-        where.id === SHIPMENT && where.merchant_id === SHOP
-          ? {
-              ...shipmentRow,
-              current_status: opts.status ?? 'PICKING',
-              branch_id: null,
-              warehouse_id: wh,
-            }
-          : null,
-    },
-    shipmentEvent: {
-      findFirst: async ({ where }: { where: { shipment_id: string } }) =>
-        opts.event && where.shipment_id === SHIPMENT
-          ? {
-              id: 'e1',
-              raw_status: 'x',
-              normalized_status: opts.event,
-              occurred_at: NOW,
-              received_at: NOW,
-              source: 'WEBHOOK',
-            }
-          : null,
-    },
-    order: {
-      findFirst: async ({ where }: { where: { id: string; merchant_id: string } }) => {
-        reads.push('order');
-        return where.id === ORDER && where.merchant_id === SHOP ? orderRow : null;
-      },
-    },
-    $queryRaw: async () => [{ now: NOW }],
-  };
-  const db = {
-    extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) },
-    auditLog: { create: async (args: never) => void audits.push(args) },
-  };
-  const rbac = { getActorPermissions: async () => permissions };
-  const service = new LabelService(db as never, rbac as never);
-  const actor = { userId: USER, merchantId: SHOP, role: 'WAREHOUSE', sessionId: 's1' };
-  return { service, actor, audits, reads };
-}
-
-async function failure(run: Promise<unknown>) {
-  try {
-    await run;
-  } catch (err) {
-    assert.ok(err instanceof CanonicalApiException);
-    const body = err.getResponse() as { error: { code: string; fields?: unknown[] } };
-    return { status: err.getStatus(), code: body.error.code, fields: body.error.fields };
-  }
-  return { status: 200 };
-}
+import { labelView, safeVnd } from './label-view';
+import {
+  failure,
+  NOW,
+  fixture,
+  orderRow,
+  senderRow,
+  SHIPMENT,
+  shipmentRow,
+  SHOP,
+  WH_A,
+  WH_B,
+} from './label.unit-support';
 
 test('AC-LBL-01-01 the normalized label carries sender, recipient, barcode and integer COD', async () => {
   const f = fixture();
