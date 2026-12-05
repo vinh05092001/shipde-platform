@@ -15,12 +15,11 @@ export function useShopConfigPermission() {
   const [grantedToken, setGrantedToken] = useState<string | null>(null);
 
   useEffect(() => {
-    setGrantedToken(null);
     if (!token) return;
     const abort = new AbortController();
     loadPermissionCodes(abort.signal)
       .then((codes) => {
-        if (!abort.signal.aborted && codes.includes('iam:shop_config')) setGrantedToken(token);
+        if (!abort.signal.aborted) setGrantedToken(codes.includes('iam:shop_config') ? token : null);
       })
       .catch(() => undefined);
     return () => abort.abort();
