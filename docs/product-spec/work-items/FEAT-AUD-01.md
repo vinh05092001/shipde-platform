@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 98, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the address folding and province reference (`FEAT-ADR-01`), the session re-read and body/path guards of `FEAT-TRK-04`, and the foundation `shipments`, `orders`, `warehouses`, `rate_cards` and `rate_tiers` tables. A1 was written before approved rate versions existed (D1). Slice A2 uses the merged `FEAT-RATE-02` versions and rules, `FEAT-RATE-03` approval, `FEAT-RATE-04` effective selection (#861), the `FEAT-RATE-05` calculation and the `FEAT-QTE-03` quote snapshots (service code). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B expected fee breakdown UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and contract prices; a wrong amount shown as authoritative could make Finance dispute a correct carrier charge. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/expected-fees/**`, the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, tracking behaviour unchanged), one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/940-expected-fee.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/expected-fees/expected-fee-approved*.ts`, the shared approved-coverage filter in `apps/api/src/rate-versions/rate-effective.service.ts` (behaviour unchanged) and `apps/api/test-manifest/942-expected-fee-approved.txt`. |
+| Allowed paths | `apps/api/src/expected-fees/**`, the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, tracking behaviour unchanged), one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/940-expected-fee.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/expected-fees/expected-fee-approved*.ts`, the shared approved-coverage filter in `apps/api/src/rate-versions/rate-effective.service.ts` (behaviour unchanged) and `apps/api/test-manifest/942-expected-fee-approved.txt`. Slice B adds `apps/web/src/features/expected-fee/**`, `apps/web/src/app/shipments/[id]/expected-fee/page.tsx`, `apps/web/src/tests/expected-fee.test.ts`, and `apps/web/e2e/expected-fee.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-01-a2` |
-| Implementation checkout | A1 `.worktrees/aud01` on `feat/feat-aud-01-a1-expected-fee` from main `2316e7a7` (merged, #804); A2 `.worktrees/aud01a2` from main `4784e59e`. |
-| Pull Request | A1 #804 (merged). A2 pending, proposed title `[FEAT-AUD-01] Slice A2: price a shipment from the approved contract rate version, base freight and VAT, as an authoritative result`. |
+| Branch | `feat/feat-aud-01-b-expected-fee-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `69414fda2` |
+| Pull Request | A1 #804 (merged). A2 merged (`feat/feat-aud-01-a2`). B pending, proposed title `[FEAT-AUD-01] Slice B: shipment expected fee breakdown UI (/shipments/[id]/expected-fee)` |
 
 ## Business outcome
 
@@ -102,10 +102,11 @@ New operation `getShipmentExpectedFee` with schemas `ShipmentExpectedFee` and `S
 | AC-AUD-01-08 | A2. Carrier weight; declared against volumetric with the version divisor; a null divisor; above the last bracket with and without an extra step; a zone without prices; no weight. | Carrier weight counts; otherwise the larger of declared and volumetric (dimensions ignored without a divisor), rounded to the step; extra steps priced; NO_RATE `ABOVE_LAST_BRACKET` / `ZONE_NOT_PRICED`; DATA_INCOMPLETE `WEIGHT_MISSING`; no amount, not authoritative. | unit |
 | AC-AUD-01-09 | A2. An approved version exists but the route is inter-province or unresolved. | DATA_INCOMPLETE `ZONE_UNRESOLVED` or `ROUTE_UNRESOLVED`, no amount, `rate_card: null` (the card is not used). | unit + integration |
 | AC-AUD-01-10 | A2. Only a draft or submitted version, another service, no quote snapshot, two quoted services, an account outside the actor's grant, another shop's approved version. | Approved path not used: the A1 card result with `rate_version_status` `UNCOVERED`, `SERVICE_UNRESOLVED`, `SERVICE_AMBIGUOUS` or `NOT_GRANTED`; every read pinned to the session shop; never a version of another shop. | unit (query shape) + integration |
+| AC-AUD-01-11 | B. Finance opens `/shipments/[id]/expected-fee` to inspect authoritative approved-version `BASE_FREIGHT` + `VAT`, non-authoritative or `DATA_INCOMPLETE` reasons, weight basis, uncovered components, and 401/403/404 states, passing axe WCAG 2.1 AA. | Strict decoder rejects invalid authoritative combinations; UI renders authoritative vs reference badge, component breakdown, weight basis, reasons, and error panels cleanly with zero axe violations. | unit (`expected-fee.test.ts`) + Playwright Chromium & AxeBuilder (`expected-fee.interactions.spec.ts`) |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authoritative, data incomplete, forbidden and error states).
+Slice B (`/shipments/[id]/expected-fee`) implements loading, authoritative approved-version breakdown (`BASE_FREIGHT` + `VAT`), non-authoritative foundation card fallback (`rate_version_status`), `DATA_INCOMPLETE`/`NO_RATE`/`RATE_AMBIGUOUS` reason alerts, weight basis breakdown, uncovered components list, 404 out-of-scope alert, `ForbiddenPanel` (403), `SessionScreen` (401), and retryable `ErrorPanel`.
 
 ## Slice plan and task breakdown
 
@@ -114,7 +115,7 @@ No UI in A1. SCR-AUD-01 shows the result in a later slice (loading, not authorit
 | A1 — Expected base freight (this branch) | Read-only calculation from the foundation rate card, contract, AC-01…06. About 575 hand-written production lines plus 269 OpenAPI and generated contract lines. |
 | A2 — Approved version, base freight and VAT (branch `feat/feat-aud-01-a2`) | Price from the approved effective FEAT-RATE version for the quoted service (authoritative), BASE_FREIGHT and VAT, same-province zone; AC-07…10. |
 | A3 — Zones and add-on components (later) | Inter-province zone mapping, surcharges, remote-area, COD, insurance and return fees; FEAT-AUD-03 and FEAT-AUD-08 on the approved result. |
-| B — Screen | Expected fee panel in SCR-AUD-01 / shipment detail. |
+| B — Screen (`/shipments/[id]/expected-fee`, this branch) | Expected fee breakdown panel in SCR-AUD-01 / shipment detail (`AC-AUD-01-11`). |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
