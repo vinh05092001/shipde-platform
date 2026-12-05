@@ -3,11 +3,9 @@ import type { Prisma } from '@prisma/client';
 import type { CarrierStatementDuplicateDeductions } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
-import { readActorPermissions } from '../carrier-address-mapping/read-actor';
 import { isUuid } from '../orders/order-input';
 import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
-import { RbacService } from '../rbac/rbac.service';
 import type { StatementActor } from './carrier-statements.service';
 import {
   DEDUCTION_RULE_VERSION,
@@ -15,6 +13,7 @@ import {
   type LedgerLine,
 } from './duplicate-deductions';
 import { FEE_COLUMNS } from './statement-lines';
+import { readStatementActorPermissions } from './statement-read-actor';
 
 /** D2: the RBAC matrix "Run/review audit" grant (Owner, Accountant, Finance). */
 export const REVIEW_AUDIT_PERMISSION = 'reconciliation:run_review_audit';
@@ -33,8 +32,8 @@ function notFound(): never {
  * D2: read-only, so the session, user, role and grants are ordinary reads in one RepeatableRead
  * snapshot (no FOR UPDATE), together with the import and its lines.
  */
-async function readReviewer(tx: Tx, rbac: RbacService, actor: StatementActor) {
-  const permissions = await readActorPermissions(tx, rbac, actor);
+async function readReviewer(tx: Tx, actor: StatementActor) {
+  const permissions = await readStatementActorPermissions(tx, actor);
   const user = await tx.user.findFirst({
     where: { id: actor.userId, merchant_id: actor.merchantId },
     select: {
@@ -55,15 +54,12 @@ async function readReviewer(tx: Tx, rbac: RbacService, actor: StatementActor) {
 /** FEAT-AUD-05 A1: the deduction ledger of one staged statement and its abnormal repetitions. */
 @Injectable()
 export class DuplicateDeductionsService {
-  constructor(
-    @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
-  ) {}
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
 
   async review(actor: StatementActor, id: string): Promise<CarrierStatementDuplicateDeductions> {
     const merchant_id = actor.merchantId;
     return inScopeSnapshot(this.db, async (tx: Tx) => {
-      const scope = await readReviewer(tx, this.rbac, actor);
+      const scope = await readReviewer(tx, actor);
       if (!isUuid(id)) notFound();
       const statement = await tx.carrierStatementImport.findFirst({
         where: { id: id.toLowerCase(), merchant_id },

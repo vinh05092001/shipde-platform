@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CanonicalApiException } from '../auth/auth.service';
+import type { PrismaService } from '../prisma/prisma.service';
 import {
   hasBody,
   registerDuplicateDeductionGuard,
@@ -14,11 +15,83 @@ import {
   vnd,
   type LedgerLine,
 } from './duplicate-deductions';
+import {
+  DuplicateDeductionsService,
+  REVIEW_AUDIT_PERMISSION,
+} from './duplicate-deductions.service';
 import { FEE_COLUMNS, validateStatement } from './statement-lines';
 
 const HEADER =
   'waybill,source_order_id,batch_ref,reported_on,cod_vnd,fee_base_vnd,fee_surcharge_vnd,fee_cod_vnd,' +
   'fee_insurance_vnd,fee_return_vnd,fee_vat_vnd,charged_weight_g,batch_total_cod_vnd,batch_total_fee_vnd';
+
+test('AC-AUD-05-03 review binds session, user and custom role to the merchant in one snapshot', async () => {
+  const actor = { merchantId: 'shop-a', userId: 'reviewer', sessionId: 'session' };
+  const user = {
+    status: 'active',
+    role: 'ACCOUNTANT',
+    custom_role_id: 'audit-role',
+    store_scopes: ['*'],
+    warehouse_scopes: ['*'],
+    carrier_account_scopes: ['*'],
+  };
+  type Query = { where: Record<string, unknown> };
+  const tx = {
+    deviceSession: {
+      findFirst: ({ where }: Query) => {
+        assert.equal(where.id, actor.sessionId);
+        assert.equal(where.user_id, actor.userId);
+        assert.ok(where.merchant_id, 'session lookup must include the merchant');
+        return where.merchant_id === actor.merchantId
+          ? {
+              status: 'ACTIVE',
+              expires_at: new Date(Date.now() + 60_000),
+              last_active_at: new Date(),
+            }
+          : null;
+      },
+    },
+    user: {
+      findFirst: ({ where }: Query) => {
+        assert.deepEqual(where, { id: actor.userId, merchant_id: actor.merchantId });
+        return user;
+      },
+    },
+    role: {
+      findFirst: ({ where }: Query) => {
+        assert.deepEqual(where, { id: user.custom_role_id, merchant_id: actor.merchantId });
+        return { permissions: [{ permission: { code: REVIEW_AUDIT_PERMISSION } }] };
+      },
+    },
+  };
+  const db = {
+    extended: {
+      $transaction: (
+        run: (client: typeof tx) => Promise<unknown>,
+        options: { isolationLevel: string }
+      ) => {
+        assert.equal(options.isolationLevel, 'RepeatableRead');
+        return run(tx);
+      },
+    },
+  } as unknown as PrismaService;
+  const service = new DuplicateDeductionsService(db);
+  await assert.rejects(
+    service.review(actor, 'invalid-id'),
+    (err: unknown) =>
+      err instanceof CanonicalApiException &&
+      err.getStatus() === 404 &&
+      err.code === 'RESOURCE_NOT_FOUND'
+  );
+  await assert.rejects(
+    service.review({ ...actor, merchantId: 'shop-b' }, 'invalid-id'),
+    (err: unknown) =>
+      err instanceof CanonicalApiException &&
+      err.getStatus() === 401 &&
+      err.code === 'SESSION_INVALID' &&
+      err.next_action === 'LOGIN'
+  );
+});
 
 /** Staged lines as IMP-04 stores them (the same parser), read back as the ledger sees them. */
 function ledger(...rows: string[]): LedgerLine[] {

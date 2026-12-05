@@ -2,12 +2,14 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import type { CarrierStatementDuplicateDeductionsResponse } from '@shipde/contracts';
+import { createValidTestConfig } from '@shipde/testkit';
 import request from 'supertest';
+import { createApiTestModule, isLocalTestDb } from '../../test-support/test-module';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { APP_CONFIG } from '../config.token';
 import type { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 
@@ -100,10 +102,13 @@ before(async () => {
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
-  const fixture = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(StorageService)
-    .useValue(storage)
-    .compile();
+  const builder = createApiTestModule({ imports: [AppModule] });
+  if (isLocalTestDb()) {
+    builder
+      .overrideProvider(APP_CONFIG)
+      .useValue(createValidTestConfig({ CARRIER_MODE: 'disabled', MALWARE_SCANNER_ENABLED: true }));
+  }
+  const fixture = await builder.overrideProvider(StorageService).useValue(storage).compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   const { applyBodyParsers } = await import('../body-parsers.js');
   applyBodyParsers(app, 5 * 1024 * 1024, 64 * 1024);
