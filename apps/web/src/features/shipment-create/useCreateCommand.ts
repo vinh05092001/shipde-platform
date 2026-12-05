@@ -95,5 +95,11 @@ export function useCreateCommand(
     void dispatch(state.frozen, true);
   };
 
-  return { state, send, check };
+  /** Slice C: a recorded settle replaces the command on screen; the draft is re-read (D21). */
+  const adopt = useCallback((command: CreateCommand) => {
+    setState((s) => ({ ...s, command, error: null }));
+    callbacks.current.onRecorded();
+  }, []);
+
+  return { state, send, check, adopt };
 }

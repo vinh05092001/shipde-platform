@@ -22,19 +22,20 @@ export function hasBody(headers: IncomingMessage['headers']) {
 }
 
 /**
- * D7: a body-free GET route (the tracking and label reads; FEAT-AUD-01 reuses it for the expected
- * fee). Registered in `applyBodyParsers` before the global JSON parser, it answers any GET body on
- * `path` with the canonical 400 (never read, so no 413/415 and no parser error page) and leaves every
- * other request untouched.
+ * D7: a body-free route (the tracking and label reads, FEAT-LBL-01; FEAT-AUD-01 reuses it for the
+ * expected fee, FEAT-AUD-08 for the audit run create and read). Registered in `applyBodyParsers`
+ * before the global JSON parser, it answers any body sent with `method` on `path` with the canonical
+ * 400 (never read, so no 413/415 and no parser error page) and leaves every other request untouched.
  */
 export function registerBodyFreeGuard(
   app: { use: (...args: any[]) => unknown },
   path: RegExp,
-  message: string
+  message: string,
+  method = 'GET'
 ): void {
   app.use(function bodyFreeGuard(req: BodyRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'GET' || !path.test(pathname) || !hasBody(req.headers)) return next();
+    if (req.method !== method || !path.test(pathname) || !hasBody(req.headers)) return next();
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);

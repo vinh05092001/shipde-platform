@@ -224,3 +224,115 @@ for (const [status, code, testId, text] of [
     await expect(page.getByTestId('ingest-resend')).toHaveCount(0);
   });
 }
+
+// FEAT-SRC-02 Slice B2 (AC-SRC-02-10): a created or replayed row's order opens in place over getOrder.
+const MASKED_PHONE = '091****678';
+const sourceOrder = (id: string, extra: object = {}) => ({
+  id,
+  source_system: 'SAPO',
+  source_order_code: 'DH-1',
+  warehouse_id: '00000000-0000-4000-8000-0000000000d1',
+  branch_id: null,
+  recipient: { name: 'Nguyễn Văn A', phone: MASKED_PHONE },
+  address: { line1: '***', province: 'Hà Nội', district: 'Ba Đình', ward: null, canonical: null },
+  items: [{ line_no: 1, name: 'Áo', sku: null, quantity: 1 }],
+  parcels: [],
+  expected_cod_vnd: 150000,
+  fee_payer: 'RECIPIENT',
+  note: null,
+  created_by: null,
+  created_at: '2026-12-04T08:15:00.000Z',
+  version: 1,
+  pii_masked: true,
+  ...extra,
+});
+
+/** Routes getOrder for every order id and records each read. */
+async function serveOrders(page: Page, answer: (id: string, n: number) => object) {
+  const reads: string[] = [];
+  await page.route(`${ORIGIN}/api/v1/orders/*`, async (route) => {
+    const req = route.request();
+    if (req.method() !== 'GET') return route.fallback();
+    expect(req.headers().authorization).toBe('Bearer session-token');
+    const id = new URL(req.url()).pathname.split('/').pop() ?? '';
+    reads.push(id);
+    await route.fulfill(answer(id, reads.length));
+  });
+  return reads;
+}
+const orderOk = (id: string, extra: object = {}) =>
+  json(200, { data: sourceOrder(id, extra), meta: { correlation_id: 'corr-get' } }, 'corr-get');
+
+test('a created and a replayed row open their order in place, masked as served', async ({
+  page,
+}) => {
+  const reads = await serveOrders(page, (id) => orderOk(id));
+  await serve(page, () => ok());
+  await sendBatch(page);
+  await expect(page.getByTestId('ingest-open-3')).toHaveCount(0);
+  await page.getByTestId('ingest-open-1').click();
+  const view = page.getByTestId(`order-view-${ORDER}`);
+  await expect(view).toHaveAttribute('data-state', 'shown');
+  for (const text of ['DH-1', 'SAPO', 'Nguyễn Văn A', MASKED_PHONE, '***', 'Ba Đình, Hà Nội'])
+    await expect(view).toContainText(text);
+  await expect(view).toContainText('150.000 ₫');
+  await expect(view).toContainText('corr-get');
+  await expect(view.getByTestId('order-view-masked')).toContainText('pii:unmask');
+  await page.getByTestId('ingest-open-2').click();
+  await expect(page.getByTestId(`order-view-${OLD_ORDER}`)).toHaveAttribute('data-state', 'shown');
+  expect(reads).toEqual([ORDER, OLD_ORDER]);
+  await page.getByTestId('ingest-open-1').click();
+  await expect(view).toHaveCount(0);
+
+  const stored = await page.evaluate(
+    () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })
+  );
+  expect(stored).not.toContain('Nguyễn Văn A');
+  expect(page.url()).not.toContain(ORDER);
+  expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
+});
+
+for (const [status, state, text] of [
+  [403, 'forbidden', 'order:view'],
+  [404, 'not_found', 'Không tìm thấy đơn'],
+  [503, 'unavailable', 'Chưa tải được đơn'],
+  [200, 'unavailable', 'Chưa tải được đơn'],
+] as const) {
+  test(`opening an order: ${status} is the ${state} state with the correlation id`, async ({
+    page,
+  }) => {
+    const reads = await serveOrders(page, (id, n) =>
+      n > 1
+        ? orderOk(id)
+        : status === 200
+          ? orderOk(id, { expected_cod_vnd: 1.5 })
+          : error(status, status === 404 ? 'NOT_FOUND' : 'ERROR')
+    );
+    await serve(page, () => ok());
+    await sendBatch(page);
+    await page.getByTestId('ingest-open-1').click();
+    const view = page.getByTestId(`order-view-${ORDER}`);
+    await expect(view).toHaveAttribute('data-state', state);
+    await expect(view).toContainText(text);
+    await expect(view).toContainText(status === 200 ? 'corr-get' : `corr-${status}`);
+    await expect(page.locator('body')).not.toContainText(SECRET);
+    if (state === 'unavailable') {
+      await view.getByRole('button', { name: 'Thử lại' }).click();
+      await expect(view).toHaveAttribute('data-state', 'shown');
+      expect(reads).toHaveLength(2);
+    } else {
+      await expect(view.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+    }
+  });
+}
+
+test('opening an order with an expired session signs out', async ({ page }) => {
+  await serveOrders(page, () => error(401, 'SESSION_INVALID'));
+  await serve(page, () => ok());
+  await sendBatch(page);
+  await page.getByTestId('ingest-open-1').click();
+  await expect(
+    page.getByTestId('ingest-signed-out').or(page.getByTestId(`order-view-${ORDER}`))
+  ).toContainText('Phiên đăng nhập đã hết hạn');
+  await expect(page.locator('body')).not.toContainText(SECRET);
+});

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { HttpException } from '@nestjs/common';
 import type {
   ShipmentBulkCreateRow,
@@ -10,6 +11,8 @@ import { isUuid } from '../orders/order-input';
 
 /** Rows per request; each row may wait on a carrier deadline, so a batch stays small (D3). */
 export const BULK_CREATE_MAX_ROWS = 20;
+/** Rows per background job (A2 D9); the 16 KiB route body limit holds about 150 rows. */
+export const BULK_JOB_MAX_ROWS = 100;
 /** Rows sent at the same time; each row is its own FEAT-SHP-02 command (D3). */
 export const BULK_CREATE_CONCURRENCY = 4;
 const BODY_KEYS = new Set(['rows']);
@@ -23,7 +26,7 @@ export type BulkRowInput = { draft_id: string; version: number; carrier_account_
  * sent when any row is malformed or a draft repeats (D2): validation is all or nothing, execution is
  * per row.
  */
-export function bulkCreateInput(raw: unknown): BulkRowInput[] {
+export function bulkCreateInput(raw: unknown, max = BULK_CREATE_MAX_ROWS): BulkRowInput[] {
   const errors: CanonicalFieldError[] = [];
   const fail = (field: string, message: string, code = 'INVALID') =>
     errors.push({ field, code, message });
@@ -33,46 +36,43 @@ export function bulkCreateInput(raw: unknown): BulkRowInput[] {
   for (const key of Object.keys(read).filter((k) => !BODY_KEYS.has(k)))
     fail(key, 'Trường không được hỗ trợ', 'UNKNOWN_FIELD');
   const rows = read.rows;
-  if (body && (!Array.isArray(rows) || rows.length < 1 || rows.length > BULK_CREATE_MAX_ROWS))
-    fail('rows', `Cần từ 1 đến ${BULK_CREATE_MAX_ROWS} dòng`);
+  if (body && (!Array.isArray(rows) || rows.length < 1 || rows.length > max))
+    fail('rows', `Cần từ 1 đến ${max} dòng`);
   const out: BulkRowInput[] = [];
   const seen = new Set<string>();
-  (Array.isArray(rows) && rows.length <= BULK_CREATE_MAX_ROWS ? rows : []).forEach(
-    (item: unknown, i) => {
-      const at = `rows[${i}]`;
-      if (!item || typeof item !== 'object' || Array.isArray(item))
-        return fail(at, 'Phải là một đối tượng JSON');
-      const row = item as Record<string, unknown>;
-      for (const key of Object.keys(row).filter((k) => !ROW_KEYS.has(k)))
-        fail(`${at}.${key}`, 'Trường không được hỗ trợ', 'UNKNOWN_FIELD');
-      const { draft_id, version, carrier_account_id } = row;
-      const versionOk =
-        typeof version === 'number' &&
-        Number.isSafeInteger(version) &&
-        version >= 1 &&
-        version <= MAX_VERSION;
-      const fractional =
-        typeof version === 'number' && Number.isFinite(version) && !Number.isInteger(version);
-      if (!versionOk)
-        fail(
-          `${at}.version`,
-          'Phải là số nguyên từ 1 đến 2147483647',
-          fractional ? 'NON_INTEGER_NUMBER' : 'INVALID'
-        );
-      if (!isUuid(carrier_account_id)) fail(`${at}.carrier_account_id`, 'Phải là UUID');
-      if (!isUuid(draft_id)) return fail(`${at}.draft_id`, 'Phải là UUID');
-      const id = draft_id.toLowerCase();
-      if (seen.has(id))
-        fail(`${at}.draft_id`, 'Bản nháp đã có ở một dòng trước', 'DUPLICATE_DRAFT');
-      seen.add(id);
-      if (versionOk && isUuid(carrier_account_id))
-        out.push({
-          draft_id: id,
-          version: version as number,
-          carrier_account_id: carrier_account_id.toLowerCase(),
-        });
-    }
-  );
+  (Array.isArray(rows) && rows.length <= max ? rows : []).forEach((item: unknown, i) => {
+    const at = `rows[${i}]`;
+    if (!item || typeof item !== 'object' || Array.isArray(item))
+      return fail(at, 'Phải là một đối tượng JSON');
+    const row = item as Record<string, unknown>;
+    for (const key of Object.keys(row).filter((k) => !ROW_KEYS.has(k)))
+      fail(`${at}.${key}`, 'Trường không được hỗ trợ', 'UNKNOWN_FIELD');
+    const { draft_id, version, carrier_account_id } = row;
+    const versionOk =
+      typeof version === 'number' &&
+      Number.isSafeInteger(version) &&
+      version >= 1 &&
+      version <= MAX_VERSION;
+    const fractional =
+      typeof version === 'number' && Number.isFinite(version) && !Number.isInteger(version);
+    if (!versionOk)
+      fail(
+        `${at}.version`,
+        'Phải là số nguyên từ 1 đến 2147483647',
+        fractional ? 'NON_INTEGER_NUMBER' : 'INVALID'
+      );
+    if (!isUuid(carrier_account_id)) fail(`${at}.carrier_account_id`, 'Phải là UUID');
+    if (!isUuid(draft_id)) return fail(`${at}.draft_id`, 'Phải là UUID');
+    const id = draft_id.toLowerCase();
+    if (seen.has(id)) fail(`${at}.draft_id`, 'Bản nháp đã có ở một dòng trước', 'DUPLICATE_DRAFT');
+    seen.add(id);
+    if (versionOk && isUuid(carrier_account_id))
+      out.push({
+        draft_id: id,
+        version: version as number,
+        carrier_account_id: carrier_account_id.toLowerCase(),
+      });
+  });
   if (errors.length)
     throw new CanonicalApiException(
       400,
@@ -91,6 +91,16 @@ export function bulkCreateInput(raw: unknown): BulkRowInput[] {
  */
 export function rowKey(batch_id: string, index: number): string {
   return `bulk-${batch_id}-${index}`;
+}
+
+/** The row command key of a background job (A2 D9); never equal to an A1 row key. */
+export function jobRowKey(job_id: string, index: number): string {
+  return `bulkjob-${job_id}-${index}`;
+}
+
+/** SHA-256 of the normalised rows in order: the same rows give the same hash (D5). */
+export function rowsHash(rows: BulkRowInput[]): string {
+  return createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 }
 
 const str = (value: unknown): value is string => typeof value === 'string';

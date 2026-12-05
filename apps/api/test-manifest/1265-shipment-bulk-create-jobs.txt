@@ -1,0 +1,3 @@
+# FEAT-SHP-03 A2 bulk shipment creation as a background job
+bun test ./src/shipment-create/shipment-bulk-create-job.unit.spec.ts
+bun test ./src/shipment-create/shipment-bulk-create-job.supertest.spec.ts

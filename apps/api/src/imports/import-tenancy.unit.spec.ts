@@ -14,6 +14,7 @@ test('COM-04-07: every import mutation and child-row query carries the tenant pr
   await f.service.getImportDetail(record.id, f.merchantId);
   await f.service.listImportRows(record.id, f.merchantId, {});
   await f.service.exportIssuesCsv(record.id, f.merchantId);
+  await f.service.promoteImport(record.id, f.actor, 'corr-tenant');
   const rowCalls = calls.filter((c) => c.model === 'row');
   const importWrites = calls.filter((c) => c.model === 'imp' && c.op.startsWith('update'));
   assert.ok(rowCalls.length >= 4 && importWrites.length >= 2);
@@ -25,7 +26,7 @@ test('COM-04-07: every import mutation and child-row query carries the tenant pr
   }
 });
 
-test('COM-04-07: all six import routes require iam:shop_config', () => {
+test('COM-04-07: all import routes require iam:shop_config', () => {
   const routes = [
     'downloadTemplate',
     'uploadImport',
@@ -33,6 +34,7 @@ test('COM-04-07: all six import routes require iam:shop_config', () => {
     'listImportRows',
     'exportIssues',
     'listImports',
+    'promoteImport',
   ] as const;
   for (const name of routes) {
     const handler = ImportsController.prototype[name];

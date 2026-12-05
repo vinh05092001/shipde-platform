@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 120, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged claim policy evidence vocabulary (`FEAT-CLP-01` A1 #723), return evidence uploads (`FEAT-COM-06` A1), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`), the non-locking actor re-read (`FEAT-ADR-02`) and the foundation `claims`, `return_records`, `shipment_events`, `discrepancies` and `statement_rows` tables. `FEAT-CAS-01` (cases) is not merged; nothing here imports it. Slice A2 uses the merged effective policy resolver (`FEAT-CLP-01` A3 #904, `resolveEffectiveClaimPolicy`) and the merged local-day helper of `FEAT-CLM-01` A1 (`localDate`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2 and Slice B, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked checklist reveals another shop's or another warehouse's returns and statements; evidence shown under the wrong claim misleads a claim filing. Read-only: no write, no carrier call, no file content. |
-| Allowed paths | `apps/api/src/claim-evidence/**`, one import and one module line in `apps/api/src/app.module.ts`, the path and body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/920-claim-evidence.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | B: `apps/web/src/features/claim-evidence/**`, `apps/web/src/features/claim-submit/ClaimCaseScreen.tsx` (mount the section), `apps/web/src/tests/claim-evidence-*.ts` (three tests and their shared fixture), this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/claim-evidence/**`, one import and one module line in `apps/api/src/app.module.ts`, the path and body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/920-claim-evidence.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clm-02-a2` (Slice A2); Slice A1 merged from `feat/feat-clm-02-a1-evidence-checklist` as #823 |
-| Implementation checkout | `.worktrees/clm02a2` from main `3459fa0b` (Slice A2) |
-| Pull Request | Slice A1 #823 (merged). Slice A2 pending, proposed title `[FEAT-CLM-02] Slice A2: see which evidence the claim policy requires and whether the claim has it all`. |
+| Branch | `feat/feat-clm-02-b` |
+| Implementation checkout | `.worktrees/clm02b` from main `8bf873a9` (Slice B) |
+| Pull Request | Slice A1 #823 (`feat/feat-clm-02-a1-evidence-checklist`) and Slice A2 #930 (`feat/feat-clm-02-a2`), merged. Slice B pending, proposed title `[FEAT-CLM-02] Slice B: see on the claim screen which evidence the claim has and which the policy still needs`. |
 
 ## Business outcome
 
@@ -51,6 +51,10 @@ No `[NEEDS CLARIFICATION]` marker remains. The author (Claude) decided the follo
 8. **D8 — Which policy applies (A2).** The carrier is the claim's shipment `carrier_code`, the category is the claim's `claim_type` (exactly one of LOST, DAMAGED, FEE, COD) and the day is the Asia/Ho_Chi_Minh local day the claim was created (`localDate(claims.created_at)`), so the requirement set of a claim does not move while it is being prepared. The policy is read with the merged `resolveEffectiveClaimPolicy` inside the same RepeatableRead snapshot, pinned to the session `merchant_id`; only an APPROVED version whose inclusive effective range holds that day counts (drafts, versions under review and rejected never do).
 9. **D9 — Overlay and verdict (A2).** Each item gains `required` (the policy lists the code). `completeness.verdict` is `COMPLETE` when every required code is available, else `INCOMPLETE` with `missing` (the required codes not available, in checklist order). When no policy can apply the read still answers 200 with every item `required: false` and verdict `UNKNOWN` plus one reason: `NO_APPROVED_POLICY` (the resolver's 422 RULE_NOT_APPROVED), `POLICY_CONFLICT` (its 409 CONFLICT), `UNSUPPORTED_CLAIM_TYPE` (a claim type outside the four categories), `UNSUPPORTED_CARRIER` (a carrier outside the claim policy carrier list) or `POLICY_UNREADABLE` (a stored requirement outside the seven codes; never guessed as satisfied). Any other error still fails the read. `completeness.policy` is the version's id, number and effective range (no source text, deadline or reviewer); `policy_day` is the local day used.
 10. **D10 — Verdict over visible evidence (A2).** The verdict counts only the records this reader may see (D2, D5): a scoped reader may see `INCOMPLETE` where a tenant-wide reader sees `COMPLETE`. Truncation does not affect it (one visible source makes a code available). The verdict is information for the person preparing the claim; nothing is submitted, stored or gated by it here, and automatic submission (BR-CLM-02) must recompute it.
+11. **D11 — Slice B is the evidence section of SCR-CASE-01.** The claim screen `/claims/cases/{id}` (FEAT-CLM-03 Slice B) gets a "Bằng chứng khiếu nại" section between the submission section and the carrier tracking section. It reads `GET /api/v1/claims/{id}/evidence` once on mount and on the user's reload action, through the merged claim-policy `sessionRequest` (no body, no query, `Authorization` bound to the stored session and shop), so nothing is sent for, and no answer is used from, a session another tab replaced. Leaving the screen or a newer read aborts the older one. The section only reads: nothing is uploaded, stored or submitted from it, and the submission section does not depend on its verdict (D10).
+12. **D12 — Strict decoding.** A 200 is used only when it matches `ClaimEvidenceChecklistResponse` exactly and is self-consistent: closed `data`, `meta`, item, source, completeness and policy objects; `data.claim_id` equal to the requested id; the seven codes exactly once in the fixed checklist order; each source a published kind, a UUID and a strict RFC 3339 time; at most 20 sources per item; `available` exactly when an item has a source and `truncated` only with 20 sources; `available_count` equal to the available items; `meta.evaluated_at` a strict RFC 3339 time. Completeness: `UNKNOWN` exactly when `reason` is set and `policy` is null, and then nothing is required, `required_count` is 0 and `missing` is empty; otherwise `required_count` equals the required items, `missing` is exactly the required unavailable codes in checklist order and the verdict is `COMPLETE` exactly when `missing` is empty; `policy_day` and the policy range are real calendar days with `effective_to` null or not before `effective_from`, and the version a positive integer. Anything else is an off-contract answer.
+13. **D13 — Outcomes.** As FEAT-CLM-04 D16, through its shared `correlationOf`: 200 on contract shows the section; 403 "forbidden" and 404 "not found" lock it with no reload; a 401 for the still-stored session signs out through the screen's existing handler, which carries the 401's lookup code across AppShell's remount in the merged module-memory session handoff (`claim-submit/session-handoff.ts`); a replaced session asks to reload the page; every other answer (400, 5xx, any other status, a network error, an off-contract 200) is "could not load, try again" and the reload sends the same GET. Server `error.message` text is never shown.
+14. **D14 — What the section shows.** First the verdict: `COMPLETE` says the claim has every piece of evidence the applied policy requires, with the policy version and its effective range; `INCOMPLETE` names the missing codes in Vietnamese, in checklist order; `UNKNOWN` says no requirement could be checked and why, one Vietnamese line per reason. Each verdict line says it counts only the evidence this user may see (D10). Then the seven items in checklist order, each with its Vietnamese name (the merged claim-policy `EVIDENCE_LABEL`), "Bắt buộc" when required, "Đã có" or "Chưa có", and its sources newest first as kind, a short record id and the time in Vietnam time; a truncated item says only the 20 newest records are shown. The four codes with no stored source on main (packing photo and video, invoice, correspondence) say ShipDe does not store them yet. When no item is available, one line says no evidence is stored for the claim yet. `meta.evaluated_at` is shown as the time the checklist was read. No file name, link or content exists in the answer, so none is shown.
 
 ## Author boundary and scope
 
@@ -58,7 +62,9 @@ In scope: `GET /api/v1/claims/{id}/evidence` with D1–D7, its OpenAPI operation
 
 Slice A2 in scope: D8–D10 on the same route, the `required` item field and the `ClaimEvidenceCompleteness` schema, unit specs and HTTP + PostgreSQL cases.
 
-Out of scope: packing, invoice and correspondence uploads, building and downloading the ZIP package, storing `evidence_pack_url`, the SCR-CASE-01 screen, and any carrier call.
+Slice B in scope: the read-only evidence section of SCR-CASE-01 (D11–D14) with loading, loaded (complete, incomplete, unknown, all-missing), forbidden, not-found, session-expired, replaced-session and retryable-error states; unit specs.
+
+Out of scope: packing, invoice and correspondence uploads, building and downloading the ZIP package, storing `evidence_pack_url` (Slice A3), opening an evidence record from the section, and any carrier call.
 
 ## Business rules and edge cases
 
@@ -81,6 +87,10 @@ New read operation `getClaimEvidence` and schemas `ClaimEvidenceSource`, `ClaimE
 - `apps/api/src/claim-evidence/claim-evidence-guards.ts:30` — path and body guards.
 - `docs/product-spec/contracts/openapi.yaml:3466` — `/claims/{id}/evidence` and `ClaimEvidence*` schemas.
 - `apps/api/src/claim-evidence/claim-evidence-policy.ts` — A2: policy lookup for the claim (D8) and the required overlay with its verdict (D9).
+- `apps/web/src/features/claim-evidence/evidence-decode.ts:1` — B strict decoding of `ClaimEvidenceChecklistResponse` (D12).
+- `apps/web/src/features/claim-evidence/evidence-api.ts:1` — B request and outcome per answer (D11, D13).
+- `apps/web/src/features/claim-evidence/evidence-view.ts:1` — B verdict, item and source lines (D14).
+- `apps/web/src/features/claim-evidence/ClaimEvidencePanel.tsx:1` — B section and its states, mounted by `claim-submit/ClaimCaseScreen.tsx`.
 
 ## Acceptance matrix
 
@@ -95,10 +105,24 @@ New read operation `getClaimEvidence` and schemas `ClaimEvidenceSource`, `ClaimE
 | AC-CLM-02-07 | A2. The shop has an approved policy in force for the claim's carrier, category and day. | Each code the policy lists is `required`; verdict `COMPLETE` when all are available, else `INCOMPLETE` with the missing codes in checklist order; the policy id, version and range are returned. | unit + integration |
 | AC-CLM-02-08 | A2. No approved policy, two overlapping approved versions, a claim type or carrier outside the policy vocabulary, or a stored requirement outside the seven codes. | 200, the A1 checklist unchanged, every item `required: false`, verdict `UNKNOWN` with the matching reason. | unit + integration |
 | AC-CLM-02-09 | A2. Policies of another shop, a draft or rejected version, a version whose range ends the day before, and a claim created at 17:30 UTC. | Only the shop's own APPROVED version is read; the day is the local day of creation (17:30 UTC is the next local day). | unit + integration |
+| AC-CLM-02-10 | B. The section reads a claim whose policy requires three codes with one missing, one with every required code present, and one with nothing stored. | "Còn thiếu" naming the missing code; "Đủ bằng chứng" with the policy version and range; each item's required and present marks, its sources newest first with kind, short id and Vietnam time, the truncation notice; the four unstored codes say so; the all-missing line. | unit |
+| AC-CLM-02-11 | B. Verdict `UNKNOWN` for each of the five reasons. | One Vietnamese line per reason, nothing marked required, the A1 checklist still shown. | unit |
+| AC-CLM-02-12 | B. An off-contract 200 (extra key, another claim id, a code missing or out of order, more than 20 sources, `available` without a source, a wrong count, a verdict that contradicts the items, an invalid time or day), 400, 500, a network error. | "Could not load, try again" with the lookup code; the reload sends the same GET; server text never shown. | unit |
+| AC-CLM-02-13 | B. 403, 404, a 401 for the stored session, a session another tab replaced. | Forbidden and not-found lock the section without reload; 401 signs out with its lookup code; replaced asks to reload the page. | unit |
 
 ## UI states
 
-No UI in A1. Slice B adds the checklist panel to SCR-CASE-01 (loading, all-missing, partial, forbidden, session expired, retryable error).
+No UI in A1 or A2. Slice B (D11–D14) adds the evidence section of SCR-CASE-01 at `/claims/cases/{id}`:
+
+| State | Shown | Actions |
+|---|---|---|
+| Loading | Skeleton with an accessible label | None |
+| Loaded, complete / incomplete / unknown | Verdict line, seven items with required and present marks and their sources, read time | Reload |
+| All missing | "No evidence stored for this claim yet" above the seven items | Reload |
+| Forbidden (403) / not found (404) | Locked message with the lookup code | None |
+| Session expired (401) | The screen's sign-in panel with the lookup code | Sign in |
+| Replaced session | "Reload the page" with the lookup code | None |
+| Could not load | Message with the lookup code; server text hidden | Try again (same GET) |
 
 ## Slice plan and task breakdown
 
@@ -107,7 +131,7 @@ No UI in A1. Slice B adds the checklist panel to SCR-CASE-01 (loading, all-missi
 | A1 — Available evidence (merged #823) | Read API, contract, AC-01…06. About 350 production lines including the contract. |
 | A2 — Required versus present (this branch) | Overlay the approved effective policy's required codes and a completeness verdict (D8–D10, AC-07…09). About 150 production lines including the contract. |
 | A3 — Package | Claim-scoped uploads for packing, invoice and correspondence; build the ZIP package and store its reference. |
-| B — Screen | SCR-CASE-01 checklist panel. |
+| B — Screen (this branch) | SCR-CASE-01 evidence section, read-only, D11–D14, AC-10…13. About 450 production lines in `apps/web/src/features/claim-evidence/`. A3's uploads and package later add their own controls to this section. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -115,6 +139,8 @@ No UI in A1. Slice B adds the checklist panel to SCR-CASE-01 (loading, all-missi
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — Record D8–D10 and the A2 matrix (AC-07…09).
 - [x] T06 — Implement the A2 overlay and contract; unit rows GREEN.
+- [x] T07 — Record D11–D14 and the B matrix (AC-10…13).
+- [x] T08 — B section with unit rows GREEN.
 
 ## Constitution check
 
@@ -140,6 +166,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-02-01…06 | both unit spec files | GREEN (round 1): 11 of 11 pass. |
 | AC-CLM-02-01 (round 3, P1) | `claim-evidence-scope.unit.spec.ts` "an upload whose reference is ambiguous between a code and an id…" | RED at `16c3bf97` (Bun harness, no local Node): return A's tracking code is `upper(B.id)` and an upload stored under it counted as B's `RETURN_RECEIPT_PHOTO` (case-insensitive id match). With the id match made exact only, the second case stayed RED: A's code equal to `B.id` still gave B the upload. GREEN after the fix: neither counted; the exact unambiguous id still matches. Both unit spec files 12 of 12. |
 | AC-CLM-02-08, 09 (A2) | `apps/api/src/claim-evidence/claim-evidence-policy.unit.spec.ts` | RED (Bun harness) with the policy day taken as the UTC day and the unreadable-code check removed: a claim created at 17:30 UTC picked the version for the previous day, and a policy listing an unknown code gave a verdict instead of UNKNOWN (3 of 5 pass). GREEN: 5 of 5. |
+| AC-CLM-02-12 (B) | `apps/web/src/tests/claim-evidence-decode.test.ts` | RED (Bun) with the decoder's `available` check loosened to any boolean: an item marked available with no source was shown ("available without source"). RED with the `missing` recomputation removed: a verdict naming a code the items do not miss was shown. GREEN: both refused. |
+| AC-CLM-02-10…13 (B) | `apps/web/src/tests/claim-evidence-decode.test.ts`, `claim-evidence-outcome.test.ts`, `claim-evidence-view.test.ts` | GREEN: 3 + 3 + 2 pass (`bun test`, from `apps/web`); the claim-submit and claim-tracking web tests still pass. |
 | AC-CLM-02-07…09 (A2) | `claim-evidence-policy.unit.spec.ts`, plus A1 `claim-evidence.unit.spec.ts` and `claim-evidence-scope.unit.spec.ts` | GREEN: 5 + 4 + 8 pass (`bun test`, from `apps/api`). |
 | AC-CLM-02-01, 02, 04…06 | `apps/api/src/claim-evidence/claim-evidence.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/920-claim-evidence.txt` for the isolated gate. A2 adds one case for AC-CLM-02-07…09 (no policy, another shop's and a draft, an approved version, a conflict), also not run locally. |
 
@@ -173,4 +201,4 @@ git diff --check
 
 ## Residual limitations
 
-Without an approved policy in force for the claim's carrier, category and creation day the verdict is `UNKNOWN` (A2); the verdict counts only evidence the reader may see (D10). Uploads still awaiting antivirus clearance are listed as available evidence; clearance matters when the package is built (A3). The HTTP + PostgreSQL suite was not executed locally.
+Without an approved policy in force for the claim's carrier, category and creation day the verdict is `UNKNOWN` (A2); the verdict counts only evidence the reader may see (D10). Slice B shows the checklist read-only; its unit evidence runs without a browser. Uploads still awaiting antivirus clearance are listed as available evidence; clearance matters when the package is built (A3). The HTTP + PostgreSQL suite was not executed locally.

@@ -5,6 +5,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from '../bank-statements/bank-statement-input';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
+import {
+  assertBatchPeriodOpen,
+  lockBatchReference,
+} from '../settlement-periods/closed-period-guard';
 import type { AllocationInput } from './allocation-input';
 import { refused, refuseAllocation, safeVnd, type AllocationTotals } from './allocation-rules';
 import {
@@ -50,14 +54,14 @@ export class BankAllocationsService {
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
           await assertSession(tx, actor);
-          // D5: the line row lock serializes every allocation from this bank line.
+          // D5: serialize allocations from this line while permitting the reversal's FK key-share lock.
           const [line] = await tx.$queryRaw<LineRow[]>`
             SELECT l.transaction_id, l.amount_vnd, l.direction, l.status, l.is_duplicate,
                    i.status AS import_status
             FROM bank_statement_import_lines l
             JOIN bank_statement_imports i ON i.id = l.import_id AND i.merchant_id = l.merchant_id
             WHERE l.id = ${input.bank_line_id}::uuid AND l.merchant_id = ${merchantId}::uuid
-            FOR UPDATE OF l`;
+            FOR NO KEY UPDATE OF l`;
           if (!line) notFound('bank_line_id');
           if (line.import_status !== 'STAGED') {
             throw new CanonicalApiException(409, 'IMPORT_NOT_STAGED', 'Sao kê bị chặn', false);
@@ -70,8 +74,8 @@ export class BankAllocationsService {
           if (!(await accountInScope(tx, actor, input.carrier_account_id))) batchNotFound();
           // D5: then the batch lock serializes every allocation to this batch. Locks are always
           // taken line first, then batch, and each request takes one of each, so no cycle forms.
-          const key = `bnk03:${merchantId}:${input.carrier_account_id}:${input.batch_ref}`;
-          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          // FEAT-BAT-03 D11: the same reference lock promotion and registration take.
+          await lockBatchReference(tx, merchantId, input.carrier_account_id, input.batch_ref);
           // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
           // request that waited checks against the revision committed meanwhile, not a stale net.
           const batch = await this.latestBatch(tx, merchantId, input);
@@ -91,6 +95,8 @@ export class BankAllocationsService {
             }
             return { created: false, data: view(same, line.transaction_id!, totals) };
           }
+          // FEAT-BAT-03 D10/D12: a new link to a batch of a CLOSED period is refused; replays above.
+          await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
           const refusal = refuseAllocation(input.amount_vnd, totals);
           if (refusal) refused(refusal);
           const row = await tx.bankAllocation.create({
@@ -168,7 +174,11 @@ export class BankAllocationsService {
     return batch;
   }
 
-  /** Read after both locks: READ COMMITTED sees every allocation committed while we waited. */
+  /**
+   * Read after both locks: READ COMMITTED sees every allocation committed while we waited. The line
+   * total also counts FEAT-CAS-03 case recovery installments, which spend the same line under the
+   * same line lock (FEAT-CAS-03 D15).
+   */
   private async totals(
     tx: Tx,
     merchantId: string,
@@ -178,7 +188,10 @@ export class BankAllocationsService {
   ): Promise<AllocationTotals> {
     const [sums] = await tx.$queryRaw<Array<{ line: bigint; batch: bigint }>>`
       SELECT
-        COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)::bigint AS line,
+        (COALESCE(SUM(amount_vnd) FILTER (WHERE bank_line_id = ${input.bank_line_id}::uuid), 0)
+          + (SELECT COALESCE(SUM(r.amount_vnd), 0) FROM finding_case_recoveries r
+             WHERE r.merchant_id = ${merchantId}::uuid AND r.bank_line_id = ${input.bank_line_id}::uuid)
+        )::bigint AS line,
         COALESCE(SUM(amount_vnd) FILTER (
           WHERE carrier_account_id = ${input.carrier_account_id}::uuid AND batch_ref = ${input.batch_ref}
         ), 0)::bigint AS batch

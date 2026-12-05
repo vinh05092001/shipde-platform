@@ -35,8 +35,11 @@ const ALLOWED = new Set(['limit', 'cursor', 'entity_type', 'action', 'from', 'to
  * UPPER_SNAKE or dotted lower-case (`BRANCH_UPDATED`, `carrier.connect.accepted`). Lengths are the
  * column limits (entity_type VARCHAR(64), action VARCHAR(128)).
  */
-const ENTITY_TYPE = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z][A-Za-z0-9_]*)*$/, max: 64 };
-const ACTION = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/, max: 128 };
+export const ENTITY_TYPE = {
+  shape: /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z][A-Za-z0-9_]*)*$/,
+  max: 64,
+};
+export const ACTION = { shape: /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/, max: 128 };
 const TIME = /^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/;
 /**
  * RFC 3339 date-time: any four-digit year (0000-9999), `Z` or a numeric offset, at most microseconds

@@ -108,7 +108,8 @@ test('COM-04-03/05: row errors block the import and durable rows paginate with m
     .http()
     .post(`/api/v1/imports/${blocked.id}/promote`)
     .set('Authorization', auth);
-  assert.equal(promote.status, 404, 'promotion ships in Slice A1b');
+  assert.equal(promote.status, 400);
+  assert.equal(promote.body.error.code, 'IMPORT_BLOCKED');
 });
 
 test('COM-04-06: a checksum replay returns the original import and a reused key with new content conflicts', async () => {

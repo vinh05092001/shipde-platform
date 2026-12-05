@@ -6,11 +6,17 @@ import { StatusMappingPublishController } from './publish.controller';
 import { StatusMappingPublishService } from './publish.service';
 import { TrackingStatusMappingController } from './tracking-status-mapping.controller';
 import { TrackingStatusMappingService } from './tracking-status-mapping.service';
+import { UnmappedQueueController } from './unmapped-queue.controller';
+import { UnmappedQueueService } from './unmapped-queue.service';
 
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
-  controllers: [TrackingStatusMappingController, StatusMappingPublishController],
-  providers: [TrackingStatusMappingService, StatusMappingPublishService],
+  controllers: [
+    TrackingStatusMappingController,
+    StatusMappingPublishController,
+    UnmappedQueueController,
+  ],
+  providers: [TrackingStatusMappingService, StatusMappingPublishService, UnmappedQueueService],
   exports: [TrackingStatusMappingService],
 })
 export class TrackingStatusMappingModule {}

@@ -75,6 +75,7 @@ export function accountOutcome(account: RecoveryAccount): ShipmentRecoveryAccoun
  * D5: the draft-level recovery. There is no option to ask for when an input is missing or no
  * account can be checked; then the draft is kept (it is already saved) and the manual carrier path
  * is always offered, next to whatever repair each reason allows. Actions keep one fixed order.
+ * D10.5: a carrier that refused the route or needs more input also calls for an edit.
  */
 export function recoveryActions(
   issues: ShipmentRecoveryIssue[],
@@ -84,7 +85,7 @@ export function recoveryActions(
   const has = (outcome: Outcome) => accounts.some((a) => a.outcome === outcome);
   const no_option = issues.length > 0 || !has('CHECKABLE');
   const wanted: Record<PlanAction, boolean> = {
-    EDIT_INPUT: issues.length > 0 && editable,
+    EDIT_INPUT: (issues.length > 0 || has('UNSUPPORTED') || has('INPUT_REQUIRED')) && editable,
     CONNECT_CARRIER: accounts.length === 0,
     RETRY: has('UNKNOWN_ERROR'),
     FIX_CONNECTION: has('ACCOUNT_ACTION_REQUIRED'),

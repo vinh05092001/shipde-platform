@@ -4,7 +4,7 @@ import { ExportJobStatus, ExportResource, ExportFormat } from '@shipde/contracts
 import { formatStructuredLog } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
 
-const EXPORTED_RESOURCES: string[] = [ExportResource.USERS, ExportResource.WAREHOUSES];
+const EXPORTED_RESOURCES: string[] = Object.values(ExportResource);
 @Injectable()
 export class ExportMaintenance implements OnModuleInit, OnModuleDestroy {
   private maintenanceTimer: NodeJS.Timeout | null = null;
