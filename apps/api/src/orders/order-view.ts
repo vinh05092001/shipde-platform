@@ -58,6 +58,9 @@ export function orderView(order: Order & { items: OrderItem[] }, unmask: boolean
     created_at: order.created_at.toISOString(),
     version: order.version,
     pii_masked: !unmask,
+    // FEAT-SHP-06 D15: the status a Ship Dễ command last synced to this order; null when none.
+    shipping_status: order.shipping_status ?? null,
+    shipping_status_at: order.shipping_status_at?.toISOString() ?? null,
   };
 }
 

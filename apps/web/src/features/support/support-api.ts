@@ -17,7 +17,9 @@ export type SupportFailure =
 export class SupportRequestError extends Error {
   constructor(
     readonly kind: SupportFailure,
-    readonly correlationId: string
+    readonly correlationId: string,
+    /** The canonical error code, only used to tell 409 kinds apart; never shown. */
+    readonly code: string | null = null
   ) {
     super(kind);
     this.name = 'SupportRequestError';
@@ -34,14 +36,17 @@ export const SUPPORT_CONTEXTS = [
   'DISCREPANCY',
 ] as const;
 
-export interface SupportTicket {
+export interface SupportSummary {
   id: string;
   subject: string;
-  description: string;
   status: (typeof SUPPORT_STATUSES)[number];
   context_type: (typeof SUPPORT_CONTEXTS)[number];
   context_id: string | null;
   created_at: string;
+}
+
+export interface SupportTicket extends SupportSummary {
+  description: string;
 }
 
 /** Decided from the status alone, before the body is read, so a broken body cannot unlock. */
@@ -54,10 +59,16 @@ const KIND_BY_STATUS: Record<number, SupportFailure> = {
 };
 
 type Json = Record<string, unknown>;
-const isRecord = (value: unknown): value is Json =>
+export const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const CODE = /^[A-Z][A-Z_]{0,63}$/;
+
+function codeOf(body: unknown): string | null {
+  const code = isRecord(body) && isRecord(body.error) ? body.error.code : null;
+  return typeof code === 'string' && CODE.test(code) ? code : null;
+}
 
 function correlationOf(body: unknown, response: Response, fallback: string): string {
   const fromMeta = isRecord(body) && isRecord(body.meta) ? body.meta.correlation_id : null;
@@ -68,7 +79,7 @@ function correlationOf(body: unknown, response: Response, fallback: string): str
 }
 
 /** One call: a lost connection is `unavailable`; an abort is rethrown for the caller to drop. */
-async function call(url: string, init: RequestInit, fallback: string) {
+export async function call(url: string, init: RequestInit, fallback: string) {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/api/v1${url}`, { ...init, cache: 'no-store' });
@@ -80,7 +91,7 @@ async function call(url: string, init: RequestInit, fallback: string) {
   const body: unknown = await response.json().catch(() => null);
   if (init.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const correlationId = correlationOf(body, response, fallback);
-  if (failure) throw new SupportRequestError(failure, correlationId);
+  if (failure) throw new SupportRequestError(failure, correlationId, codeOf(body));
   return { status: response.status, body, correlationId };
 }
 
@@ -111,12 +122,11 @@ export async function postSupportRequest(
   return { id: data.id, correlationId };
 }
 
-function parseTicket(data: unknown, id: string): SupportTicket | null {
-  if (!isRecord(data) || !isUuid(data.id) || data.id.toLowerCase() !== id.toLowerCase()) {
-    return null;
-  }
-  const { subject, description, status, context_type, context_id, created_at } = data;
-  if (typeof subject !== 'string' || typeof description !== 'string') return null;
+/** A list row or ticket header; anything unexpected is null so the read fails instead. */
+export function parseSummary(data: unknown): SupportSummary | null {
+  if (!isRecord(data) || !isUuid(data.id)) return null;
+  const { subject, status, context_type, context_id, created_at } = data;
+  if (typeof subject !== 'string') return null;
   if (!SUPPORT_STATUSES.some((s) => s === status)) return null;
   if (!SUPPORT_CONTEXTS.some((c) => c === context_type)) return null;
   if (context_id !== null && typeof context_id !== 'string') return null;
@@ -124,12 +134,18 @@ function parseTicket(data: unknown, id: string): SupportTicket | null {
   return {
     id: data.id,
     subject,
-    description,
-    status: status as SupportTicket['status'],
-    context_type: context_type as SupportTicket['context_type'],
+    status: status as SupportSummary['status'],
+    context_type: context_type as SupportSummary['context_type'],
     context_id,
     created_at,
   };
+}
+
+function parseTicket(data: unknown, id: string): SupportTicket | null {
+  const summary = parseSummary(data);
+  if (!summary || summary.id.toLowerCase() !== id.toLowerCase()) return null;
+  const description = isRecord(data) ? data.description : null;
+  return typeof description === 'string' ? { ...summary, description } : null;
 }
 
 /** GET /api/v1/support/requests/{id}; the answer must describe the ticket that was asked for. */

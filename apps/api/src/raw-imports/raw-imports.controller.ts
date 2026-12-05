@@ -18,14 +18,19 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { extractClientIp } from '../utils/ip.util';
+import type { BankBodyRequest } from '../bank-statements/bank-statement-body-parser';
 import { RawImportDownloadService } from './raw-import-download.service';
-import { uploadInput } from './raw-import-input';
+import { assertRawImportId, uploadInput } from './raw-import-input';
+import { supersedeInput } from './raw-import-lineage';
+import { RawImportLineageService } from './raw-import-lineage.service';
+import { readSupersedeBody } from './raw-import-supersede-body';
 import { contentDisposition, reprDigest } from './raw-import-integrity';
 import { RawImportsExceptionFilter } from './raw-imports-exception.filter';
 import { RawImportsService } from './raw-imports.service';
 
 const IMPORT_PERMISSION = 'reconciliation:import_settlement_bank';
-type ShopRequest = Request & { correlationId?: string; actorContext?: ActorContext };
+type ShopRequest = Request &
+  BankBodyRequest & { correlationId?: string; actorContext?: ActorContext };
 
 function actorOf(req: ShopRequest): ActorContext {
   const actor = req.actorContext;
@@ -35,7 +40,7 @@ function actorOf(req: ShopRequest): ActorContext {
   return actor;
 }
 
-/** FEAT-IMP-01 A1/A2: immutable raw statement files. Body parsing: raw-import-body-parser.ts. */
+/** FEAT-IMP-01 A1-A3: immutable raw statement files. Body parsing: raw-import-body-parser.ts. */
 @Controller('api/v1/raw-imports')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @RequirePermissions(IMPORT_PERMISSION)
@@ -43,7 +48,8 @@ function actorOf(req: ShopRequest): ActorContext {
 export class RawImportsController {
   constructor(
     @Inject(RawImportsService) private readonly rawImports: RawImportsService,
-    @Inject(RawImportDownloadService) private readonly downloads: RawImportDownloadService
+    @Inject(RawImportDownloadService) private readonly downloads: RawImportDownloadService,
+    @Inject(RawImportLineageService) private readonly lineages: RawImportLineageService
   ) {}
 
   @Post()
@@ -74,6 +80,30 @@ export class RawImportsController {
   @Get(':id')
   async get(@Param('id') id: string, @Req() req: ShopRequest) {
     const data = await this.rawImports.get(actorOf(req).merchantId, id);
+    return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
+  }
+
+  /** A3 D15: replace file `id` with an uploaded corrected file; the body is read after 401/403. */
+  @Post(':id/supersede')
+  async supersede(@Param('id') id: string, @Req() req: ShopRequest, @Res() res: Response) {
+    const correlationId = req.correlationId || normalizeCorrelationId();
+    const actor = actorOf(req);
+    assertRawImportId(id);
+    const replacementId = supersedeInput(await readSupersedeBody(req));
+    const data = await this.lineages.supersede(id, replacementId, {
+      actor,
+      correlationId,
+      clientIp: extractClientIp(req),
+    });
+    return res
+      .status(data.replayed ? 200 : 201)
+      .json({ data, meta: { correlation_id: correlationId } });
+  }
+
+  /** A3 D16: the file's revision and its whole lineage. */
+  @Get(':id/lineage')
+  async lineage(@Param('id') id: string, @Req() req: ShopRequest) {
+    const data = await this.lineages.lineage(actorOf(req).merchantId, id);
     return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
   }
 

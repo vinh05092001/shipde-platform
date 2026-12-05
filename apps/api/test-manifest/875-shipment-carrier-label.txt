@@ -1,0 +1,2 @@
+# Shipment carrier label through the adapter getLabel (FEAT-LBL-01 A2)
+bun test ./src/labels/label-carrier.unit.spec.ts && bun test ./src/labels/label.unit.spec.ts

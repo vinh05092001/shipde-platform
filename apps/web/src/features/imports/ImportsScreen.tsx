@@ -1,14 +1,20 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { FOCUS_RING, Notice } from './ImportFeedback';
+import { ImportDetail } from './ImportDetail';
+import { ImportHistory } from './ImportHistory';
 import { ImportUploadForm } from './ImportUploadForm';
+import { TemplateDownload } from './TemplateDownload';
 import { useUploadSnapshot } from './upload-store';
 
 export function ImportsScreen() {
-  const { lock } = useUploadSnapshot();
+  const { lock, owner } = useUploadSnapshot();
   const { logout } = useAuth();
+  // D-B1c-1: the open import is bound to the session that opened it.
+  const [open, setOpen] = useState<{ id: string; token: string } | null>(null);
+  const openId = open && owner && open.token === owner.token ? open.id : null;
 
   return (
     <div data-testid="imports-screen" className="min-h-screen bg-[var(--bg-app)] px-4 py-6 sm:px-6">
@@ -45,7 +51,12 @@ export function ImportsScreen() {
             </a>
           </Notice>
         )}
+        {!lock && <TemplateDownload />}
         <ImportUploadForm />
+        {!lock && <ImportHistory onOpen={(id) => owner && setOpen({ id, token: owner.token })} />}
+        {!lock && owner && openId && (
+          <ImportDetail key={openId} id={openId} owner={owner} onClose={() => setOpen(null)} />
+        )}
       </div>
     </div>
   );

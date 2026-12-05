@@ -1,0 +1,3 @@
+# FEAT-DASH-04 Slice A2: bank leg of the Batch/COD dashboard
+bun test ./src/cod-dashboard/cod-dashboard-a2.unit.spec.ts
+bun test ./src/cod-dashboard/cod-dashboard-bank.supertest.spec.ts

@@ -60,6 +60,8 @@ function service(file: { id: string; sha256: string } | null) {
     },
     user: { findFirst: async () => ({ store_scopes: [], warehouse_scopes: [] }) },
     orderIngestion: { findMany: async () => [] },
+    orderIngestionBatch: { create: async () => ({}) },
+    orderIngestionBatchRow: { createMany: async () => ({}) },
     warehouse: { findMany: async () => [{ id: W1 }] },
     branch: { findMany: async () => [] },
     order: {

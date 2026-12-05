@@ -3,6 +3,11 @@
 import Link from 'next/link';
 import React, { useCallback, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { dropOtherBulkSessions } from '../shipment-bulk-create/bulk-store';
+import { SelectForBulk } from '../shipment-bulk-create/SelectForBulk';
+import { CreateSection } from '../shipment-create/CreateSection';
+import { dropOtherCommandSessions } from '../shipment-create/create-store';
+import { UpdateSection } from '../shipment-update/UpdateSection';
 import { DraftSection } from './DraftSection';
 import { dropOtherSessions } from './frozen-store';
 
@@ -15,7 +20,7 @@ function liveToken(): string | null {
   }
 }
 
-/** `/shipment-drafts/{id}` (SCR-SHIP-01 draft section). */
+/** `/shipment-drafts/{id}` (SCR-SHIP-01 draft section, create and update actions). */
 export function ShipmentDraftPage({ id }: { id: string }) {
   const { token, isHydrating, logout } = useAuth();
   // A 401 signs out only if it answered the session still stored; a stale tab's 401 must not
@@ -25,7 +30,10 @@ export function ShipmentDraftPage({ id }: { id: string }) {
   }, [token, logout]);
   // Signed out: no frozen save of the ended session is kept for a later sign-in (D13e, f).
   useEffect(() => {
-    if (!isHydrating && !token) dropOtherSessions(null);
+    if (isHydrating || token) return;
+    dropOtherSessions(null);
+    dropOtherCommandSessions(null);
+    dropOtherBulkSessions(null);
   }, [isHydrating, token]);
   if (isHydrating) return null;
   return (
@@ -34,7 +42,39 @@ export function ShipmentDraftPage({ id }: { id: string }) {
       {token ? (
         // Remounted per session, so nothing typed or locked in one session reaches another.
         <>
-          <DraftSection key={token} id={id} token={token} onExpired={onExpired} />
+          <DraftSection
+            key={token}
+            id={id}
+            token={token}
+            onExpired={onExpired}
+            action={(context) => (
+              <>
+                <CreateSection
+                  key={context.draft.id}
+                  token={token}
+                  onExpired={onExpired}
+                  {...context}
+                />
+                {/* FEAT-SHP-03 Slice B (D15): add this draft to the bulk send selection. */}
+                <SelectForBulk
+                  key={`bulk-${context.draft.id}`}
+                  token={token}
+                  draft={context.draft}
+                  ready={context.ready}
+                />
+                {/* FEAT-SHP-05 Slice B (D13): update a shipment the carrier created. */}
+                {context.draft.status === 'CREATED' && (
+                  <UpdateSection
+                    key={`update-${context.draft.id}`}
+                    token={token}
+                    onExpired={onExpired}
+                    draft={context.draft}
+                    refresh={context.refresh}
+                  />
+                )}
+              </>
+            )}
+          />
           {/* FEAT-SHP-04 Slice B (D10a): a waybill booked in the carrier portal or by hand. */}
           <Link
             className="btn-secondary self-start"

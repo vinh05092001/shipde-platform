@@ -49,6 +49,7 @@ describe('FEAT-SRC-02 A3 order file ingestion', () => {
     try {
       if (merchants.length) {
         const merchant_id = { in: merchants };
+        await db.orderIngestionBatch.deleteMany({ where: { merchant_id } });
         await db.order.deleteMany({ where: { merchant_id } });
         // Raw files are deleted only through the approved purge flag (FEAT-IMP-01 D8).
         await db.$transaction(async (tx) => {
@@ -190,6 +191,11 @@ describe('FEAT-SRC-02 A3 order file ingestion', () => {
     const res = await owner.ingestFile(body).expect(200);
     assert.deepEqual(outcomes(res), ['CREATED', 'CREATED']);
     assert.equal(res.body.data.raw_import_id, file.id);
+    const history = await db.orderIngestionBatch.findFirstOrThrow({
+      where: { merchant_id: merchantId, id: res.body.data.batch_id },
+      select: { channel: true, created_count: true },
+    });
+    assert.deepEqual(history, { channel: 'FILE', created_count: 2 });
     const lineage = await db.orderIngestion.findMany({
       where: { merchant_id: merchantId },
       orderBy: { source_row: 'asc' },

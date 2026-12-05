@@ -188,7 +188,7 @@ test('AC-IMP-03-02: every later occurrence of an id is a duplicate, valid or not
 });
 
 test('AC-IMP-03-04: a platform admin or a session without a shop gets 403 before the file problem', async () => {
-  const controller = new SourceOrderImportsController({} as never);
+  const controller = new SourceOrderImportsController({} as never, {} as never);
   const shop = randomUUID();
   const statusOf = async (role: string, merchantId: string | undefined, csvRead: unknown) => {
     try {

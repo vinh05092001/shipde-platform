@@ -33,10 +33,14 @@ export class ExceptionsController {
     }
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const q = workboxQuery(query);
-    const { items, evaluated_at } = await this.exceptions.list(actor, q, correlation_id);
+    const { items, case_versions, evaluated_at } = await this.exceptions.list(
+      actor,
+      q,
+      correlation_id
+    );
     const body: ExceptionWorkboxResponse = {
       data: items,
-      meta: { correlation_id, page: q.page, page_size: q.page_size, evaluated_at },
+      meta: { correlation_id, page: q.page, page_size: q.page_size, evaluated_at, case_versions },
     };
     // Written with res.end so Express adds no ETag: a cached 304 could show a stale workbox.
     res

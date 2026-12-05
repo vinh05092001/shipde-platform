@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { parseFileIngestBatch } from './ingest-file-input';
+import { storeOutcomes } from './ingest-history';
 import {
   MAPPING_VERSION,
   isValidRow,
@@ -133,6 +134,13 @@ export class OrdersIngestService {
         rows.push({ ...base, outcome: 'CREATED', order_id: order.id, error: null });
       }
       await this.audit(tx, { actor, merchant_id, batch, batch_id }, rows, file);
+      // B3 (D26): the outcomes are stored in this snapshot, so they commit or roll back with the batch.
+      const { source_system, channel } = batch;
+      await storeOutcomes(
+        tx,
+        { batch_id, merchant_id, source_system, channel, ingested_by: actor.userId },
+        rows
+      );
       return rows;
     });
   }

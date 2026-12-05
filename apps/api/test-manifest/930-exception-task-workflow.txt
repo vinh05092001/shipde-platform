@@ -1,0 +1,3 @@
+# Exception task workflow: assign and acknowledge (FEAT-EXC-03)
+tsx --tsconfig tsconfig.json --test src/exception-tasks/exception-tasks.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/exception-tasks/exception-tasks.supertest.spec.ts

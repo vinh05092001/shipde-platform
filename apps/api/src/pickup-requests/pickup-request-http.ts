@@ -9,10 +9,10 @@ const COLLECTION = /^\/api\/v1\/pickup-requests\/?$/i;
 const HANDOVER = /^\/api\/v1\/pickup-requests\/[^/]+\/handover\/?$/i;
 /**
  * Any pickup request route: optional absolute-form origin, prefix, the id segment, an optional
- * handover segment and the rest.
+ * handover or cancel (FEAT-PUP-01 A2) segment and the rest.
  */
 const ITEM_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/pickup-requests\/)([^/?#]+)((?:\/handover)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/pickup-requests\/)([^/?#]+)((?:\/(?:handover|cancel))?\/?(?:[?#].*)?)$/is;
 const PREFIX = /^\/api\/v1\/pickup-requests(?:\/|$)/i;
 /** 100 UUIDs and two short fields fit several times over. */
 export const PICKUP_BODY_LIMIT = 16 * 1024;
