@@ -8609,6 +8609,72 @@ paths:
           description: Case transition recorded
         '409':
           $ref: '#/components/responses/Error'
+  /privacy/retention-policies:
+    get:
+      tags: [Organization]
+      operationId: listRetentionPolicies
+      description: >-
+        FEAT-SEC-01. The session shop's retention period for every data class, in a fixed order; a
+        class never set has retention_days null (no automatic deletion). Requires iam:shop_view.
+        Sent with Cache-Control private, no-store and no ETag.
+      responses:
+        '200':
+          description: One entry per data class
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionPolicyListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Organization]
+      operationId: setRetentionPolicy
+      description: >-
+        FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit
+        row when the value changes; an unchanged value (a class never set counts as null) writes
+        nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. A
+        malformed or oversized body is reported (400/413) only after the 401 and 403 checks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionPolicyInput'
+      responses:
+        '200':
+          description: The stored setting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionPolicyResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /cod-ledger:
     get:
       tags: [Reconciliation]
@@ -18735,6 +18801,58 @@ components:
           properties:
             correlation_id: { type: string }
             replayed: { type: boolean }
+    RetentionDataClass:
+      type: string
+      enum: [SOURCE_ORDER_PII, IMPORT_RAW_FILES, EXPORT_FILES, EVIDENCE_MEDIA]
+    RetentionPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [data_class, retention_days]
+      properties:
+        data_class:
+          $ref: '#/components/schemas/RetentionDataClass'
+        retention_days:
+          type: [integer, 'null']
+          minimum: 30
+          maximum: 3650
+          description: Whole days written as an integer literal; null turns automatic deletion off.
+    RetentionPolicy:
+      type: object
+      additionalProperties: false
+      required: [data_class, retention_days, updated_by, updated_at]
+      properties:
+        data_class:
+          $ref: '#/components/schemas/RetentionDataClass'
+        retention_days:
+          type: [integer, 'null']
+        updated_by:
+          type: [string, 'null']
+          format: uuid
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+    RetentionPolicyResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RetentionPolicy'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RetentionPolicyListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/RetentionPolicy'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ClaimAcceptedUnpaid:
       type: object
       additionalProperties: false
