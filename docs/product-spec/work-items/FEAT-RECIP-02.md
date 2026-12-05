@@ -9,15 +9,16 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 69, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses `FEAT-RECIP-01` Slice A1 (merged in #788 at `29b62ec0d`): the link table, token shape and hash, path guard. Uses the merged `FEAT-CAR-06` capability registry and check (`CapabilityRegistry.check`, D9). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CODEX` (Slice B). Claude authored the plan and Slice A1. |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public: the link token is the only grant, so a leaked link lets anyone file a request for that parcel. A request the carrier cannot honour must not be accepted. Instructions are free text that can hold contact data. No carrier call, no money. |
-| Allowed paths | `apps/api/src/recipient/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `prisma/schema.prisma` (one model, three back-relations), `prisma/migrations/20261207000100_feat_recip_02_recipient_actions/**`, `apps/api/test-manifest/1160-recipient-action.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-recip-02-a1` |
-| Implementation checkout | `.worktrees/recip02`, remerged with `origin/main` at `736601d33`. |
-| Pull Request | #855. `[FEAT-RECIP-02] Slice A1: recipient reschedule and delivery instructions behind the tracking link, gated by carrier capability`. |
+| Allowed paths | `apps/api/src/recipient/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `prisma/schema.prisma` (one model, three back-relations), `prisma/migrations/20261207000100_feat_recip_02_recipient_actions/**`, `apps/api/test-manifest/1160-recipient-action.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B adds `apps/web/src/features/recipient-tracking/{RecipientActionForm,RecipientTrackingPage}.tsx` and `apps/web/e2e/live/recipient-action.live.ts`. |
+| Reviewer | Codex exact-head review under the operator's standing authorization. |
+| Branch | `feat/feat-recip-02-b` |
+| Slice B checkout | `.worktrees/20261205-recip02b-delivery`. |
+| Slice A1 implementation checkout | `.worktrees/recip02`, remerged with `origin/main` at `736601d33`. |
+| Pull Request | Slice A1 merged in #855. Slice B delivers the recipient form. |
 
 ## Business outcome
 
@@ -167,3 +168,15 @@ Review rounds:
 ## Residual limitations
 
 Nothing reaches the carrier yet (D1): a recorded request is a record for the shop and for Slice A2. Staff cannot yet see recorded requests through the API. The public route is limited per IP and per link count, not per token over time. The holder of a link is not verified as the recipient. Independent exact-head review and CI remain pending.
+
+
+## Slice B recipient form
+
+Depends on the public tracking page merged in #1037. On its existing public route, recipients can pick a delivery day on the Vietnam calendar or enter a delivery note. The browser calls the public action API without credentials, redirects or referrer. Pending and uncertain submissions keep the same body and Idempotency-Key in memory. An expired link clears the form and tracking details. The result confirms recording for the recipient. Carrier dispatch and outcomes remain Slice A2.
+
+| Acceptance ID | Evidence |
+| --- | --- |
+| AC-RECIP-02-05 | Select a Vietnam delivery day or write a note. A carrier refusal displays a local explanation. An expired link replaces the form and tracking details. |
+| AC-RECIP-02-06 | Rate limiting leaves the command retryable with the same body and key. A recorded response clears the input and states that the carrier has yet to confirm. A finished shipment hides the form. |
+
+The live Chromium interaction suites for recipient action and tracking passed all six tests against the production Next build with synthetic API responses. UI audit passed. The 1440 and 390 viewport screenshots passed overflow and button checks and were visually inspected.
