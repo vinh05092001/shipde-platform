@@ -3024,6 +3024,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/tracking-status-mappings/unmapped-statuses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the carrier raw statuses no mapping version has read (FEAT-TRK-03 A3)
+     * @description Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the same snapshot as the queue, and the query is validated only after authorization. One row per carrier and raw status that ingestion met unmapped (BR-TRK-03), newest last_seen_at first, then id. Each row carries `current`, its reading at the request time through the carrier's version in force then, so a status a later version maps shows MAPPED with that version. Platform data only: no shop, shipment or payload. Read-only; any request body is refused before authentication. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listTrackingUnmappedStatuses'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -3266,6 +3286,23 @@ export interface paths {
     };
     /** @description FEAT-BAT-01 A3. Member waybills of a settlement batch (the settlement lines promoted from a carrier statement), ordered by statement row, each with COD, fee total and net. totals cover every line of the batch on every page and flag whether the line net sum equals the batch control amount (MATCHED, MISMATCH or NO_LINES). A period outside the actor's carrier-account or warehouse grants, another shop's period or batch, or a batch of another period is 404. Requires reconciliation:run_review_audit. */
     get: operations['listSettlementBatchWaybills'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-REP-01 A2. One member line of a settlement batch with the source it came from: the summary exactly as listSettlementBatchWaybills shows it, the net rule FEAT-BAT-01/D16 with the fee components the carrier reported, the staged statement row (row number, status, batch reference, row SHA-256) and the imported file revision with its promotion and held raw file. The raw carrier payload, row issues, storage path and file name are never returned. A period outside the actor's carrier-account or warehouse grants, another shop's period, batch or line, a batch of another period or a line of another batch is 404. Any query parameter is 400 on query. Requires reconciliation:run_review_audit. */
+    get: operations['getSettlementLineDrillDown'];
     put?: never;
     post?: never;
     delete?: never;
@@ -5903,6 +5940,35 @@ export interface components {
     TrackingStatusMappingVersionPublishResponse: {
       data: components['schemas']['TrackingStatusMappingVersionPublished'];
       meta: components['schemas']['Meta'];
+    };
+    TrackingUnmappedStatus: {
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description The raw status exactly as the carrier sent it. */
+      raw_status: string;
+      /** Format: date-time */
+      first_seen_at: string;
+      /** Format: date-time */
+      last_seen_at: string;
+      /** @description Ingestion answers that held this raw status unmapped. */
+      seen_count: number;
+      /**
+       * @description Reason recorded the last time it was seen.
+       * @enum {string}
+       */
+      last_reason: 'NO_EFFECTIVE_VERSION' | 'RAW_STATUS_NOT_MAPPED';
+      current: components['schemas']['TrackingStatusResolution'];
+    };
+    TrackingUnmappedStatusListResponse: {
+      data: components['schemas']['TrackingUnmappedStatus'][];
+      meta: {
+        correlation_id: string;
+        /** @description The canonical carrier filter applied, or null for every carrier. */
+        carrier_code: components['schemas']['CarrierCode'] | null;
+        page: number;
+        page_size: number;
+        /** @description Queue rows matching the filter. */
+        total: number;
+      };
     };
     CarrierAddressLevelMapping: {
       canonical_code: string;
@@ -9503,6 +9569,72 @@ export interface components {
     };
     CodDrillDownResponse: {
       data: components['schemas']['CodDrillDown'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    SettlementLineDrillDownRule: {
+      /**
+       * @description The line net rule, net_vnd = cod_vnd - fee_total_vnd (FEAT-BAT-01 D16).
+       * @constant
+       */
+      rule_id: 'FEAT-BAT-01/D16';
+      /** @description Fees the carrier reported on the source row, integer VND as reported (not re-added); null when the carrier left a component out. */
+      fee_components: {
+        base_vnd: number | null;
+        surcharge_vnd: number | null;
+        cod_fee_vnd: number | null;
+        insurance_vnd: number | null;
+        return_vnd: number | null;
+        vat_vnd: number | null;
+        total_vnd: number | null;
+      };
+    };
+    SettlementLineDrillDownSource: {
+      /** Format: uuid */
+      import_line_id: string;
+      /** @description Row of the staged statement import the line was promoted from. */
+      row_number: number;
+      /** @description Staged validation status of the row. */
+      line_status: string;
+      waybill: string | null;
+      source_order_id: string | null;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      /** @description SHA-256 of the raw row as imported. */
+      row_sha256: string;
+    };
+    SettlementLineDrillDownFile: {
+      /** Format: uuid */
+      import_id: string;
+      revision: number;
+      import_status: string;
+      /** @description SHA-256 of the imported statement file. */
+      file_sha256: string;
+      mapping_version: number;
+      normalization_version: number;
+      /** Format: date-time */
+      imported_at: string;
+      /**
+       * Format: date-time
+       * @description When the import was promoted into batches; null when no promotion is recorded.
+       */
+      promoted_at: string | null;
+      /**
+       * Format: uuid
+       * @description The held raw source file (FEAT-IMP-01) of the same checksum; null when none is held.
+       */
+      raw_source_file_id: string | null;
+    };
+    SettlementLineDrillDown: {
+      summary: components['schemas']['SettlementBatchWaybill'];
+      rule: components['schemas']['SettlementLineDrillDownRule'];
+      source_line: components['schemas']['SettlementLineDrillDownSource'];
+      file: components['schemas']['SettlementLineDrillDownFile'];
+    };
+    SettlementLineDrillDownResponse: {
+      data: components['schemas']['SettlementLineDrillDown'];
       meta: {
         correlation_id: string;
       };
@@ -18358,6 +18490,60 @@ export interface operations {
       };
     };
   };
+  listTrackingUnmappedStatuses: {
+    parameters: {
+      query?: {
+        /** @description Canonical code or boundary alias VTP or JT_EXPRESS; omitted lists every carrier. */
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the queue with today's reading of every row */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrackingUnmappedStatusListResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR; fields carry INVALID_TYPE (repeated), INVALID_FORMAT or UNKNOWN_FIELD (one query entry, no names), or body/NOT_ALLOWED before authentication when a request body is sent. Submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
   getUsageStatement: {
     parameters: {
       query: {
@@ -18910,6 +19096,40 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SettlementBatchWaybillListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getSettlementLineDrillDown: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Settlement period id; a malformed or foreign id is 404. */
+        id: string;
+        /** @description Settlement batch id in that period; a malformed or foreign id is 404. */
+        batchId: string;
+        /** @description Settlement line id in that batch; a malformed or foreign id is 404. */
+        lineId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The line with its rule, source row and file evidence */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementLineDrillDownResponse'];
         };
       };
       400: components['responses']['Error'];
