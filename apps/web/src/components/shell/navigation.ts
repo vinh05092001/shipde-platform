@@ -114,6 +114,14 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'cod-dashboard',
+    label: 'Bảng điều khiển COD',
+    href: '/reconciliation/cod-dashboard',
+    group: 'Đối soát',
+    icon: Banknote,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
     id: 'settlement-batches',
     label: 'Lô đối soát hãng',
     href: '/reconciliation/settlement-batches',

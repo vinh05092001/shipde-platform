@@ -119,7 +119,10 @@ test.beforeEach(async ({ page }) => {
         member(OTHER, 'Trần Thị Hoa'),
         member(SECOND, 'Lê Minh'),
       ];
-      return reply(route, 200, { data, meta: { correlation_id: 'list' } });
+      return reply(route, 200, {
+        data,
+        meta: { page: 1, limit: 20, total: data.length, total_pages: 1, correlation_id: 'list' },
+      });
     }
     // FEAT-COM-03 B1 resolves bulk permission from /me + /roles; none is granted here.
     if (path === '/api/v1/me' || path === '/api/v1/roles') {
