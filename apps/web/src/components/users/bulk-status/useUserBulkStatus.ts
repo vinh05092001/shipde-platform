@@ -13,6 +13,7 @@ import {
   type BulkStatusAction,
   type BulkStatusCommand,
   type BulkTarget,
+  type ScopeChanges,
   type UserBulkRequest,
 } from './bulk-status-command';
 import {
@@ -44,7 +45,9 @@ export function useUserBulkStatus(
     if (token) {
       const lock = () =>
         update(token, (s) => ({ ...s, locked: new BulkStatusError('forbidden', 'web-load') }));
-      loadCanManageUsers(token, load.signal, lock)
+      loadCanManageUsers(token, load.signal, lock, (scopeGrants) => {
+        if (!load.signal.aborted) update(token, (s) => ({ ...s, scopeGrants }));
+      })
         .then((allowed) => update(token, (s) => ({ ...s, allowed })))
         .catch((error: unknown) => {
           if (load.signal.aborted || !(error instanceof BulkStatusError)) return;
@@ -76,7 +79,14 @@ export function useUserBulkStatus(
         lock(new BulkStatusError('forbidden', command.requestId))
       );
       if (controller.signal.aborted) return;
-      update(owner, (s) => ({ ...s, command: null, sending: false, selected: [], result }));
+      update(owner, (s) => ({
+        ...s,
+        command: null,
+        sending: false,
+        selected: [],
+        result,
+        lastScopeChanges: command.scopeChanges,
+      }));
       onChanged();
     } catch (caught) {
       if (controller.signal.aborted) return;
@@ -166,6 +176,7 @@ export function useUserBulkStatus(
   };
   return {
     ...state,
+    signOut: () => signedOut.current(),
     /** Selection is offered only with iam:manage_users and never after a 403. */
     enabled: state.allowed && !state.locked,
     /** Selection is frozen while a batch is sending or its outcome is unknown. */
@@ -197,17 +208,18 @@ export function useUserBulkStatus(
       change((s) => ({
         ...s,
         draft: { action, targets },
+        lastScopeChanges: undefined,
         result: null,
         error: frozen ? s.error : null,
       })),
     close: () => {
       if (token) update(token, (s) => (s.sending ? s : { ...s, draft: null, result: null }));
     },
-    submit: (reason: string) => {
+    submit: (reason: string, scopeChanges?: ScopeChanges) => {
       const command =
         !frozen &&
         state.draft &&
-        createBulkStatusCommand(state.draft.action, state.draft.targets, reason);
+        createBulkStatusCommand(state.draft.action, state.draft.targets, reason, scopeChanges);
       if (command) void send(command);
     },
     retry: () => {

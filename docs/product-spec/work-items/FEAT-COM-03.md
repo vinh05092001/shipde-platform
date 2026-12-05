@@ -13,9 +13,9 @@
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH — authorization, tenant isolation, privilege ceiling and destructive action safety |
-| Allowed paths | `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
+| Allowed paths | Slice B4 adds `apps/web/src/components/users/bulk-status/**`, `apps/web/e2e/user-bulk-scopes.interactions.spec.ts` and this feature’s traceability row. `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
 | Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
-| Branch | `feat/feat-com-03-b3-users-csv-verified` |
+| Branch | `feat/feat-com-03-b4-assign-scopes` |
 | Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: #831 (merged); Slice A4: #842 (merged from `feat/feat-com-03-a4-branch-warehouse-bulk`). Slice B1: new PR `[FEAT-COM-03] Slice B1: admins activate or suspend many users at once from the users list`; it supersedes the users part of #468. |
 
 ## Slice A (API)
@@ -133,6 +133,14 @@ B2 may touch the branch and warehouse settings entry points, their list panels a
 The users bulk toolbar offers **Xuất CSV đã chọn** through the existing `iam:manage_users` check. It sends only the selected page's user IDs to the A3 `export_csv` action. The server applies merchant scope and row-level permissions, masks identifiers, and builds the file. The browser checks that the outcome covers exactly the sent IDs, downloads CSV only when at least one row succeeded, and reports exported and skipped counts. A 403 locks bulk actions in the session and a 401 ends it. An unknown result can be retried with the same IDs and key. Changing the selection clears its retry. The CSV is never kept in browser storage.
 
 Allowed paths for this slice: `apps/web/src/components/users/bulk-status/**`, `apps/web/e2e/user-bulk-export.interactions.spec.ts`, and Work Item, delivery register and traceability documentation. AC-COM-03-12, 19 and 21 use the existing A3 HTTP tests and the new Chromium cases for selected IDs, partial outcome, retry with the original command, and HTTP 403. Run `bun run test:interactions -- e2e/user-bulk-export.interactions.spec.ts --workers=1` in `apps/web`, plus the UI audit and production screenshots at 1440 and 390.
+
+#### B4 — Assign scopes to selected users
+
+An administrator with `iam:manage_users` can replace branch scopes, warehouse scopes or both for selected users. An empty dimension stays unchanged. The chooser reuses the scoped, paginated location APIs. When the actor has explicit scopes but lacks list access, the chooser can use only their own scope keys from `GET /me`. The all-locations option requires the owner role or a wildcard grant for that dimension. The A2 service still verifies the actor's authority and each selected user.
+
+The submitted IDs and scope changes are frozen alongside the existing Idempotency-Key. An uncertain outcome replays the same request. A settled partial result allows a new request for the failed users using the same draft. The client accepts success only with a matching user ID and the submitted dimension values, and does not render server error messages.
+
+Accept AC-COM-03-11 and the selection, partial outcome and retry paths of AC-COM-03-16, 19, 20 and 21. The first Chromium check failed because the bulk scope action was absent. Thirty serial Chromium cases passed, including selected-user replacement, unchanged omitted fields, same-key replay, partial retry and the delegated actor without branch catalogue rights. Web lint, typecheck and the bulk status unit assertions passed. UI audit and the production build passed. The 1440 and 390 production views with synthetic responses were manually inspected with no document overflow or browser errors.
 
 ## Verify & RED
 

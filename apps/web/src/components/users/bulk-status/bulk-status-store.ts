@@ -3,6 +3,8 @@ import type {
   BulkStatusAction,
   BulkStatusCommand,
   BulkTarget,
+  ScopeChanges,
+  ScopeGrants,
   UserBulkRequest,
 } from './bulk-status-command';
 
@@ -10,6 +12,8 @@ import type {
 export interface SessionState {
   token: string | null;
   allowed: boolean;
+  scopeGrants: ScopeGrants;
+  lastScopeChanges?: ScopeChanges;
   selected: string[];
   draft: { action: BulkStatusAction; targets: BulkTarget[] } | null;
   /** Kept while the batch may have been committed; a retry resends exactly this. */
@@ -27,6 +31,7 @@ export interface SessionState {
 export const fresh = (token: string | null): SessionState => ({
   token,
   allowed: false,
+  scopeGrants: { store_scopes: [], warehouse_scopes: [] },
   selected: [],
   draft: null,
   command: null,

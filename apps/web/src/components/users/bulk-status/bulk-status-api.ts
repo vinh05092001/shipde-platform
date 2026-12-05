@@ -4,7 +4,13 @@ import {
   type ShellProfile,
 } from '@/components/shell/navigation';
 import { isUuid } from '../mfa-reset/mfa-reset-command';
-import type { BulkStatusAction, BulkStatusCommand, UserBulkRequest } from './bulk-status-command';
+import type {
+  BulkStatusAction,
+  BulkStatusCommand,
+  ScopeChanges,
+  ScopeGrants,
+  UserBulkRequest,
+} from './bulk-status-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -68,7 +74,8 @@ const KIND_BY_STATUS: Record<number, BulkStatusFailure> = {
 export async function loadCanManageUsers(
   token: string,
   signal: AbortSignal,
-  onForbidden: () => void
+  onForbidden: () => void,
+  onScopeGrants?: (grants: ScopeGrants) => void
 ): Promise<boolean> {
   const init = {
     headers: { Authorization: `Bearer ${token}` },
@@ -108,10 +115,30 @@ export async function loadCanManageUsers(
     profile as unknown as ShellProfile,
     list as RoleConfiguration[]
   );
-  return permissions.includes('iam:manage_users');
+  const allowed = permissions.includes('iam:manage_users');
+  if (allowed && onScopeGrants) {
+    const grants = (value: unknown): string[] => {
+      if (profile.role === 'OWNER') return ['*'];
+      return Array.isArray(value)
+        ? value.filter(
+            (scope): scope is string =>
+              typeof scope === 'string' && /^(?:[*]|[a-zA-Z0-9_-]{1,64})$/.test(scope)
+          )
+        : [];
+    };
+    onScopeGrants({
+      store_scopes: grants(profile.store_scopes),
+      warehouse_scopes: grants(profile.warehouse_scopes),
+    });
+  }
+  return allowed;
 }
 
-function parseItem(raw: unknown, action: BulkStatusAction | 'export_csv'): BulkItemOutcome | null {
+function parseItem(
+  raw: unknown,
+  action: BulkStatusAction | 'export_csv',
+  scopeChanges?: ScopeChanges
+): BulkItemOutcome | null {
   if (!shaped(raw, ['id', 'status'], ['data', 'error']) || typeof raw.id !== 'string') return null;
   if (raw.status === 'FAILED') {
     const error = raw.error;
@@ -124,6 +151,21 @@ function parseItem(raw: unknown, action: BulkStatusAction | 'export_csv'): BulkI
   if (action === 'export_csv') {
     return Object.hasOwn(raw, 'data') ? null : { id: raw.id, ok: true, code: null };
   }
+  if (action === 'assign_scopes') {
+    if (!shaped(data, ['id', 'store_scopes', 'warehouse_scopes'], ['note']) || data.id !== raw.id) {
+      return null;
+    }
+    const valid = [data.store_scopes, data.warehouse_scopes].every(
+      (values) => Array.isArray(values) && values.every((value) => typeof value === 'string')
+    );
+    if (!valid || (Object.hasOwn(data, 'note') && data.note !== 'UNCHANGED')) return null;
+    if (
+      !Object.entries(scopeChanges ?? {}).every(([field, values]) => sameIds(data[field], values))
+    ) {
+      return null;
+    }
+    return { id: raw.id, ok: true, code: data.note === 'UNCHANGED' ? data.note : null };
+  }
   const expected = action === 'activate' ? 'active' : 'suspended';
   if (!shaped(data, ['id', 'status'], ['note']) || data.id !== raw.id || data.status !== expected) {
     return null;
@@ -133,14 +175,15 @@ function parseItem(raw: unknown, action: BulkStatusAction | 'export_csv'): BulkI
   return { id: raw.id, ok: true, code: 'ALREADY_ACTIVE' };
 }
 
-const sameIds = (a: unknown, b: string[]) =>
+const sameIds = (a: unknown, b: readonly string[]) =>
   Array.isArray(a) && a.length === b.length && a.every((id, index) => id === b[index]);
 
 /** BulkActionResponse, checked strictly and bound to the command that was sent. */
 function parseResult<Action extends BulkStatusAction | 'export_csv'>(
   body: unknown,
   requestedIds: readonly string[],
-  action: Action
+  action: Action,
+  scopeChanges?: ScopeChanges
 ): (Omit<BulkStatusResult, 'action'> & { action: Action }) | null {
   if (!shaped(body, ['data', 'meta'])) return null;
   const { data, meta } = body;
@@ -154,7 +197,7 @@ function parseResult<Action extends BulkStatusAction | 'export_csv'>(
   if (!shaped(data, keys) || !isUuid(data.batch_id)) return null;
   if (data.entity_type !== 'users' || data.action !== action) return null;
   if (!Array.isArray(data.results)) return null;
-  const items = data.results.map((raw) => parseItem(raw, action));
+  const items = data.results.map((raw) => parseItem(raw, action, scopeChanges));
   if (items.some((item) => item === null)) return null;
   const outcomes = items as BulkItemOutcome[];
   const ids = outcomes.map((item) => item.id);
@@ -222,7 +265,7 @@ export async function postBulkStatus(
   onForbidden: () => void
 ): Promise<BulkStatusResult> {
   const { body, correlationId } = await requestUserBulk(token, command, signal, onForbidden);
-  const result = parseResult(body, command.ids, command.action);
+  const result = parseResult(body, command.ids, command.action, command.scopeChanges);
   if (!result) throw new BulkStatusError('unavailable', correlationId);
   return result;
 }
