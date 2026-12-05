@@ -9597,14 +9597,42 @@ paths:
       tags: [Reconciliation]
       operationId: getAuditDashboard
       description: >-
-        FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality,
-        shipment statuses, discrepancy findings by type and the four money levels (suspected,
-        verified, carrier accepted, bank received), each reported separately and never summed.
-        Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and
-        shipments follow the order branch and warehouse scopes, findings and claims count only when
-        their shipment belongs to the session shop, and data_quality is null for a scoped reader.
-        Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is
-        ignored.
+        FEAT-DASH-03 A1/A2. Audit summary of the session shop in one snapshot: statement data
+        quality, shipment statuses, discrepancy findings by type and the four money levels
+        (suspected, verified, carrier accepted, bank received), each reported separately and never
+        summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings,
+        claims and shipments follow the order branch and warehouse scopes, findings and claims count
+        only when their shipment belongs to the session shop, and data_quality is null for a scoped
+        reader. A2 adds optional explicit period (from, to in Vietnam UTC+7 calendar days, max 92
+        days) and carrier_code filters; omitting all filters returns the unfiltered A1 summary
+        unchanged. Read-only; never cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: >-
+            Inclusive start Vietnam (UTC+7) calendar date (YYYY-MM-DD). Omit both from and to for
+            an unfiltered A1 summary; when only to is sent, defaults to 30 days ending on to
+            (clamped at 0000-01-01).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: >-
+            Inclusive end Vietnam (UTC+7) calendar date (YYYY-MM-DD). Omit both from and to for an
+            unfiltered A1 summary; when only from is sent, defaults to today in Vietnam. Window
+            capped at 92 days.
+          schema:
+            type: string
+            format: date
+        - name: carrier_code
+          in: query
+          required: false
+          description: Optional carrier filter (canonical CarrierCode or aliases VTP, JT_EXPRESS).
+          schema:
+            $ref: '#/components/schemas/CarrierCode'
       responses:
         '200':
           description: Audit dashboard of the session shop
@@ -9619,8 +9647,8 @@ paths:
                 $ref: '#/components/schemas/AuditDashboardResponse'
         '400':
           description: >-
-            VALIDATION_ERROR with field query for any query parameter; names and values are never
-            echoed.
+            VALIDATION_ERROR naming the invalid field (from, to, carrier_code, or query for an
+            unknown parameter); submitted names and values are never echoed.
           content:
             application/json:
               schema:
@@ -9645,6 +9673,183 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: SERVICE_UNAVAILABLE when a dependency fails
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /audit-dashboard/findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listAuditDashboardFindings
+      description: >-
+        FEAT-DASH-03 A2. Paginated drill-down list of audit findings (D1–D7) for the session shop in
+        one RepeatableRead snapshot, never collapsing multiple findings per waybill. Each item pairs
+        the FEAT-AUD-07 rule and expected-vs-observed evidence with its shipment status, tenant- and
+        waybill-verified statement row lineage, finding case (separate four money levels) and linked
+        claims. Requires reconciliation:run_review_audit or reconciliation:view_audit; every finding
+        is scoped by session merchant_id and its shipment's branch/warehouse scope. Read-only; never
+        cached (no ETag, never 304). A request body is ignored.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: Inclusive start Vietnam (UTC+7) calendar date (YYYY-MM-DD) for finding created_at.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Inclusive end Vietnam (UTC+7) calendar date (YYYY-MM-DD) for finding created_at.
+          schema:
+            type: string
+            format: date
+        - name: carrier_code
+          in: query
+          required: false
+          description: Optional carrier filter (canonical CarrierCode or aliases VTP, JT_EXPRESS).
+          schema:
+            $ref: '#/components/schemas/CarrierCode'
+        - name: type
+          in: query
+          required: false
+          description: Optional audit discrepancy type filter (D1–D7).
+          schema:
+            $ref: '#/components/schemas/AuditDiscrepancyType'
+        - name: status
+          in: query
+          required: false
+          description: Optional discrepancy status filter.
+          schema:
+            $ref: '#/components/schemas/AuditFindingStatus'
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number (default 1, max 100000).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          description: Items per page (default 50, max 200).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Scoped audit findings with statement, case and claim lineage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDashboardFindingsResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR naming the invalid field (from, to, carrier_code, type, status, page,
+            page_size, or query for an unknown parameter); submitted values are never echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: >-
+            INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money
+            figure is outside the safe integer range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: SERVICE_UNAVAILABLE when a dependency fails or snapshot serialization aborts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /audit-dashboard/findings/{id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getAuditDashboardFinding
+      description: >-
+        FEAT-DASH-03 A2. Single-finding drill-down detail with statement lineage, finding case
+        (four separate money levels), linked claims and sibling audit findings on the same waybill
+        (never collapsing multiple findings). Requires reconciliation:run_review_audit or
+        reconciliation:view_audit; foreign, missing, non-audit (R1_RETURN_GOODS), out-of-scope and
+        malformed ids return the same 404 RESOURCE_NOT_FOUND. Takes no query parameters; a request
+        body is ignored. Never cached (no ETag, never 304).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Finding (discrepancy) UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Single audit finding detail with lineage and sibling findings
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: 'private, no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditDashboardFindingDetailResponse'
+        '400':
+          description: >-
+            VALIDATION_ERROR with field query for any query parameter; names and values are never
+            echoed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          description: >-
+            FORBIDDEN without a shop session or without reconciliation:run_review_audit or
+            reconciliation:view_audit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: >-
+            RESOURCE_NOT_FOUND for unknown, foreign-tenant, out-of-scope, non-audit or malformed id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: >-
+            INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money
+            figure is outside the safe integer range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: SERVICE_UNAVAILABLE when a dependency fails or snapshot serialization aborts
           content:
             application/json:
               schema:
@@ -22511,6 +22716,314 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/AuditDashboard'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    AuditDashboardStatementLineage:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          statement_row_id,
+          statement_id,
+          line_number,
+          fee_type,
+          match_status,
+          statement_period_start,
+          statement_period_end,
+          statement_checksum,
+          statement_status,
+          statement_created_at,
+        ]
+      properties:
+        statement_row_id:
+          type: string
+          format: uuid
+        statement_id:
+          type: string
+          format: uuid
+        line_number:
+          type: integer
+        fee_type:
+          type: string
+        match_status:
+          type: string
+          enum: [MATCHED_EXACT, MATCHED_FUZZY, UNMATCHED, AMBIGUOUS]
+        statement_period_start:
+          type: string
+          format: date
+        statement_period_end:
+          type: string
+          format: date
+        statement_checksum:
+          type: string
+        statement_status:
+          type: string
+        statement_created_at:
+          type: string
+          format: date-time
+    AuditDashboardFindingShipment:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          shipment_id,
+          tracking_code,
+          order_code,
+          carrier_code,
+          current_status,
+          branch_id,
+          warehouse_id,
+          delivered_at,
+          created_at,
+        ]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        tracking_code:
+          type: string
+        order_code:
+          type: string
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        current_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        branch_id:
+          type: [string, 'null']
+        warehouse_id:
+          type: [string, 'null']
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    AuditDashboardFindingCaseMoney:
+      type: object
+      additionalProperties: false
+      description: >-
+        Four separate money levels recorded on the finding case, integer VND and never summed.
+      required: [suspected_vnd, verified_vnd, accepted_vnd, received_vnd]
+      properties:
+        suspected_vnd:
+          type: integer
+          minimum: 0
+        verified_vnd:
+          type: [integer, 'null']
+          minimum: 0
+        accepted_vnd:
+          type: [integer, 'null']
+          minimum: 0
+        received_vnd:
+          type: [integer, 'null']
+          minimum: 0
+    AuditDashboardFindingCase:
+      type: object
+      additionalProperties: false
+      description: >-
+        Opened case for this finding (FEAT-CAS-01/02). Current finding_cases schema stores
+        opened_by but no case owner/assignee column.
+      required: [case_id, status, opened_by, opened_at, money_levels]
+      properties:
+        case_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            [
+              SUSPECTED,
+              NEEDS_DATA,
+              INTERNALLY_VERIFIED,
+              DISMISSED,
+              READY_TO_SUBMIT,
+              SUBMITTED,
+              CARRIER_ACCEPTED_FULL,
+              CARRIER_ACCEPTED_PARTIAL,
+              CARRIER_REJECTED,
+              SUPPLEMENTING,
+              ACCEPTED_UNPAID,
+              PARTIALLY_RECOVERED,
+              RECOVERED_FULL,
+              CLOSED_RECOVERED,
+              CLOSED_UNRECOVERED,
+            ]
+        opened_by:
+          type: string
+          format: uuid
+        opened_at:
+          type: string
+          format: date-time
+        money_levels:
+          $ref: '#/components/schemas/AuditDashboardFindingCaseMoney'
+    AuditDashboardFindingClaim:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          claim_id,
+          status,
+          claim_type,
+          requested_amount_vnd,
+          accepted_amount_vnd,
+          recovered_amount_vnd,
+          created_at,
+        ]
+      properties:
+        claim_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+        claim_type:
+          type: string
+        requested_amount_vnd:
+          type: integer
+          minimum: 0
+        accepted_amount_vnd:
+          type: integer
+          minimum: 0
+        recovered_amount_vnd:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    AuditDashboardFindingItem:
+      type: object
+      additionalProperties: false
+      required: [finding, shipment, lineage, case, claims]
+      properties:
+        finding:
+          $ref: '#/components/schemas/AuditFinding'
+        shipment:
+          $ref: '#/components/schemas/AuditDashboardFindingShipment'
+        lineage:
+          type: object
+          additionalProperties: false
+          required: [statement_row]
+          properties:
+            statement_row:
+              oneOf:
+                - $ref: '#/components/schemas/AuditDashboardStatementLineage'
+                - type: 'null'
+        case:
+          oneOf:
+            - $ref: '#/components/schemas/AuditDashboardFindingCase'
+            - type: 'null'
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditDashboardFindingClaim'
+    AuditDashboardFindingsFilters:
+      type: object
+      additionalProperties: false
+      required: [from, to, carrier_code, type, status]
+      properties:
+        from:
+          type: [string, 'null']
+          format: date
+        to:
+          type: [string, 'null']
+          format: date
+        carrier_code:
+          oneOf:
+            - $ref: '#/components/schemas/CarrierCode'
+            - type: 'null'
+        type:
+          oneOf:
+            - $ref: '#/components/schemas/AuditDiscrepancyType'
+            - type: 'null'
+        status:
+          oneOf:
+            - $ref: '#/components/schemas/AuditFindingStatus'
+            - type: 'null'
+    AuditDashboardFindingsList:
+      type: object
+      additionalProperties: false
+      required: [filters, page, page_size, total, has_more, items]
+      properties:
+        filters:
+          $ref: '#/components/schemas/AuditDashboardFindingsFilters'
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditDashboardFindingItem'
+    AuditDashboardFindingsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditDashboardFindingsList'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    AuditDashboardFindingDetail:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          finding,
+          shipment,
+          lineage,
+          case,
+          claims,
+          sibling_finding_count,
+          sibling_findings_truncated,
+          sibling_findings,
+        ]
+      properties:
+        finding:
+          $ref: '#/components/schemas/AuditFinding'
+        shipment:
+          $ref: '#/components/schemas/AuditDashboardFindingShipment'
+        lineage:
+          type: object
+          additionalProperties: false
+          required: [statement_row]
+          properties:
+            statement_row:
+              oneOf:
+                - $ref: '#/components/schemas/AuditDashboardStatementLineage'
+                - type: 'null'
+        case:
+          oneOf:
+            - $ref: '#/components/schemas/AuditDashboardFindingCase'
+            - type: 'null'
+        claims:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditDashboardFindingClaim'
+        sibling_finding_count:
+          type: integer
+          minimum: 0
+        sibling_findings_truncated:
+          type: boolean
+        sibling_findings:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AuditFinding'
+    AuditDashboardFindingDetailResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/AuditDashboardFindingDetail'
         meta:
           $ref: '#/components/schemas/Meta'
     ReturnCustodyEvent:

@@ -4103,8 +4103,42 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-DASH-03 A1. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. Read-only; never cached (no ETag, never 304). Takes no query parameters; a request body is ignored. */
+    /** @description FEAT-DASH-03 A1/A2. Audit summary of the session shop in one snapshot: statement data quality, shipment statuses, discrepancy findings by type and the four money levels (suspected, verified, carrier accepted, bank received), each reported separately and never summed. Requires reconciliation:run_review_audit or reconciliation:view_audit; findings, claims and shipments follow the order branch and warehouse scopes, findings and claims count only when their shipment belongs to the session shop, and data_quality is null for a scoped reader. A2 adds optional explicit period (from, to in Vietnam UTC+7 calendar days, max 92 days) and carrier_code filters; omitting all filters returns the unfiltered A1 summary unchanged. Read-only; never cached (no ETag, never 304). A request body is ignored. */
     get: operations['getAuditDashboard'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-dashboard/findings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-03 A2. Paginated drill-down list of audit findings (D1–D7) for the session shop in one RepeatableRead snapshot, never collapsing multiple findings per waybill. Each item pairs the FEAT-AUD-07 rule and expected-vs-observed evidence with its shipment status, tenant- and waybill-verified statement row lineage, finding case (separate four money levels) and linked claims. Requires reconciliation:run_review_audit or reconciliation:view_audit; every finding is scoped by session merchant_id and its shipment's branch/warehouse scope. Read-only; never cached (no ETag, never 304). A request body is ignored. */
+    get: operations['listAuditDashboardFindings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/audit-dashboard/findings/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-DASH-03 A2. Single-finding drill-down detail with statement lineage, finding case (four separate money levels), linked claims and sibling audit findings on the same waybill (never collapsing multiple findings). Requires reconciliation:run_review_audit or reconciliation:view_audit; foreign, missing, non-audit (R1_RETURN_GOODS), out-of-scope and malformed ids return the same 404 RESOURCE_NOT_FOUND. Takes no query parameters; a request body is ignored. Never cached (no ETag, never 304). */
+    get: operations['getAuditDashboardFinding'];
     put?: never;
     post?: never;
     delete?: never;
@@ -10388,6 +10422,130 @@ export interface components {
     };
     AuditDashboardResponse: {
       data: components['schemas']['AuditDashboard'];
+      meta: components['schemas']['Meta'];
+    };
+    AuditDashboardStatementLineage: {
+      /** Format: uuid */
+      statement_row_id: string;
+      /** Format: uuid */
+      statement_id: string;
+      line_number: number;
+      fee_type: string;
+      /** @enum {string} */
+      match_status: 'MATCHED_EXACT' | 'MATCHED_FUZZY' | 'UNMATCHED' | 'AMBIGUOUS';
+      /** Format: date */
+      statement_period_start: string;
+      /** Format: date */
+      statement_period_end: string;
+      statement_checksum: string;
+      statement_status: string;
+      /** Format: date-time */
+      statement_created_at: string;
+    };
+    AuditDashboardFindingShipment: {
+      /** Format: uuid */
+      shipment_id: string;
+      tracking_code: string;
+      order_code: string;
+      carrier_code: components['schemas']['CarrierCode'];
+      current_status: components['schemas']['ShipmentStatus'];
+      branch_id: string | null;
+      warehouse_id: string | null;
+      /** Format: date-time */
+      delivered_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    /** @description Four separate money levels recorded on the finding case, integer VND and never summed. */
+    AuditDashboardFindingCaseMoney: {
+      suspected_vnd: number;
+      verified_vnd: number | null;
+      accepted_vnd: number | null;
+      received_vnd: number | null;
+    };
+    /** @description Opened case for this finding (FEAT-CAS-01/02). Current finding_cases schema stores opened_by but no case owner/assignee column. */
+    AuditDashboardFindingCase: {
+      /** Format: uuid */
+      case_id: string;
+      /** @enum {string} */
+      status:
+        | 'SUSPECTED'
+        | 'NEEDS_DATA'
+        | 'INTERNALLY_VERIFIED'
+        | 'DISMISSED'
+        | 'READY_TO_SUBMIT'
+        | 'SUBMITTED'
+        | 'CARRIER_ACCEPTED_FULL'
+        | 'CARRIER_ACCEPTED_PARTIAL'
+        | 'CARRIER_REJECTED'
+        | 'SUPPLEMENTING'
+        | 'ACCEPTED_UNPAID'
+        | 'PARTIALLY_RECOVERED'
+        | 'RECOVERED_FULL'
+        | 'CLOSED_RECOVERED'
+        | 'CLOSED_UNRECOVERED';
+      /** Format: uuid */
+      opened_by: string;
+      /** Format: date-time */
+      opened_at: string;
+      money_levels: components['schemas']['AuditDashboardFindingCaseMoney'];
+    };
+    AuditDashboardFindingClaim: {
+      /** Format: uuid */
+      claim_id: string;
+      /** @enum {string} */
+      status: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+      claim_type: string;
+      requested_amount_vnd: number;
+      accepted_amount_vnd: number;
+      recovered_amount_vnd: number;
+      /** Format: date-time */
+      created_at: string;
+    };
+    AuditDashboardFindingItem: {
+      finding: components['schemas']['AuditFinding'];
+      shipment: components['schemas']['AuditDashboardFindingShipment'];
+      lineage: {
+        statement_row: components['schemas']['AuditDashboardStatementLineage'] | null;
+      };
+      case: components['schemas']['AuditDashboardFindingCase'] | null;
+      claims: components['schemas']['AuditDashboardFindingClaim'][];
+    };
+    AuditDashboardFindingsFilters: {
+      /** Format: date */
+      from: string | null;
+      /** Format: date */
+      to: string | null;
+      carrier_code: components['schemas']['CarrierCode'] | null;
+      type: components['schemas']['AuditDiscrepancyType'] | null;
+      status: components['schemas']['AuditFindingStatus'] | null;
+    };
+    AuditDashboardFindingsList: {
+      filters: components['schemas']['AuditDashboardFindingsFilters'];
+      page: number;
+      page_size: number;
+      total: number;
+      has_more: boolean;
+      items: components['schemas']['AuditDashboardFindingItem'][];
+    };
+    AuditDashboardFindingsResponse: {
+      data: components['schemas']['AuditDashboardFindingsList'];
+      meta: components['schemas']['Meta'];
+    };
+    AuditDashboardFindingDetail: {
+      finding: components['schemas']['AuditFinding'];
+      shipment: components['schemas']['AuditDashboardFindingShipment'];
+      lineage: {
+        statement_row: components['schemas']['AuditDashboardStatementLineage'] | null;
+      };
+      case: components['schemas']['AuditDashboardFindingCase'] | null;
+      claims: components['schemas']['AuditDashboardFindingClaim'][];
+      sibling_finding_count: number;
+      sibling_findings_truncated: boolean;
+      sibling_findings: components['schemas']['AuditFinding'][];
+    };
+    AuditDashboardFindingDetailResponse: {
+      data: components['schemas']['AuditDashboardFindingDetail'];
       meta: components['schemas']['Meta'];
     };
     ReturnCustodyEvent: {
@@ -22111,7 +22269,14 @@ export interface operations {
   };
   getAuditDashboard: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Inclusive start Vietnam (UTC+7) calendar date (YYYY-MM-DD). Omit both from and to for an unfiltered A1 summary; when only to is sent, defaults to 30 days ending on to (clamped at 0000-01-01). */
+        from?: string;
+        /** @description Inclusive end Vietnam (UTC+7) calendar date (YYYY-MM-DD). Omit both from and to for an unfiltered A1 summary; when only from is sent, defaults to today in Vietnam. Window capped at 92 days. */
+        to?: string;
+        /** @description Optional carrier filter (canonical CarrierCode or aliases VTP, JT_EXPRESS). */
+        carrier_code?: components['schemas']['CarrierCode'];
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -22128,7 +22293,7 @@ export interface operations {
           'application/json': components['schemas']['AuditDashboardResponse'];
         };
       };
-      /** @description VALIDATION_ERROR with field query for any query parameter; names and values are never echoed. */
+      /** @description VALIDATION_ERROR naming the invalid field (from, to, carrier_code, or query for an unknown parameter); submitted names and values are never echoed. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -22157,6 +22322,149 @@ export interface operations {
         };
       };
       /** @description SERVICE_UNAVAILABLE when a dependency fails */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  listAuditDashboardFindings: {
+    parameters: {
+      query?: {
+        /** @description Inclusive start Vietnam (UTC+7) calendar date (YYYY-MM-DD) for finding created_at. */
+        from?: string;
+        /** @description Inclusive end Vietnam (UTC+7) calendar date (YYYY-MM-DD) for finding created_at. */
+        to?: string;
+        /** @description Optional carrier filter (canonical CarrierCode or aliases VTP, JT_EXPRESS). */
+        carrier_code?: components['schemas']['CarrierCode'];
+        /** @description Optional audit discrepancy type filter (D1–D7). */
+        type?: components['schemas']['AuditDiscrepancyType'];
+        /** @description Optional discrepancy status filter. */
+        status?: components['schemas']['AuditFindingStatus'];
+        /** @description 1-based page number (default 1, max 100000). */
+        page?: number;
+        /** @description Items per page (default 50, max 200). */
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Scoped audit findings with statement, case and claim lineage */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditDashboardFindingsResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR naming the invalid field (from, to, carrier_code, type, status, page, page_size, or query for an unknown parameter); submitted values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money figure is outside the safe integer range. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE when a dependency fails or snapshot serialization aborts */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+    };
+  };
+  getAuditDashboardFinding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Finding (discrepancy) UUID. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Single audit finding detail with lineage and sibling findings */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuditDashboardFindingDetailResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR with field query for any query parameter; names and values are never echoed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without a shop session or without reconciliation:run_review_audit or reconciliation:view_audit */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description RESOURCE_NOT_FOUND for unknown, foreign-tenant, out-of-scope, non-audit or malformed id */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description INTERNAL_ERROR without detail on an unexpected failure; non-retryable when a money figure is outside the safe integer range. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      /** @description SERVICE_UNAVAILABLE when a dependency fails or snapshot serialization aborts */
       503: {
         headers: {
           [name: string]: unknown;

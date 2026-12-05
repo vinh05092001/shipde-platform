@@ -1722,8 +1722,24 @@ export type FindingCaseRecoveries = components['schemas']['FindingCaseRecoveries
 export type FindingCaseRecoveriesResponse = components['schemas']['FindingCaseRecoveriesResponse'];
 export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
+export type AuditDashboardStatementLineage =
+  components['schemas']['AuditDashboardStatementLineage'];
+export type AuditDashboardFindingShipment = components['schemas']['AuditDashboardFindingShipment'];
+export type AuditDashboardFindingCaseMoney =
+  components['schemas']['AuditDashboardFindingCaseMoney'];
+export type AuditDashboardFindingCase = components['schemas']['AuditDashboardFindingCase'];
+export type AuditDashboardFindingClaim = components['schemas']['AuditDashboardFindingClaim'];
+export type AuditDashboardFindingItem = components['schemas']['AuditDashboardFindingItem'];
+export type AuditDashboardFindingsFilters = components['schemas']['AuditDashboardFindingsFilters'];
+export type AuditDashboardFindingsList = components['schemas']['AuditDashboardFindingsList'];
+export type AuditDashboardFindingsResponse =
+  components['schemas']['AuditDashboardFindingsResponse'];
+export type AuditDashboardFindingDetail = components['schemas']['AuditDashboardFindingDetail'];
+export type AuditDashboardFindingDetailResponse =
+  components['schemas']['AuditDashboardFindingDetailResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
 export type AuditMoneyLevel = components['schemas']['AuditMoneyLevel'];
+export type AuditFindingStatus = components['schemas']['AuditFindingStatus'];
 export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
 export type AuditFinding = components['schemas']['AuditFinding'];
 export type ShipmentFindings = components['schemas']['ShipmentFindings'];
