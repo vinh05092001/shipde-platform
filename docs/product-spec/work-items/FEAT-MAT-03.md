@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 96, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`reconciliation:run_review_audit`, `RbacService.lockAndAuthorizeActor`), the carrier-account read rule (`FEAT-CAR-02`), the order scope rule (`FEAT-SRC-01`), staged statement lines (`FEAT-IMP-04`) and the foundation `shipments` table. Does not depend on the unmerged FEAT-MAT-01 branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong manual link attaches one parcel's carrier charge or COD to another; a link across shops or accounts leaks or corrupts settlement data; an unaudited change cannot be explained to the shop. |
-| Allowed paths | `apps/api/src/manual-matching/**`, one import line in `apps/api/src/app.module.ts`, the body reader and queue guard registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1320-manual-line-match.txt`, `apps/api/test-manifest/1321-manual-match-queue.txt` (A2), `prisma/schema.prisma` (one model, two composite unique keys and their back-relations), `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-03-a2` |
-| Implementation checkout | `.worktrees/mat03a2` from main (A1 from `68f2e76d`) |
-| Pull Request | A1 #812 (merged from `feat/feat-mat-03-a1`). A2 pending, proposed title `[FEAT-MAT-03] Slice A2: see the statement lines that still need a manual match, and the ones already linked`. |
+| Allowed paths | Slice B: `apps/web/src/features/manual-match/**`, `apps/web/src/app/reconciliation/imports/[id]/match-queue/**`, `apps/web/src/tests/manual-match.test.ts`, `apps/web/e2e/manual-match.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/manual-matching/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1320-manual-line-match.txt`, `apps/api/test-manifest/1321-manual-match-queue.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204220000_feat_mat_03_manual_line_matches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-mat-03-b-manual-match-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `06e16fc9a`. A2: `.worktrees/mat03a2`. |
+| Pull Request | A1 #812 (merged), A2 merged. Slice B pending, proposed title `[FEAT-MAT-03] Slice B: manual match queue UI (/reconciliation/imports/[id]/match-queue)`. |
 
 ## Business outcome
 
@@ -106,18 +106,19 @@ New operations `linkStatementLine` and `unlinkStatementLineMatch`, schemas `Carr
 | AC-MAT-03-07 | A2. A scoped accountant reads the OPEN queue of a STAGED import holding VALID, WARNING and ERROR lines, automatic MATCHED, NO_MATCH, AMBIGUOUS and missing results, and one linked line; then the LINKED queue; then pages with `limit=1`. | OPEN lists only the unmatched, unlinked VALID/WARNING lines in row order with their automatic result; LINKED lists the linked line with its link; the cursor walks every page once and ends with null. | unit + integration |
 | AC-MAT-03-08 | A2. An unknown, repeated or bad `state`/`limit`/`cursor`, a cursor of the other state, a body on the GET; a BLOCKED import; a missing, malformed, foreign or out-of-account-scope import. | 400 naming the field only; 409 IMPORT_NOT_STAGED; the same 404 for every unknown import. | unit + integration |
 | AC-MAT-03-09 | A2. No session; a role without the permission sending a body and a bad id; a reader whose order scope excludes the linked shipment. | 401; 403 before any validation; the link is listed with `shipment_id` null and `shipment_in_scope` false. | unit + integration |
+| AC-MAT-03-10 | B. Accountant opens `/reconciliation/imports/[id]/match-queue`, links an OPEN line with reason, switches to LINKED, unlinks with reason, and handles `409 IMPORT_NOT_STAGED` and `401` safely. | OPEN and LINKED tabs switch cleanly, link/unlink enforce D5 reason rules and refresh the queue, masked out-of-scope shipments hide `shipment_id`, AxeBuilder 0 violations, safe 409/401 recovery without raw server text. | `apps/web/src/tests/manual-match.test.ts` + `apps/web/e2e/manual-match.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1. Slice B adds the manual queue screen (empty, loading, linked, unlinked, conflict, forbidden, session expired).
+Slice B adds `/reconciliation/imports/[id]/match-queue` inside `SessionScreen` covering loading, OPEN and LINKED queue tabs, cursor pagination, link and unlink inline forms with D5 reason validation, masked out-of-scope shipment display, `409 IMPORT_NOT_STAGED` / `LINE_ALREADY_LINKED` / `LINE_NOT_MATCHABLE`, forbidden (`403`), not-found (`404`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Link and unlink (this branch) | Table, two writes, contract, AC-01…06. About 600 production lines including the migration and OpenAPI. |
-| A2 — Queue read (this branch) | OPEN and LINKED queues of one import with paging, the automatic result and the active link per line (D10–D13, AC-07…09). About 400 production lines including OpenAPI. |
-| B — Screen | Manual match queue on the reconciliation screens. |
+| A1 — Link and unlink (merged #812) | Table, two writes, contract, AC-01…06. |
+| A2 — Queue read (merged) | OPEN and LINKED queues of one import with paging, the automatic result and the active link per line (D10–D13, AC-07…09). |
+| B — Screen (this branch) | Manual match queue UI at `/reconciliation/imports/[id]/match-queue`; AC-MAT-03-10. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
