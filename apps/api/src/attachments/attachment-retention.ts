@@ -138,22 +138,41 @@ export class AttachmentRetention implements OnModuleInit, OnModuleDestroy {
     try {
       const settled = await this.db.$transaction(async (tx: Prisma.TransactionClient) => {
         if ((await markPurged(tx, item)) !== 1) return false;
+        // A stale manual claim can be recovered even before expiry. Preserve the confirmation's
+        // actor, masked IP and correlation, all written atomically with that original claim.
+        const confirmed =
+          item.reclaimed &&
+          (await tx.auditLog.findFirst({
+            where: {
+              merchant_id: item.merchant_id,
+              entity_type: 'ATTACHMENT',
+              entity_id: item.id,
+              action: 'ATTACHMENT_DELETE_CONFIRMED',
+            },
+            select: { user_id: true, actor: true, ip_address: true, reason: true, new_value: true },
+          }));
         await tx.auditLog.create({
           data: {
             merchant_id: item.merchant_id,
-            user_id: null,
-            actor: 'SYSTEM',
             action: 'ATTACHMENT_DELETED',
             entity_type: 'ATTACHMENT',
             entity_id: item.id,
-            reason: RETENTION_REASON,
-            // Ids and dates only: file names, keys and content never enter the audit row.
-            new_value: {
-              status: 'DELETED',
-              cause: 'RETENTION_EXPIRED',
-              expires_at: new Date(item.expires_at).toISOString(),
-              run_id,
-            },
+            ...(confirmed
+              ? {
+                  ...confirmed,
+                  new_value: { ...(confirmed.new_value as Prisma.JsonObject), run_id },
+                }
+              : {
+                  user_id: null,
+                  actor: 'SYSTEM',
+                  reason: RETENTION_REASON,
+                  new_value: {
+                    status: 'DELETED',
+                    cause: 'RETENTION_EXPIRED',
+                    expires_at: new Date(item.expires_at).toISOString(),
+                    run_id,
+                  },
+                }),
           },
         });
         return true;
