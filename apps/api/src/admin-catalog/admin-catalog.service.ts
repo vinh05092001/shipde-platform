@@ -23,8 +23,35 @@ function forbidden() {
   return new CanonicalApiException(
     403,
     'FORBIDDEN',
-    'Chỉ quản trị viên nền tảng mới xem được danh mục tham chiếu'
+    'Chỉ quản trị viên nền tảng mới quản lý được danh mục tham chiếu'
   );
+}
+
+/**
+ * D1: ordinary reads (no FOR UPDATE) of the session and user inside the caller's transaction. The session
+ * rules match SessionService: ACTIVE, not revoked, not past expiry or the inactivity limit.
+ */
+export async function authorizeOperator(tx: Prisma.TransactionClient, actor: PlatformActor) {
+  const now = new Date();
+  const session = await tx.deviceSession.findFirst({
+    where: {
+      id: actor.sessionId,
+      user_id: actor.userId,
+      status: 'ACTIVE',
+      is_revoked: false,
+      expires_at: { gt: now },
+      last_active_at: { gt: inactivityThreshold(now) },
+    },
+    select: { id: true },
+  });
+  if (!session) throw sessionInvalid();
+  const user = await tx.user.findUnique({
+    where: { id: actor.userId },
+    select: { role: true, status: true, merchant_id: true },
+  });
+  const admin =
+    user?.role === 'PLATFORM_ADMIN' && user.merchant_id === null && isUserActiveStatus(user.status);
+  if (!admin) throw forbidden();
 }
 
 /** Read-only carrier catalog revision inventory for Ship Dễ platform operators (FEAT-ADM-01 A1). */
@@ -41,7 +68,7 @@ export class AdminCatalogService {
   }
 
   private async read(tx: Prisma.TransactionClient, actor: PlatformActor) {
-    await this.authorize(tx, actor);
+    await authorizeOperator(tx, actor);
     // D3: every revision present in any catalog table, newest identifier first, bounded.
     const rows = await tx.$queryRaw<Array<{ catalog_revision: unknown }>>`
       SELECT catalog_revision FROM (
@@ -82,34 +109,5 @@ export class AdminCatalogService {
         }),
       ]);
     return { carriers, services, statuses, fee_components, mappings, unmapped_mappings };
-  }
-
-  /**
-   * D1: ordinary reads (no FOR UPDATE) of the session and user inside the snapshot. The session
-   * rules match SessionService: ACTIVE, not revoked, not past expiry or the inactivity limit.
-   */
-  private async authorize(tx: Prisma.TransactionClient, actor: PlatformActor) {
-    const now = new Date();
-    const session = await tx.deviceSession.findFirst({
-      where: {
-        id: actor.sessionId,
-        user_id: actor.userId,
-        status: 'ACTIVE',
-        is_revoked: false,
-        expires_at: { gt: now },
-        last_active_at: { gt: inactivityThreshold(now) },
-      },
-      select: { id: true },
-    });
-    if (!session) throw sessionInvalid();
-    const user = await tx.user.findUnique({
-      where: { id: actor.userId },
-      select: { role: true, status: true, merchant_id: true },
-    });
-    const admin =
-      user?.role === 'PLATFORM_ADMIN' &&
-      user.merchant_id === null &&
-      isUserActiveStatus(user.status);
-    if (!admin) throw forbidden();
   }
 }

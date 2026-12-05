@@ -188,6 +188,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * The claim deadline record command (FEAT-CLM-01 A2 D14) rewrites an undecodable claim id and sets
  * any body aside unread, refused only after 401/403.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
