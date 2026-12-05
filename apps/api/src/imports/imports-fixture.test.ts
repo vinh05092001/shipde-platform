@@ -1,6 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import type { AppConfig } from '@shipde/config';
 import type { ActorContext } from '../rbac/rbac.dto';
+import type { RbacService } from '../rbac/rbac.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { ImportsService } from './imports.service';
@@ -95,17 +96,29 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
     import: (rec, where) => matches(imports.rows.find((i) => i.id === rec.import_id) ?? {}, where),
   });
   calls.length = 0;
+  const branches = table('branch');
+  const user = {
+    id: 'user-1',
+    merchant_id: merchantId,
+    role: 'OWNER',
+    store_scopes: ['*'],
+    permissions: ['iam:shop_config'],
+  };
   const audits: Rec[] = [];
   const replayKeys = new Map<string, string>();
   const objects = new Map<string, Buffer>();
   const db: Rec = {
     $transaction: (run: (tx: unknown) => unknown) => run(db),
-    $queryRaw: (_sql: TemplateStringsArray, tenant: string, key?: string) =>
-      key && replayKeys.has(JSON.stringify([tenant, key]))
+    $queryRaw: (sql: TemplateStringsArray, tenant: string, key?: string) => {
+      if (sql[0].includes('SELECT role, store_scopes FROM users'))
+        return tenant === user.merchant_id && key === user.id ? [user] : [];
+      return key && replayKeys.has(JSON.stringify([tenant, key]))
         ? [{ import_id: replayKeys.get(JSON.stringify([tenant, key])) }]
-        : [],
+        : [];
+    },
     $executeRaw: (_sql: TemplateStringsArray, tenant: string, key: string, id: string) =>
       replayKeys.set(JSON.stringify([tenant, key]), id),
+    branch: branches,
     import: imports,
     importRow: importRows,
     auditLog: { create: ({ data }: Rec) => audits.push(data) },
@@ -125,10 +138,18 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
     MALWARE_SCANNER_ENABLED: true,
     ...overrides,
   } as AppConfig;
+  // Stands in for the locked in-transaction permission read.
+  const rbac = {
+    lockAndAuthorizeActor: async (_tx: unknown, current: ActorContext) => ({
+      actorSnapshot: { ...current, role: user.role },
+      permSet: new Set(user.permissions),
+    }),
+  } as unknown as RbacService;
   const service = new ImportsService(
     db as unknown as PrismaService,
     storage as unknown as StorageService,
-    config
+    config,
+    rbac
   );
   const actor = { userId: 'user-1', merchantId, role: 'OWNER' } as unknown as ActorContext;
 
@@ -148,5 +169,18 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
     return { ...result, record: imports.rows.find((r) => r.id === result.data.import.id)! };
   }
 
-  return { db, merchantId, service, upload, imports, importRows, audits, objects, storage, actor };
+  return {
+    db,
+    branches,
+    user,
+    merchantId,
+    service,
+    upload,
+    imports,
+    importRows,
+    audits,
+    objects,
+    storage,
+    actor,
+  };
 }

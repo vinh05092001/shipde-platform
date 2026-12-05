@@ -143,6 +143,8 @@ describe('FEAT-SRC-01 manual source orders', () => {
     expected_cod_vnd: 500000,
     fee_payer: 'RECIPIENT',
     note: 'Gọi trước khi giao',
+    // FEAT-SRC-03 A2: create requires the prohibited-goods acknowledgement.
+    prohibited_goods_acknowledged: true,
   });
 
   it('AC-SRC-01-01: a created manual order reads back with items and integer VND', async () => {

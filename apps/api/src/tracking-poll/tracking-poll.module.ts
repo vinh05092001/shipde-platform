@@ -6,19 +6,31 @@ import { CarrierHealthModule } from '../carrier-health/carrier-health.module';
 import { CarrierIsolationModule } from '../carrier-isolation/carrier-isolation.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { SessionModule } from '../session/session.module';
 import { GhnTrackingSource } from './ghn-tracking-source';
+import { TrackingReconcileController } from './reconcile.controller';
+import { TrackingReconcileService } from './reconcile.service';
 import { TrackingPoller } from './tracking-poller';
 import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
 
 /**
- * FEAT-TRK-02 tracking polling/backfill. No route: a scheduled system job. The shared isolation
- * service keeps one circuit per account across every carrier feature in this process. A2 (D12)
- * binds the GHN adapter when a GHN endpoint and the vault key are configured, else no source.
+ * FEAT-TRK-02 tracking polling/backfill: a scheduled system job, plus the A2b platform-operator
+ * reconciliation command for one shop. The shared isolation service keeps one circuit per account
+ * across every carrier feature in this process. A2 (D12) binds the GHN adapter when a GHN endpoint
+ * and the vault key are configured, else no source.
  */
 @Module({
-  imports: [PrismaModule, CarrierIsolationModule, CarrierHealthModule, CarrierCapabilitiesModule],
+  imports: [
+    PrismaModule,
+    SessionModule,
+    CarrierIsolationModule,
+    CarrierHealthModule,
+    CarrierCapabilitiesModule,
+  ],
+  controllers: [TrackingReconcileController],
   providers: [
     TrackingPoller,
+    TrackingReconcileService,
     {
       provide: TRACKING_SOURCE,
       inject: [PrismaService, CapabilityRegistry],

@@ -6,17 +6,17 @@
 |---|---|
 | Work Item ID | FEAT-CAR-03 |
 | Feature ID | FEAT-CAR-03 |
-| Status | IN_PROGRESS |
+| Status | IN_PROGRESS — A1 merged; A2 (AC-04) in progress; B and command integration pending |
 | Delivery order | 32, S02, EPIC-CAR |
 | Dependencies | TASK-FOUND-04, FEAT-AUTH-06, FEAT-RBAC-01/02, merged FEAT-CAR-02 A1 |
-| Assigned author | CODEX, by operator assignment |
+| Assigned author | CODEX (A1); Claude subagent (A2), by operator assignment |
 | Difficulty | L4 |
 | Risk | HIGH — granting authority on a private account |
 | Reuse Decision | IN_REPO |
-| Allowed paths | `apps/api/src/carrier-accounts/`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
+| Allowed paths | `apps/api/src/carrier-accounts/`, Slice CMD: `apps/api/src/shipment-cancel/`, `apps/api/src/shipment-create/shipment-create-account.ts`, `apps/api/src/labels/label-validity.supertest.spec.ts` (fixture profile only), `apps/api/test-manifest/`; `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this file, the FEAT-CAR-03 register and traceability rows |
 | Reviewer | Independent high-tier Claude review of exact implementation head |
-| Branch | feat/feat-car-03-a1 |
-| Checkout and base | .worktrees/car03-a1 at 8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d |
+| Branch | feat/feat-car-03-a2 |
+| Checkout and base | A2: .worktrees/car03a2 at 0577cae17. A1 merged in #719. CMD started at 81a6a03a5. |
 | Pull Request | Local writer handoff to controller |
 
 ## Business outcome and source references
@@ -36,7 +36,24 @@ A shop owner can grant or withdraw action permission on one connected account an
 4. **A2, delegated manager (AC-04).** Require explicit delegation to an operations manager with the grant and applicable shop, warehouse and carrier-account scopes. A system role name alone is insufficient.
 5. **B, settings (AC-05).** Confirm ACTION on SCR-CAR-01, refetch after commit or ambiguous response, and show verification separately. Cover loading, empty, validation, forbidden/session expiry, partial verification, success and retry. Label controls in Vietnamese and restore keyboard focus.
 6. **Command integration (AC-06).** Enforce the profile ceiling at each real action entry point as its verified capability and adapter ship. Command owners retain authorization, idempotency and timeout reconciliation. A1 only records the shop's decision.
-7. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
+7. **Slice CMD, command ceiling (AC-06).** Audit of the real carrier command entry points on main: shipment create (first attempt, retry and lookup) and shipment update already read the account through `activeAccount`, which refuses any profile but ACTION with 400 ACCOUNT_NOT_USABLE before a write or a carrier call. Shipment cancel read only the account environment, so an OBSERVE or legacy account could dispatch a cancel. Quotes, tracking polls and the recovery/fallback plans only read and stay open to OBSERVE. No pickup, label-fetch, claim or redelivery adapter is wired yet, so those paths have nothing to dispatch.
+   - **D-CMD1.** One predicate `permitsCarrierAction` in `carrier-accounts/carrier-action-ceiling.ts` is the ceiling. `activeAccount` and the cancel planner both call it. Only the stored value ACTION permits; OBSERVE, null and any other value refuse.
+   - **D-CMD2.** A new cancel is refused before the request row, the capability check and the adapter. The refusal is 409 CARRIER_ACTION_NOT_PERMITTED, not retryable, `next_action` GRANT_CARRIER_ACTION, and the shipment is unchanged. The planner checks the ceiling after the actor and shipment locks, the idempotent replay, the open-request check and the cancellable-state check. The capability check and dispatch follow only under ACTION. Nothing is recorded under the key, so the same key works after the owner grants ACTION. A shipment whose account row is missing has no stored profile and gets the same 409. Before this slice it was recorded MANUAL_REQUIRED.
+   - **D-CMD3.** Each refusal commits one `CARRIER_ACTION_DENIED` audit row in its own write after the planning transaction ends. The row holds the shipment as entity, the account ID, the command name, a UUID-only correlation ID and the stored profile. It holds no tracking code or recipient data.
+   - **D-CMD4.** Replaying a recorded request and reconciling an unknown outcome only read the carrier's state, so OBSERVE allows them. A withdrawal that commits after the planning transaction does not stop a cancel already claimed. This is the same check-then-act window every command has between authorization and dispatch.
+   - **Deferred.** Create and update keep their existing 400 ACCOUNT_NOT_USABLE contract and add no denial audit. Pickup, label fetch, claim and redelivery commands must call `permitsCarrierAction` when their adapters ship. A2 and B remain pending.
+8. **Error envelope.** A route-scoped reader in `applyBodyParsers` reads the profile body (1 KiB, identity encoding, `application/json` only), so malformed or oversized bodies keep the canonical 400/413 envelope. The shared carrier-accounts filter catches everything, rebuilds only documented error members, maps other 4xx to HTTP_ERROR and 5xx to 503, logs only the class name and adds `next_action: LOGIN` to 401 SESSION_INVALID.
+
+## Slice A2 — delegated operations manager (AC-CAR-03-04)
+
+Outcome: an operations manager whom the owner explicitly delegated can change the profile of a carrier account inside their scopes; removing the delegation or the scope denies the very next request.
+
+- **D-A2-1 Who is delegated.** Built-in owner (role OWNER, no custom role) keeps A1 authority. Otherwise the actor must have role `OPS_CSKH` (the operations manager membership), a merchant custom role (`custom_role_id`) and the live `iam:grant_action_permission` re-read under the A1 actor lock. No system role carries that permission, so a role name alone never authorizes. Every other role, including PLATFORM_ADMIN, gets 403 FORBIDDEN.
+- **D-A2-2 Scopes.** The delegate's live `store_scopes`, `warehouse_scopes` and `carrier_account_scopes` are read on the same locked transaction and reuse the CAR-02 `accountScope` row filter, so the writable set equals the delegate's listed set. Missing warehouse or carrier-account scopes make the grant empty: 403 FORBIDDEN before any account lookup.
+- **D-A2-3 Out of scope.** An account in the tenant but outside the delegate's scopes gets the same 404 and the same `carrier.permission_profile.denied` audit as a missing or foreign account (no existence oracle). Nothing changes on the row.
+- **D-A2-4 Fresh MFA** stays required for delegates as for the owner (sensitive capability).
+- **D-A2-5 Revocation.** Permissions and scopes are never cached: removing the permission from the custom role, clearing the custom role or narrowing scopes takes effect on the next request (403 or 404 respectively).
+- No migration, no OpenAPI change (403/404 already documented), no UI. B (settings screen) and command integration remain deferred.
 
 ## Acceptance matrix
 
@@ -62,4 +79,4 @@ From apps/api run `pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/carrier
 
 ## Verification commands
 
-Run `pnpm.cmd contract:generate`, `pnpm.cmd contract:check`, the focused unit specs, `pnpm.cmd format:check`, `pnpm.cmd lint`, `pnpm.cmd typecheck`, `pnpm.cmd security:secrets`, `python docs/product-spec/scripts/validate_docs.py`, strict Work Item validation, `pnpm.cmd test:specs` with merge-base BASE_SHA and `git diff --check`. The controller owns isolated ai:check and independent exact-head review. A2, B and command integration remain pending.
+Run the focused carrier-account and shipment-cancel tests from apps/api with Bun, package typecheck and lint, contract check, documentation and strict Work Item validation, and git diff --check. A2 adds the delegated permission-profile path. Slice CMD verifies the shipment cancellation ceiling. Slice B remains pending.

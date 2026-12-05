@@ -59,7 +59,8 @@ export async function assertLiveSession(
 export async function loadGrants(
   db: Prisma.TransactionClient,
   actor: { userId?: string; merchantId?: string },
-  permissions: Set<string>
+  permissions: Set<string>,
+  required: string = CONNECT_PERMISSION
 ): Promise<Grants> {
   const user = actor.userId
     ? await db.user.findFirst({
@@ -73,7 +74,7 @@ export async function loadGrants(
         },
       })
     : null;
-  if (!user || user.role === 'PLATFORM_ADMIN' || !permissions.has(CONNECT_PERMISSION)) forbidden();
+  if (!user || user.role === 'PLATFORM_ADMIN' || !permissions.has(required)) forbidden();
   const { role, custom_role_id, ...scopes } = user;
   return { owner: role === 'OWNER' && !custom_role_id, ...scopes };
 }

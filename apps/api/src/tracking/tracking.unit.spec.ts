@@ -214,11 +214,14 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 /** The first middleware the production order registers, so it runs before every reader and route. */
 function firstMiddleware(): Middleware {
   const chain: unknown[][] = [];
+  const settings = new Map<string, unknown>();
   const app = {
+    set: (setting: string, value: unknown) => void settings.set(setting, value),
     use: (...args: unknown[]) => void chain.push(args),
     useBodyParser: () => undefined,
   };
   applyBodyParsers(app as never, 1024);
+  assert.equal(typeof settings.get('query parser'), 'function', 'uncapped query parser installed');
   const [first] = chain;
   assert.equal(first.length, 1, 'registered for every path');
   return first[0] as Middleware;

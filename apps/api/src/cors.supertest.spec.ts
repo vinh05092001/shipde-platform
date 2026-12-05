@@ -33,11 +33,11 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
 
   after(() => app?.close());
 
-  const preflight = (origin: string) =>
+  const preflight = (origin: string, method = 'PATCH') =>
     request(app.getHttpServer())
       .options('/cors-probe/200')
       .set('Origin', origin)
-      .set('Access-Control-Request-Method', 'PATCH')
+      .set('Access-Control-Request-Method', method)
       .set('Access-Control-Request-Headers', 'authorization,content-type,idempotency-key');
 
   it('answers a preflight from the web origin with only the needed methods and headers', async () => {
@@ -48,6 +48,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       'GET',
       'PATCH',
       'POST',
+      'PUT',
     ]);
     assert.deepStrictEqual(list(res.headers['access-control-allow-headers']), [
       'Authorization',
@@ -56,6 +57,13 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
     ]);
     assert.strictEqual(res.headers['access-control-allow-credentials'], undefined);
     assert.match(res.headers['vary'] ?? '', /Origin/);
+  });
+
+  // FEAT-CAS-04 Slice B: the finding case panel carries a case with a browser PUT
+  it('allows a PUT preflight from the web origin', async () => {
+    const res = await preflight(WEB, 'PUT').expect(204);
+    assert.strictEqual(res.headers['access-control-allow-origin'], WEB);
+    assert.ok(list(res.headers['access-control-allow-methods']).includes('PUT'));
   });
 
   for (const origin of [

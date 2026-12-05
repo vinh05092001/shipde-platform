@@ -64,6 +64,7 @@ test('AC-MAT-01-04 the query takes one account UUID and one waybill and echoes n
   assert.deepEqual(matchQuery({ carrier_account_id: ACCOUNT.toUpperCase(), waybill: ' ghn1 ' }), {
     carrierAccountId: ACCOUNT,
     waybill: 'GHN1',
+    sourceOrderId: null,
   });
   assert.deepEqual(
     fieldCodes(() => matchQuery({})),
@@ -100,6 +101,7 @@ test('AC-MAT-01-04 a key past the 1000th pair is still refused; a repeated key s
   assert.deepEqual(matchQuery(rawQuery(`/x?carrier_account_id=${ACCOUNT}&waybill=+ghn1+`)), {
     carrierAccountId: ACCOUNT,
     waybill: 'GHN1',
+    sourceOrderId: null,
   });
   // Review round 3: a second `?` is part of the first key, never stripped.
   assert.ok(
@@ -174,7 +176,11 @@ async function status(run: Promise<unknown>) {
 
 test('AC-MAT-01-03 candidates are read for the session shop and the one account only', async () => {
   const f = fixture([row('a', 'GHN1')]);
-  const result = await f.service.match(f.actor, { carrierAccountId: ACCOUNT, waybill: 'GHN1' });
+  const result = await f.service.match(f.actor, {
+    carrierAccountId: ACCOUNT,
+    waybill: 'GHN1',
+    sourceOrderId: null,
+  });
   assert.equal(result.status, 'MATCHED');
   assert.equal(result.shipment?.id, 'a');
   assert.equal(f.queries.length, 1);
@@ -193,7 +199,7 @@ test('AC-MAT-01-03 candidates are read for the session shop and the one account 
 
 test('AC-MAT-01-05 an unknown account or a match outside the warehouse scope is a 404', async () => {
   const missing = fixture([row('a', 'GHN1')], { account: false });
-  const query = { carrierAccountId: ACCOUNT, waybill: 'GHN1' };
+  const query = { carrierAccountId: ACCOUNT, waybill: 'GHN1', sourceOrderId: null };
   assert.equal(await status(missing.service.match(missing.actor, query)), 404);
   assert.equal(missing.queries.length, 0);
   const hidden = fixture([row('a', 'GHN1', WH_B)]);
