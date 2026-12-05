@@ -55,8 +55,12 @@ test('rejects off-contract answers', () => {
       envelope({ input_issues: [{ field: 'recipient_ward', code: 'REQUIRED', value: 'x' }] }),
     ],
     ['unknown field', envelope({ input_issues: [{ field: 'weight', code: 'REQUIRED' }] })],
-    ['unsupported outcome', envelope({ accounts: [account({ outcome: 'UNSUPPORTED' })] })],
+    ['unknown outcome', envelope({ accounts: [account({ outcome: 'AVAILABLE' })] })],
     ['unknown reason', envelope({ accounts: [account({ reason: 'ROUTE_REJECTED' })] })],
+    [
+      'edit after manual',
+      envelope({ accounts: [account({ actions: ['MANUAL_CARRIER', 'EDIT_INPUT'] })] }),
+    ],
     ['unknown carrier', envelope({ accounts: [account({ carrier_code: 'NINJAVAN' })] })],
     ['account label leaked', envelope({ accounts: [account({ label: 'Kho HN' })] })],
     [
@@ -68,6 +72,35 @@ test('rejects off-contract answers', () => {
     ['not an object', null],
   ];
   for (const [name, body] of bad) assert.equal(decodePlan(body, DRAFT), null, name);
+});
+
+test('AC-AVL-02-07: accepts the live carrier answers of Slice A2', () => {
+  const refused = account({
+    outcome: 'UNSUPPORTED',
+    reason: 'CARRIER_REJECTED',
+    actions: ['EDIT_INPUT', 'MANUAL_CARRIER'],
+  });
+  const needsInput = account({
+    account_id: DRAFT,
+    outcome: 'INPUT_REQUIRED',
+    reason: 'ADDRESS_LEVEL_REQUIRED',
+    actions: ['MANUAL_CARRIER'],
+  });
+  const plan = decodePlan(
+    envelope({
+      input_issues: [],
+      actions: ['EDIT_INPUT', 'KEEP_DRAFT', 'MANUAL_CARRIER'],
+      accounts: [refused, needsInput],
+    }),
+    DRAFT
+  );
+  assert.deepEqual(
+    plan?.accounts.map((a) => [a.outcome, a.reason]),
+    [
+      ['UNSUPPORTED', 'CARRIER_REJECTED'],
+      ['INPUT_REQUIRED', 'ADDRESS_LEVEL_REQUIRED'],
+    ]
+  );
 });
 
 test('calendar dates are real days', () => {

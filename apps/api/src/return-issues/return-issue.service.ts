@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type ReturnIssueCase as CaseRow } from '@prisma/client';
 import { CanonicalPermissionCode as Permission, type ReturnIssueCase } from '@shipde/contracts';
-import { resolveReturnScope, returnScopes } from '../attachments/return-scope';
+import { resolveReturnScope } from '../attachments/return-scope';
 import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { authorizeReturn } from './return-issue-access';
 import { evidenceScopeWhere } from './return-issue-evidence';
 import { parseIssueType, returnNotFound, type ReturnIssueType } from './return-issue-input';
 
@@ -61,21 +62,11 @@ export class ReturnIssueService {
     correlationId: string
   ): Promise<OpenedIssueCase> {
     // Order (D5): permission 403, unknown return 404, scope 403, then the body 400.
-    const scopes = await returnScopes(this.prisma, this.rbac, actor);
-    if (!isUuid(returnId)) throw returnNotFound();
-    const found = await this.prisma.returnRecord.findFirst({
-      where: { id: returnId, merchant_id: actor.merchantId },
-      select: { id: true },
-    });
-    if (!found) throw returnNotFound();
-    // exactId: authorize the very row addressed by the path, never a return whose tracking code
-    // happens to equal this UUID (D5, D6).
-    const probe = { entity_id: found.id } as ScopeProbe;
-    await resolveReturnScope(this.prisma, actor, probe, scopes, { exactId: true });
+    const found = await authorizeReturn(this.prisma, this.rbac, actor, returnId);
     const issueType = parseIssueType(body);
     try {
       return await this.prisma.$transaction(
-        (tx) => this.openInTx(tx, actor, found.id, issueType, correlationId),
+        (tx) => this.openInTx(tx, actor, found.returnId, issueType, correlationId),
         { isolationLevel: 'ReadCommitted' }
       );
     } catch (err) {

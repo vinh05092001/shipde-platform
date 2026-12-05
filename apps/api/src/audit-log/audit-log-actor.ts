@@ -45,7 +45,7 @@ export async function authorizeAuditReader(
   if (!user || !isUserActiveStatus(user.status) || user.merchant_id !== actor.merchantId) {
     throw forbidden();
   }
-  // No consent grant exists yet for a platform operator (RBAC matrix: time-bound), so none reads.
+  // A Ship Dễ operator reads only through the consent-bound operator route (A3 D11), never here.
   if (user.role === 'PLATFORM_ADMIN') throw forbidden();
   const grants = new Set(await rbac.getActorPermissions(actor, tx));
   if (!grants.has(AUDIT_VIEW_PERMISSION)) throw forbidden();

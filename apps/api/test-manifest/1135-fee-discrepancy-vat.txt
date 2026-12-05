@@ -1,0 +1,3 @@
+# Fee discrepancy VAT rule from approved rate versions (FEAT-AUD-03 A2)
+bun test ./src/expected-fees/fee-vat-rule.unit.spec.ts
+bun test ./src/expected-fees/fee-discrepancy.unit.spec.ts

@@ -26,7 +26,9 @@ const LINK: Partial<Record<PlanAction, string>> = {
 /** Said instead of a button when no host screen can do it here; never a fake action. */
 function guide(action: PlanAction, plan: RecoveryPlan): string | undefined {
   if (action === 'EDIT_INPUT')
-    return 'Bổ sung các thông tin còn thiếu trên đơn hàng rồi bấm "Kiểm tra lại"; bản nháp và dữ liệu đã nhập được giữ nguyên.';
+    return plan.input_issues.length > 0
+      ? 'Bổ sung các thông tin còn thiếu trên đơn hàng rồi bấm "Kiểm tra lại"; bản nháp và dữ liệu đã nhập được giữ nguyên.'
+      : 'Sửa địa chỉ hoặc kiện hàng theo lý do hãng nêu ở trên rồi bấm "Kiểm tra lại"; bản nháp và dữ liệu đã nhập được giữ nguyên.';
   if (action === 'CHECK_OPTIONS')
     return 'Có hãng kiểm tra được tuyến này: lấy báo giá trên màn hình lựa chọn vận chuyển.';
   if (action !== 'MANUAL_CARRIER') return undefined;

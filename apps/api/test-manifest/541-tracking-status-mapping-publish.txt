@@ -1,0 +1,5 @@
+# FEAT-TRK-03 Publish a carrier status mapping version (Slice A2)
+bun test ./src/tracking-status-mapping/publish-input.unit.spec.ts
+bun test ./src/tracking-status-mapping/publish.service.unit.spec.ts
+bun test ./src/tracking-status-mapping/golden-crosswalk.unit.spec.ts
+bun test ./src/tracking-status-mapping/publish.supertest.spec.ts

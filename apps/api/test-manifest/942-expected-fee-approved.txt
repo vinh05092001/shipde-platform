@@ -1,0 +1,3 @@
+# Expected fee from approved rate versions (FEAT-AUD-01 Slice A2)
+bun test ./src/expected-fees/expected-fee-approved.unit.spec.ts
+bun test ./src/expected-fees/expected-fee-approved.supertest.spec.ts
