@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-RET-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 77, S06, Returns |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RET-02` Slice A1 (scan receipt, branch `feat/feat-ret-02-a1`, PASSed, not yet merged): this branch is stacked on its head `53628d0a`. Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order scope rule (`apps/api/src/orders/order-scope.ts`), `lockAndAuthorizeActor` and the foundation `return_records`, `shipments` and `order_items` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RET-02` Slice A1 (scan receipt, merged with Slice A1 of this Work Item in #850). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order scope rule (`apps/api/src/orders/order-scope.ts`), `lockAndAuthorizeActor` and the foundation `return_records`, `shipments` and `order_items` tables. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The checklist is the first evidence of a damaged, wrong or short return and later feeds the issue case and claim (FEAT-RET-06, FEAT-CLM). A second or altered checklist, or one written for another shop's or warehouse's parcel, corrupts that evidence. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**` (new checklist files; the RET-02 body reader, error filter and module gain the small additions listed in D8), the path guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1040-return-condition-checklist.txt`, `prisma/schema.prisma` (`ReturnConditionCheck` and its back-relations), `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/return-scans/**` (new checklist files; the RET-02 body reader, error filter and module gain the small additions listed in D8), the path guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1040-return-condition-checklist.txt`, `prisma/schema.prisma` (`ReturnConditionCheck` and its back-relations), `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/**`; A2 adds `apps/api/test-manifest/1041-return-condition-corrections.txt`, `prisma/schema.prisma` (`ReturnConditionCorrection`, the checklist's revision columns) and `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/**`; `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-03-a1` |
-| Implementation checkout | `.worktrees/ret03`, stacked on `feat/feat-ret-02-a1` at `53628d0a` (which contains main `aaf4607c`). |
-| Pull Request | Pending. Proposed title `[FEAT-RET-03] Slice A1: record a returned parcel's condition checklist once against its scan receipt`. |
+| Branch | `feat/feat-ret-03-a2` |
+| Implementation checkout | A2: `.worktrees/ret03a2`, from `origin/main` `b4256a2f`. A1 (branch `feat/feat-ret-03-a1`): `.worktrees/ret03`, stacked on `feat/feat-ret-02-a1` at `53628d0a`. |
+| Pull Request | A1 merged (#850). A2 pending: proposed title `[FEAT-RET-03] Slice A2: read a return's condition checklist and let a second person correct it with history`. |
 
 ## Business outcome
 
@@ -54,11 +54,19 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Audit.** One `RETURN_CONDITION_RECORD` row per checklist with the return record id, the closed outcome and, only when it is a UUID, the correlation id. No waybill or free text.
 8. **D8 — Transport, reusing FEAT-RET-02.** The route lives under `/api/v1/returns/scans/`, so the RET-02 route-scoped body reader (4 KiB, 413/400/415 canonical) reads its body; that reader additionally notes the top-level field holding a non-integer number literal on the request and still passes the body on; it never answers for it, so guards run first and RET-02 behaves as at its base (D2). A path guard rewrites an undecodable receipt segment (`%FF`) to a fixed unknown id, so it gets the canonical 404 after the guards instead of Express's 400. The RET-02 catch-all filter is reused and also passes a UUID `check_id`. Responses are written with `res.end` and `private, no-store`.
 
+### Slice A2 decisions (2026-12-04, Claude, under the Operator's standing authorization)
+
+9. **D9 — Read.** `GET /api/v1/returns/scans/{receipt_id}/condition` (operation `getReturnCondition`) returns the checklist as A1 shows it, its `revision` and its corrections, oldest first. Same permission, session-shop and 404 rules as D5, except that reading needs only read access: tenant-wide search may read what it may see. A scanned receipt without a checklist is 404 `CONDITION_NOT_RECORDED` with next action `RECORD_CHECKLIST`. Responses are `private, no-store`, no ETag.
+10. **D10 — Correction is a second person's act.** `POST /api/v1/returns/scans/{receipt_id}/condition/corrections` (operation `correctReturnCondition`) replaces the five answers. The RBAC matrix has no supervisor permission for returns and the approval rules ask for a reviewer different from the author, so the corrector must hold `shipment:receive_return` with write access (D5) and must not be the user who last wrote the checklist (the checker, or the last corrector): that user gets 403 `SECOND_PERSON_REQUIRED`. A single-user shop cannot correct; this is recorded, not worked around.
+11. **D11 — Input and history.** The body is the five A1 answers (same D2 rules and messages), `reason` (`MISCOUNTED`, `MISREAD`, `FOUND_LATER`; no free text) and `revision`, the revision being corrected (integer ≥ 1). The expected count stays the one stored at checking; the outcome is re-derived from the new answers (D3). Answers equal to the current ones are 400 `NO_CHANGE` naming `body`. Each correction stores the replaced answers and outcome, the reason, the new revision, server time and corrector in an append-only `return_condition_corrections` row; the checklist row carries the current answers, `revision`, `corrected_at` and `corrected_by`. `checked_at`/`checked_by` stay the original checker's.
+12. **D12 — Idempotency and concurrency.** `Idempotency-Key` (16…128, required) is stored on the correction with a SHA-256 of the lower-cased receipt id, revision, reason and answers, unique per shop. The same key and body replay with 200 and the current checklist; the key with another body or receipt is 409 `IDEMPOTENCY_CONFLICT`. A `revision` that is not the current one is 409 `CONDITION_REVISION_STALE` with `check_id` and next action `RELOAD_CHECKLIST`. One RepeatableRead snapshot decides everything; two corrections of one revision race on the unique `(check_id, revision)` index or on the row update: the loser is retried once in a new snapshot, which answers stale or replays its key.
+13. **D13 — Audit.** One `RETURN_CONDITION_CORRECT` row per correction with the return record id, the new revision, the reason, the previous and new closed outcomes and, only when a UUID, the correlation id.
+
 ## Author boundary and scope
 
 In scope: `recordReturnCondition`; the `return_condition_checks` table with CHECKs and unique indexes; OpenAPI and generated types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: checklist corrections or reads, the receipt's final state (`RECEIVED_OK`/`RECEIVED_WITH_ISSUE`), evidence media (FEAT-RET-04), issue cases (FEAT-RET-06), per-item checklists, events, reports and SCR-RET-01.
+Out of scope in A1: checklist corrections or reads (A2). Out of scope in A2: a configurable supervisor permission, notifications, free-text notes; and in both: the receipt's final state (`RECEIVED_OK`/`RECEIVED_WITH_ISSUE`), evidence media (FEAT-RET-04), issue cases (FEAT-RET-06), per-item checklists, events, reports and SCR-RET-01.
 
 ## Business rules and edge cases
 
@@ -80,6 +88,10 @@ New operation `recordReturnCondition` with schemas `ReturnConditionInput`, `Retu
 - `apps/api/src/return-scans/return-scan-body-parser.ts:54` — non-integer number literals refused.
 - `apps/api/src/return-scans/return-condition-path-guard.ts:26` — undecodable receipt id.
 - `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/migration.sql:1` — table, CHECKs, unique keys.
+- `apps/api/src/return-scans/return-condition-corrections.service.ts` — A2 read (D9) and correction snapshot: key, stale revision, second person, no change, history, update, audit (D10–D13).
+- `apps/api/src/return-scans/return-condition-correction-input.ts` — A2 body, key hash and history view.
+- `apps/api/src/return-scans/return-condition-receipt.ts` — the scanned-receipt lookup shared by A1 and A2 (D5, D9).
+- `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/migration.sql:1` — revision columns, append-only corrections table.
 
 ## Acceptance matrix
 
@@ -90,6 +102,10 @@ New operation `recordReturnCondition` with schemas `ReturnConditionInput`, `Retu
 | AC-RET-03-03 | A1. The same checklist resent; another key for the same receipt; the key reused with other answers; two devices racing. | Replay returns the same checklist; 409 CONDITION_ALREADY_RECORDED with check_id; 409 IDEMPOTENCY_CONFLICT; exactly one 201 and one 409, one checklist. | unit + integration |
 | AC-RET-03-04 | A1. Another shop's receipt, an ungranted warehouse, an unknown, unscanned, malformed or undecodable id, tenant-wide search only, a role without the permission. | One 404 RESOURCE_NOT_FOUND for the first group; 403 SCOPE_FORBIDDEN; 403 FORBIDDEN. Nothing written on refusal. | unit + integration |
 | AC-RET-03-05 | A1. Unknown field, value outside a list, string or out-of-range count, EMPTY with a count, `3.0`/`3e0`, short key, body over 4 KiB; no session; a revoked session. | 400 VALIDATION_ERROR naming fields only (INCONSISTENT for the empty rule); 413; 401; 401 SESSION_INVALID with LOGIN; all canonical, no value echoed. | unit + integration |
+| AC-RET-03-06 | A2. The owner reads a checked receipt; a scanned receipt without a checklist; another shop's, unknown or malformed id; a role without the permission; tenant-wide search only. | 200 with the checklist, `revision` 1 and no corrections; 404 CONDITION_NOT_RECORDED; one 404 RESOURCE_NOT_FOUND; 403 FORBIDDEN; tenant-wide search reads (200). no-store. | unit + integration |
+| AC-RET-03-07 | A2. A second user corrects a short count to the expected count with reason `MISCOUNTED`. | 200; answers, outcome `OK` and `revision` 2 are current; one correction holds the replaced answers, `ISSUE`, the reason, server time and corrector; one RETURN_CONDITION_CORRECT audit row with ids and closed values only. | unit + integration |
+| AC-RET-03-08 | A2. The checker corrects their own checklist; a stale `revision`; answers equal to the current ones; ungranted warehouse or tenant-wide search only. | 403 SECOND_PERSON_REQUIRED; 409 CONDITION_REVISION_STALE with check_id; 400 NO_CHANGE; 403 SCOPE_FORBIDDEN. Nothing written on refusal. | unit + integration |
+| AC-RET-03-09 | A2. The same correction resent; its key reused with another body; unknown field, bad reason or revision, `2.0` revision, EMPTY with a count. | 200 replay with the current checklist and no second correction; 409 IDEMPOTENCY_CONFLICT; 400 VALIDATION_ERROR naming fields only. | unit + integration |
 
 ## UI states
 
@@ -100,12 +116,15 @@ No UI in A1. SCR-RET-01 consumes this operation later: 201 shows the verdict and
 | Slice | Deliverable |
 |---|---|
 | A1 — Checklist (this branch) | Checklist command, verdict, one per receipt, scope, contract, AC-01…05. About 590 hand-written production lines (module 458, RET-02 additions 53, migration and schema 72, wiring 7) plus 164 OpenAPI and 151 generated contract lines. |
-| A2 — Read and correct | Read a receipt's checklist; supervised correction with history. |
+| A2 — Read and correct (this branch) | `getReturnCondition` and `correctReturnCondition` with a second-person rule, stale-revision refusal, key replay and append-only history; contract, migration, AC-06…09. |
 | B — Screen | Checklist step on SCR-RET-01. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
 - [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Record D9–D13 and the A2 matrix (AC-RET-03-06…09).
+- [x] T05 — Write the A2 tests; implement read, correction, migration and contract; unit rows GREEN with causal RED.
+- [ ] T06 — Run the A2 HTTP + PostgreSQL suite (`1041-return-condition-corrections.txt`) in the isolated gate.
 
 ## Constitution check
 
@@ -129,6 +148,10 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-03-05 (round 2 fix) | `return-scan-http.unit.spec.ts`, `return-conditions.unit.spec.ts` | RED with the round-1 reader: RET-02 `{"waybill":1.5}` was answered 400 `waybill` `NOT_INTEGER` by the reader (before any guard) instead of continuing; the checklist controller never reached its shop check. GREEN: the reader passes the body on; a shop-less session gets 403 before the fraction; an authorized checklist gets 400 `received_quantity` `NOT_INTEGER`; an authorized RET-02 scan gets 400 `waybill` `INVALID`. Supertests add no-session 401 for both fraction bodies. |
 | AC-RET-03-05 (round 3 fix) | `return-scan-http.unit.spec.ts` | RED with the truthiness check on the noted field: a checklist with an extra top-level `"":1.5` lost the note (`nonIntegerFieldOf` gave `null`) and got `UNKNOWN_FIELD` for `""`. GREEN: the note is kept on presence (`!== undefined`) and the authorized checklist gets 400 `""` `NOT_INTEGER`. |
 | AC-RET-03-01…05 | `return-conditions.unit.spec.ts` with the RET-02 unit files | GREEN: 13 of 13 pass (5 RET-03, 8 RET-02 incl. the RET-03 D2 wiring case). |
+| AC-RET-03-08 (A2) | `return-condition-corrections.unit.spec.ts` | RED with the last-writer check removed: the checker corrected their own checklist (no 403 SECOND_PERSON_REQUIRED). GREEN: pass. |
+| AC-RET-03-09 (A2) | `return-condition-corrections.unit.spec.ts` | RED with the key replay removed: the resent correction got 403 SECOND_PERSON_REQUIRED instead of the current checklist. GREEN: pass. |
+| AC-RET-03-06…09 (A2) | `return-condition-corrections.unit.spec.ts` with the return-scans unit files | GREEN: `bun test ./src/return-scans/*.unit.spec.ts` 18 of 18 pass (5 A2). |
+| AC-RET-03-06…09 (A2) | `return-condition-corrections.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1041-return-condition-corrections.txt`. |
 | AC-RET-03-01…05 | `return-conditions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1040-return-condition-checklist.txt` for the isolated gate. |
 
 ## Verification commands
@@ -157,4 +180,4 @@ git diff --check
 
 ## Residual limitations
 
-The checklist cannot be read back or corrected in A1. The expected count is unknown for split orders. The receipt's final state is not moved. The HTTP + PostgreSQL suite was not executed locally. The branch is stacked on the unmerged FEAT-RET-02 A1 and must merge after it.
+The checklist cannot be read back or corrected in A1; A2 adds both. A single-user shop cannot correct a checklist (D10). The expected count is unknown for split orders. The receipt's final state is not moved. The HTTP + PostgreSQL suite was not executed locally. The branch is stacked on the unmerged FEAT-RET-02 A1 and must merge after it.

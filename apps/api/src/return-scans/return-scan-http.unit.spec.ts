@@ -13,6 +13,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { ReturnConditionsController } from './return-conditions.controller';
+import { ReturnConditionCorrectionsService } from './return-condition-corrections.service';
 import { ReturnConditionsService } from './return-conditions.service';
 import { ReturnScanErrorFilter } from './return-scan-error.filter';
 import { scanInput } from './return-scan-input';
@@ -157,7 +158,11 @@ describe('FEAT-RET-02 return scan HTTP edge', () => {
         return [x.getStatus(), x.code, ...(x.fields ?? []).map((f) => `${f.field}:${f.code}`)];
       }
     };
-    const conditions = new ReturnConditionsController(rbac, new ReturnConditionsService(db, rbac));
+    const conditions = new ReturnConditionsController(
+      rbac,
+      new ReturnConditionsService(db, rbac),
+      new ReturnConditionCorrectionsService(db, rbac)
+    );
     const check = await read(
       '{"package":"INTACT","seal":"INTACT","item":"MATCHES","received_quantity":3.0,"damage":"NONE"}'
     );

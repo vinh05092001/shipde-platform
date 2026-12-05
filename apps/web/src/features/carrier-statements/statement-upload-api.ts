@@ -22,24 +22,25 @@ export type UploadResult =
   | { ok: true; duplicate: boolean; data: CarrierStatementImport; correlationId: string | null }
   | UploadFailure;
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json =>
+export type Json = Record<string, unknown>;
+export const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SHA256 = /^[0-9a-f]{64}$/;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const SHA256 = /^[0-9a-f]{64}$/;
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const FIELD = /^[a-z][a-z0-9_]{0,63}$/;
 const TIME =
   /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 
-const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
-const isInt = (v: unknown, min: number): v is number =>
+export const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+export const isInt = (v: unknown, min: number): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min;
-const oneOf = (v: unknown, list: readonly string[]) => typeof v === 'string' && list.includes(v);
-const closed = (v: Json, keys: readonly string[]) =>
+export const oneOf = (v: unknown, list: readonly string[]) =>
+  typeof v === 'string' && list.includes(v);
+export const closed = (v: Json, keys: readonly string[]) =>
   Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
-function isTime(v: unknown) {
+export function isTime(v: unknown) {
   const m = typeof v === 'string' ? TIME.exec(v) : null;
   if (!m) return false;
   const day = new Date(0);
@@ -57,7 +58,7 @@ const IMPORT_KEYS =
     ' '
   );
 
-const isBatch = (v: unknown) =>
+export const isBatch = (v: unknown) =>
   isObject(v) &&
   closed(v, BATCH_KEYS) &&
   typeof v.batch_ref === 'string' &&
@@ -105,7 +106,7 @@ export function decodeStatementImport(v: unknown): CarrierStatementImport | null
   return shaped ? (v as unknown as CarrierStatementImport) : null;
 }
 
-function correlationOf(res: Response | null, body: unknown): string | null {
+export function correlationOf(res: Response | null, body: unknown): string | null {
   const meta = isObject(body) && isObject(body.meta) ? body.meta : {};
   const id =
     typeof meta.correlation_id === 'string'
@@ -114,7 +115,7 @@ function correlationOf(res: Response | null, body: unknown): string | null {
   return id && SAFE_ID.test(id) ? id : null;
 }
 
-function fieldCodes(body: unknown): string[] {
+export function fieldCodes(body: unknown): string[] {
   const error = isObject(body) && isObject(body.error) ? body.error : {};
   const fields = Array.isArray(error.fields) ? error.fields : [];
   return fields.flatMap((f) =>

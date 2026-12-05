@@ -7,18 +7,11 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
-import { CASE_STATE_LABEL } from './case-labels';
+import { CASE_STATE_LABEL, TONE, type Tone } from './case-labels';
 import { canOpen, openUnsettled, type PanelState } from './case-panel-state';
 import { CASE_SECTIONS } from './case-sections';
 import type { CaseOutcome } from './finding-case-api';
 import { useFindingCase } from './useFindingCase';
-
-type Tone = 'ok' | 'warn' | 'risk';
-const TONE: Record<Tone, string> = {
-  ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
-  warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
-  risk: 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)',
-};
 
 /** The notice of an open outcome (D13). Server text is never shown, only the lookup code. */
 function openNotice(open: CaseOutcome): [string, Tone, string, string] | null {
@@ -139,7 +132,12 @@ export function FindingCasePanel({
   findingId: string;
   onSessionInvalid: (correlationId: string) => void;
 }) {
-  const { state, read: reload, open } = useFindingCase(token, findingId, onSessionInvalid);
+  const {
+    state,
+    read: reload,
+    open,
+    recordMoney,
+  } = useFindingCase(token, findingId, onSessionInvalid);
   const { read } = state;
   if (read === null) return <LoadingPanel label="Đang tải hồ sơ của phát hiện…" />;
   switch (read.kind) {
@@ -209,7 +207,7 @@ export function FindingCasePanel({
           <h3 id={`case-section-${id}`} className="font-semibold">
             {title}
           </h3>
-          <Body findingCase={findingCase} />
+          <Body findingCase={findingCase} actions={{ recordMoney }} />
         </section>
       ))}
     </div>

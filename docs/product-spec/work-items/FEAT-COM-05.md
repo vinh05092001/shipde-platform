@@ -7,17 +7,17 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CLAUDE` (A2, A4a, A4b). A1 was authored by Codex and repaired by Claude. |
-| Reviewer | Independent exact-head review of A4b by a separate Claude reviewer; no Codex review. L4 requires human sign-off. |
+| Assigned author | `CLAUDE` (A2, A4a, A4b, B1). A1 was authored by Codex and repaired by Claude. |
+| Reviewer | A2: Codex, independent exact-head review. A4b: a separate Claude reviewer, independent exact-head review; no Codex review. B1: independent exact-head review. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com-05-a4b` |
-| Checkout | `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856` |
+| Branch | A4b: `feat/feat-com-05-a4b`. B1: `feat/feat-com-05-b1-warehouse-export`. |
+| Checkout | A4b: `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856`. B1: `.worktrees/com05-b1`, starting head and `origin/main` `ab248e6ec3ff53dfc3df1b7ef004d2d0a63c8556`. |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. No schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b is pending. The warehouse export dialog is B1 (#771, open). |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. B1: `apps/web/src/features/exports/`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/e2e/warehouse-export*`, `apps/web/e2e/warehouse-list-harness.ts`, this Work Item, its register row and `TRACEABILITY.md`. No schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b is pending. B1, the warehouse export dialog, is pending in #771; the earlier web draft #470 is closed. |
 
 ## Slice A (API)
 
@@ -89,6 +89,24 @@ An audit reader can create, inspect, list and download `{ "resource": "audit_log
 
 A4b ships only the audit-log CSV. XLSX for any resource waits for X1 (dependency approval). PDF for users, warehouses and audit logs needs the PDF generator that A3 brings, and moves to A4d. Queued generation stays in A4c.
 
+### B1 — warehouse export dialog (`IN_PROGRESS`)
+
+Users with `iam:shop_config` open "Xuất danh sách kho" on `/settings/warehouses` (SCR-WH-01). The dialog sends `POST /api/v1/exports` with `{ resource: "warehouses", format: "csv", sync: true }`, an optional `status` filter and the `clamp` choice. It shows the job's own row counts and metadata and downloads the CSV through `GET /api/v1/exports/{id}/download` with the session token. This slice covers **AC-COM-05-14** for warehouses: idle, loading, empty, validation, forbidden, partial, success and error.
+
+#### B1 decisions (Claude, 2026-12-02)
+
+- **D-B1-1 A frozen command per submission.** The body and a fresh v4 `Idempotency-Key` are frozen at submit. "Thử lại" after a network error, 408 or 5xx resends exactly that command, so a job the API already created is replayed, not duplicated. A changed form gets a new key. Rationale: BR-IDEM-02 replay is only safe with an unchanged body.
+- **D-B1-2 Only the newest answer counts, except 403.** Each request has a sequence number, and closing the dialog aborts it. A stale answer is dropped, but a stale 403 still locks the dialog. Loading disables the fieldset and the submit button, and Enter is ignored while pending. Review round 2: the api layer reports a 403 through `onForbidden` as soon as the status line is known, before any body is read, on the create POST and the status GET. Every caller passes it whether its request is current or not, so neither a newer request nor an abort can discard a known 403. A download 403 needs its code (D-B1-4), so it reports forbidden after the body, and an aborted or unreadable body counts as forbidden (fail closed).
+- **D-B1-3 Counts come from the job.** `succeeded_rows` is the exported count. Skipped `SCOPE_FORBIDDEN` row results are shown as outside the viewer's scope; other failed rows are counted separately. A `truncation_note` in the metadata shows the clamp note. Zero rows is the empty state and offers no download.
+- **D-B1-4 Server messages are never shown.** Only `error.code`, field names and `meta.correlation_id` are read from an error envelope. A download 403 `SCOPE_FORBIDDEN` explains that scopes changed and keeps the dialog usable. Any other 403 is the forbidden state.
+- **D-B1-5 The download never follows a server URL.** The client builds `/api/v1/exports/{id}/download` from the job id and saves the file under `file_name` only when it is a plain `.csv` name.
+- **D-B1-6 The button follows the API gate.** `WarehouseExportLauncher` shows the export button only when the caller's role grants `iam:shop_config`. It resolves the role the way the app shell does, from `GET /api/v1/me` and `GET /api/v1/roles` through `resolveRolePermissions`, because the login response stores no permissions on the user. The launcher fails closed while loading and on any error, and the dialog still handles a live 403.
+- **D-B1-7 Evidence is a stubbed interaction suite.** The suite bundles the real launcher and dialog. It answers `/api/v1/me`, `/api/v1/roles` and `/api/v1/exports` with `page.route`, like the address picker. No unit test file is added, so `apps/web/package.json` is unchanged.
+- **D-B1-8 A pending job is kept (review round 1).** "Kiểm tra lại" reads `GET /api/v1/exports/{id}` with the dialog's abort signal, so closing the dialog cancels it. A failed status check keeps the job and offers the check again. A pending job keeps its frozen command, so "Xuất CSV" with unchanged filters replays the same key instead of creating a second export. The recheck stays in B1 because a replayed key can answer `processing`, and without it the dialog would have no way forward.
+- **D-B1-9 A download blocks a new export (review round 1).** While the CSV downloads, the form and "Xuất CSV" are disabled and a submit is ignored. A new submission therefore cannot unmount the result and drop a late download 403.
+- **D-B1-10 The dialog uses the shared `Sheet` (review round 1).** The native modal dialog from `components/ui/sheet.tsx` traps Tab, closes on Escape and returns focus to the launcher (DESIGN-SYSTEM-UX-RULES "Dialog focus trap and return").
+- **D-B1-11 A status check blocks a new export (review round 2).** While "Kiểm tra lại" runs, the form, "Xuất CSV", Enter and "Thử lại" are disabled, as during a download (D-B1-9). A new submission therefore cannot abort the check.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
@@ -100,7 +118,8 @@ A4b ships only the audit-log CSV. XLSX for any resource waits for X1 (dependency
 | A4b (`IN_PROGRESS`) | Audit-log CSV exports for audit readers, in the list route's masked projection | Shared AC-COM-05-01, 06, 07, 08, 10, 11, 12 |
 | A4d (after A3 and X1) | PDF for users, warehouses and audit logs with A3's generator; XLSX for audit logs with X1's writer | Shared AC-COM-05-01, 08, 13 |
 | A4c | Queued generation under ADR-004 | Shared AC-COM-05-01, 08, 09 |
-| B | Export modal and export history page | AC-COM-05-14, 15 |
+| B1 (`IN_PROGRESS`, #771) | Warehouse export dialog on the warehouse settings page | AC-COM-05-14 for warehouses |
+| B2 | User export dialog, and the export history page on A4a's collection history | AC-COM-05-14 for users, AC-COM-05-15 |
 
 ## WHERE (key files)
 
@@ -163,6 +182,23 @@ bun test ./src/exports/audit-log-export.unit.spec.ts
 bun test ./src/exports/audit-log-export.supertest.spec.ts
 ```
 
+### B1 RED and GREEN
+
+`pnpm --filter @shipde/web test:interactions --workers=1` runs 16 warehouse-export tests (42 in the suite). Four causal REDs each failed exactly one test and were reverted: removing the stale-403 lock (forbidden test), rebuilding the retry command from the edited form (503 retry test), dropping the pending guard (loading test) and ignoring `SCOPE_FORBIDDEN` skips (partial test).
+
+Review round 1 replaced the close-button test with five tests, each shown RED first. With the round-0 `WarehouseExportDialog.tsx` and `ExportResult.tsx` restored under the new launcher, four tests failed. The status-check test found no `export-check-problem`, because the job was replaced by an error. The close test saw no aborted status request. The download test found "Xuất CSV" enabled mid-download. The focus test lost focus outside the dialog on Tab. A launcher that gated on the stored login user's `permissions` never showed the button to an OWNER, so the D-B1-6 test failed. All 42 interaction tests pass with the fixes.
+
+Review round 2 added `warehouse-export-forbidden.interactions.spec.ts` with three tests. A fixture answers one request in the page with 403 headers and a body that never finishes until aborted. All three failed on the round-1 code (`a62e3696`). The status-check test reproduces the finding: a submission during a 403 check showed no forbidden state. The create test stayed loading with no forbidden state. The check-blocking test found "Xuất CSV" enabled during the check. Each half of the fix was then removed alone. Without the early `onForbidden` in the api layer, both 403 tests and the plain forbidden test failed. Without the status-check lock, only the check-blocking test failed. All 45 interaction tests pass with the fixes.
+
+Review round 3 found that main's FEAT-COM-02 warehouse-list harness bundles the real page, so the launcher's GET /me and GET /roles on mount landed in its `writes` list and broke three write assertions. `apps/web/e2e/warehouse-list-harness.ts` now answers those two reads with a role without `iam:shop_config`, so the launcher stays hidden, and keeps them out of `writes`. Every list-suite assertion keeps its meaning. The fix is left to CI, since local runs use no Node or Playwright. The 401 logout pattern was not adopted: it needs an `AuthProvider` in the export harness and changes to the dialog, result and specs.
+
+```sh
+pnpm --filter @shipde/web test:interactions --workers=1
+pnpm --filter @shipde/web typecheck
+pnpm --filter @shipde/web lint
+pnpm lint:style-money
+```
+
 ## Verification commands
 
 From the repository root, run the contract generator before the drift check.
@@ -221,8 +257,8 @@ Authorized operators can download a file of their tenant's users, of the warehou
 | `AC-COM-05-11` | DTO rejects non-string types on string fields | 400 `VALIDATION_ERROR` with `INVALID_TYPE` (never 500) | DTO type safety test (Slice A) |
 | `AC-COM-05-12` | Audit log recorded for export creation and download | `audit_logs` contains `EXPORT_REQUESTED` and `EXPORT_DOWNLOADED` with masked PII | Audit log test (Slice A) |
 | `AC-COM-05-13` | Actor with `pii:unmask` receives unmasked identifiers | Phone and email in export appear in plaintext | PII privilege test (Slice A) |
-| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `exports-page-states.test.ts` (Slice B — PR #470) |
-| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | `exports-page-states.test.ts` (Slice B — PR #470) |
+| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `apps/web/e2e/warehouse-export.interactions.spec.ts` and `warehouse-export-forbidden.interactions.spec.ts` (B1, warehouses); users in B2 |
+| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | Slice B2, after A4 collection history |
 | `AC-COM-05-16` | Repeat the validated request with the same merchant and key | Return the stored job with no additional job, file or audit. Another merchant can use the same key independently. | Keyed replay unit test (A1) |
 | `AC-COM-05-17` | Reuse a merchant's key for a different validated request | 409 `IDEMPOTENCY_CONFLICT`; stored job, file and audit are untouched | Key conflict unit test (A1) |
 | `AC-COM-05-18` | List export history | 200 with the merchant's retained jobs, newest first, only for resources the viewer can export; summaries with masked filters and no row results; 403 `FORBIDDEN` with no export permission; another tenant's jobs never appear | `export-history.unit.spec.ts` and `export-history.supertest.spec.ts` (A4a) |
