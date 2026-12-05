@@ -28,7 +28,7 @@
 | FEAT-USR     | UC-USR-01  | BR-RBAC-01 | SCR-USR-01   | API-USR              | ENT-USER, ENT-ROLE     | ST-INVITE    | AC-USR-01  | EPIC-FND    |
 | FEAT-ADR-01  | UC-SHIP-01 | BR-ADR-01  | SCR-ORD-02 (Slice B picker) | POST /addresses/normalize/preview; CLI address-reference; POST /orders, POST /orders/validate, POST and PATCH /warehouses (Slice A2) | ENT-ADDRESS | — | AC-ADR-01-01…08 (Slice A1), AC-ADR-01-09…10 (Slice A2), AC-ADR-01-11 (Slice A3), AC-ADR-01-12 (Slice B) | EPIC-ORDER |
 | FEAT-AVL     | UC-SHIP-01 | BR-AVL-01  | SCR-QUOTE-01 | API-AVL              | ENT-QUOTE-REQUEST      | ST-QUOTE     | AC-AVL-01  | EPIC-QUOTE  |
-| FEAT-AVL-01  | UC-SHIP-01 | BR-AVL-01, BR-AVL-02 | SCR-QUOTE-01 (Slice B) | POST /shipping-options/serviceability | ENT-CARRIER-ACCOUNT, ENT-CARRIER-SERVICE | ST-QUOTE, ST-CARRIER-ACCOUNT | AC-AVL-01-01…12 (Slice A1) | EPIC-QUOTE |
+| FEAT-AVL-01  | UC-SHIP-01 | BR-AVL-01, BR-AVL-02 | SCR-QUOTE-01 `/shipping-options/serviceability` (Slice B) | POST /shipping-options/serviceability | ENT-CARRIER-ACCOUNT, ENT-CARRIER-SERVICE | ST-QUOTE, ST-CARRIER-ACCOUNT | AC-AVL-01-01…12 (Slice A1), AC-AVL-01-15 (Slice B) | EPIC-QUOTE |
 | FEAT-QTE     | UC-SHIP-01 | BR-QTE-01  | SCR-QUOTE-01 | API-QUOTES           | ENT-QUOTE              | ST-QUOTE     | AC-QTE-01  | EPIC-QUOTE  |
 | FEAT-SEL     | UC-SHIP-02 | BR-SEL-01  | SCR-QUOTE-01 | API-RECOMMEND        | ENT-ROUTING-DECISION   | ST-QUOTE     | AC-SEL-01  | EPIC-QUOTE  |
 | FEAT-SHP     | UC-SHIP-03 | BR-IDEM-01 | SCR-SHIP-01  | API-SHIPMENT-CREATE  | ENT-SHIPMENT           | ST-SHIPMENT  | AC-SHP-01  | EPIC-SHIP   |

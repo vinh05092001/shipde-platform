@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 44, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 uses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01` capabilities, the `FEAT-CAR-01` catalog, `FEAT-CAR-02` connected accounts and the `FEAT-ADR-01` canonical codes and body reader. Unmerged `FEAT-CAR-06` (capability registry), `FEAT-ADR-02` (carrier address mapping), `FEAT-QTE-01` (live quote) and `FEAT-SRC-01` (source order) are not used; each has a seam below. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Plan + Slice A1); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, `RbacService.getActorPermissions`, `isSessionUsable` from sessions, `accountScope` from carrier accounts, the carrier catalog tables, the FEAT-ADR-01 reference units and the FEAT-ADR-01 route-scoped JSON reader. No new dependency. |
 | Risk | MEDIUM. A false AVAILABLE sends a parcel to a carrier that refuses it; a false UNSUPPORTED hides a usable carrier. Route input is administrative codes only; no recipient contact data is accepted. |
-| Allowed paths | `apps/api/src/serviceability/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/addresses/address-body-parser.ts` (reader generalized, address behaviour unchanged), `apps/api/src/session/session.service.ts` (exports `isSessionUsable`, the guard's own validity rules, for the non-locking re-read; guard behaviour unchanged), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
-| Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-avl-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-AVL-01] Plan + Slice A1: deterministic serviceability check per account and service`. |
+| Allowed paths | Slice B: `apps/web/src/features/serviceability/**`, `apps/web/src/app/shipping-options/serviceability/**`, `apps/web/src/tests/serviceability.test.ts`, `apps/web/e2e/serviceability.interactions.spec.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. A1 (merged): `apps/api/src/serviceability/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/addresses/address-body-parser.ts`, `apps/api/src/session/session.service.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-avl-01-b-serviceability-ui` |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-AVL-01] Slice B: shipping serviceability checker UI (SCR-QUOTE-01)`. |
 
 ## Business outcome
 
@@ -76,7 +76,7 @@ Persisting quote requests or results, prices, expiry, routing and recommendation
 | AC-AVL-01-12 | A1. Bad fields, malformed or non-JSON body, null, or a body over 16 KiB. | 400 VALIDATION_ERROR with fields or 413, canonical, no echo; a corrected request succeeds. | integration, HTTP |
 | AC-AVL-01-13 | A2. Rules come from the capability registry and carrier coverage for the account and environment. | Results name the registry version; an account without evidence is UNKNOWN_ERROR. | integration, HTTP + PostgreSQL |
 | AC-AVL-01-14 | A3. A real carrier adapter answers supported, rejected, times out or fails auth. | The adapter outcome maps as in AC-05 with sanitized evidence kept. | integration, adapter mock |
-| AC-AVL-01-15 | B. An operator checks options on the quote screen. | Each option shows its status and reasons in Vietnamese; unknown is never shown as unsupported. | e2e, browser + live API |
+| AC-AVL-01-15 | B. An operator checks options on `/shipping-options/serviceability` (SCR-QUOTE-01). | Each option shows its status and Vietnamese reasons; `UNKNOWN_ERROR` is never shown as `UNSUPPORTED`; partial parcel dimensions are blocked before submission; `403` and `401` are handled cleanly. | unit + Playwright Chromium + axe |
 
 ## WHERE (key files)
 
@@ -93,15 +93,16 @@ Persisting quote requests or results, prices, expiry, routing and recommendation
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Deterministic eligibility and check API (this branch) | Pure evaluator over the rule seed and the catalog, probe seam, one guarded read-only endpoint, OpenAPI and generated types. About 680 new production lines (about 90 of them comments) plus 23 changed; every file under 140. AC-01 to AC-12. |
+| A1 — Deterministic eligibility and check API (merged) | Pure evaluator over the rule seed and the catalog, probe seam, one guarded read-only endpoint, OpenAPI and generated types. AC-01 to AC-12. |
 | A2 — Registry-backed rules | Read rules from the FEAT-CAR-06 capability registry and FEAT-ADR-02 coverage per account and environment; accept a FEAT-SRC-01 source order. AC-13. |
 | A3 — Live carrier answers | Bind the GHN adapter's `checkServiceability` to the probe seam with sanitized evidence (with FEAT-QTE-01). AC-14. |
-| B — Quote screen | SCR-QUOTE-01 shows options, reasons and recovery entry points (FEAT-AVL-02). AC-15. |
+| B — Quote screen (this branch) | SCR-QUOTE-01 `/shipping-options/serviceability` shows per-account/service options, Vietnamese reasons, unknown-vs-unsupported separation, and carrier-account recovery links. AC-15. |
 
 - [x] T01 — Record D1–D9 and the slice plan.
 - [x] T02 — Write the A1 unit specs and observe RED.
 - [x] T03 — Implement A1 and the contract; unit specs GREEN; write the HTTP spec.
-- [ ] T04 — Isolated gate runs the HTTP spec and `pnpm ai:check`; cross-family review of the exact head.
+- [x] T04 — Isolated gate ran the HTTP spec and A1 merged.
+- [x] T05 — Slice B: implement `/shipping-options/serviceability` UI (`serviceability-api.ts`, `ServiceabilityPanel.tsx`, `app/shipping-options/serviceability/page.tsx`), unit tests (`serviceability.test.ts`), and Playwright Chromium + axe suite (`serviceability.interactions.spec.ts`).
 
 ## Verify & RED
 
@@ -112,6 +113,7 @@ From `apps/api`: `bun test ./src/serviceability/evaluate.unit.spec.ts ./src/serv
 | AC-AVL-01-01–06 | `apps/api/src/serviceability/evaluate.unit.spec.ts` | RED (2026-12-02, Claude): with timeout mapped to UNSUPPORTED and the address-level and rule steps removed from `precheck`, AC-02 to AC-05 failed (2 pass, 4 fail). GREEN: 6 pass, 0 fail. |
 | AC-AVL-01-07–08 | `apps/api/src/serviceability/serviceability.service.unit.spec.ts` | GREEN: 2 pass, 0 fail (call order, carrier isolation and denial before reads). |
 | AC-AVL-01-09–12 | `apps/api/src/serviceability/serviceability.supertest.spec.ts` | Written and type-checked, not run locally (needs an injected PostgreSQL). Run by the isolated gate: `bun test ./src/serviceability/serviceability.supertest.spec.ts`. |
+| AC-AVL-01-15 | `apps/web/src/tests/serviceability.test.ts`, `apps/web/e2e/serviceability.interactions.spec.ts` | Unit tests verify weight-only vs full-dimensions builder (rejecting partial dimensions) and closed-schema `ServiceabilityResult` decoding; Playwright Chromium + axe suite verifies AVAILABLE/UNKNOWN_ERROR/UNSUPPORTED/INPUT_REQUIRED rendering (never showing UNKNOWN_ERROR as unsupported), axe 0 violations, client-side partial-dimension guard, safe `403`, and `401` session end. |
 
 ## Verification
 
