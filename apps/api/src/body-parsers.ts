@@ -60,6 +60,8 @@ import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
+import { registerSavedViewPathGuard } from './lists/saved-view-path-guard';
 import { registerRetentionBodyParser } from './privacy/retention-body-parser';
 import { registerRecipientGuards } from './recipient/recipient-guards';
 import { applyQueryParser } from './query-parser';
@@ -122,7 +124,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * FEAT-EXC-03 D7 guards the exception assignment path and reads its body before the global parser.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * serviceability check FEAT-AVL-01,
+ * saved view path guard and create reader FEAT-COM-02, serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * rate contract registration FEAT-RATE-01, retention policies FEAT-SEC-01, support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
@@ -224,6 +226,7 @@ export function applyBodyParsers(
   registerSettlementPolicyPathGuard(app);
   // FEAT-SET-02 D13: an undecodable threshold id on approve gets the canonical 404 after the guards.
   registerSettlementThresholdPathGuard(app);
+  registerSavedViewPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
@@ -237,6 +240,7 @@ export function applyBodyParsers(
   registerAuditDashboardBodyDrain(app);
   registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerSavedViewBodyParser(app);
   registerRouteJsonReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);

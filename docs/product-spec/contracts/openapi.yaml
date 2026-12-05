@@ -29,6 +29,7 @@ tags:
   - name: Reports
   - name: Admin
   - name: Billing
+  - name: Lists
 paths:
   /exports:
     post:
@@ -501,6 +502,89 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+    get:
+      tags: [Lists]
+      operationId: listSavedListViews
+      summary: List the caller's own saved views of a list, newest first
+      description: Only views saved by the session user in the session shop, at most 50 per list. A platform session without a shop gets 403.
+      responses:
+        '200':
+          description: The caller's views
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewListResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Lists]
+      operationId: createSavedListView
+      summary: Save a named view of filters, sort, limit and visible columns
+      description: >-
+        query is checked by the list's own policy exactly as the list route checks its parameters;
+        columns must come from the list's column allowlist. Names are unique per user and list (409
+        CONFLICT), and a user keeps at most 50 views per list (409 CONFLICT). Field errors name the
+        field only, never the submitted value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedListViewCreate' }
+      responses:
+        '201':
+          description: Saved view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views/{view_id}:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+      - in: path
+        name: view_id
+        required: true
+        description: A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND.
+        schema: { type: string }
+    get:
+      tags: [Lists]
+      operationId: applySavedListView
+      summary: Apply one of the caller's saved views
+      description: >-
+        Re-validates the stored query and columns against the list's current policy and returns them
+        with query_string in canonical order (page, limit, sort, then filters). A field or value the
+        policy no longer supports returns 400 VALIDATION_ERROR with per-field errors.
+      responses:
+        '200':
+          description: The view, re-validated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewApplyResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Lists]
+      operationId: deleteSavedListView
+      summary: Delete one of the caller's saved views
+      description: Deleting a view that is already gone returns 404.
+      responses:
+        '204': { description: The view is deleted }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-webhooks/{account_id}:
     post:
       tags: [Tracking]
@@ -12756,6 +12840,12 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    SavedViewListKey:
+      in: path
+      name: list_key
+      required: true
+      description: List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND.
+      schema: { type: string, enum: [warehouses] }
     Id:
       name: id
       in: path
@@ -13221,6 +13311,85 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewCreate:
+      type: object
+      additionalProperties: false
+      required: [name, query, columns]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: >-
+            Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code
+            points, with no leading or trailing whitespace, control characters or lone surrogates.
+            The wire bound is 320 code points because one NFC code point decomposes into at most 4
+            (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted.
+            A longer NFC form returns 400 VALIDATION_ERROR on field name.
+        query:
+          type: object
+          description: List parameters as the list route takes them (warehouses - page, limit, sort, status).
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 11
+          uniqueItems: true
+          description: Visible columns in display order, from the list's column allowlist.
+          items: { type: string }
+    SavedListView:
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+    SavedListViewApplied:
+      description: A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object.
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at, query_string]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        query_string: { type: string, description: 'URL-encoded parameters in canonical order, ready for the list route.' }
+    SavedListViewResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewApplyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListViewApplied' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/SavedListView' }
         meta: { $ref: '#/components/schemas/Meta' }
     CarrierWebhookReceipt:
       type: object

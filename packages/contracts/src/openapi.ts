@@ -215,6 +215,62 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/lists/{list_key}/views': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    /**
+     * List the caller's own saved views of a list, newest first
+     * @description Only views saved by the session user in the session shop, at most 50 per list. A platform session without a shop gets 403.
+     */
+    get: operations['listSavedListViews'];
+    put?: never;
+    /**
+     * Save a named view of filters, sort, limit and visible columns
+     * @description query is checked by the list's own policy exactly as the list route checks its parameters; columns must come from the list's column allowlist. Names are unique per user and list (409 CONFLICT), and a user keeps at most 50 views per list (409 CONFLICT). Field errors name the field only, never the submitted value.
+     */
+    post: operations['createSavedListView'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/lists/{list_key}/views/{view_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Apply one of the caller's saved views
+     * @description Re-validates the stored query and columns against the list's current policy and returns them with query_string in canonical order (page, limit, sort, then filters). A field or value the policy no longer supports returns 400 VALIDATION_ERROR with per-field errors.
+     */
+    get: operations['applySavedListView'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete one of the caller's saved views
+     * @description Deleting a view that is already gone returns 404.
+     */
+    delete: operations['deleteSavedListView'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -5414,6 +5470,57 @@ export interface components {
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewCreate: {
+      /** @description Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code points, with no leading or trailing whitespace, control characters or lone surrogates. The wire bound is 320 code points because one NFC code point decomposes into at most 4 (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted. A longer NFC form returns 400 VALIDATION_ERROR on field name. */
+      name: string;
+      /** @description List parameters as the list route takes them (warehouses - page, limit, sort, status). */
+      query: {
+        [key: string]: string;
+      };
+      /** @description Visible columns in display order, from the list's column allowlist. */
+      columns: string[];
+    };
+    SavedListView: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      list_key: 'warehouses';
+      name: string;
+      query: {
+        [key: string]: string;
+      };
+      columns: string[];
+      /** Format: date-time */
+      created_at: string;
+    };
+    /** @description A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object. */
+    SavedListViewApplied: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      list_key: 'warehouses';
+      name: string;
+      query: {
+        [key: string]: string;
+      };
+      columns: string[];
+      /** Format: date-time */
+      created_at: string;
+      /** @description URL-encoded parameters in canonical order, ready for the list route. */
+      query_string: string;
+    };
+    SavedListViewResponse: {
+      data: components['schemas']['SavedListView'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewApplyResponse: {
+      data: components['schemas']['SavedListViewApplied'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewListResponse: {
+      data: components['schemas']['SavedListView'][];
       meta: components['schemas']['Meta'];
     };
     CarrierWebhookReceipt: {
@@ -13539,6 +13646,8 @@ export interface components {
     };
   };
   parameters: {
+    /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+    SavedViewListKey: 'warehouses';
     Id: string;
     SessionId: string;
     IdempotencyKey: string;
@@ -14089,6 +14198,124 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+    };
+  };
+  listSavedListViews: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's views */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createSavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SavedListViewCreate'];
+      };
+    };
+    responses: {
+      /** @description Saved view */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  applySavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The view, re-validated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewApplyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  deleteSavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The view is deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   receiveCarrierWebhook: {
