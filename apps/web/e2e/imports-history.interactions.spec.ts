@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import {
   allowStatuses,
+  API_PREFIX,
+  detailEnvelope,
   errorEnvelope,
   historyEnvelope,
   makeSummary,
@@ -10,6 +12,7 @@ import {
   registerImportsHarness,
   stubAccess,
   stubHistory,
+  stubUpload,
   TEMPLATE_URL,
 } from './imports-support';
 
@@ -27,6 +30,66 @@ const blocked = makeSummary({
   valid_rows: 1,
   error_rows: 3,
   warning_rows: 0,
+});
+
+test('AC-COM-04-12a: warehouse selection loads its history and downloads its CSV template', async ({
+  page,
+}) => {
+  const warehouse = makeSummary({ template_type: 'warehouses', file_name: 'kho-hang.csv' });
+  const uploads = await stubUpload(page, {
+    current: (route) => route.fulfill(detailEnvelope(warehouse, [warehouse], 202)),
+  });
+  await page.route(
+    new RegExp('/imports\\?template_type=warehouses&limit=20&offset=0$'),
+    (route) => {
+      expect(route.request().headers().authorization).toBe('Bearer warehouse-token');
+      return route.fulfill({ json: historyEnvelope([warehouse]) });
+    }
+  );
+  await page.route(`${API_PREFIX}/templates/warehouses?format=csv`, (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer warehouse-token');
+    return route.fulfill({ contentType: 'text/csv', body: 'code,name,district,city\n' });
+  });
+  await page.route(`${API_PREFIX}/${warehouse.id}`, (route) =>
+    route.fulfill(detailEnvelope(warehouse))
+  );
+  await page.route(
+    (url) => url.pathname === `/api/v1/imports/${warehouse.id}/rows`,
+    (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: [],
+          meta: { total: 0, page: 1, limit: 50, correlation_id: 'corr-rows' },
+        },
+      })
+  );
+  await mountScreen(page, 'warehouse-token');
+  await page.getByLabel('Loại dữ liệu').selectOption('warehouses', { timeout: 5000 });
+  await expect(page.getByRole('heading', { name: 'Lịch sử nhập kho hàng' })).toBeVisible();
+  await expect(page.getByTestId('import-history-row')).toHaveText(/kho-hang\.csv/);
+  await expect(page.getByLabel('Chọn tệp CSV kho hàng')).toBeEnabled();
+  const download = page.waitForEvent('download');
+  await page.getByTestId('template-download-button').click();
+  expect((await download).suggestedFilename()).toBe('warehouses-template.csv');
+  await page.getByLabel('Chọn tệp CSV kho hàng').setInputFiles({
+    name: 'kho-hang.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('code,name,district,city\nHCM,Kho,District,City\n'),
+  });
+  await page.getByTestId('upload-submit-button').click();
+  await expect(page.getByTestId('upload-status')).toHaveText('Đã tiếp nhận tệp CSV kho hàng.');
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0].body.template_type).toBe('warehouses');
+  expect(uploads[0].auth).toBe('Bearer warehouse-token');
+  await page.getByTestId('import-history-open').click();
+  await expect(page.getByTestId('import-detail-note')).toContainText('Tệp kho hàng');
+  await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+  await page.getByLabel('Loại dữ liệu').selectOption('branches');
+  await expect(page.getByTestId('import-history-empty')).toContainText(
+    'Chưa có lượt nhập chi nhánh'
+  );
+  await expect(page.getByText('kho-hang.csv', { exact: true })).toHaveCount(0);
 });
 
 test('AC-COM-04-10a: lists imports newest first with status labels and totals', async ({

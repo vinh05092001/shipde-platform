@@ -1,3 +1,4 @@
+import type { ImportTemplateType } from '@shipde/contracts';
 import {
   type RoleConfiguration,
   type ShellProfile,
@@ -8,7 +9,6 @@ import type { ImportRequestError, ImportResult } from './import-state';
 
 /** The permission every /imports route requires (FEAT-COM-04 human decision 3). */
 export const IMPORT_PERMISSION = 'iam:shop_config';
-export const TEMPLATE_FILE_NAME = 'branches-template.csv';
 export const HISTORY_LIMIT = 20;
 
 /** One history entry: the rendered validation fields plus its id and creation time. */
@@ -88,21 +88,27 @@ export async function loadImportAccess(token: string): Promise<ImportAccess> {
 }
 
 /** One ImportSummary as a history item (also each detail revision); null when off-contract. */
-export function decodeHistoryItem(raw: unknown): ImportHistoryItem | null {
-  const result = decodeImportResult(raw);
+export function decodeHistoryItem(
+  raw: unknown,
+  templateType: ImportTemplateType = 'branches'
+): ImportHistoryItem | null {
+  const result = decodeImportResult(raw, templateType);
   if (!result || !isRecord(raw)) return null;
   // decodeImportResult has already checked id (UUID) and created_at (RFC 3339).
   return Object.freeze({ ...result, id: raw.id as string, created_at: raw.created_at as string });
 }
 
 /** ListImportsResponse, decoded strictly (D-B1b-3): any off-contract item fails the answer. */
-export function decodeImportList(body: unknown): ImportHistoryPage | null {
+export function decodeImportList(
+  body: unknown,
+  templateType: ImportTemplateType = 'branches'
+): ImportHistoryPage | null {
   if (!isRecord(body) || body.success !== true || !Array.isArray(body.data)) return null;
   const meta = isRecord(body.meta) ? body.meta : null;
   if (!meta || typeof meta.correlation_id !== 'string' || !isCount(meta.total)) return null;
   const items: ImportHistoryItem[] = [];
   for (const raw of body.data) {
-    const item = decodeHistoryItem(raw);
+    const item = decodeHistoryItem(raw, templateType);
     if (!item) return null;
     items.push(item);
   }
@@ -110,21 +116,28 @@ export function decodeImportList(body: unknown): ImportHistoryPage | null {
 }
 
 /** The requested page of branch imports, newest first. */
-export async function listBranchImports(token: string, offset = 0): Promise<ImportHistoryPage> {
-  const query = `template_type=branches&limit=${HISTORY_LIMIT}&offset=${offset}`;
+export async function listBranchImports(
+  token: string,
+  offset = 0,
+  templateType: ImportTemplateType = 'branches'
+): Promise<ImportHistoryPage> {
+  const query = `template_type=${templateType}&limit=${HISTORY_LIMIT}&offset=${offset}`;
   const res = await request(`/api/v1/imports?${query}`, { method: 'GET' }, token, ignoreStatus);
   const body = await readJson(res);
   if (res.status !== 200) throw toImportRequestError(res.status, body);
-  const page = decodeImportList(body);
+  const page = decodeImportList(body, templateType);
   if (!page || page.items.length > HISTORY_LIMIT)
     throw toImportRequestError(res.status, body, true);
   return page;
 }
 
 /** The branch CSV template as a Blob, fetched with the bearer token (D-B1b-5). */
-export async function fetchBranchTemplate(token: string): Promise<Blob> {
+export async function fetchBranchTemplate(
+  token: string,
+  templateType: ImportTemplateType = 'branches'
+): Promise<Blob> {
   const res = await request(
-    '/api/v1/imports/templates/branches?format=csv',
+    `/api/v1/imports/templates/${templateType}?format=csv`,
     { method: 'GET' },
     token,
     ignoreStatus

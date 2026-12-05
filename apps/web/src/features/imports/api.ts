@@ -87,7 +87,10 @@ export async function readJson(res: Response): Promise<unknown> {
 }
 
 /** Strict ImportSummary decoding: any off-contract field makes the whole answer an error. */
-export function decodeImportResult(value: unknown): ImportResult | null {
+export function decodeImportResult(
+  value: unknown,
+  templateType: FrozenUploadCommand['body']['template_type'] = 'branches'
+): ImportResult | null {
   if (!isRecord(value)) return null;
   const v = value;
   const valid =
@@ -95,7 +98,7 @@ export function decodeImportResult(value: unknown): ImportResult | null {
     UUID_RE.test(v.id) &&
     typeof v.merchant_id === 'string' &&
     UUID_RE.test(v.merchant_id) &&
-    v.template_type === 'branches' &&
+    v.template_type === templateType &&
     isText(v.file_name) &&
     isCount(v.file_size) &&
     isText(v.file_hash) &&
@@ -120,7 +123,11 @@ export function decodeImportResult(value: unknown): ImportResult | null {
 }
 
 /** ImportDetailResponse: { success: true, data: { import, mapping, preview_rows, revisions }, meta }. */
-function decodeDetail(status: number, body: unknown): ImportResult {
+function decodeDetail(
+  status: number,
+  body: unknown,
+  templateType: FrozenUploadCommand['body']['template_type']
+): ImportResult {
   const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {};
   const data =
     isRecord(body) && body.success === true && typeof meta.correlation_id === 'string'
@@ -131,7 +138,7 @@ function decodeDetail(status: number, body: unknown): ImportResult {
     Array.isArray(data.mapping) &&
     Array.isArray(data.preview_rows) &&
     Array.isArray(data.revisions)
-      ? decodeImportResult(data.import)
+      ? decodeImportResult(data.import, templateType)
       : null;
   if (!result) throw toImportRequestError(status, body, true);
   return result;
@@ -153,7 +160,10 @@ export async function uploadBranchImport(
   );
   const body = await readJson(res);
   if (res.status === 200 || res.status === 202) {
-    return { duplicate: res.status === 200, result: decodeDetail(res.status, body) };
+    return {
+      duplicate: res.status === 200,
+      result: decodeDetail(res.status, body, command.body.template_type),
+    };
   }
   throw toImportRequestError(res.status, body, res.ok);
 }

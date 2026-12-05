@@ -1,4 +1,4 @@
-import { ImportIssueSeverity, ImportRowStatus } from '@shipde/contracts';
+import { ImportIssueSeverity, ImportRowStatus, type ImportTemplateType } from '@shipde/contracts';
 import {
   isCount,
   isDateTime,
@@ -9,7 +9,7 @@ import {
   UUID_RE,
 } from './api';
 import { decodeHistoryItem, historyErrorMessage, type ImportHistoryItem } from './history-api';
-import type { ImportRequestError } from './import-state';
+import { IMPORT_TEMPLATE_LABEL, type ImportRequestError } from './import-state';
 
 /** Rows per page of the row results (D-B1c-4); the API allows 1-200. */
 export const ROWS_PAGE_SIZE = 50;
@@ -75,8 +75,11 @@ const ROW_STATUSES: readonly string[] = Object.values(ImportRowStatus);
 const SEVERITIES: readonly string[] = Object.values(ImportIssueSeverity);
 const ISSUE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-function decodeRevisionItem(raw: unknown): ImportRevisionView | null {
-  const item = decodeHistoryItem(raw);
+function decodeRevisionItem(
+  raw: unknown,
+  templateType: ImportTemplateType
+): ImportRevisionView | null {
+  const item = decodeHistoryItem(raw, templateType);
   if (!item || !isRecord(raw)) return null;
   const promotedAt = raw.promoted_at;
   if (promotedAt !== undefined && promotedAt !== null && !isDateTime(promotedAt)) return null;
@@ -90,17 +93,20 @@ function decodeRevisionItem(raw: unknown): ImportRevisionView | null {
 }
 
 /** ImportDetailResponse, decoded strictly; mapping and preview_rows are never read (D-B1c-3). */
-export function decodeImportDetail(body: unknown): ImportDetailView | null {
+export function decodeImportDetail(
+  body: unknown,
+  templateType: ImportTemplateType = 'branches'
+): ImportDetailView | null {
   if (!isRecord(body) || body.success !== true || !isRecord(body.data)) return null;
   if (!isRecord(body.meta) || typeof body.meta.correlation_id !== 'string') return null;
   const { import: raw, mapping, preview_rows, revisions } = body.data;
   if (!Array.isArray(mapping) || !Array.isArray(preview_rows) || !Array.isArray(revisions))
     return null;
-  const item = decodeRevisionItem(raw);
+  const item = decodeRevisionItem(raw, templateType);
   if (!item || !isRecord(raw)) return null;
   const list: ImportRevisionView[] = [];
   for (const revision of revisions) {
-    const decoded = decodeRevisionItem(revision);
+    const decoded = decodeRevisionItem(revision, templateType);
     if (!decoded) return null;
     list.push(decoded);
   }
@@ -187,8 +193,14 @@ async function getDecoded<T>(path: string, token: string, decode: (body: unknown
 }
 
 /** GET /imports/{id}; throws a safe ImportRequestError on any failure. */
-export function fetchImportDetail(token: string, id: string): Promise<ImportDetailView> {
-  return getDecoded(`/api/v1/imports/${encodeURIComponent(id)}`, token, decodeImportDetail);
+export function fetchImportDetail(
+  token: string,
+  id: string,
+  templateType: ImportTemplateType = 'branches'
+): Promise<ImportDetailView> {
+  return getDecoded(`/api/v1/imports/${encodeURIComponent(id)}`, token, (body) =>
+    decodeImportDetail(body, templateType)
+  );
 }
 
 /** GET /imports/{id}/rows; throws a safe ImportRequestError on any failure. */
@@ -220,14 +232,16 @@ export function latestOnly() {
 /** The status note of an open import (D-B1c-2, Slice B1d). */
 export function detailNote(
   detail: Pick<ImportDetailView, 'status' | 'error_rows'> &
-    Partial<Pick<ImportDetailView, 'total_rows' | 'revision' | 'revisions'>>
+    Partial<Pick<ImportDetailView, 'total_rows' | 'revision' | 'revisions'>>,
+  templateType: ImportTemplateType = 'branches'
 ): string {
+  const label = IMPORT_TEMPLATE_LABEL[templateType];
   switch (detail.status) {
     case 'UPLOADED':
     case 'VALIDATING':
       return 'Hệ thống đang kiểm tra từng dòng. Bấm "Làm mới" để xem trạng thái mới nhất.';
     case 'BLOCKED':
-      return `Có ${detail.error_rows} dòng lỗi chặn áp dụng. Chọn bộ lọc "Lỗi chặn" bên dưới để xem từng dòng, sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
+      return `Có ${detail.error_rows} dòng lỗi chặn áp dụng. Chọn bộ lọc "Lỗi chặn" bên dưới để xem từng dòng, sửa tệp rồi tải lên lại; chưa có ${label} nào thay đổi.`;
     case 'STAGED': {
       const hasNewer =
         detail.revision !== undefined &&
@@ -236,16 +250,18 @@ export function detailNote(
         return 'Phiên bản này không còn là phiên bản mới nhất nên không thể áp dụng; chỉ phiên bản mới nhất mới được phép áp dụng.';
       }
       if (detail.total_rows === 0) {
-        return 'Tệp không có dòng dữ liệu chi nhánh để áp dụng; chưa có chi nhánh nào thay đổi.';
+        return `Tệp không có dòng dữ liệu ${label} để áp dụng; chưa có ${label} nào thay đổi.`;
       }
+      if (templateType === 'warehouses')
+        return 'Tệp kho hàng đã kiểm tra xong. Xem kết quả từng dòng bên dưới.';
       return 'Tệp hợp lệ và sẵn sàng áp dụng. Kiểm tra kết quả từng dòng trước khi bấm "Áp dụng phiên bản này"; chưa có chi nhánh nào thay đổi.';
     }
     case 'PROMOTED':
-      return 'Phiên bản này đã được áp dụng vào danh sách chi nhánh của cửa hàng.';
+      return `Phiên bản này đã được áp dụng vào danh sách ${label} của cửa hàng.`;
     case 'SUPERSEDED':
       return 'Phiên bản này trước đây đã được áp dụng và nay đã bị thay thế bởi phiên bản mới hơn.';
     case 'FAILED':
-      return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Sửa nội dung tệp rồi tải lên tệp đã sửa.';
+      return `Xử lý tệp thất bại; chưa có ${label} nào thay đổi. Sửa nội dung tệp rồi tải lên tệp đã sửa.`;
     default:
       return 'Lượt nhập này không còn ở trạng thái chờ áp dụng.';
   }

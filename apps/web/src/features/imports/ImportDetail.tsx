@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { ImportTemplateType } from '@shipde/contracts';
 import { CheckCircle2, RefreshCw, X } from 'lucide-react';
 import { asImportRequestError } from './api';
 import {
@@ -51,11 +52,13 @@ export function ImportDetail({
   owner,
   onClose,
   onMutated,
+  templateType,
 }: {
   id: string;
   owner: UploadOwner;
   onClose: () => void;
   onMutated?: () => void;
+  templateType: ImportTemplateType;
 }) {
   const [view, setView] = useState<DetailView>({ kind: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
@@ -80,7 +83,7 @@ export function ImportDetail({
     void attempt; // Reload trigger only.
     const loads = guard.current;
     const ticket = loads.next();
-    fetchImportDetail(owner.token, id)
+    fetchImportDetail(owner.token, id, templateType)
       .then((detail) => {
         if (!loads.isLatest(ticket)) return;
         setView({ kind: 'ready', detail });
@@ -107,7 +110,7 @@ export function ImportDetail({
         if (loads.isLatest(ticket)) setRefreshing(false);
       });
     return loads.cancel;
-  }, [id, owner, attempt]);
+  }, [id, owner, attempt, templateType]);
 
   const refresh = () => {
     setRefreshing(true);
@@ -129,7 +132,7 @@ export function ImportDetail({
   };
 
   const handleConfirmPromote = async () => {
-    if (promoting || reconciling || view.kind !== 'ready') return;
+    if (templateType !== 'branches' || promoting || reconciling || view.kind !== 'ready') return;
     if (!ensureOwnerActive()) return;
     const targetRevision = view.detail.revision;
     setPromoting(true);
@@ -175,7 +178,7 @@ export function ImportDetail({
     setReconciling(true);
     setReconcileFeedback(null);
     try {
-      const latest = await fetchImportDetail(owner.token, id);
+      const latest = await fetchImportDetail(owner.token, id, templateType);
       if (!mounted.current || !isSameOwner(currentOwner(), owner)) return;
       setReconciling(false);
       setView({ kind: 'ready', detail: latest });
@@ -203,7 +206,8 @@ export function ImportDetail({
     }
   };
 
-  const eligible = view.kind === 'ready' && canPromoteBranchImport(view.detail);
+  const eligible =
+    templateType === 'branches' && view.kind === 'ready' && canPromoteBranchImport(view.detail);
   const inlineRejected =
     promoteError && promoteError.kind !== 'conflict' && promoteError.kind !== 'uncertain'
       ? promoteError
@@ -335,7 +339,7 @@ export function ImportDetail({
           onRetry={refresh}
         />
       )}
-      {view.kind === 'ready' && <DetailBody detail={view.detail} />}
+      {view.kind === 'ready' && <DetailBody detail={view.detail} templateType={templateType} />}
       {view.kind === 'ready' && (view.detail.error_rows > 0 || view.detail.warning_rows > 0) && (
         <ImportIssuesDownload id={id} owner={owner} />
       )}
@@ -396,7 +400,13 @@ function PromoteSuccessBanner({ state }: { state: PromoteSuccessState }) {
   );
 }
 
-function DetailBody({ detail }: { detail: ImportDetailView }) {
+function DetailBody({
+  detail,
+  templateType,
+}: {
+  detail: ImportDetailView;
+  templateType: ImportTemplateType;
+}) {
   const meta = IMPORT_STATUS_META[detail.status];
   return (
     <div className="space-y-3">
@@ -429,7 +439,7 @@ function DetailBody({ detail }: { detail: ImportDetailView }) {
         )}
       </p>
       <p data-testid="import-detail-note" className="text-sm">
-        {detailNote(detail)}
+        {detailNote(detail, templateType)}
       </p>
       <Revisions detail={detail} />
     </div>

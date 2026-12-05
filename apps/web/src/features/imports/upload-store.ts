@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { ImportTemplateType } from '@shipde/contracts';
 import { asImportRequestError, uploadBranchImport } from './api';
 import {
   settlesUpload,
@@ -12,6 +13,7 @@ export type ScreenLock = { kind: 'forbidden' | 'session'; correlationId?: string
 
 export interface UploadSnapshot {
   readonly owner: UploadOwner | null;
+  readonly templateType: ImportTemplateType;
   readonly command: FrozenUploadCommand | null;
   readonly inFlight: boolean;
   /** A chosen file's bytes are being read (kept here so a remounted form still shows it). */
@@ -25,6 +27,7 @@ export interface UploadSnapshot {
 
 const EMPTY: UploadSnapshot = Object.freeze({
   owner: null,
+  templateType: 'branches',
   command: null,
   inFlight: false,
   reading: false,
@@ -80,6 +83,14 @@ function syncOwner(): boolean {
 // The one place an owner change is detected, the store reset and EVERY subscriber told.
 function resyncAndNotify(): void {
   if (syncOwner()) emit();
+}
+
+export function selectImportTemplate(templateType: ImportTemplateType): boolean {
+  resyncAndNotify();
+  if (state.lock || state.reading || state.inFlight || state.templateType === templateType)
+    return false;
+  set({ templateType, command: null, outcome: null, error: null, ownerChanged: false });
+  return true;
 }
 
 export function getUploadSnapshot(): UploadSnapshot {

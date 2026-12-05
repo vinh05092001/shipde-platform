@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-a2b-warehouse-promotion` |
+| Branch | `feat/feat-com-04-b2-warehouse-import` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -96,6 +96,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10i | Open branch imports from Settings with shop configuration access. Check the same menu with shop read access only. | Desktop and mobile navigation open the correct route and announce the active page. The route appears in navigation and search only with shop configuration access. | shell assertions, live Playwright, 1440/390 visual inspection | Implemented (Slice B1g) |
 | AC-COM-04-11a | Upload and review a warehouse CSV revision. | The warehouse template, validation, issue export and replay work end to end. Warehouse history requires an explicit template filter. Promotion rejects the staged warehouse revision without writing location records. | import validation unit spec and upload HTTP spec | Implemented (Slice A2a) |
 | AC-COM-04-11b | Apply the latest staged warehouse revision. | Require shop configuration permission and live warehouse scope for every affected row and any displaced default. Apply the warehouse rows, revision transitions and audit in one transaction. Report denied row numbers. | promotion HTTP spec | Implemented (Slice A2b) |
+| AC-COM-04-12a | Choose warehouse CSV, download the template, upload and read the revision, then switch back to branches. | The template, upload payload, history and detail use the selected data type. The active session owns the request and its result. Switching data type clears the previous file and result. | serial Chromium interactions, UI audit and visual inspection | Implemented (Slice B2a) |
 
 ## WHERE (key files)
 
@@ -408,3 +409,17 @@ The warehouse staging test first failed with `INVALID_TEMPLATE_TYPE`. After impl
 The promotion endpoint reads current warehouse grants under the actor lock and uses the same tenant warehouse lock as warehouse CRUD. An empty warehouse grant list denies all rows, including for an Owner. A wildcard, the existing warehouse ID or the warehouse code grants access. Replacing the default also requires scope on the displaced warehouse. The transaction resolves the canonical pickup address while preserving unrelated settings. Warehouse audit entries record the source import, revision, row number, status and default flag. The same transaction supersedes older promoted warehouse revisions.
 
 The warehouse promotion case was RED with HTTP 400 where scope denial required 403. The final pass covered denial for a foreign tenant, missing warehouse grants and a missing grant on the old default, plus successful replacement, warehouse audit and superseding the previous revision. All 9 upload and promotion HTTP cases and 38 import unit cases passed. API typecheck, scoped lint and the OpenAPI contract check passed.
+
+## Slice B2a — Warehouse CSV in SCR-IMPORT-01
+
+1. Put the data type selector before template download and upload.
+2. Use the same controls, revision list, row results and issue export for both data types.
+3. Show the selected type in the headings and upload result so operators can identify the data they are staging.
+4. Keep the selection and requests bound to the active shop session. Prevent type changes while a file is being read, an upload is pending or a revision is open.
+5. Keep the selector, CSV actions and revision actions legible at 390 px.
+
+Allowed paths are `apps/web/src/features/imports/`, `apps/web/e2e/imports-history.interactions.spec.ts`, this Work Item and its register and traceability rows.
+
+AC-COM-04-12a was RED with no data type selector. All 35 import interactions passed serially after implementation. Web TypeScript, scoped lint, UI audit and 31 import unit tests passed. The UI uses synthetic HTTP fixtures. Applying staged warehouse rows is Slice B2b. XLSX remains open.
+
+Production captures in `shipde-ops/shots/20261206-com04b2` show the warehouse selector, upload and history, and the selected revision at 1440 and 390 px. The screen title now uses the app shell's existing banner landmark. Both viewports passed with zero axe violations in the import screen, zero page overflow and zero browser errors.
