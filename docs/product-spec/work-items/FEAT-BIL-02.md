@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 129, S11, Reporting, billing and administration (EPIC-REPORT) |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reads the `billable_events` ledger of `FEAT-BIL-01` (Slice A1 MERGED), the merged `statement_rows`, sessions, RBAC and the FEAT-RBAC-02 scope rule (`apps/api/src/orders/order-scope.ts`). Slice A2 builds on Slice A1 (MERGED, `91cabb0a`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2/A3, 2026-12-04); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong period boundary or a missed adjustment misstates what the shop is billed; a leaked line exposes another shop's or another warehouse's waybills. |
-| Allowed paths | `apps/api/src/billing/usage-*.ts`, two lines in `apps/api/src/billing/billing.module.ts`, one import, one call and one comment line in `apps/api/src/body-parsers.ts`, the `BillingAdjustment` model plus one unique key, one index and three back-relations in `prisma/schema.prisma`, `prisma/migrations/20261204150000_feat_bil_02_billing_adjustments/**`, `apps/api/test-manifest/1250-usage-statement.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: two module lines and one body-parser import, call and comment phrase as above, the `export` keyword on `assertLiveSession` in `apps/api/src/billing/billing.service.ts`, two columns and one unique key on `BillingAdjustment`, `prisma/migrations/20261205130000_feat_bil_02_adjustment_command/**` and `apps/api/test-manifest/1255-usage-adjustment.txt`. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bil-02-a3` |
-| Implementation checkout | Slice A2: `.worktrees/bil02a2` from `origin/main` at `0577cae1`. Slice A1: `.worktrees/bil02` from `feat/feat-bil-01-a1` at `192fcc5a`. |
-| Pull Request | Slice A1: #886 (merged on `feat/feat-bil-02-a1`). Slice A2: #917 (merged on `feat/feat-bil-02-a2`). Slice A3: #919. |
+| Allowed paths | Slice B: `apps/web/src/features/billing-usage/**`, `apps/web/src/app/settings/billing/**`, `apps/web/src/tests/billing-usage.test.ts`, `apps/web/e2e/billing-usage.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2/A3 (merged): `apps/api/src/billing/usage-*.ts`, `apps/api/src/billing/billing.module.ts`, `apps/api/src/billing/billing.service.ts`, `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261204150000_feat_bil_02_billing_adjustments/**`, `prisma/migrations/20261205130000_feat_bil_02_adjustment_command/**`, `prisma/migrations/20261205170000_feat_bil_02_price_versions/**`, `apps/api/test-manifest/1250-usage-statement.txt`, `apps/api/test-manifest/1252-usage-price.txt`, `apps/api/test-manifest/1255-usage-adjustment.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-bil-02-b-billing-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261205-bil02b-delivery` from `origin/main` at `8fb94d7d8`. Slice A2: `.worktrees/bil02a2` from `origin/main` at `0577cae1`. Slice A1: `.worktrees/bil02` from `feat/feat-bil-01-a1` at `192fcc5a`. |
+| Pull Request | Slice A1 #886, Slice A2 #917, Slice A3 #919 (all merged). Slice B pending, proposed title `[FEAT-BIL-02] Slice B: usage statement and billing adjustments UI (SCR-BILL-01)`. |
 
 ## Business outcome
 
@@ -106,28 +106,36 @@ Slice A2: new operation `adjustBillableEvent` (`POST /billing/adjustments`) and 
 | AC-BIL-02-07 | A2. Idempotency: the same key and body twice; the same key with another reason; a missing or malformed key. | 200 with the same adjustment id, one row and one audit row; 409 IDEMPOTENCY_CONFLICT; 400 VALIDATION_ERROR naming `Idempotency-Key`. | unit + integration |
 | AC-BIL-02-08 | A2. A role without the permission (with an invalid body), a warehouse-scoped accountant, a platform role, another shop's charge, a revoked session, no session. | 403 before body validation; 403; 403; 404 RESOURCE_NOT_FOUND; 401 SESSION_INVALID with LOGIN; 401 UNAUTHENTICATED. | unit + integration |
 | AC-BIL-02-09 | A2. Unknown field, non-UUID charge, unknown kind, `GOODWILL`, malformed or duplicated-key JSON, a body over 1 KiB. | 400 VALIDATION_ERROR naming each field without echoing the value; 413 PAYLOAD_TOO_LARGE. | unit + integration |
+| AC-BIL-02-13 | Slice B. Owner or shop-wide finance user opens `/settings/billing`, switches periods (UTC+07:00), reviews priced KPI totals and per-waybill evidence lines, and sees explicit unpriced notice when `unpriced_lines > 0` (`amount_vnd === null`). | `GET /api/v1/billing/usage-statement` renders KPI cards (`charged_waybills`, `waived`, `reinstated`, `net_units`, integer VND `amount_vnd` or explicit unpriced state), evidence columns (`line_number` or removed indicator, `billed_at`), price version codes, and pagination; passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-BIL-02-14 | Slice B. User submits a `WAIVER` or `REINSTATEMENT` adjustment (`AUDIT_REVERSED`, `DUPLICATE_WAYBILL`, `CORRECTION`) with `Idempotency-Key`, handles `409 INVALID_STATE_TRANSITION` without leaking server text, and handles `403`/`401` guards. | `POST /api/v1/billing/adjustments` sends `Idempotency-Key` and refreshes the statement snapshot on 200/201; `409` displays a Vietnamese warning banner with correlation id; `403` renders `ForbiddenPanel`; `401` ends the session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-No UI in A1. SCR-BILL-01 (`/settings/billing`) is Slice B.
+SCR-BILL-01 (`/settings/billing`, Slice B):
+- **Period selector**: month picker (`YYYY-MM`, Asia/Ho_Chi_Minh UTC+07:00), previous/next month buttons, and manual reload.
+- **Totals & unpriced banner**: 5 KPI cards (`charged_waybills`, `waived`, `reinstated`, `net_units`, `amount_vnd` formatted as integer VND via `formatVnd`) plus explicit unpriced-lines notice whenever `unpriced_lines > 0` (D18).
+- **Explainable ledger table**: `occurred_at`, kind pill (`CHARGE`/`WAIVER`/`REINSTATEMENT`), `waybill`, reason label, evidence (`line_number` or removed notice + `billed_at`), units (`+1`/`-1`), price version code + integer VND amount, and per-line adjustment trigger with pagination.
+- **Inline adjustment form**: kind (`WAIVER`/`REINSTATEMENT`), shop-allowed reasons (`AUDIT_REVERSED`, `DUPLICATE_WAYBILL`, `CORRECTION` only — never `GOODWILL`), per-draft `Idempotency-Key`, in-flight lock, safe `409`/`403`/`404`/`503` feedback banners with correlation IDs, and snapshot reload on success.
+- **Access & session states**: `LoadingPanel`, `ForbiddenPanel` (403 shop-wide permission/scope refusal), `ErrorPanel` (with retry), and `401` session expiry via `SessionScreen`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Read the usage statement (this branch) | Read, adjustments table, contract, AC-01…04. About 330 production lines. |
-| A2 — Adjust a charge (this branch) | Authorised, audited WAIVER/REINSTATEMENT command with an idempotency key and a net-units guard (D9–D15, AC-05…09). About 300 production lines. |
+| A1 — Read the usage statement (merged) | Read, adjustments table, contract, AC-01…04. |
+| A2 — Adjust a charge (merged) | Authorised, audited WAIVER/REINSTATEMENT command with an idempotency key and a net-units guard (D9–D15, AC-05…09). |
 | A2b — Ship Dễ concession | A Ship Dễ operator command for `GOODWILL` waivers (D10). |
-| A3 — Price version | Price versions and integer VND amounts per line and total (REP-BIL-01). |
-| B — Usage screen | SCR-BILL-01 on `/settings/billing`. |
+| A3 — Price version (merged) | Price versions and integer VND amounts per line and total (REP-BIL-01, AC-10…12). |
+| B — Usage screen (this branch) | SCR-BILL-01 on `/settings/billing`: period statement viewer, integer VND & unpriced-lines display, and idempotent WAIVER/REINSTATEMENT adjustment UI (AC-13…14). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests; observe RED on the unit rows.
 - [x] T03 — Implement table, read and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate (merged in A1).
 - [x] T05 — A2: record D9–D15 and AC-05…09.
 - [x] T06 — A2: write the unit tests, observe RED, implement command, migration and contract; unit rows GREEN.
-- [ ] T07 — A2: run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T07 — A2: run the HTTP + PostgreSQL suite in the isolated gate (merged in A2).
+- [x] T11 — Slice B: implement `/settings/billing` UI (`usage-statement-api.ts`, `UsageStatementPanel.tsx`, `app/settings/billing/page.tsx`), unit decoder tests (`billing-usage.test.ts`), and Playwright Chromium + axe suite (`billing-usage.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -150,6 +158,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 | AC-BIL-02-05, 07, 09 | `apps/api/src/billing/usage-adjustment.unit.spec.ts` | A2. GREEN: pass (5/5 in the file). |
 | AC-BIL-02-05…09 | `apps/api/src/billing/usage-adjustment.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1255-usage-adjustment.txt` in the isolated gate. |
 | AC-BIL-02-01…04 | `apps/api/src/billing/usage-statement.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1250-usage-statement.txt` in the isolated gate. |
+| AC-BIL-02-13…14 | `apps/web/src/tests/billing-usage.test.ts`, `apps/web/e2e/billing-usage.interactions.spec.ts` | Unit tests verify UTC+07:00 period bounds, strict statement/line/adjustment decoding, unpriced-lines fail-closed invariant, and net-units invariant; Playwright Chromium + axe suite verifies priced statement + `WAIVER` submission with `Idempotency-Key` + refresh + 0 axe violations, unpriced-lines notice, `409 INVALID_STATE_TRANSITION` safe banner, `403 ForbiddenPanel`, and `401` session end. |
 
 ## Verification commands
 
