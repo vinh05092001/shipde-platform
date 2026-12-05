@@ -54,6 +54,8 @@ export type Opts = {
   allowed?: boolean;
   /** A2: the shipment's carrier account environment; null for an account without one. */
   environment?: string | null;
+  /** FEAT-LBL-03: recorded voids of the shipment's waybills. */
+  voids?: Array<{ carrier_code: string; tracking_code: string; reason: string }>;
 };
 
 /** A one-shop database: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
@@ -121,6 +123,10 @@ export function fixture(opts: Opts = {}) {
               source: 'WEBHOOK',
             }
           : null,
+    },
+    shipmentLabelVoid: {
+      findMany: async ({ where }: { where: { merchant_id: string; shipment_id: string } }) =>
+        where.merchant_id === SHOP && where.shipment_id === SHIPMENT ? (opts.voids ?? []) : [],
     },
     order: {
       findFirst: async ({ where }: { where: { id: string; merchant_id: string } }) => {

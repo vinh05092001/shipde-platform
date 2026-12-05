@@ -162,6 +162,14 @@ test('AC-LBL-01-07: the 409 reason and lookup code; anything else is the generic
   assert.equal(decodeNoLabel(noLabel('status', 'CANCELLED', {})).correlationId, null);
 });
 
+test('AC-LBL-03-07: a switched-away waybill has its own reason; its field must be status', () => {
+  assert.deepEqual(decodeNoLabel(noLabel('status', 'CARRIER_SWITCHED')), {
+    reason: 'CARRIER_SWITCHED',
+    correlationId: 'corr-409',
+  });
+  assert.equal(decodeNoLabel(noLabel('warehouse_id', 'CARRIER_SWITCHED')).reason, 'UNKNOWN');
+});
+
 // A fetch stub: `json` throws if the body is read when the status line alone must decide.
 type Stub = { status: number; header?: string; json?: () => Promise<unknown> };
 async function answerFor(stub: Stub): Promise<LabelRead | LabelError> {

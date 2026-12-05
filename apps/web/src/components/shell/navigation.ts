@@ -49,6 +49,14 @@ const targets: NavTarget[] = [
     ],
   },
   {
+    id: 'role-dashboard',
+    label: 'Tổng quan theo vai trò',
+    href: '/dashboard',
+    group: 'Tổng quan',
+    icon: LayoutDashboard,
+    permissions: ['order:view'],
+  },
+  {
     id: 'shipments',
     label: 'Quản Lý Vận Đơn',
     href: '/?view=shipments',

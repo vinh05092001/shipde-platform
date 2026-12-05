@@ -1512,6 +1512,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/imports/{id}/promote': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
+     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+     */
+    post: operations['promoteImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/imports/{id}/rows': {
     parameters: {
       query?: never;
@@ -2200,9 +2220,29 @@ export interface paths {
     put?: never;
     /**
      * Record the receipt of a returned parcel by scanning its waybill (FEAT-RET-02)
-     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the shipment; tenant-wide search does not grant a receipt, and a shipment naming neither warehouse nor branch needs every grant. The waybill must belong to a shipment of the session shop whose canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline queue's scan id: the same key and waybill return the same receipt (201), the key with another waybill returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     * @description Requires shipment:receive_return and a warehouse (and branch) grant over the shipment; tenant-wide search does not grant a receipt, and a shipment naming neither warehouse nor branch needs every grant. The waybill must belong to a shipment of the session shop whose canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline queue's scan id: the same key and waybill return the same receipt (201), the key with another waybill returns 409 IDEMPOTENCY_CONFLICT. An offline scan may send device_scanned_at, the device's own scan time with an offset, within 30 days before and 5 minutes after the server time; it is stored beside the server received_at and joins the request hash, so the key with another device time is also 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
      */
     post: operations['scanReturn'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/returns/scans/{receipt_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one return scan receipt (FEAT-RET-02)
+     * @description Requires shipment:receive_return. The receipt must be a scanned return record of the session shop whose shipment the caller can read (tenant-wide search may read); foreign, unknown, unscanned, out-of-scope or malformed ids return the same 404. Nothing is written. Unexpected failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+     */
+    get: operations['getReturnScanReceipt'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2684,7 +2724,7 @@ export interface paths {
     };
     /**
      * Read one shipment's label (carrier label, else the approved normalized one)
-     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
+     * @description FEAT-LBL-01 A1 and A2, read-only. Requires shipment:print_handover; the session, permission and branch/warehouse grants are re-read in one snapshot. Visibility follows the getTracking rule; foreign, missing, out-of-scope and malformed ids return the same 404. The status is the getTracking current_status (the latest event's canonical status, else the stored one). A DRAFT shipment (no waybill yet) or a CANCELLED one (BR-LBL-01), by that status or by the stored one, returns 409 LABEL_NOT_AVAILABLE with field status (NOT_CREATED or CANCELLED) before any recipient data is read; so does a shipment whose current waybill was voided (FEAT-LBL-03 A2: CARRIER_SWITCHED for a switched-away waybill, CANCELLED for any other void); a shipment whose warehouse resolves to no row of the shop returns 409 LABEL_NOT_AVAILABLE with field warehouse_id (MISSING_SENDER). The label is rendered by Ship Dễ from stored data (source SHIPDE_NORMALIZED); the sender is the shipment's pickup warehouse; the barcode encodes the tracking code in CODE128; the recipient address is complete and the recipient phone is masked unless the reader holds pii:unmask. cod_amount is integer VND; a stored amount that is not a safe integer returns a non-retryable 500. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2: after every check above has passed, and only when a label adapter is wired for the carrier, the shipment's carrier account has an environment and its LABEL capability is allowed, the carrier is asked for its own label (CARRIER-ADAPTER getLabel) for at most 8 seconds. A well-formed PDF, ZPL or PNG label of the same tracking code (at most 1 MiB) is returned with source CARRIER and carrier_document; anything else (no adapter, refusal, error, timeout, unusable answer) returns the normalized label unchanged. No adapter is wired yet.
      */
     get: operations['getShipmentLabel'];
     put?: never;
@@ -2706,7 +2746,7 @@ export interface paths {
     put?: never;
     /**
      * Print or reprint the labels of one or many shipments
-     * @description FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session, permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct shipment ids; each label is built exactly as getShipmentLabel builds it, in request order, and the first shipment that cannot be printed decides the whole request (nothing is recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment or one without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded with the next print number of its shipment (1 is the first print; reprint is true after that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested one, else the sender warehouse's printer default, else A6; dpi and printer_name come from the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-LBL-02 A1. Requires shipment:print_handover; the actor is locked and the session, permission and branch/warehouse grants are re-read in one snapshot. Takes 1 to 50 distinct shipment ids; each label is built exactly as getShipmentLabel builds it, in request order, and the first shipment that cannot be printed decides the whole request (nothing is recorded): foreign, missing and out-of-scope ids return 404 RESOURCE_NOT_FOUND with field shipment_ids[i] and one LABEL_PRINT_DENIED audit row; a DRAFT or CANCELLED shipment, one whose current waybill was voided (FEAT-LBL-03 A2, code CARRIER_SWITCHED or CANCELLED) or one without a sender warehouse returns 409 LABEL_NOT_AVAILABLE with field shipment_ids[i].status or shipment_ids[i].warehouse_id. Otherwise every label is recorded with the next print number of its shipment (1 is the first print; reprint is true after that) and one LABEL_PRINTED or LABEL_REPRINTED audit row. The paper size is the requested one, else the sender warehouse's printer default, else A6; dpi and printer_name come from the warehouse. If a concurrent print keeps taking the same number, 409 PRINT_IN_PROGRESS (retryable). A malformed, duplicate-key, non-JSON or compressed body returns 400 and one over 8 KiB returns 413. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['printShipmentLabels'];
     delete?: never;
@@ -2765,6 +2805,46 @@ export interface paths {
      * @description FEAT-EXC-04 A1. Requires shipment:cancel_redeliver; the actor row, session and permissions are locked and re-read in one repeatable-read snapshot. A case the caller cannot read (Owner, search:tenant_wide, or every branch or warehouse it names granted) is 404, like foreign, missing and malformed ids; changing it needs branch and warehouse grants (a case naming no place needs every branch and warehouse) or it is 403 SCOPE_FORBIDDEN. The body confirms the command (`confirmed: true`) for the case `version` the caller saw. Idempotency-Key is scoped to the case: the same key and body replay the stored request with 200 and `replayed: true`; the same key with another body is 409 IDEMPOTENCY_CONFLICT. Only a DELIVERY_FAIL case whose shipment is IN_TRANSIT or OUT_FOR_DELIVERY qualifies (else 409 REDELIVERY_NOT_APPLICABLE); RESCUED, RETURNING, RETURNED and UNRESOLVED cases are 409 CASE_CLOSED; an open request or a case already in REATTEMPT_REQUESTED or WAITING_REATTEMPT is 409 REDELIVERY_ALREADY_OPEN (with request_id when a request is open); a different version is 409 VERSION_CONFLICT with current_version. When the shipment's carrier account has the REDELIVERY capability verified, the request is a CARRIER_COMMAND recorded as PENDING_DISPATCH and the case becomes REATTEMPT_REQUESTED (version + 1); a case already at version 2147483647 cannot take that increment and is 409 CASE_VERSION_EXHAUSTED (not retryable, nothing written); this slice sends nothing to the carrier. Otherwise it is a MANUAL_CHECKLIST (CHECKLIST_OPEN) naming the capability refusal, the case is unchanged and the checklist steps are returned. Each new request writes one audit row. The body must be JSON without repeated keys and with integer numbers only. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['requestExceptionRedelivery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions/{id}/redelivery/{request_id}/checklist': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Tick one step of a redelivery request's manual checklist
+     * @description FEAT-EXC-04 A2 (D11). Same permission, snapshot and case scope as requestExceptionRedelivery. The body names the request `version` the caller saw and one `step`; `carrier_reference` (1..64 characters after trimming, no control characters) is required for RECORD_CARRIER_REFERENCE and not allowed for any other step. Steps may be ticked in any order. A CARRIER_COMMAND request has no checklist (409 CHECKLIST_NOT_APPLICABLE). A step already done answers 200 with `replayed: true` and writes nothing when the reference is the stored one, else 409 STEP_ALREADY_DONE. A closed checklist is 409 CHECKLIST_CLOSED and a different version is 409 VERSION_CONFLICT with current_version. A tick records the step and the reference, takes request version + 1 and writes one audit row without the reference text. No Idempotency-Key: the state and the version make a retry safe. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['tickExceptionRedeliveryChecklistStep'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions/{id}/redelivery/{request_id}/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Close a complete manual redelivery checklist; the case awaits the reattempt
+     * @description FEAT-EXC-04 A2 (D12). Same permission, snapshot and case scope as requestExceptionRedelivery. The body confirms (`confirmed: true`) the request `version` the caller saw. A request already CHECKLIST_DONE answers 200 with `replayed: true` and writes nothing. Then, in order: a CARRIER_COMMAND request is 409 CHECKLIST_NOT_APPLICABLE; a different version is 409 VERSION_CONFLICT with current_version; a step not done is 409 CHECKLIST_INCOMPLETE with missing_steps; a RESCUED, RETURNING, RETURNED or UNRESOLVED case is 409 CASE_CLOSED. Closing sets CHECKLIST_DONE and closed_at and takes request version + 1; the case becomes REATTEMPT_REQUESTED with version + 1 (left unchanged when already REATTEMPT_REQUESTED or WAITING_REATTEMPT; a case at version 2147483647 is 409 CASE_VERSION_EXHAUSTED before any write). One audit row per close. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['closeExceptionRedeliveryChecklist'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4523,6 +4603,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement-thresholds/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED). Requires reconciliation:approve_rate_policy by a user other than the author (403 SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED version of the same carrier account with the same effective_from is 409 EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is 404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415. Deadlocks are retried, then 503 (retryable). */
+    post: operations['approveSettlementThreshold'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are never effective. An account outside the session shop or the caller's carrier-account grants is null, like an account without an approved threshold. Requires reconciliation:view_contract_rates. A request body is 400. */
+    get: operations['getEffectiveSettlementThreshold'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/recommendation-weights': {
     parameters: {
       query?: never;
@@ -6026,6 +6140,9 @@ export interface components {
           }[]
         | null;
       created_by_user_id?: string | null;
+      promoted_by_user_id?: string | null;
+      /** Format: date-time */
+      promoted_at?: string | null;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -6079,6 +6196,20 @@ export interface components {
         page: number;
         limit: number;
       };
+    };
+    PromoteImportResponse: {
+      success: boolean;
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'PROMOTED';
+        promoted_rows_count: number;
+        /** Format: date-time */
+        promoted_at: string;
+        superseded_revisions_count: number;
+      };
+      meta: components['schemas']['Meta'];
     };
     DeleteBranchResponse: {
       success: boolean;
@@ -7234,6 +7365,11 @@ export interface components {
     ReturnScanInput: {
       /** @description Waybill as scanned; visible ASCII without spaces, matched upper-case. */
       waybill: string;
+      /**
+       * Format: date-time
+       * @description When the device read the label (offline queue), RFC 3339 with an offset; within 30 days before and 5 minutes after the server time.
+       */
+      device_scanned_at?: string;
     };
     ReturnScanReceipt: {
       /**
@@ -7259,6 +7395,11 @@ export interface components {
        * @description User who scanned the parcel.
        */
       received_by: string;
+      /**
+       * Format: date-time
+       * @description The device's own scan time in UTC as the offline queue reported it, or null.
+       */
+      device_scanned_at: string | null;
     };
     ReturnScanReceiptEnvelope: {
       data: components['schemas']['ReturnScanReceipt'];
@@ -10405,7 +10546,7 @@ export interface components {
       carrier_account_id: string;
       version: number;
       /** @enum {string} */
-      status: 'DRAFT';
+      status: 'DRAFT' | 'APPROVED';
       minimum_remittance_vnd: number;
       source_reference: string;
       /** Format: date */
@@ -10414,11 +10555,20 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: uuid */
+      approved_by: string | null;
+      /** Format: date-time */
+      approved_at: string | null;
     };
     SettlementThresholdResponse: {
       data: components['schemas']['SettlementThreshold'];
       meta: components['schemas']['Meta'];
     };
+    SettlementThresholdEffectiveResponse: {
+      data: components['schemas']['SettlementThreshold'] | null;
+      meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdEmptyActionInput: Record<string, never>;
     SettlementThresholdListResponse: {
       data: components['schemas']['SettlementThreshold'][];
       meta: {
@@ -13017,6 +13167,23 @@ export interface components {
       /** @constant */
       confirmed: true;
     };
+    ExceptionRedeliveryStepInput: {
+      version: number;
+      /** @enum {string} */
+      step:
+        | 'CONTACT_CARRIER'
+        | 'CONFIRM_RECIPIENT'
+        | 'RECORD_CARRIER_REFERENCE'
+        | 'MONITOR_NEXT_ATTEMPT';
+      /** @description Required for RECORD_CARRIER_REFERENCE only; trimmed, no control characters. */
+      carrier_reference?: string;
+    };
+    ExceptionRedeliveryCloseInput: {
+      /** @description The redelivery request version the caller saw. */
+      version: number;
+      /** @constant */
+      confirmed: true;
+    };
     ExceptionRedelivery: {
       /** Format: uuid */
       id: string;
@@ -13025,13 +13192,15 @@ export interface components {
       /** @enum {string} */
       path: 'CARRIER_COMMAND' | 'MANUAL_CHECKLIST';
       /** @enum {string} */
-      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN';
+      status: 'PENDING_DISPATCH' | 'CHECKLIST_OPEN' | 'CHECKLIST_DONE';
       /** @enum {string|null} */
       capability_outcome:
         | 'UNSUPPORTED'
         | 'PARTNER_CONFIRMATION_REQUIRED'
         | 'TEMPORARILY_UNAVAILABLE'
         | null;
+      /** @description The request version; A2 checklist ticks and the close each add one. */
+      version: number;
       checklist: {
         /** @enum {string} */
         code:
@@ -13040,7 +13209,11 @@ export interface components {
           | 'RECORD_CARRIER_REFERENCE'
           | 'MONITOR_NEXT_ATTEMPT';
         label: string;
+        done: boolean;
       }[];
+      carrier_reference: string | null;
+      /** Format: date-time */
+      closed_at: string | null;
       /** @enum {string} */
       case_status:
         | 'OPEN'
@@ -13062,12 +13235,18 @@ export interface components {
       data: components['schemas']['ExceptionRedelivery'];
       meta: components['schemas']['Meta'];
     };
-    /** @description 409 with the case version or the open request id when the code carries them. */
+    /** @description 409 with the case or request version, the open request id or the missing checklist steps when the code carries them. */
     ExceptionRedeliveryConflictError: components['schemas']['ErrorResponse'] & {
       error: {
         current_version?: number;
         /** Format: uuid */
         request_id?: string;
+        missing_steps?: (
+          | 'CONTACT_CARRIER'
+          | 'CONFIRM_RECIPIENT'
+          | 'RECORD_CARRIER_REFERENCE'
+          | 'MONITOR_NEXT_ATTEMPT'
+        )[];
       };
     };
     RedeliverNotificationDeliveryInput: {
@@ -16183,6 +16362,34 @@ export interface operations {
       404: components['responses']['Error'];
     };
   };
+  promoteImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Import promoted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PromoteImportResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
   listImportRows: {
     parameters: {
       query?: {
@@ -17659,6 +17866,33 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  getReturnScanReceipt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The receipt id (return record) from scanReturn. */
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The receipt */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnScanReceiptEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getReturnCondition: {
     parameters: {
       query?: never;
@@ -18838,6 +19072,92 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       /** @description IDEMPOTENCY_CONFLICT, REDELIVERY_NOT_APPLICABLE, CASE_CLOSED, REDELIVERY_ALREADY_OPEN (with request_id when a request is open), VERSION_CONFLICT (with current_version) or CASE_VERSION_EXHAUSTED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  tickExceptionRedeliveryChecklistStep: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        /** @description The redelivery request id; malformed, foreign or another case's ids are 404. */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryStepInput'];
+      };
+    };
+    responses: {
+      /** @description The request with the step done (or the replayed state) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CHECKLIST_NOT_APPLICABLE, STEP_ALREADY_DONE, CHECKLIST_CLOSED or VERSION_CONFLICT (with current_version) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  closeExceptionRedeliveryChecklist: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        /** @description The redelivery request id; malformed, foreign or another case's ids are 404. */
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionRedeliveryCloseInput'];
+      };
+    };
+    responses: {
+      /** @description The closed request (or the replayed state) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionRedeliveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CHECKLIST_NOT_APPLICABLE, VERSION_CONFLICT (with current_version), CHECKLIST_INCOMPLETE (with missing_steps), CASE_CLOSED or CASE_VERSION_EXHAUSTED */
       409: {
         headers: {
           [name: string]: unknown;
@@ -22861,6 +23181,69 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  approveSettlementThreshold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Version approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getEffectiveSettlementThreshold: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        on: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The effective version, or null */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdEffectiveResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

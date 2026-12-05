@@ -18,7 +18,9 @@ import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { RedeliveryFilter } from './redelivery.filter';
-import { REDELIVERY_PERMISSION, RedeliveryService } from './redelivery.service';
+import { ChecklistService } from './checklist.service';
+import { REDELIVERY_PERMISSION } from './redelivery-case';
+import { RedeliveryService } from './redelivery.service';
 
 type ShopRequest = IncomingMessage & {
   merchantId?: string;
@@ -33,7 +35,8 @@ type ShopRequest = IncomingMessage & {
 export class RedeliveryController {
   constructor(
     @Inject(RbacService) private readonly rbac: RbacService,
-    @Inject(RedeliveryService) private readonly redelivery: RedeliveryService
+    @Inject(RedeliveryService) private readonly redelivery: RedeliveryService,
+    @Inject(ChecklistService) private readonly checklist: ChecklistService
   ) {}
 
   /** A session without its own shop, or a platform operator, is refused before any shop read. */
@@ -57,6 +60,38 @@ export class RedeliveryController {
     const actor = await this.shopActor(req);
     const cid = correlationOf(req, res);
     const result = await this.redelivery.request(actor, id, body, key, cid);
+    sendJson(res, result.status, result.body);
+  }
+
+  /** A2 (D11): ticks one manual checklist step; 200, also when the step was already done. */
+  @Post(':id/redelivery/:requestId/checklist')
+  @RequirePermissions(REDELIVERY_PERMISSION)
+  async tick(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() body: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    const result = await this.checklist.tick(actor, id, requestId, body, cid);
+    sendJson(res, result.status, result.body);
+  }
+
+  /** A2 (D12): closes a complete checklist; 200, also when it was already closed. */
+  @Post(':id/redelivery/:requestId/close')
+  @RequirePermissions(REDELIVERY_PERMISSION)
+  async close(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() body: unknown
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    const result = await this.checklist.close(actor, id, requestId, body, cid);
     sendJson(res, result.status, result.body);
   }
 }

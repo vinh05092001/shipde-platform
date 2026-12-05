@@ -5,8 +5,16 @@ import { isCode128B } from './code128';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-/** Why A1 refused the label (409 LABEL_NOT_AVAILABLE, D4/D5); `UNKNOWN` when the body says nothing usable. */
-export type NoLabelReason = 'NOT_CREATED' | 'CANCELLED' | 'MISSING_SENDER' | 'UNKNOWN';
+/**
+ * Why the API refused the label (409 LABEL_NOT_AVAILABLE, D4/D5; CARRIER_SWITCHED is FEAT-LBL-03 D9);
+ * `UNKNOWN` when the body says nothing usable.
+ */
+export type NoLabelReason =
+  | 'NOT_CREATED'
+  | 'CANCELLED'
+  | 'CARRIER_SWITCHED'
+  | 'MISSING_SENDER'
+  | 'UNKNOWN';
 
 export type LabelFailureKind =
   /** 401: the session that asked is no longer valid. */
@@ -126,6 +134,7 @@ export function decodeResponse(body: unknown, shipmentId: string): LabelRead | n
 const REASONS: Record<string, NoLabelReason> = {
   'status:NOT_CREATED': 'NOT_CREATED',
   'status:CANCELLED': 'CANCELLED',
+  'status:CARRIER_SWITCHED': 'CARRIER_SWITCHED',
   'warehouse_id:MISSING_SENDER': 'MISSING_SENDER',
 };
 
