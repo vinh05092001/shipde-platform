@@ -49,7 +49,7 @@ before(async () => {
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .overrideProvider(CAN_SERVICE_TEST)
-    .useValue((env: string) => env === 'sandbox')
+    .useValue((_carrier: string, env: string) => env === 'sandbox')
     .overrideProvider(CARRIER_PROBE)
     .useValue(probe)
     // A1 tests drive TESTING accounts by hand; the A2 queue consumer must not settle them.

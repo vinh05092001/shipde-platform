@@ -1,0 +1,2 @@
+# FEAT-CAR-02 Carrier account list/create contract
+bun test ./src/carrier-accounts/carrier-accounts-contract.supertest.spec.ts

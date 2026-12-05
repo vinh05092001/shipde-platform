@@ -109,6 +109,14 @@ Slice A4 round 1 repair RED (2026-12-03, reviewed `2f40224c`): the new `bulk-sho
 - **Evidence**: `pnpm --filter @shipde/web test:interactions --workers=1` runs `e2e/user-bulk-status.interactions.spec.ts` (8 tests: permission gate, 403 on permission read, select/confirm/suspend with Enter and double-click ignored and partial-failure retry, activation with ALREADY_ACTIVE, lost and off-contract answers resent with one key, 403 lock, 400/409 settle with new keys, 401 sign-out) with axe on the dialog. Causal RED: four mutants (gate ignores the permission, action not bound in the decoder, 403 not locking, retry minting a new key) each failed the matching test and passed once restored.
 - **Round-1 review (Codex, 8 P1, at `b5797e65`)**: fixed with `e2e/user-bulk-status-session.interactions.spec.ts` (6 tests: lock survives leaving the list, frozen key survives leaving the list, `/me` 401 signs out, `__proto__` item code, focus return after success and after 403, no bulk controls where the list is hidden) and `src/tests/user-bulk-status.test.ts` (duplicate-id and non-UUID `batch_id` decoding, `custom_role_id` `""`/missing/non-UUID, `/me` 401, UTF-16 reason length, store lifetime). Causal RED: with the fixes reverted every new interaction test failed for its own reason and 8 unit assertions failed (the store assertions target the new module); all pass with the fixes.
 
+#### B2 — Bulk activation and suspension for branches and warehouses
+
+B2 uses the existing branch and warehouse lists and the A4 `POST /api/v1/bulk-actions` command. Selection applies to the current page. The branch list respects the server's edit capability and the warehouse screen obtains `iam:shop_config` from the live role lookup. Both render no controls before permission is known or after the command refuses access. The API continues to enforce tenant, target and default-location constraints.
+
+Suspension shows the selected names and requires confirmation. The UI reports progress, validates that every selected ID has exactly one server outcome, retries only the failed IDs with a new key and uses the original body and key when an outcome is uncertain. Changed sessions discard late results. Scope assignment and the full bulk CSV workflow remain separate work.
+
+B2 may touch the branch and warehouse settings entry points, their list panels and management views, the shared warehouse export permission hook, `apps/web/src/features/shop-bulk-status/**`, the corresponding browser fixtures and tests, and this work item. AC-COM-03-15 through 22 are exercised for status changes on both location types by `apps/web/e2e/shop-bulk-status.interactions.spec.ts`. The test uses explicit API fixtures. The production build screenshots cover both confirmation dialogs at 1440×900 and 390×844.
+
 ## WHERE (key files)
 
 - `apps/api/src/bulk/bulk.service.ts:33` — request checks, tenant lock, caller re-check under it and per-item savepoints.

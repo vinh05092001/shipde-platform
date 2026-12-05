@@ -109,6 +109,10 @@ import {
 } from './claim-evidence/claim-evidence-guards';
 import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/exception-outcomes-body-guard';
 
+/** Connect carries one token of at most 4096 characters; 16 KB is ample (FEAT-CAR-02). */
+const CARRIER_CONNECT_PATH = /^\/api\/v1\/carrier-accounts\/?$/i;
+const CARRIER_CONNECT_LIMIT = 16 * 1024;
+
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
@@ -126,7 +130,8 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * FEAT-EXC-03 D7 guards the exception assignment path and reads its body before the global parser.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * saved view path guard and create reader FEAT-COM-02, serviceability check FEAT-AVL-01,
+ * carrier connect FEAT-CAR-02, saved view guard and reader FEAT-COM-02,
+ * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * rate contract registration FEAT-RATE-01, retention policies FEAT-SEC-01, support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
@@ -237,6 +242,7 @@ export function applyBodyParsers(
   registerDraftBodyParser(app);
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
+  registerRouteJsonReader(app, CARRIER_CONNECT_PATH, CARRIER_CONNECT_LIMIT);
   registerCredentialBodyParser(app);
   registerRateVersionBodyParser(app);
   registerCodLedgerBodyDrain(app);

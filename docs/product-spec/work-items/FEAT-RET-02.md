@@ -130,6 +130,8 @@ No UI in A1. SCR-RET-01 (scan input, ownership/duplicate banner, offline queue) 
 
 ## Verify & RED
 
+AC-RET-02-07 HTTP regression: the fixture sends a correlation ID containing the digits of the invalid numeric input. The response must retain that ID in metadata and never reflect the submitted value in the canonical error. Searching the whole response reproduced a false failure; the scoped error assertion passes on PostgreSQL 16.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-scans/return-scans.unit.spec.ts src/return-scans/return-scan-http.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |

@@ -1179,7 +1179,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </div>
               </div>
             )
-          ) : serverUsersError ? (
+          ) : mfaReset.signedOut ? null : serverUsersError ? (
             <UserListErrorPanel
               reason={serverUsersError.reason}
               correlationId={serverUsersError.correlationId}

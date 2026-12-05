@@ -29,6 +29,8 @@ export const CONSUME_INTERVAL_MS = 5_000;
 export const RUN_BATCH = 20;
 /** Audit actor of the consumer; it has no user or client correlation id (D9). */
 export const CONSUMER_ACTOR = 'system:carrier-connect-consumer';
+/** Carriers whose queued connects this consumer claims and probes (connect-claim.ts, test()). */
+export const CONSUMED_CARRIERS: readonly string[] = ['GHN'];
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export type ConsumeOutcome = { claimed: number; recorded: number; lost: number; failed: number };
@@ -61,6 +63,14 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
   /** D9: connect opens for an environment only where this consumer can test it (CAR-02 D1). */
   canService(environment: string) {
     return this.vault.ready && this.probe.canProbe(environment);
+  }
+
+  /**
+   * D9 per carrier: claimNext and test() take GHN accounts only, so any other carrier's connect
+   * would stay TESTING forever. It opens once that carrier has its own probe and consumer.
+   */
+  canServiceCarrier(carrierCode: string, environment: string) {
+    return CONSUMED_CARRIERS.includes(carrierCode) && this.canService(environment);
   }
 
   onModuleInit() {

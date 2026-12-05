@@ -61,8 +61,8 @@ This dictionary lists high-value fields. Machine schema and migrations must expa
 
 | Entity.field                        | Type        | Required | Notes                                         |
 | ----------------------------------- | ----------- | -------: | --------------------------------------------- |
-| CarrierAccount.carrier_code         | enum/string |      Yes | GHN/GHTK/VTP/JT/custom                        |
-| CarrierAccount.external_account_ref | string      |      Yes | Encrypted/limited display if sensitive        |
+| CarrierAccount.carrier_code         | enum/string |      Yes | GHN/GHTK/VIETTEL_POST/JT; VTP and JT_EXPRESS normalized at the API |
+| CarrierAccount.external_account_ref | string      | Conditional | GHN shop ID; null (pending) for GHTK until verified (FEAT-CAR-02 D3) |
 | CarrierAccount.status               | enum        |      Yes | DRAFT/TESTING/ACTIVE/DEGRADED/EXPIRED/REVOKED |
 | CarrierAccount.permission_profile   | enum        |      Yes | OBSERVE/ACTION                                |
 | CredentialVersion.secret_ref        | string      |      Yes | Reference to secret store, never token text   |
