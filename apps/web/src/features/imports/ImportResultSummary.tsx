@@ -11,7 +11,7 @@ function outcomeNote(result: ImportResult): string {
     case 'BLOCKED':
       return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
     case 'STAGED':
-      return 'Tệp hợp lệ. Chức năng áp dụng sẽ có ở bản phát hành sau; chưa có chi nhánh nào thay đổi.';
+      return 'Tệp hợp lệ và sẵn sàng áp dụng. Bấm "Xem chi tiết" ở lịch sử nhập bên dưới để kiểm tra từng dòng và xác nhận áp dụng; chưa có chi nhánh nào thay đổi.';
     case 'FAILED':
       // The server replays the same import for identical bytes, so resending cannot help.
       return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Sửa nội dung tệp (ví dụ thêm dòng dữ liệu chi nhánh) rồi tải lên tệp đã sửa: tải lại cùng một tệp sẽ chỉ hiện lại kết quả này.';

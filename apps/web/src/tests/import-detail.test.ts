@@ -81,11 +81,29 @@ function stubFetch(handler: (url: string) => Response): string[] {
   return seen;
 }
 
-test('AC-COM-04-10d: the detail is decoded strictly with hash, times and revisions', () => {
-  const view = decodeImportDetail(detail());
+test('AC-COM-04-10d: the detail is decoded strictly with hash, times, promoted_at and revisions', () => {
+  const promotedAt = '2026-12-03T10:15:00.000Z';
+  const view = decodeImportDetail(
+    detail({
+      import: {
+        ...SUMMARY,
+        status: 'PROMOTED',
+        promoted_at: promotedAt,
+        promoted_by_user_id: 'u-1',
+      },
+      revisions: [
+        { ...SUMMARY, status: 'PROMOTED', promoted_at: promotedAt },
+        { ...OLDER, status: 'SUPERSEDED', promoted_at: '2026-12-02T10:00:00.000Z' },
+      ],
+    })
+  );
   assert.ok(view);
   assert.equal(view.file_hash, HASH);
   assert.equal(view.updated_at, SUMMARY.updated_at);
+  assert.equal(view.promoted_at, promotedAt);
+  assert.equal(view.revisions[1].status, 'SUPERSEDED');
+  assert.equal(view.revisions[1].promoted_at, '2026-12-02T10:00:00.000Z');
+  assert.ok(!('promoted_by_user_id' in view));
   assert.deepEqual(
     view.revisions.map((r) => r.revision),
     [2, 1]
@@ -94,13 +112,43 @@ test('AC-COM-04-10d: the detail is decoded strictly with hash, times and revisio
   assert.equal(decodeImportDetail({ ...detail(), meta: {} }), null);
   assert.equal(decodeImportDetail(detail({ preview_rows: null })), null);
   assert.equal(decodeImportDetail(detail({ import: { ...SUMMARY, file_hash: '' } })), null);
+  assert.equal(
+    decodeImportDetail(detail({ import: { ...SUMMARY, promoted_at: 'yesterday' } })),
+    null
+  );
+  assert.equal(
+    decodeImportDetail(detail({ import: { ...SUMMARY, promoted_by_user_id: 42 } })),
+    null
+  );
   assert.equal(decodeImportDetail(detail({ revisions: [{ ...OLDER, status: 'DONE' }] })), null);
+  assert.equal(
+    decodeImportDetail(detail({ revisions: [{ ...OLDER, promoted_at: '2026-02-30T00:00:00Z' }] })),
+    null
+  );
 });
 
-test('AC-COM-04-10d: status notes explain BLOCKED rows and never offer promotion', () => {
+test('AC-COM-04-10d / Slice B1d: status notes explain BLOCKED, STAGED, PROMOTED and SUPERSEDED', () => {
   assert.match(detailNote({ status: 'BLOCKED', error_rows: 3 }), /Có 3 dòng lỗi chặn/);
   assert.match(detailNote({ status: 'VALIDATING', error_rows: 0 }), /Làm mới/);
-  assert.match(detailNote({ status: 'STAGED', error_rows: 0 }), /bản phát hành sau/);
+  assert.match(
+    detailNote({ status: 'STAGED', error_rows: 0, total_rows: 10, revision: 2, revisions: [] }),
+    /Áp dụng phiên bản này/
+  );
+  assert.match(
+    detailNote({
+      status: 'STAGED',
+      error_rows: 0,
+      total_rows: 10,
+      revision: 1,
+      revisions: [
+        { ...SUMMARY, revision: 2, promoted_at: null },
+        { ...OLDER, revision: 1, promoted_at: null },
+      ],
+    }),
+    /không còn là phiên bản mới nhất/
+  );
+  assert.match(detailNote({ status: 'PROMOTED', error_rows: 0 }), /đã được áp dụng/);
+  assert.match(detailNote({ status: 'SUPERSEDED', error_rows: 0 }), /đã bị thay thế/);
 });
 
 test('AC-COM-04-10d: fetchImportDetail sends the token and projects errors safely', async () => {

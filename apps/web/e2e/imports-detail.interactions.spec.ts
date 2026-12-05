@@ -75,14 +75,14 @@ test('AC-COM-04-10d: a STAGED import shows counts, the full hash and its revisio
   await openDetail(page);
   await expect(page.getByTestId('import-detail-status')).toHaveText('Sẵn sàng áp dụng');
   await expect(page.getByTestId('import-detail-hash')).toHaveText(HASH);
-  await expect(page.getByTestId('import-detail-note')).toContainText('bản phát hành sau');
+  await expect(page.getByTestId('import-detail-note')).toContainText('Áp dụng phiên bản này');
   const revisions = page.getByTestId('import-revision');
   await expect(revisions).toHaveCount(2);
   await expect(revisions.nth(0)).toContainText('Phiên bản 2');
   await expect(revisions.nth(0)).toContainText('(đang xem)');
   await expect(revisions.nth(1)).toContainText('chi-nhanh-cu.csv');
   await expect(revisions.nth(1)).toContainText('Bị chặn do lỗi');
-  await expect(page.getByRole('button', { name: /áp dụng/i })).toHaveCount(0);
+  await expect(page.getByTestId('import-promote-open')).toBeVisible();
   await page.getByRole('button', { name: 'Đóng' }).click();
   await expect(page.getByTestId('import-detail')).toHaveCount(0);
 });
