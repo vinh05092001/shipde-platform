@@ -48,6 +48,63 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path, contentType: 'image/png' });
 }
 
+const importsPath = '/settings/imports';
+const importsLabel = 'Nhập dữ liệu chi nhánh';
+
+for (const width of [1440, 390]) {
+  test(`branch import navigation opens the permitted screen at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page);
+    await page.route('**/api/v1/imports?**', (route) =>
+      route.fulfill({
+        json: { success: true, data: [], meta: { total: 0, correlation_id: 'imports-nav-test' } },
+      })
+    );
+    await page.goto('/');
+    const sidebar = page.getByRole('navigation', { name: 'Điều hướng chính' });
+    const sheet = page.getByRole('dialog', { name: 'Điều hướng ứng dụng', exact: true });
+    const mobileTrigger = page.getByRole('button', { name: 'Mở điều hướng', exact: true });
+    if (width === 390) await mobileTrigger.click();
+    await (width === 390 ? sheet : sidebar)
+      .getByRole('link', { name: importsLabel, exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`${importsPath}$`));
+    await expect(page.getByRole('heading', { name: importsLabel, exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Lịch sử nhập chi nhánh' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
+      importsLabel
+    );
+    if (width === 390) {
+      await expect(sheet).toBeHidden();
+      await mobileTrigger.click();
+    }
+    await expect(
+      (width === 390 ? sheet : sidebar).getByRole('link', { name: importsLabel, exact: true })
+    ).toHaveAttribute('aria-current', 'page');
+    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await screenshot(page, info, `viewport-${width}`);
+  });
+}
+
+test('shop read access does not expose branch imports in navigation or search', async ({
+  page,
+}) => {
+  await session(page, ['iam:shop_view']);
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(sidebar.getByRole('link', { name: 'Hồ sơ shop', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: importsLabel, exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByLabel('Tìm trang', { exact: true }).fill('nhap du lieu chi nhanh');
+  await expect(page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true })).toContainText(
+    'Không tìm thấy'
+  );
+});
+
 test('desktop navigation, palette keyboard controls, focus return and persisted collapse', async ({
   page,
 }, info) => {

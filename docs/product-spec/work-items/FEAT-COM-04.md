@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-b1f-history-pages` |
+| Branch | `feat/feat-com-04-b1g-import-navigation` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -92,6 +92,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10f | Apply the latest staged branch CSV and handle rejected, conflicting or uncertain replies. | Require explicit confirmation and block duplicate submissions. Show committed counts and refresh revision history on a valid 200. Lock on 401 or permission denial, show rejected row numbers on scope denial, and reconcile an uncertain outcome before retry. | unit + interactions spec + visual inspection | Implemented (Slice B1d) |
 | AC-COM-04-10g | Download the issue CSV for a branch-import revision; retry after an invalid response. | Sends the active session to the selected revision's export and gives a valid CSV to the browser. Invalid responses show a retry. Lost permission locks the screen and a closed detail or ended session cannot save a late file. | interactions spec + visual inspection | Implemented (Slice B1e) |
 | AC-COM-04-10h | Browse more than 20 branch-import revisions. Move to the last page and back. | Uses the server total and offset, keeps pages separate, disables unavailable navigation and resets to the first page for a new session or upload result. | unit + interactions spec + visual inspection | Implemented (Slice B1f) |
+| AC-COM-04-10i | Open branch imports from Settings with shop configuration access. Check the same menu with shop read access only. | Desktop and mobile navigation open the correct route and announce the active page. The route appears in navigation and search only with shop configuration access. | shell assertions, live Playwright, 1440/390 visual inspection | Implemented (Slice B1g) |
 
 ## WHERE (key files)
 
@@ -353,7 +354,7 @@ Recorded on 2026-12-05 under the Operator's standing authorization; local to Sli
 
 - Proven against stubbed HTTP responses validated against `openapi.yaml` through the Playwright interaction harness and compiled production `next start`; no live API/PostgreSQL journey runs in this UI slice.
 - Host ACL on `C:\Users\gumac\AI\shipde-ops\shots` denies write access to lane `agy02` (`Access is denied`), so PNG visual evidence is stored outside the PR under `C:\Users\agy02\shipde-ops\shots\20261205-com04b1d\`.
-- Warehouse CSV templates, XLSX upload and sidebar navigation remain deferred to subsequent slices. Slice B1e delivers issue CSV export. Slice B1f delivers history pagination.
+- Warehouse CSV templates and XLSX upload remain deferred to subsequent slices. Slice B1e delivers issue CSV export. Slice B1f delivers history pagination. Slice B1g exposes the route in Settings navigation.
 
 ## Slice B1e — CSV lỗi và cảnh báo
 
@@ -380,3 +381,15 @@ Allowed paths include `ImportHistory.tsx` and `history-api.ts` in the import fea
 AC-COM-04-10h was RED when the next-page button was missing. All 17 serial Chromium history and detail cases passed. The five unit tests cover strict history response parsing and authenticated requests at both offsets. UI audit and clean pre-build web TypeScript passed.
 
 Native production screenshots were inspected at 1440 and 390 px in "shipde-ops/shots/20261205-com04b1f". Both had zero document overflow, page errors, and axe violations. The 390 px table keeps the file, status, and detail control visible. The detail view includes the counts, revision, and timestamp.
+
+## Slice B1g — Settings navigation
+
+1. Use the current screen title for the Settings link.
+2. Filter it with the same `iam:shop_config` permission used by the import routes.
+3. Reuse the sidebar, mobile sheet, command search and breadcrumb.
+4. Mark the link as current on `/settings/imports` and close the mobile sheet on selection.
+5. Use the existing navigation loading and recovery states.
+
+Allowed paths cover the shell navigation definition, its existing unit and browser specs, and this Work Item's register and traceability rows. The route adds no new API or permissions.
+
+The shell assertion failed before the link was present. All eight serial browser checks passed against the compiled app. UI audit, targeted oxlint/format and pre-build web TypeScript passed. The 1440 and 390 px screenshots in `shipde-ops/shots/20261205-com04b1g` were visually inspected. Both navigation surfaces passed axe with zero page overflow.

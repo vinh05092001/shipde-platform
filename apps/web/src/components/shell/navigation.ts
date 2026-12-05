@@ -228,6 +228,14 @@ const targets: NavTarget[] = [
     permissions: ['iam:shop_view', 'iam:shop_config'],
   },
   {
+    id: 'imports',
+    label: 'Nhập dữ liệu chi nhánh',
+    href: '/settings/imports',
+    group: 'Cấu hình',
+    icon: FileText,
+    permissions: ['iam:shop_config'],
+  },
+  {
     id: 'users',
     label: 'Người dùng',
     href: '/settings/users',
