@@ -51,7 +51,7 @@ export function validInstant(value: string): boolean {
 }
 
 /** Canonical carrier code or a documented boundary alias (CAR-GAP-04), own keys only. */
-function carrierCode(value: string): CarrierCode | null {
+export function carrierCode(value: string): CarrierCode | null {
   return Object.hasOwn(CARRIER_BOUNDARY_ALIASES, value) ? CARRIER_BOUNDARY_ALIASES[value] : null;
 }
 
