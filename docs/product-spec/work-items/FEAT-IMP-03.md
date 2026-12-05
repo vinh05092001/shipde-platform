@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 91, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), the `order:view_create` permission and `OrderErrorFilter` of `FEAT-SRC-01`, and the shared CSV reader of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or on `FEAT-SRC-02` A3. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing. |
-| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing; A2 stores the file, every row and an audit row per shop. |
+| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-03-a1` |
-| Implementation checkout | `.worktrees/imp03` from main `2aaac0b7` |
-| Pull Request | pending, proposed title `[FEAT-IMP-03] Slice A1: profile a source-order file against canonical fields with quality metrics` |
+| Branch | `feat/feat-imp-03-a2` |
+| Implementation checkout | `.worktrees/imp03a2` from main `489e49c0` |
+| Pull Request | A1 #864 merged from `feat/feat-imp-03-a1`; A2 pending, proposed title `[FEAT-IMP-03] Slice A2: stage a source-order file as a revision with every row and its lineage` |
 
 ## Business outcome
 
@@ -52,26 +52,38 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Transport.** The body is the CSV itself (`text/csv`, optional `charset=utf-8`), read by a route-scoped reader registered in `applyBodyParsers` before the global JSON parser, so no JSON number or duplicate key question arises. The reader consumes the whole body before handing over, because body-parser 2 ignores `_body` and skips only a finished request (round 2: the global JSON and urlencoded parsers must never see a body still streaming, so malformed JSON cannot answer 400 before 401/403/415). It records a declared or streamed size above `MAX_IMPORT_FILE_SIZE_BYTES` (413, also when the type is wrong too: streamed bytes are counted for every body, round 3), any other media type or a compressed body (415) and invalid UTF-8 (400); after the access checks the route answers it in the canonical envelope with `meta.correlation_id`. An oversized body is drained without being kept. The response includes the SHA-256 and size of the exact bytes, so a later upload can be matched to its profile.
 8. **D8 — Errors.** The merged `OrderErrorFilter` (catch-all, `res.end`, `Cache-Control: private, no-store`, rebuilt `fields`, 401 `SESSION_INVALID` with `next_action: LOGIN`, class-name-only structured log with a withheld non-UUID correlation id) is reused unchanged. The 200 answer is also `private, no-store`.
 
+### Slice A2 decisions (2026-12-04)
+
+9. **D9 — A2 stages, it does not promote.** `POST /api/v1/imports/source-orders?file_name=…` takes the same `text/csv` body through the same route-scoped reader (D7, now registered on this exact path as well) and profiles it with the A1 rules. A file-level problem (D5) is refused whole and stores nothing. Otherwise one revision is stored with every data row: `BLOCKED` when any row has an ERROR, else `STAGED` (DATA-LIFECYCLE-IMPORTS VALIDATING → BLOCKED/STAGED). Nothing reaches a source-order snapshot until A3 promotes a STAGED revision.
+10. **D10 — Lineage.** The revision keeps a per-shop revision number, the sanitized file name, size, SHA-256 and private storage path of the exact bytes, `mapping_version` (template version 1), `normalization_version` 1, the row counts, the expected COD total (BIGINT, whole VND) and the A1 profile as computed at staging (no cell value or column name is in it). Each row keeps its row number (blank records counted, as in A1), status `VALID`/`WARNING`/`ERROR`, `raw_payload` (the template cells as written, keyed by the header as written), `raw_sha256` of that payload, the canonical values that passed D4 (`source_order_id`, `expected_cod_vnd`, `carrier_code`, `waybill`, `delivery_status` as columns, all of them in `canonical`) and its issues. A populated cell beyond the header is an `EXTRA_CELLS` ERROR and is not copied into the row; it stays only in the stored file. Rows are written in chunks of 1 000.
+11. **D11 — Raw file.** The FEAT-IMP-01 raw register accepts only `CARRIER_STATEMENT` and `BANK_STATEMENT`; widening it belongs to FEAT-IMP-01. As FEAT-IMP-04 and FEAT-IMP-05 do, the revision keeps its own private object and checksum; A3 links the FEAT-IMP-01 raw file of the same checksum when one is held, as FEAT-IMP-05 A3 does at promotion.
+12. **D12 — Same-bytes replay.** The same shop sending the same SHA-256 again gets 200 with the stored revision unchanged, whatever the file name: no new revision, row, object or audit row. A first upload gets 201. A lock on the shop row (`FOR NO KEY UPDATE`, READ COMMITTED) serializes revision numbers and replay; a unique-key race still lost is 409 `CONFLICT`, retryable, and the uncommitted object is discarded. Identical bytes in another shop are a separate revision of that shop: every read and write filters on the session's `merchant_id`.
+13. **D13 — Access and file checks.** As D2: `order:view_create`, a shop session, platform admin 403, all before the body is looked at; the actor is re-read under lock (`lockAndAuthorizeActor`). A warehouse user may stage: template v1 carries no warehouse, so the revision is shop-wide and warehouse scope applies at promotion (A3). `file_name` is required, reduced to its final segment and sanitized as FEAT-IMP-01 does, and must end in `.csv` (400 `file_name` `REQUIRED` or `INVALID_FILE_TYPE`). The shared `checkFile` scans the bytes and fails closed (503) when scanning is off. A U+0000 character is 400 `content` `INVALID_ENCODING`, because PostgreSQL text cannot hold it. Storage failure is 503 `STORAGE_UNAVAILABLE`, retryable, and nothing is committed.
+14. **D14 — Audit and response.** One audit row per new revision, `source_order_import.staged` or `.blocked`, with the revision, size, checksum, versions, counts and COD total; no file name, cell value or column name; the correlation id only when it is a UUID. The response is the revision without `merchant_id` and storage path, with its stored profile, `private, no-store`, in the D8 error envelope.
+
+
 ## Author boundary
 
-Claude authors the plan and Slice A1 only. Codex reviews independently. No change to the FEAT-COM-04 imports module except three opt-in `parseCsv` options (`strictQuotes`, `populatedOverflowOnly`, round 3; `countBlankRecords`, round 4) whose defaults leave its behaviour unchanged; no change to the orders module, `.github/`, gate configs or the lockfile.
+Claude authors the plan, Slice A1 and Slice A2. Codex reviews independently. No change to the FEAT-COM-04 imports module except three opt-in `parseCsv` options (`strictQuotes`, `populatedOverflowOnly`, round 3; `countBlankRecords`, round 4) whose defaults leave its behaviour unchanged; no change to the orders module, `.github/`, gate configs or the lockfile.
 
 ## Slice sizing rule
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Profile (this branch) | Stateless profile endpoint, template v1, contract, AC-01…04. About 400 production lines including the OpenAPI schemas. |
-| A2 — Stage with lineage | Store the profiled file as a STAGED/BLOCKED revision with its rows, raw hash, mapping and normalization versions, on the FEAT-IMP-01 raw file once merged; same-hash replay; audit row. AC-05. |
+| A1 — Profile (merged, #864) | Stateless profile endpoint, template v1, contract, AC-01…04. About 400 production lines including the OpenAPI schemas. |
+| A2 — Stage with lineage (this branch) | Store the profiled file as a STAGED/BLOCKED revision with its rows, raw hash, mapping and normalization versions (D9–D14); same-hash replay; audit row. AC-05. Reading a stored revision and its rows, and the link to a FEAT-IMP-01 raw file (D11), move to A3. |
 | A3 — Promote and supersede | Promote a STAGED revision into the source-order snapshot used by reconciliation; a newer revision supersedes; scope per warehouse. AC-06. |
 | B — SCR-IMPORT-01 source-order card | Upload, mapping preview, completeness, issues and revision history. AC-07. |
 
 ## In scope
 
-`POST /api/v1/imports/source-orders/profile`, its route-scoped CSV reader, OpenAPI and generated contract types, unit tests and an HTTP + PostgreSQL test.
+A1: `POST /api/v1/imports/source-orders/profile`, its route-scoped CSV reader, OpenAPI and generated contract types, unit tests and an HTTP + PostgreSQL test.
+
+A2: `POST /api/v1/imports/source-orders` (stage), tables `source_order_imports` and `source_order_import_rows`, the reader on the staging path, OpenAPI and contract types, unit tests and an HTTP + PostgreSQL test.
 
 ## Out of scope
 
-Storing files or rows, revisions, promotion, OMS-specific mappings and XLSX, matching to existing orders or shipments, the screen, and creating orders from a file (FEAT-SRC-02 A3).
+After A2: reading a stored revision or its rows, promotion and supersede (A3), OMS-specific mappings and XLSX, matching to existing orders or shipments, the screen, and creating orders from a file (FEAT-SRC-02 A3).
 
 ## Business rules and edge cases
 
@@ -95,7 +107,7 @@ No UI in A1. Slice B covers upload, profiling, blocked with issues, not blocked 
 
 ## API, event and data impact
 
-New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `SourceOrderImportFieldMetric`, `SourceOrderImportIssue`, `SourceOrderImportProfile`, `SourceOrderImportProfileEnvelope`; generated types in `@shipde/contracts`. No migration, event, job or change to an existing operation.
+New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `SourceOrderImportFieldMetric`, `SourceOrderImportIssue`, `SourceOrderImportProfile`, `SourceOrderImportProfileEnvelope`; generated types in `@shipde/contracts`. No migration, event, job or change to an existing operation in A1. A2 adds operation `stageSourceOrderImport`, schemas `SourceOrderImportRevision` and `SourceOrderImportRevisionEnvelope`, and migration `20261206170000_feat_imp_03_source_order_imports` (two tables, tenant-composite foreign key, CHECK constraints on status, counts, hashes and amounts). No event or job.
 
 ## Acceptance matrix
 
@@ -109,7 +121,7 @@ New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `
 | AC-IMP-03-06 | A3. A STAGED revision is promoted, then superseded. | Snapshot rows with actor and time; the newer revision replaces future use. | integration, HTTP + PostgreSQL |
 | AC-IMP-03-07 | B. An operator profiles a file on SCR-IMPORT-01. | The card shows completeness, counts and issues. | e2e, browser + live API |
 
-Cross-tenant negative test: not applicable to A1, the endpoint reads and writes no shop data (D1, D2); A2 adds it with the first stored row.
+Cross-tenant negative test: not applicable to A1, the endpoint reads and writes no shop data (D1, D2). A2: a second shop staging the same bytes gets its own revision 1 (201), never the first shop's revision (D12), in the HTTP + PostgreSQL test.
 
 ## Task breakdown
 
@@ -117,6 +129,9 @@ Cross-tenant negative test: not applicable to A1, the endpoint reads and writes 
 - [x] T02 — Write the unit tests and observe causal RED.
 - [x] T03 — Implement reader, profile, controller and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D9–D14 for A2.
+- [x] T06 — A2 staging: migration, rows and lineage, service, route, contract; unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite (`source-order-staging.supertest.spec.ts`) in the isolated gate.
 
 ## Author checklist
 
@@ -146,6 +161,11 @@ git diff --check
 - `apps/api/src/source-order-imports/source-order-body-reader.ts:56` — route-scoped CSV reader that records body problems for the route and hands over only a fully read request.
 - `apps/api/src/imports/imports.parser.ts:10` — opt-in `strictQuotes`, `populatedOverflowOnly` and `countBlankRecords`, used only by the profile.
 - `docs/product-spec/contracts/openapi.yaml` — `profileSourceOrderImport` and `SourceOrderImport*` schemas.
+- A2: `apps/api/src/source-order-imports/source-order-imports.controller.ts:66` — staging route, same access order as the profile, then `file_name`.
+- A2: `apps/api/src/source-order-imports/source-order-staging.service.ts:36` — shop lock, re-authorization, same-bytes replay, storage, revision, rows in chunks, audit (D12–D14).
+- A2: `apps/api/src/source-order-imports/source-order-staging.ts:53` — stored row lineage (D10); `source-order-profile.ts:105` exposes the analysed rows.
+- A2: `apps/api/src/source-order-imports/source-order-body-reader.ts:6` — the reader on the exact staging path.
+- A2: `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/migration.sql` — tables, tenant-composite foreign key, CHECK constraints.
 
 ## Verify & RED
 
@@ -167,6 +187,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-IMP-03-02 (round 3) | same, "only populated cells past the field limit are EXTRA_CELLS" | RED on `6b06a3e3` (same harness): `A,1` + 9 999 commas was `blocked: true`. GREEN: unblocked, COD 1; a populated cell past the limit still gives `EXTRA_CELLS`. |
 | AC-IMP-03-03 (round 4) | `source-order-imports.unit.spec.ts`, "a file that is not template v1…" (header + 50 001 blank records + `A,1`) | RED on `328787f8` (same bun:test harness): ACCEPTED, unblocked. GREEN: `INVALID_CSV`; 50 000 records in all are still read, and the shared parser's default still counts only populated records. |
 | AC-IMP-03-03 (round 5) | same (header, `A,1`, 49 998 blank records and a final `""` at end of input: 50 001 records) | RED on `4b86e029` (same bun:test harness): ACCEPTED. GREEN: `INVALID_CSV`; `,` alone and `""` followed by blank lines were already counted; the parser's default (option off) is unchanged. |
+| AC-IMP-03-05 (A2) | `apps/api/src/source-order-imports/source-order-staging.unit.spec.ts` (7 rows: row lineage and statuses, file name and U+0000, new revision with chunks and masked audit, replay without writes, storage failure, 403 before body and file name, exact staging path) | RED with the exact-path check removed: a POST to a later sub-route was read as a CSV. GREEN: 7 pass. |
+| AC-IMP-03-05 (A2) | `apps/api/src/source-order-imports/source-order-staging.supertest.spec.ts` (201 then 200 replay, rows and audit stored, another shop's own revision 1, refused files and access store nothing, warehouse 201) | Written and type-checked (`tsconfig.spec.json`); not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 | AC-IMP-03-01…04 | `apps/api/src/source-order-imports/source-order-imports.supertest.spec.ts` (round 2 adds anonymous malformed JSON → 401 and owner malformed JSON → 415) | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
 
 ## Codex review record

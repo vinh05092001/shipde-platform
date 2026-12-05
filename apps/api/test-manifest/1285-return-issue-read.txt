@@ -1,0 +1,4 @@
+# FEAT-RET-06 A2 return issue case reads
+bun test ./src/return-issues/return-issue-read.unit.spec.ts
+bun test ./src/return-issues/return-issue-read-http.unit.spec.ts
+bun test ./src/return-issues/return-issue-read.supertest.spec.ts

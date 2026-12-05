@@ -10,6 +10,7 @@ import { ExpectedFeeService } from './expected-fee.service';
 import type { FeeInputs } from './expected-fee-view';
 import { feeDiscrepancyReport, MAX_LINES, type StatementFeeLine } from './fee-discrepancy-rules';
 import { FeeDiscrepancyService } from './fee-discrepancy.service';
+import { type VatTerms, vatRuleOf } from './fee-vat-rule';
 
 const SHOP = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a';
 const USER = '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b';
@@ -20,6 +21,8 @@ const CARD = '1f1f1f1f-1f1f-4f1f-8f1f-1f1f1f1f1f1f';
 const IMPORT = '2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a';
 const NOW = new Date('2026-12-03T10:00:00Z');
 const PERMS = ['reconciliation:run_review_audit', 'reconciliation:view_contract_rates'];
+/** No approved rate version covers the shipment (A2 D8). */
+const NO_VAT = vatRuleOf([]);
 
 const tier = (from: number, to: number, base: bigint): TierRow => ({
   weight_from_g: from,
@@ -69,12 +72,17 @@ const outcome = (r: ReturnType<typeof feeDiscrepancyReport>, i: number, c: strin
   r.lines[i].components.find((x) => x.component === c);
 
 test('AC-AUD-03-01 every component is compared on its own; offsetting errors never cancel', () => {
-  const r = feeDiscrepancyReport(inputs, 'DELIVERED', [
-    line(),
-    // The carrier charged 900 g: the 1 kg tier applies, so 30,000 freight is 10,000 over.
-    line({ row_number: 3, charged_weight_g: 900, fee_return_vnd: 12_000n }),
-    line({ row_number: 4, fee_base_vnd: 25_000n }),
-  ]);
+  const r = feeDiscrepancyReport(
+    inputs,
+    'DELIVERED',
+    [
+      line(),
+      // The carrier charged 900 g: the 1 kg tier applies, so 30,000 freight is 10,000 over.
+      line({ row_number: 3, charged_weight_g: 900, fee_return_vnd: 12_000n }),
+      line({ row_number: 4, fee_base_vnd: 25_000n }),
+    ],
+    NO_VAT
+  );
   assert.equal(r.authoritative, false);
   assert.deepEqual(outcome(r, 0, 'FREIGHT'), {
     component: 'FREIGHT',
@@ -91,11 +99,16 @@ test('AC-AUD-03-01 every component is compared on its own; offsetting errors nev
   assert.equal(outcome(r, 1, 'RETURN')?.expected_vnd, 0);
   assert.equal(outcome(r, 2, 'FREIGHT')?.difference_vnd, -5_000);
   assert.equal(outcome(r, 2, 'FREIGHT')?.outcome, 'UNDERCHARGED');
-  for (const c of ['SURCHARGE', 'COD_FEE', 'INSURANCE', 'VAT'])
+  for (const c of ['SURCHARGE', 'COD_FEE', 'INSURANCE'])
     assert.deepEqual(
       [outcome(r, 0, c)?.outcome, outcome(r, 0, c)?.reason],
       ['UNVERIFIABLE', 'NO_RULE']
     );
+  // A2 D10: without an approved version VAT names that reason, not NO_RULE.
+  assert.deepEqual(
+    [outcome(r, 0, 'VAT')?.outcome, outcome(r, 0, 'VAT')?.reason],
+    ['UNVERIFIABLE', 'NO_APPROVED_RATE']
+  );
   assert.equal(r.suspected_overcharge_vnd, 22_000);
   assert.equal(r.suspected_undercharge_vnd, 5_000);
   assert.deepEqual(r.counts, { MATCHED: 3, OVERCHARGED: 2, UNDERCHARGED: 1, UNVERIFIABLE: 12 });
@@ -103,9 +116,12 @@ test('AC-AUD-03-01 every component is compared on its own; offsetting errors nev
 });
 
 test('AC-AUD-03-02 a missing expectation or charge is UNVERIFIABLE, never compared', () => {
-  const r = feeDiscrepancyReport({ ...inputs, cards: [] }, 'RETURNED', [
-    line({ fee_vat_vnd: null }),
-  ]);
+  const r = feeDiscrepancyReport(
+    { ...inputs, cards: [] },
+    'RETURNED',
+    [line({ fee_vat_vnd: null })],
+    NO_VAT
+  );
   assert.deepEqual(r.lines[0].expected_fee, {
     status: 'NO_RATE',
     reasons: ['NO_RATE_CARD'],
@@ -124,23 +140,27 @@ test('AC-AUD-03-02 a missing expectation or charge is UNVERIFIABLE, never compar
   });
   assert.equal(r.suspected_overcharge_vnd, 0);
   const many = Array.from({ length: MAX_LINES + 1 }, (_, i) => line({ row_number: i + 2 }));
-  const cut = feeDiscrepancyReport(inputs, 'DELIVERED', many);
+  const cut = feeDiscrepancyReport(inputs, 'DELIVERED', many, NO_VAT);
   assert.equal(cut.lines.length, MAX_LINES);
   assert.equal(cut.lines_truncated, true);
   // Money outside the safe range fails closed (non-retryable 500), never rounded.
   assert.throws(
     () =>
-      feeDiscrepancyReport(inputs, 'DELIVERED', [
-        line({ fee_base_vnd: BigInt(Number.MAX_SAFE_INTEGER) + 1n }),
-      ]),
+      feeDiscrepancyReport(
+        inputs,
+        'DELIVERED',
+        [line({ fee_base_vnd: BigInt(Number.MAX_SAFE_INTEGER) + 1n })],
+        NO_VAT
+      ),
     (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 500 && !e.retryable
   );
 });
 
 /** An ACCOUNTANT granted WH_A and the given carrier accounts; the shipment is stored at WH_A. */
-function fixture(accountScopes: string[], permissions = PERMS) {
+function fixture(accountScopes: string[], permissions = PERMS, vatGroups: VatTerms[] = []) {
   const audits: Array<{ data: { action: string; new_value: unknown } }> = [];
   const lineQueries: unknown[] = [];
+  const vatQueries: unknown[] = [];
   const user = {
     role: 'ACCOUNTANT',
     custom_role_id: null,
@@ -183,6 +203,9 @@ function fixture(accountScopes: string[], permissions = PERMS) {
     carrierStatementImportLine: {
       findMany: async (args: unknown) => (lineQueries.push(args), [line()]),
     },
+    rateContractVersion: {
+      groupBy: async (args: unknown) => (vatQueries.push(args), vatGroups),
+    },
     $queryRaw: async () => [{ now: NOW }],
   };
   const db = {
@@ -192,7 +215,7 @@ function fixture(accountScopes: string[], permissions = PERMS) {
   const rbac = { getActorPermissions: async () => permissions };
   const service = new FeeDiscrepancyService(new ExpectedFeeService(db as never, rbac as never));
   const actor = { userId: USER, merchantId: SHOP, role: 'ACCOUNTANT', sessionId: 's1' };
-  return { service, actor, audits, lineQueries };
+  return { service, actor, audits, lineQueries, vatQueries };
 }
 
 async function status(run: Promise<unknown>) {
@@ -225,6 +248,7 @@ test('AC-AUD-03-04 an account outside the grants is the audited 404; a missing p
   const f = fixture([]);
   assert.equal(await status(f.service.read(f.actor, SHIPMENT)), 404);
   assert.equal(f.lineQueries.length, 0);
+  assert.equal(f.vatQueries.length, 0);
   assert.equal(f.audits.length, 1);
   assert.equal(f.audits[0].data.action, 'FEE_DISCREPANCY_READ_DENIED');
   assert.deepEqual(f.audits[0].data.new_value, { correlation_id: null });
@@ -253,6 +277,7 @@ type Middleware = (req: unknown, res: unknown, next: () => void) => void;
 test('AC-AUD-03-05 the fee-discrepancy GET rewrites an undecodable id and refuses a body', () => {
   const chain: unknown[][] = [];
   const app = {
+    set: () => undefined,
     use: (...args: unknown[]) => void chain.push(args),
     useBodyParser: () => undefined,
   };
@@ -280,4 +305,33 @@ test('AC-AUD-03-05 the fee-discrepancy GET rewrites an undecodable id and refuse
   };
   assert.equal(run({}), 0);
   assert.equal(run({ 'content-length': '2' }), 400);
+});
+
+test('AC-AUD-03-08 VAT terms come from the approved versions covering the account and date', async () => {
+  const terms = { vat_rate_bps: 800, prices_include_vat: false, vat_rounding: 'HALF_UP' };
+  const f = fixture([ACCOUNT], PERMS, [terms]);
+  const { view } = await f.service.read(f.actor, SHIPMENT);
+  assert.deepEqual(view.vat_rule, { status: 'APPLIED', ...terms });
+  // The fixture line charges 35,000 before VAT: 8 % is 2,800, exactly what it charged.
+  assert.equal(view.lines[0].components.find((c) => c.component === 'VAT')?.outcome, 'MATCHED');
+  const on = new Date('2026-12-03T00:00:00.000Z');
+  assert.deepEqual(f.vatQueries, [
+    {
+      by: ['vat_rate_bps', 'prices_include_vat', 'vat_rounding'],
+      where: {
+        merchant_id: SHOP,
+        carrier_account_id: ACCOUNT,
+        status: 'APPROVED',
+        effective_from: { lte: on },
+        OR: [{ effective_to: null }, { effective_to: { gte: on } }],
+      },
+      orderBy: [{ vat_rate_bps: 'asc' }, { prices_include_vat: 'asc' }, { vat_rounding: 'asc' }],
+      take: 2,
+    },
+  ]);
+  const two = fixture([ACCOUNT], PERMS, [terms, { ...terms, vat_rate_bps: 1000 }]);
+  assert.equal(
+    (await two.service.read(two.actor, SHIPMENT)).view.vat_rule.status,
+    'RATE_VERSION_AMBIGUOUS'
+  );
 });

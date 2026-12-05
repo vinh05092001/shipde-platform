@@ -1,0 +1,83 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
+import { useAuth } from '@/context/AuthContext';
+import { ClaimEvidencePanel } from '../claim-evidence/ClaimEvidencePanel';
+import { ClaimTrackingPanel } from '../claim-tracking/ClaimTrackingPanel';
+import { ClaimSubmitPanel } from './ClaimSubmitPanel';
+import {
+  discardOtherSessionCode,
+  handOffSessionCode,
+  peekSessionCode,
+  takeSessionCode,
+} from './session-handoff';
+
+/** Sign-in with the ended session's 401 lookup code, taken once across AppShell's remount (D12). */
+export function SignedOutClaim({ claimId }: { claimId: string }) {
+  // Peek during render (StrictMode may repeat it); take the code once mounted.
+  const [correlationId] = useState(() => peekSessionCode(claimId));
+  useEffect(() => {
+    takeSessionCode(claimId);
+  }, [claimId]);
+  return (
+    <div className="space-y-2" data-testid="signed-out">
+      <SignInPanel />
+      <CorrelationId value={correlationId} />
+    </div>
+  );
+}
+
+/**
+ * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9): the submission section, the evidence
+ * section (FEAT-CLM-02 Slice B, D11) and the carrier tracking section (FEAT-CLM-04 Slice B1, D14).
+ * The deadline waits for its read API.
+ */
+export function ClaimCaseScreen({ claimId }: { claimId: string }) {
+  const { token, isHydrating, logout } = useAuth();
+  useEffect(() => {
+    if (token) discardOtherSessionCode(token);
+  }, [token]);
+  // Logout makes AppShell remount this whole screen, so the 401 lookup code crosses in the
+  // session handoff (module memory) rather than in this component's state (D12).
+  const onSessionInvalid = useCallback(
+    (correlationId: string) => {
+      if (token) handOffSessionCode(claimId, token, correlationId);
+      logout();
+    },
+    [claimId, token, logout]
+  );
+  if (isHydrating) return null;
+  return (
+    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <header>
+        <h1 className="text-2xl font-bold">Khiếu nại</h1>
+        <p className="mt-1 font-mono text-sm break-all text-(--text-secondary)">{claimId}</p>
+      </header>
+      {token ? (
+        <>
+          <ClaimSubmitPanel
+            key={`${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimEvidencePanel
+            key={`evidence:${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimTrackingPanel
+            key={`tracking:${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+        </>
+      ) : (
+        <SignedOutClaim claimId={claimId} />
+      )}
+    </main>
+  );
+}

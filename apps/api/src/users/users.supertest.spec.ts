@@ -6,6 +6,7 @@ import { execSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { TestingModule } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { APP_CONFIG } from '../config.token';
@@ -145,7 +146,7 @@ export async function runUsersSupertestSuite() {
     .useValue(new MockVerificationDeliveryAdapter())
     .compile();
 
-  const app = moduleFixture.createNestApplication();
+  const app = moduleFixture.createNestApplication<NestExpressApplication>();
   app.set('trust proxy', 1);
   await app.init();
   const server = app.getHttpServer();

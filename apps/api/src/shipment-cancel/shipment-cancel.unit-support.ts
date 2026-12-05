@@ -6,6 +6,7 @@ import { ShipmentCancelService } from './shipment-cancel.service';
 export const M = '11111111-1111-4111-8111-111111111111';
 export const S = '22222222-2222-4222-8222-222222222222';
 export const R = '33333333-3333-4333-8333-333333333333';
+export const O = '44444444-4444-4444-8444-444444444444';
 export const actor = { merchantId: M, userId: 'u1', role: 'OWNER' } as never;
 export const body = { confirm: true, reason_code: 'OTHER' };
 export const key = 'k'.repeat(16);
@@ -15,18 +16,28 @@ export type Answers = Record<string, (args: never) => unknown>;
 
 /**
  * A client whose transactions log `model.method` calls and answer from `answers`. A raw query on
- * `shipments` logs `lock`, any other raw query `shopLock`. Each transaction's options are pushed to
- * `options`; a root-client call made while a transaction is open logs `ROOT_IN_TX:` first.
+ * `shipments` logs `lock`, one on `orders` `orderLock` and any other `shopLock`. Each transaction's
+ * options are pushed to `options`; a root-client call made while a transaction is open logs
+ * `ROOT_IN_TX:` first.
  */
 export function fakeDb(log: string[], answers: Answers, options: unknown[] = []) {
   let open = 0;
   const call = (name: string) => async (args: never) => {
     log.push(name);
-    const answer = answers[name];
+    const answer = all[name];
     return answer ? answer(args) : null;
   };
-  const raw = (sql: TemplateStringsArray, ...values: unknown[]) =>
-    call(/\bFROM shipments\b/.test(sql.join('?')) ? 'lock' : 'shopLock')(values as never);
+  // A2: the source order lock (`orderLock`) answers a manual order unless a test answers it.
+  const all: Answers = { orderLock: () => [{ id: O, source_type: 'manual' }], ...answers };
+  const raw = (sql: TemplateStringsArray, ...values: unknown[]) => {
+    const text = sql.join('?');
+    const name = /\bFROM shipments\b/.test(text)
+      ? 'lock'
+      : /\bFROM orders\b/.test(text)
+        ? 'orderLock'
+        : 'shopLock';
+    return call(name)(values as never);
+  };
   const tx = new Proxy(
     {},
     {
@@ -97,6 +108,7 @@ export const shipmentRow = () => ({
   branch_id: null,
   warehouse_id: 'W1',
   carrier_code: 'GHN',
+  order_id: O,
   carrier_account_id: M,
   tracking_code: 'T1',
   current_status: 'PICKING',

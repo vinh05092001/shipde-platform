@@ -39,6 +39,7 @@ function command(over: Partial<ShipmentUpdateCommand>): ShipmentUpdateCommand {
     price_affecting: true,
     fee_vnd: null,
     failure_code: null,
+    manual_reconciliation: false,
     created_by: ID,
     created_at: new Date(NOW),
     updated_at: new Date(NOW),
@@ -146,8 +147,9 @@ describe('FEAT-SHP-05 carrier outcomes (AC-SHP-05-04, AC-SHP-05-05)', () => {
     assert.deepEqual([note.requote_status, note.next_action], ['NOT_NEEDED', null]);
     assert.equal(view({ status: 'UPDATING' }).requote_status, 'PENDING');
     assert.equal(view({ status: 'UPDATING' }).next_action, 'WAIT_FOR_RESULT');
-    assert.equal(view({ status: 'UPDATING' }, NOW + 60_000).next_action, 'MANUAL_RECONCILIATION');
-    assert.equal(view({ status: 'UPDATE_OUTCOME_UNKNOWN' }).next_action, 'MANUAL_RECONCILIATION');
+    assert.equal(view({ status: 'UPDATING' }, NOW + 60_000).next_action, 'REMOTE_RECONCILIATION');
+    const unknown = { status: 'UPDATE_OUTCOME_UNKNOWN', manual_reconciliation: true };
+    assert.equal(view(unknown).next_action, 'MANUAL_RECONCILIATION');
     assert.throws(() => view({ fee_vnd: 2n ** 53n }), /fee out of range/);
   });
 });

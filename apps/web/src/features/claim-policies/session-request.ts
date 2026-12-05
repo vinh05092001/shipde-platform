@@ -130,8 +130,10 @@ export function stepAtStatusLine(status: number, stored: boolean): StatusLineSte
 }
 
 export interface SessionRequestInit {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH';
   body?: string;
+  /** Extra request headers, such as an `Idempotency-Key` (FEAT-CLM-03 Slice B). */
+  headers?: Record<string, string>;
   signal: AbortSignal;
   /** Runs when the status line arrives for a still-stored owner, before the body is read. */
   onStatus?: (status: number, headerCorrelation: string | null) => void;
@@ -197,13 +199,14 @@ function readBodyUnlessReplaced(
 export async function sessionRequest(
   owner: SessionOwner | null,
   path: string,
-  { method = 'GET', body, signal, onStatus }: SessionRequestInit
+  { method = 'GET', body, headers: extra, signal, onStatus }: SessionRequestInit
 ): Promise<SessionAnswer> {
   // Taken while `owner` is stored: any owner change after this, even one undone, is `replaced`.
   const since = ownerEpoch();
   if (!owner || !isStoredOwner(owner))
     return { outcome: 'replaced', status: null, body: null, headerCorrelation: null };
   const headers: Record<string, string> = {
+    ...extra,
     Authorization: `Bearer ${owner.token}`,
     Accept: 'application/json',
   };

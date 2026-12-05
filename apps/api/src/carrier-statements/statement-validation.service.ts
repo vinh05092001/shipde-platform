@@ -34,8 +34,28 @@ const ISSUE_FLAGS = Prisma.sql`CROSS JOIN LATERAL (
         ) AS i
       ) b`;
 
-const notFound = () =>
+export const notFound = () =>
   new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lần nhập bảng kê');
+
+/**
+ * The FEAT-IMP-04 account scope: a platform admin or missing member sees nothing (the canonical
+ * 404). Shared by the A1 report and the A2 issue lines.
+ */
+export async function validationScope(tx: Tx, actor: StatementActor) {
+  const user = await tx.user.findFirst({
+    where: { id: actor.userId, merchant_id: actor.merchantId },
+    select: {
+      role: true,
+      custom_role_id: true,
+      store_scopes: true,
+      warehouse_scopes: true,
+      carrier_account_scopes: true,
+    },
+  });
+  if (!user || user.role === 'PLATFORM_ADMIN') throw notFound();
+  const { role, custom_role_id, ...scopes } = user;
+  return accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
+}
 
 /** FEAT-IMP-02 A1: read the staging validation report of one carrier statement import. */
 @Injectable()
@@ -59,7 +79,7 @@ export class StatementValidationService {
         }
         // Malformed, unknown, foreign and out-of-scope ids are the same 404.
         if (!UUID.test(importId)) throw notFound();
-        const scope = await this.scope(tx, actor);
+        const scope = await validationScope(tx, actor);
         const header = await tx.carrierStatementImport.findFirst({
           where: { id: importId, merchant_id: actor.merchantId, carrier_account: scope },
           select: {
@@ -83,23 +103,6 @@ export class StatementValidationService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
-  }
-
-  /** The FEAT-IMP-04 account scope: a platform admin or missing member sees nothing. */
-  private async scope(tx: Tx, actor: StatementActor) {
-    const user = await tx.user.findFirst({
-      where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: {
-        role: true,
-        custom_role_id: true,
-        store_scopes: true,
-        warehouse_scopes: true,
-        carrier_account_scopes: true,
-      },
-    });
-    if (!user || user.role === 'PLATFORM_ADMIN') throw notFound();
-    const { role, custom_role_id, ...scopes } = user;
-    return accountScope({ owner: role === 'OWNER' && !custom_role_id, ...scopes });
   }
 
   /**

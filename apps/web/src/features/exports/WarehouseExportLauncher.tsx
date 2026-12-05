@@ -1,0 +1,41 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { FileDown } from 'lucide-react';
+import { loadPermissionCodes } from './api';
+import { WarehouseExportDialog } from './WarehouseExportDialog';
+
+/**
+ * FEAT-COM-05 B1: the export entry point, shown only when the caller's role grants
+ * iam:shop_config (fails closed while loading or on any error). The API still enforces it.
+ */
+export function WarehouseExportLauncher() {
+  const [allowed, setAllowed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    loadPermissionCodes(abort.signal)
+      .then((codes) => {
+        if (!abort.signal.aborted) setAllowed(codes.includes('iam:shop_config'));
+      })
+      .catch(() => undefined);
+    return () => abort.abort();
+  }, []);
+
+  if (!allowed) return null;
+  return (
+    <div className="flex justify-end">
+      <button
+        type="button"
+        className="btn-secondary inline-flex items-center gap-2"
+        onClick={() => setOpen(true)}
+      >
+        <FileDown aria-hidden="true" className="h-4 w-4" />
+        Xuất danh sách kho
+      </button>
+      {open && <WarehouseExportDialog onClose={close} />}
+    </div>
+  );
+}

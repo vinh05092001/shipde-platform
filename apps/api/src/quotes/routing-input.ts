@@ -4,8 +4,9 @@ import { ROUTING_STRATEGIES, type RoutingOverride, type RoutingStrategy } from '
 
 const OVERRIDE = ['carrier_account_id', 'service_code'];
 
-function strategy(value: unknown): RoutingStrategy {
-  if (value === undefined) invalid('strategy', 'REQUIRED');
+/** FEAT-SEL-03 D9: absent means "use the shop's enabled policy"; anything else must be valid. */
+function strategy(value: unknown): RoutingStrategy | null {
+  if (value === undefined) return null;
   if (typeof value !== 'string' || !(ROUTING_STRATEGIES as readonly string[]).includes(value))
     invalid('strategy');
   return value as RoutingStrategy;
@@ -24,8 +25,8 @@ function override(value: unknown): RoutingOverride | null {
 }
 
 /**
- * POST /shipping-options/routing-decision body (FEAT-SEL-03 D1): the live-quote body plus a
- * required `strategy` and an optional `override`. Every other key is judged by `liveQuoteInput`,
+ * POST /shipping-options/routing-decision body (FEAT-SEL-03 D1): the live-quote body plus an
+ * optional `strategy` (D9) and an optional `override`. Every other key is judged by `liveQuoteInput`,
  * so an unknown key is still rejected and errors name fields without echoing values.
  */
 export function routingDecisionInput(body: unknown) {
