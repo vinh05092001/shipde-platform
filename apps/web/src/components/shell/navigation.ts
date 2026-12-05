@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   Package,
+  PackagePlus,
   AlertTriangle,
   DollarSign,
   RotateCcw,
@@ -63,6 +64,14 @@ const targets: NavTarget[] = [
     group: 'Đơn hàng',
     icon: Package,
     permissions: ['order:view', 'order:view_create', 'shipment:track_exceptions'],
+  },
+  {
+    id: 'source-order-new',
+    label: 'Tạo đơn thủ công',
+    href: '/orders/new',
+    group: 'Đơn hàng',
+    icon: PackagePlus,
+    permissions: ['order:view_create'],
   },
   {
     id: 'exceptions',
