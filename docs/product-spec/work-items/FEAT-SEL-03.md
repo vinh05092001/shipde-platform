@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 51, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#893, merged) carries `FEAT-QTE-01` A1 and `FEAT-SEL-01` A1: reuses their comparison (eligibility, badges, tie-breaks), route guards, body reader, fan-out and error filter. Slice A2 uses `FEAT-SEL-02` A1 (#767, merged): its weight versions, default profile, access rechecks, canonical filter and route-scoped body reader. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `GEMINI` (Slice B1, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong pick routes a parcel to a dearer, slower or unbookable carrier; a silently ignored override would make the operator believe their choice stands. |
-| Allowed paths | A2: `apps/api/src/quotes/routing-*.ts`, the `snapshot` hook in `apps/api/src/quotes/live-quotes.service.ts` and the matching destructure in `live-quotes.controller.ts`, the weights argument of `compareQuotes` in `apps/api/src/quotes/quote-comparison.ts`, the controller line in `quotes.module.ts`, the path of `apps/api/src/recommendation-weights/weights-body-parser.ts` and one doc-comment sentence in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1451-routing-policy.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206142000_feat_sel_03_routing_policy/`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/quotes/routing-*.ts`, the `CODE` and `invalid` exports in `apps/api/src/quotes/quote-input.ts`, the route in `apps/api/src/quotes/quote-body-parser.ts` and `quotes.module.ts`, `apps/api/test-manifest/1450-routing-decision.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-sel-03-a2` |
-| Implementation checkout | A2: `.worktrees/sel03a2` from `origin/main` `4784e59e`. |
-| Pull Request | A1: #893 (merged). A2: pending, proposed title `[FEAT-SEL-03] Slice A2: shops enable a versioned auto-routing policy that ranks BALANCED with their weights`. |
+| Allowed paths | B1: `apps/web/src/app/settings/routing-policy/page.tsx`, `apps/web/src/features/routing-policy/routing-policy-api.ts`, `apps/web/src/features/routing-policy/RoutingPolicyPanel.tsx`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/routing-policy.test.ts`, `apps/web/e2e/routing-policy.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/src/quotes/routing-*.ts`, the `snapshot` hook in `apps/api/src/quotes/live-quotes.service.ts` and the matching destructure in `live-quotes.controller.ts`, the weights argument of `compareQuotes` in `apps/api/src/quotes/quote-comparison.ts`, the controller line in `quotes.module.ts`, the path of `apps/api/src/recommendation-weights/weights-body-parser.ts` and one doc-comment sentence in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1451-routing-policy.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206142000_feat_sel_03_routing_policy/`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/quotes/routing-*.ts`, the `CODE` and `invalid` exports in `apps/api/src/quotes/quote-input.ts`, the route in `apps/api/src/quotes/quote-body-parser.ts` and `quotes.module.ts`, `apps/api/test-manifest/1450-routing-decision.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-sel-03-b-routing-policy-ui` |
+| Implementation checkout | B1: `.worktrees/20261205-sel03b-delivery` from `origin/main` `c8354700d`. |
+| Pull Request | A1: #893 (merged). A2: merged on main. B1: pending, proposed title `[FEAT-SEL-03] Slice B1: shop auto-routing policy configuration UI`. |
 
 ## Business outcome
 
@@ -54,6 +54,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions u
 9. **D9 — Routing with the stored policy (A2).** `strategy` in the routing-decision body becomes optional. When given, it decides as in A1 and `decision.policy` is `{ source: REQUEST, version: null }`: an operator can always choose explicitly (DEC-006). When absent, the shop's current policy is read in the same RepeatableRead snapshot as the account eligibility, before any carrier is asked. If it is enabled its strategy decides and `decision.policy` is `{ source: SHOP, version }`; if it is not (default or a saved disabled version) the answer is 409 `AUTO_ROUTING_DISABLED`, naming `strategy`, and no carrier is asked.
 10. **D10 — BALANCED with SEL-02 weights (A2).** The routing response scores the BALANCED badge with the shop's effective FEAT-SEL-02 weights (its latest version, or the default 50/30/20 as version 0), read in the same snapshot: `round((cost × price_scale + speed × speed_scale) × 100 / (cost + speed))` over SEL-01's linear scales. No carrier performance source exists (FEAT-DASH-02 not on main), so under BR-SEL-03 the reliability weight is not applied and cost and speed are renormalised; if both are 0 SEL-01's 50/50 applies. `decision.weights` echoes `{ id, version, source, cost_weight, speed_weight, reliability_weight, reliability_applied: false }`, so the score is explainable (BR-SEL-02). With 50/50 the score is exactly SEL-01's. For a shop that never saved weights, BALANCED routing therefore moves from A1's 50/50 to the SEL-02 default (62.5/37.5 after renormalising). The comparison route keeps SEL-01's fixed 50/50; scoring it with shop weights is FEAT-SEL-02 Slice A2.
 11. **D11 — Still a read (A2).** The decision, the policy version and the weight version it used are returned, not stored; recording them with the selection belongs to FEAT-QTE-03.
+12. **D12 — Shop policy settings UI (B1).** `/settings/routing-policy` renders inside `SessionScreen` using `GET`/`POST /api/v1/shipping-options/routing-policy` with closed-schema decoding (`decodeRoutingPolicy`), optimistic `expected_version` locking, in-flight submission lock, inline `409 CONFLICT` reload recovery, inline `403` edit notice without leaking raw server text, and full `401` session termination. Navigation exposes the screen under `Cấu hình` for `shipment:quote_carrier` and `iam:shop_config`. The quote-comparison/override screen (`SCR-QUOTE-01`) stays in Slice B2.
 
 ## Author boundary and scope
 
@@ -105,18 +106,22 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-03-13 | A2. Routing body without `strategy`, with the shop policy enabled, disabled and default; with `strategy` given. | Absent uses the enabled policy (`SHOP`, its version); disabled or default is 409 `AUTO_ROUTING_DISABLED` naming `strategy`; given uses it (`REQUEST`, null version). | unit |
 | AC-SEL-03-14 | A2. Two timed options, one cheap and slow, one dear and fast, scored with cost-heavy, speed-heavy, 50/50 and reliability-only weights. | BALANCED moves with the weights; 50/50 equals SEL-01's score; reliability-only falls back to 50/50; `decision.weights` echoes the version with `reliability_applied: false`. | unit |
 | AC-SEL-03-15 | A2. Owner saves an enabled FASTEST policy; a stale save; an order operator saves; routing without `strategy`; the policy disabled; tenant B reads. | 201 v1 with an audit row; 409; 403; 200 `SHOP` v1 FASTEST; 409 `AUTO_ROUTING_DISABLED` with no carrier asked; tenant B sees the default. | integration, HTTP + PostgreSQL |
+| AC-SEL-03-16 | B1. Strict decoder for DEFAULT and SHOP policy responses, extra keys, version/source mismatches, bad UUID/timestamp/strategy. | Valid DEFAULT (v0) and SHOP (v>=1) decode; every malformed shape returns null. | unit |
+| AC-SEL-03-17 | B1. Real Chromium settings screen loads DEFAULT v0, passes axe a11y, enables auto-routing with FASTEST, locks submit while pending and saves v1 SHOP. | `POST` sends `{ expected_version: 0, enabled: true, strategy: 'FASTEST' }`, updates version badge to v1, disables save until dirty again, 0 axe violations. | interaction, Chromium |
+| AC-SEL-03-18 | B1. Real Chromium error and recovery paths: `409` stale version reload to v2, `403` on save (inline notice) and load (`ForbiddenPanel`), `401` on load and save (`signed-out`), malformed payload retry. | No server message leaked; 409 reloads latest v2; 401 ends session with correlation ID; retry recovers cleanly. | interaction, Chromium |
 
 ## UI states
 
-Slice B shows the routed option on SCR-QUOTE-01 with its policy, the fallback order, and an override control whose REJECTED outcome is shown inline. A1 ships no UI.
+Slice B1 ships `/settings/routing-policy` with loading, ready (DEFAULT v0 / SHOP vN), dirty, saving (in-flight lock), success, 409 conflict + reload recovery, 403 inline edit notice / full `ForbiddenPanel`, 401 signed-out recovery, and retryable error states. Slice B2 will show the routed option on SCR-QUOTE-01 with its policy, fallback order, and inline override control.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
 | A1 — Routing decision API (merged, #893) | Route, pure decision, contract. AC-01 through AC-10. |
-| A2 — Shop policy (this branch) | Stored, versioned policy enabled by Owner/ops managers (D7, D8); routing without `strategy` uses it (D9); BALANCED with SEL-02 weights (D10). AC-11 through AC-15. |
-| B — SCR-QUOTE-01 | Needs its own matrix. |
+| A2 — Shop policy API (merged) | Stored, versioned policy enabled by Owner/ops managers (D7, D8); routing without `strategy` uses it (D9); BALANCED with SEL-02 weights (D10). AC-11 through AC-15. |
+| B1 — Shop policy settings UI (this branch) | `/settings/routing-policy` screen, closed-schema API client, navigation target, unit decode tests and 7 Chromium interaction specs. AC-16 through AC-18. |
+| B2 — SCR-QUOTE-01 | Quote decision, fallback chain and override UI (pending). |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED.
@@ -152,6 +157,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/ro
 | AC-SEL-03-13, 14 | `apps/api/src/quotes/routing-policy.unit.spec.ts` | A2 RED (2026-12-04): with the weights argument ignored and a disabled policy treated as enabled, 2 passed, 2 failed (AC-13, AC-14). |
 | AC-SEL-03-11–14 | same file | A2 GREEN: `bun test` 4 passed, 0 failed; with the A1 routing, SEL-01 comparison, QTE-01 and SEL-02 unit files 28 passed, 0 failed. AC-06 now expects an absent `strategy` to defer to the shop policy (D9) and `null` to stay 400. |
 | AC-SEL-03-15 | `apps/api/src/quotes/routing-policy.supertest.spec.ts` | Written and type-checked, not run locally: runs in CI (test manifest 1451). |
+| AC-SEL-03-16 | `apps/web/src/tests/routing-policy.test.ts` | B1 GREEN (2026-12-05): `bun src/tests/routing-policy.test.ts` passed all DEFAULT/SHOP and negative schema assertions. |
+| AC-SEL-03-17–18 | `apps/web/e2e/routing-policy.interactions.spec.ts` | B1 GREEN (2026-12-05): 7/7 serial Chromium cases passed (0 axe violations, optimistic v0->v1 save, in-flight lock, 409 conflict reload, 403 load/save, 401 load/save, malformed payload retry). |
 
 ## Verification commands
 

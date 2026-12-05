@@ -19,6 +19,7 @@ import {
   Shield,
   LifeBuoy,
   Banknote,
+  Route,
   Scale,
   ScrollText,
 } from 'lucide-react';
@@ -233,6 +234,14 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: Key,
     permissions: ['iam:connect_observe_token'],
+  },
+  {
+    id: 'routing-policy',
+    label: 'Tự động chọn hãng',
+    href: '/settings/routing-policy',
+    group: 'Cấu hình',
+    icon: Route,
+    permissions: ['shipment:quote_carrier', 'iam:shop_config'],
   },
   {
     id: 'recommendation-weights',
