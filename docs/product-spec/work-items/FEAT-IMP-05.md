@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 93, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or the unmerged `FEAT-IMP-04` carrier statement import. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slices A2 and A3, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slices A2 and A3, 2026-12-04); `MIMI` (Slice B bank statement import & promotion UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
-| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`. Slice A2 adds new files under `apps/api/src/bank-statements/` (reads controller, service, query, views, route guard and their unit spec), the read guard registration in `apps/api/src/body-parsers.ts` and `apps/api/test-manifest/805-bank-statement-reads.txt`; it reuses the FEAT-IMP-04 A2 query splitter, cursor codec and shop-bound actor re-read, whose only change is exporting the existing `paging` reader of `apps/api/src/carrier-statements/statement-read-query.ts` (behavior unchanged), and adds no migration. Both slices: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/807-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206120000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. |
+| Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`. Slice A2 adds new files under `apps/api/src/bank-statements/` (reads controller, service, query, views, route guard and their unit spec), the read guard registration in `apps/api/src/body-parsers.ts` and `apps/api/test-manifest/805-bank-statement-reads.txt`; it reuses the FEAT-IMP-04 A2 query splitter, cursor codec and shop-bound actor re-read, whose only change is exporting the existing `paging` reader of `apps/api/src/carrier-statements/statement-read-query.ts` (behavior unchanged), and adds no migration. Both slices: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/807-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206120000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. Slice B adds `apps/web/src/features/bank-statements/**`, `apps/web/src/app/reconciliation/bank-statements/page.tsx`, `apps/web/src/tests/bank-statements.test.ts`, and `apps/web/e2e/bank-statements.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-05-a3` |
-| Implementation checkout | `.worktrees/imp05a3` from main `f22d0f89` |
-| Pull Request | A1: #868 (merged, `feat/feat-imp-05-a1`). A2: #910 (merged, `feat/feat-imp-05-a2`). A3: pending, proposed title `[FEAT-IMP-05] Slice A3: promote a staged bank statement into bank transactions, once per shop and transaction id` |
+| Branch | `feat/feat-imp-05-b-bank-statements-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `8e13e2d49` |
+| Pull Request | A1: #868 (merged, `feat/feat-imp-05-a1`). A2: #910 (merged, `feat/feat-imp-05-a2`). A3: merged (`feat/feat-imp-05-a3`). B: pending, proposed title `[FEAT-IMP-05] Slice B: bank statement import, masked lines and promotion UI (/reconciliation/bank-statements)` |
 
 ## Business outcome
 
@@ -89,7 +89,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | A2 — Read imports and lines | List imports, one import, its lines with filters (status, direction, issue code) and paging; masked fields only; AC-07…12, D13–D17. No migration: the A1 unique `(merchant_id, revision)` and `(import_id, row_number)` indexes back both orderings. |
 | A3 — Promote (this branch) | Promote a STAGED import into `bank_transactions` (unique per shop and transaction id) with actor and time; link the FEAT-IMP-01 source file by checksum. AC-13…17, D18–D23. About 450 production lines: promotion service, controller, route guard, migration (two tables), OpenAPI. |
 | A4 — Correct and publish | A correction path for conflicting transactions, the `import.promoted` event, reading promoted transactions. |
-| B — SCR-IMPORT-01 bank card | Upload, validation counts, duplicates and candidates, issues, hash and revision history. |
+| B — SCR-IMPORT-01 bank statement screen (`/reconciliation/bank-statements`, this branch) | Upload CSV v1 statements, inspect revision history, SHA-256 hashes, candidate/duplicate/error counts, filter masked lines (`status`, `direction`, `issue_code`, cursor pagination), and promote STAGED imports body-free (`AC-IMP-05-18`). |
 
 ## In scope
 
@@ -118,7 +118,7 @@ Correcting conflicting transactions and the promotion event (A4), bank allocatio
 
 ## UI states
 
-No UI in A1. Slice B (SCR-IMPORT-01 bank card) covers upload, validating, STAGED, BLOCKED with issues, duplicates, duplicate file, forbidden, session expired and retryable errors.
+Slice B (`/reconciliation/bank-statements`) implements upload (CSV picker or paste with client-side filename/UTF-8 base64 encoding), STAGED/BLOCKED/duplicate-file feedback, paged revision history, import detail issues, filtered/paged masked line inspection (enforcing D6 DEBIT counterparty absence), body-free promotion (`201` new / `200` replay / `409` conflict), forbidden (`ForbiddenPanel`), session expired (`SessionScreen`), and retryable error (`ErrorPanel`) states.
 
 ## API, event and data impact
 
@@ -149,6 +149,7 @@ A3: new tables `bank_transactions` and `bank_statement_promotions` (additive mig
 | AC-IMP-05-15 | A3. A BLOCKED import; an import whose transaction id is already promoted. | 409 IMPORT_NOT_STAGED; 409 TRANSACTION_ALREADY_PROMOTED; nothing written. | unit + integration |
 | AC-IMP-05-16 | A3. No session, a role without the grant, a shopless session, a malformed, unknown or other shop's id, an undecodable id, a request with a body. | 401, 403, 403, the same 404 after the guards, 404, and 400 without reading the body. | unit + integration |
 | AC-IMP-05-17 | A3. Another shop promotes its own import holding the same transaction ids. | 201 with its own transactions: uniqueness is per shop. | integration, HTTP + PostgreSQL |
+| AC-IMP-05-18 | B. Operator uploads a CSV bank statement, inspects masked lines with status/direction/issue_code filters, promotes STAGED import without body, handles 401/403/409/500 safely, and passes WCAG 2.1 AA axe checks. | Strict API decoder rejects unexpected fields or unmasked DEBIT counterparties; interactive UI renders upload/history/lines/promotion states cleanly with zero axe violations. | unit (`bank-statements.test.ts`) + Playwright Chromium & AxeBuilder (`bank-statements.interactions.spec.ts`) |
 
 ## Task breakdown
 
