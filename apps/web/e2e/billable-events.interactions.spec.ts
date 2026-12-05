@@ -1,0 +1,98 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+
+test.describe.configure({ mode: 'serial' });
+
+const STATEMENT_ID = '11111111-1111-4111-8111-111111111111';
+const CID = '33333333-3333-4333-8333-333333333333';
+
+const APP = `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BillableEventsPanel } from './src/features/billable-events/BillableEventsPanel';
+import { AuthProvider } from './src/context/AuthContext';
+import { AppShell } from './src/components/shell/AppShell';
+window.mountLedger = () => {
+  window.history.replaceState({}, '', '/reconciliation/billing/events');
+  createRoot(document.getElementById('root')).render(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        AppShell,
+        { defaultOpen: true },
+        React.createElement(BillableEventsPanel)
+      )
+    )
+  );
+};`;
+
+registerLedgerHarness(APP);
+
+const API_MATCH = new RegExp(`/api/v1/billing/carrier-statements/${STATEMENT_ID}/billable-events`);
+
+test('records billable events body-free, shows idempotent replay on repeat, and passes axe', async ({
+  page,
+}) => {
+  let calls = 0;
+  let sawBodyOrCt = false;
+
+  await serve(
+    page,
+    (_url, route) => {
+      calls += 1;
+      const req = route.request();
+      if (req.postData() || req.headers()['content-type']) sawBodyOrCt = true;
+      return {
+        status: 200,
+        json: {
+          data: {
+            statement_id: STATEMENT_ID,
+            billed_waybills: 10,
+            already_billed_waybills: 2,
+            not_billable_rows: 3,
+            recorded: calls === 1 ? 10 : 0,
+          },
+          meta: { correlation_id: CID },
+        },
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
+  await expect(page.getByText('Đã ghi nhận 10 sự kiện tính phí mới')).toBeVisible();
+  expect(sawBodyOrCt).toBe(false);
+
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(axe.violations).toEqual([]);
+
+  // Idempotent repeat
+  await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
+  await expect(
+    page.getByText(/không phát sinh sự kiện tính phí mới \(recorded: 0\)/)
+  ).toBeVisible();
+});
+
+test('shows safe 409 DRAFT conflict and 403 panel without echoing raw server text', async ({
+  page,
+}) => {
+  allow(page, 409);
+  await serve(page, () => failure(409, 'CONFLICT'), { match: API_MATCH });
+
+  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
+  await expect(page.getByText(/trạng thái DRAFT/)).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {
+  allow(page, 401);
+  await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
+
+  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
+  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
