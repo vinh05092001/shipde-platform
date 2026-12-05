@@ -47,6 +47,8 @@ export async function listImports(
       error_rows: imp.error_rows,
       warning_rows: imp.warning_rows,
       control_totals: imp.control_totals,
+      promoted_at: imp.promoted_at?.toISOString() ?? null,
+      promoted_by_user_id: imp.promoted_by_user_id ?? null,
       created_at: imp.created_at.toISOString(),
       updated_at: imp.updated_at.toISOString(),
     })),
@@ -126,7 +128,7 @@ export async function exportIssuesCsv(
 
   const exportRows: Record<string, string>[] = [];
   // Page through issue rows, reading only the report columns (no raw or normalized payloads).
-  for (let afterRow = 0; ;) {
+  for (let afterRow = 0; ; ) {
     const page = await db.importRow.findMany({
       where: {
         import_id: importId,

@@ -29,7 +29,8 @@ export function auditImport(
   action: string,
   entity: 'branch' | 'import',
   id: string,
-  value: Record<string, unknown>
+  value: Record<string, unknown>,
+  before?: Record<string, unknown>
 ) {
   return tx.auditLog.create({
     data: {
@@ -44,6 +45,7 @@ export function auditImport(
         ? createHash('sha256').update(clientIp).digest('hex').substring(0, 16)
         : null,
       new_value: maskAuditData(value),
+      ...(before && { old_value: maskAuditData(before) }),
     },
   });
 }

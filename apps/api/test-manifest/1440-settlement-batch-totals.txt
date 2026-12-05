@@ -1,0 +1,2 @@
+# Settlement batch waybill count and period totals (FEAT-BAT-01 A2)
+bun test ./src/settlement-batches/settlement-batches.totals.unit.spec.ts && bun test ./src/settlement-batches/settlement-batches-totals.supertest.spec.ts

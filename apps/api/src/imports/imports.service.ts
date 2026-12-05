@@ -6,6 +6,7 @@ import { type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { ImportStatus } from '@shipde/contracts';
 import { branchTemplate } from './imports.constants';
 import { generateCsv } from './imports.parser';
@@ -15,6 +16,7 @@ import { IMPORT_RULE_VERSIONS } from './import-mapping';
 import { findReplay } from './import-replay';
 import { auditImport } from './import-audit';
 import { findImport, formatImportDetail } from './import-detail';
+import { promoteImport } from './import-promotion';
 import { ImportWorker } from './import-worker';
 import { listImports, listImportRows, exportIssuesCsv } from './import-queries';
 const RECOVERY_SWEEP_INTERVAL_MS = 30 * 1000;
@@ -26,7 +28,8 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(StorageService) private readonly storageService: StorageService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(RbacService) private readonly rbac: RbacService
   ) {
     this.worker = new ImportWorker(prisma, storageService);
   }
@@ -202,6 +205,9 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     await this.storageService.discardObject(storagePath);
   }
 
+  promoteImport(id: string, actor: ActorContext, correlationId: string, clientIp?: string) {
+    return promoteImport(this.prisma, this.rbac, id, actor, correlationId, clientIp);
+  }
   async getImportDetail(id: string, merchantId: string, correlationId?: string) {
     const imp = await findImport(this.prisma, merchantId, id);
     return formatImportDetail(this.prisma, imp, correlationId);

@@ -1,15 +1,31 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { isUuid } from '../orders/order-input';
-import { inScopeSnapshot, orderInScope, orderOrigin, orderScopes } from '../orders/order-scope';
+import {
+  inScopeSnapshot,
+  orderInScope,
+  orderOrigin,
+  orderScopes,
+  type OrderScopes,
+} from '../orders/order-scope';
 import { PII_UNMASK } from '../orders/order-view';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
 import { currentState, EVENT_ORDER } from '../tracking/tracking-view';
-import { assertLabelStatus, assertSender, labelView } from './label-view';
+import { carrierLabelTarget, fetchCarrierLabel } from './label-carrier';
+import { CARRIER_LABEL_GATEWAY, type CarrierLabelGateway } from './label-carrier-gateway';
+import { labelValidity, readLabelVoids } from './label-validity';
+import {
+  assertLabelStatus,
+  assertLabelValid,
+  assertSender,
+  CARRIER_SOURCE,
+  labelView,
+} from './label-view';
 
 /** RBAC matrix "Print labels/handover"; no new permission (D1). */
 export const LABEL_PERMISSION = 'shipment:print_handover';
@@ -20,6 +36,7 @@ const SHIPMENT_SELECT = {
   order_id: true,
   order_code: true,
   carrier_code: true,
+  carrier_account_id: true,
   tracking_code: true,
   current_status: true,
   declared_weight_g: true,
@@ -55,19 +72,36 @@ const SENDER_SELECT = {
   ward: true,
   district: true,
   city: true,
+  printer_paper_size: true,
+  printer_dpi: true,
+  printer_name: true,
 } as const;
 
-/** FEAT-LBL-01 A1: one shipment's approved normalized label, read in one snapshot. */
+/**
+ * FEAT-LBL-01: one shipment's label. A1 reads the approved normalized label in one snapshot; A2 then
+ * asks the carrier (adapter `getLabel`) outside the snapshot when one is wired and allowed, and
+ * serves the normalized label whenever the carrier gives none (D10).
+ */
 @Injectable()
 export class LabelService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
+    @Inject(RbacService) private readonly rbac: RbacService,
+    @Inject(CapabilityRegistry) private readonly registry: Pick<CapabilityRegistry, 'check'>,
+    @Inject(CARRIER_LABEL_GATEWAY) private readonly gateway: CarrierLabelGateway
   ) {}
 
   async read(actor: ActorContext, id: string, correlationId: string) {
     const outcome = await inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor, id));
-    if (outcome) return outcome;
+    if (outcome) {
+      const { view, generated_at, target } = outcome;
+      const document = target && (await fetchCarrierLabel(this.gateway, target));
+      if (!document) return { view, generated_at };
+      return {
+        view: { ...view, source: CARRIER_SOURCE, carrier_document: document },
+        generated_at,
+      };
+    }
     // Foreign, missing and out-of-scope shipments are refused alike; the row names no foreign data.
     await this.db.auditLog.create({
       data: {
@@ -96,48 +130,75 @@ export class LabelService {
       LABEL_PERMISSION,
       DENIED
     );
-    const merchant_id = actor.merchantId;
-    const shipment =
-      isUuid(id) &&
-      (await tx.shipment.findFirst({
-        where: { id: id.toLowerCase(), merchant_id },
-        select: SHIPMENT_SELECT,
-      }));
-    if (!shipment) return null;
-    // D7: the merged order read rule on the shipment's own branch and warehouse.
     const scopes = await orderScopes(tx, actor, permissions);
-    const origin = await orderOrigin(tx, merchant_id, shipment);
-    if (!orderInScope(scopes, origin)) return null;
-    // D4: the status /tracking reports (latest event, else the stored row) and the stored row
-    // must both allow a label; the event table has no tenant column, the join pins it to the shop.
-    const latest = await tx.shipmentEvent.findFirst({
-      where: { shipment_id: shipment.id, shipment: { merchant_id } },
-      orderBy: EVENT_ORDER,
-      select: EVENT_SELECT,
+    const label = await loadLabel(tx, actor.merchantId, scopes, permissions.has(PII_UNMASK), id);
+    if (!label) return null;
+    // D10: every A1 gate has passed; the carrier is chosen in the same snapshot, called after it.
+    const target = await carrierLabelTarget(tx, this.registry, this.gateway, actor.merchantId, {
+      carrier_code: label.view.carrier_code,
+      carrier_account_id: label.carrier_account_id,
+      tracking_code: label.view.tracking_code,
     });
-    const status = currentState(shipment.current_status, latest ?? undefined).status;
-    assertLabelStatus(status, shipment.current_status);
-    const order = await tx.order.findFirst({
-      where: { id: shipment.order_id, merchant_id },
-      select: ORDER_SELECT,
-    });
-    if (!order) return null;
-    // D5: the sender is the warehouse row the shipment's stored id or code resolves to.
-    const sender = origin.warehouse_id
-      ? await tx.warehouse.findFirst({
-          where: { id: origin.warehouse_id, merchant_id },
-          select: SENDER_SELECT,
-        })
-      : null;
-    const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
-    return {
-      view: labelView(
-        { ...shipment, current_status: status },
-        order,
-        assertSender(sender),
-        permissions.has(PII_UNMASK)
-      ),
-      generated_at: now.toISOString(),
-    };
+    return { view: label.view, generated_at: await dbNow(tx), target };
   }
+}
+
+/** The database clock, so every timestamp of one snapshot agrees. */
+export async function dbNow(tx: Prisma.TransactionClient) {
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+  return now.toISOString();
+}
+
+/**
+ * One shipment's label in the caller's snapshot, or null when the id is malformed, foreign, missing
+ * or out of scope. Shared by the read (FEAT-LBL-01) and print (FEAT-LBL-02); the sender row also
+ * carries its warehouse's printer defaults.
+ */
+export async function loadLabel(
+  tx: Prisma.TransactionClient,
+  merchant_id: string,
+  scopes: OrderScopes,
+  unmask: boolean,
+  id: string
+) {
+  const shipment =
+    isUuid(id) &&
+    (await tx.shipment.findFirst({
+      where: { id: id.toLowerCase(), merchant_id },
+      select: SHIPMENT_SELECT,
+    }));
+  if (!shipment) return null;
+  // D7: the merged order read rule on the shipment's own branch and warehouse.
+  const origin = await orderOrigin(tx, merchant_id, shipment);
+  if (!orderInScope(scopes, origin)) return null;
+  // D4: the status /tracking reports (latest event, else the stored row) and the stored row
+  // must both allow a label; the event table has no tenant column, the join pins it to the shop.
+  const latest = await tx.shipmentEvent.findFirst({
+    where: { shipment_id: shipment.id, shipment: { merchant_id } },
+    orderBy: EVENT_ORDER,
+    select: EVENT_SELECT,
+  });
+  const status = currentState(shipment.current_status, latest ?? undefined).status;
+  assertLabelStatus(status, shipment.current_status);
+  // FEAT-LBL-03 D8: a void recorded for the current waybill refuses the label too.
+  const voids = await readLabelVoids(tx, merchant_id, shipment.id);
+  assertLabelValid(labelValidity([shipment.current_status, status], shipment, voids));
+  const order = await tx.order.findFirst({
+    where: { id: shipment.order_id, merchant_id },
+    select: ORDER_SELECT,
+  });
+  if (!order) return null;
+  // D5: the sender is the warehouse row the shipment's stored id or code resolves to.
+  const sender = origin.warehouse_id
+    ? await tx.warehouse.findFirst({
+        where: { id: origin.warehouse_id, merchant_id },
+        select: SENDER_SELECT,
+      })
+    : null;
+  const checked = assertSender(sender);
+  return {
+    view: labelView({ ...shipment, current_status: status }, order, checked, unmask),
+    sender: checked,
+    carrier_account_id: shipment.carrier_account_id,
+  };
 }

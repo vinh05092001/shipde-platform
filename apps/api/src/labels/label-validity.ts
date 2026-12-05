@@ -78,12 +78,17 @@ export async function readLabelValidity(
       source: true,
     },
   });
-  const voids = await tx.shipmentLabelVoid.findMany({
-    where: { merchant_id, shipment_id: id },
-    select: { carrier_code: true, tracking_code: true, reason: true },
-  });
+  const voids = await readLabelVoids(tx, merchant_id, id);
   const tracked = currentState(shipment.current_status, latest ?? undefined).status;
   return labelValidity([shipment.current_status, tracked], shipment, voids);
+}
+
+/** D3/D8: every void recorded for a shipment of `merchant_id`; `shipment_id` is a validated id. */
+export function readLabelVoids(tx: Tx, merchant_id: string, shipment_id: string) {
+  return tx.shipmentLabelVoid.findMany({
+    where: { merchant_id, shipment_id },
+    select: { carrier_code: true, tracking_code: true, reason: true },
+  });
 }
 
 /**

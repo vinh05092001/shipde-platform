@@ -1,0 +1,5 @@
+# Protected recipient tracking links (FEAT-RECIP-01)
+bun test ./src/recipient/recipient.unit.spec.ts
+bun test ./src/recipient/recipient-limit.unit.spec.ts
+bun test ./src/recipient/recipient.supertest.spec.ts
+bun test ./src/recipient/recipient-limit.supertest.spec.ts

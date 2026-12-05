@@ -1,3 +1,5 @@
+import type { CarrierAddressIds } from '../carrier-address-mapping/carrier-address-gate';
+
 /**
  * FEAT-SHP-02 carrier port for the create command (CARRIER-ADAPTER `createShipment` and
  * `findShipmentByClientRef`). Inputs are plain frozen data; outcomes are normalised here before the
@@ -20,6 +22,8 @@ export interface CarrierCreateRequest {
   cod_vnd: number;
   fee_payer: string;
   note: string | null;
+  /** The recipient address in the carrier's identifiers, resolved before the call (FEAT-ADR-02 D10). */
+  recipient_address: CarrierAddressIds;
 }
 
 export type CarrierLookupRequest = Pick<
@@ -73,7 +77,7 @@ export class UnconfirmedCarrierGateway implements CarrierCreateGateway {
   }
 }
 
-const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const WAYBILL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const FAILURES: readonly string[] = [
   'CARRIER_REJECTED',
   'CARRIER_AUTH_REQUIRED',

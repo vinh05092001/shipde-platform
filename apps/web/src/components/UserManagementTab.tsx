@@ -31,9 +31,11 @@ import {
   Loader2,
   Clock,
   Warehouse,
+  X,
 } from 'lucide-react';
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
+import { Sheet } from '@/components/ui/sheet';
 import { InviteUserModal } from './forms/InviteUserModal';
 import { AdminMfaResetDialog } from './users/mfa-reset/AdminMfaResetDialog';
 import { AdminMfaResetNotices } from './users/mfa-reset/AdminMfaResetNotices';
@@ -214,7 +216,7 @@ export interface UserWithStores {
  */
 export function mapCanonicalFieldErrors(
   errorData: any,
-  fallbackMessage = 'Đã có lỗi xảy ra'
+  fallbackMessage = 'Không thể lưu thay đổi người dùng. Vui lòng thử lại.'
 ): Record<string, string> {
   const fields =
     errorData?.error?.fields ||
@@ -274,6 +276,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [invitationsError, setInvitationsError] = useState<string | null>(null);
   const [invitationsStatusFilter, setInvitationsStatusFilter] = useState<string>('ALL');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [cancelInviteId, setCancelInviteId] = useState<string | null>(null);
 
   const isForbidden =
     props.initialForbidden !== undefined
@@ -343,7 +346,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   };
 
   const handleCancelInvite = async (inviteId: string) => {
-    if (!confirm('Bạn có chắc chắn muốn hủy lời mời này?')) return;
     setActionLoadingId(inviteId);
     setInvitationsError(null);
     try {
@@ -884,7 +886,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             onClick={() => setToastMessage(null)}
             className="font-bold text-slate-500 hover:text-slate-800"
           >
-            ✕
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -1011,11 +1013,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   data-testid="user-role-filter"
                 >
                   <option value="ALL">Tất cả vai trò</option>
-                  <option value="OWNER">👑 Chủ Shop (Owner)</option>
-                  <option value="STORE_MANAGER">🏢 Quản lý cửa hàng</option>
-                  <option value="OPS_CSKH">🎧 CSKH / Vận hành</option>
-                  <option value="ACCOUNTANT">💼 Kế toán</option>
-                  <option value="WAREHOUSE">📦 Thủ kho</option>
+                  <option value="OWNER">Chủ Shop (Owner)</option>
+                  <option value="STORE_MANAGER">Quản lý cửa hàng</option>
+                  <option value="OPS_CSKH">CSKH / Vận hành</option>
+                  <option value="ACCOUNTANT">Kế toán</option>
+                  <option value="WAREHOUSE">Thủ kho</option>
                 </select>
 
                 <select
@@ -1216,15 +1218,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               }`}
                             >
                               {String(u.role) === 'OWNER'
-                                ? '👑 Chủ Shop (Owner)'
+                                ? 'Chủ Shop (Owner)'
                                 : String(u.role) === 'ACCOUNTANT'
-                                  ? '💼 Kế Toán (Maker-Checker)'
+                                  ? 'Kế Toán (Maker-Checker)'
                                   : String(u.role) === 'OPS_CSKH'
-                                    ? '🎧 CSKH / Cứu Đơn'
+                                    ? 'CSKH / Cứu Đơn'
                                     : String(u.role) === 'STORE_MANAGER'
-                                      ? '🏢 Quản Lý Chi Nhánh'
+                                      ? 'Quản Lý Chi Nhánh'
                                       : String(u.role) === 'WAREHOUSE'
-                                        ? '📦 Thủ Kho'
+                                        ? 'Thủ Kho'
                                         : u.role}
                             </span>
                           </td>
@@ -1497,7 +1499,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       onClick={() => setInvitationsError(null)}
                       className="text-red-500 hover:text-red-700 font-bold ml-1"
                     >
-                      ✕
+                      <X className="size-4" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -1718,7 +1720,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                     {isPending && (
                                       <button
                                         type="button"
-                                        onClick={() => void handleCancelInvite(inv.id)}
+                                        onClick={() => setCancelInviteId(inv.id)}
                                         disabled={isLoadingAction}
                                         className="px-2.5 py-1 bg-slate-100 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-600 border border-slate-200 rounded font-semibold text-xs flex items-center gap-1 transition"
                                       >
@@ -1946,7 +1948,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                     : `Không có quyền: ${role.name}`
                                 }
                               >
-                                {hasPerm ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : '✕'}
+                                {hasPerm ? (
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                ) : (
+                                  <X className="size-3.5" aria-hidden="true" />
+                                )}
                               </span>
                             </td>
                           );
@@ -2028,7 +2034,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* MODAL: EDIT USER PERMISSIONS & SCOPES */}
       {editingUser && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="scope-edit-modal"
         >
           <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
@@ -2051,7 +2057,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 onClick={() => setEditingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -2095,14 +2101,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   data-testid="edit-role-select"
                 >
                   {(user?.role === 'OWNER' || editingUser.role === 'OWNER') && (
-                    <option value="OWNER">👑 Chủ Shop (Owner - Toàn quyền)</option>
+                    <option value="OWNER">Chủ Shop (Owner - Toàn quyền)</option>
                   )}
-                  <option value="STORE_MANAGER">🏢 Quản Lý Cửa Hàng (Store Manager)</option>
+                  <option value="STORE_MANAGER">Quản Lý Cửa Hàng (Store Manager)</option>
                   <option value="OPS_CSKH">
-                    🎧 Vận Hành / CSKH (Tạo đơn, cứu đơn &amp; xử lý sự cố)
+                    Vận Hành / CSKH (Tạo đơn, cứu đơn &amp; xử lý sự cố)
                   </option>
-                  <option value="ACCOUNTANT">💼 Kế Toán Đối Soát (Maker-Checker)</option>
-                  <option value="WAREHOUSE">📦 Thủ Kho (Quét hoàn)</option>
+                  <option value="ACCOUNTANT">Kế Toán Đối Soát (Maker-Checker)</option>
+                  <option value="WAREHOUSE">Thủ Kho (Quét hoàn)</option>
                 </select>
               </div>
 
@@ -2312,7 +2318,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* MODAL: SUSPEND USER */}
       {suspendingUser && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="suspend-user-modal"
         >
           <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
@@ -2333,7 +2339,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 onClick={() => setSuspendingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -2394,7 +2400,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* MODAL: ACTIVATE USER */}
       {activatingUser && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="activate-user-modal"
         >
           <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
@@ -2415,7 +2421,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 onClick={() => setActivatingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -2451,10 +2457,41 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       {/* MODAL: DEACTIVATE USER */}
       {mfaReset.target && <AdminMfaResetDialog key={mfaReset.target.id} reset={mfaReset} />}
       {bulk.draft && !isForbidden && <UserBulkStatusDialog bulk={bulk} />}
+      {activeSubTab === 'invitations' && cancelInviteId && (
+        <Sheet
+          open
+          onOpenChange={(open) => !open && setCancelInviteId(null)}
+          title="Hủy lời mời"
+          variant="command"
+        >
+          <div className="space-y-4 p-4 text-sm">
+            <p>Người nhận sẽ không thể tham gia cửa hàng bằng lời mời này.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setCancelInviteId(null)}
+              >
+                Giữ lời mời
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => {
+                  setCancelInviteId(null);
+                  void handleCancelInvite(cancelInviteId);
+                }}
+              >
+                Xác nhận hủy lời mời
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
       {deactivatingUser && (
         <div
-          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="deactivate-user-modal"
         >
           <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
@@ -2478,7 +2515,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 onClick={() => setDeactivatingUser(null)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -2530,7 +2567,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* MODAL: CREATE NEW STORE */}
       {isNewStoreModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -2551,7 +2588,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 onClick={() => setIsNewStoreModalOpen(false)}
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 

@@ -312,3 +312,8 @@ The current commands, exact outcomes, complete finding inventory and AC-01 throu
 - `NEEDS_DECISION` if review finding 4 intends deduplication without a key: the linked specifications define same-key replay, not an at-most-once window for identical bodies without keys. No new mandatory-key rule or implicit deduplication window was invented.
 - User-facing acceptance `AC-COM-03-15` through `AC-COM-03-21` for users is covered by Slice B1; the branch and warehouse lists, scope assignment and export screens, and the full-page a11y run of AC-COM-03-22 remain for later web slices.
 - Orders, shipments and carrier actions remain excluded. Remote CI and fresh independent review have not run for this repair.
+
+
+## Slice B1 verification on the current web shell
+
+The shared users screen passes the UI audit after replacing decorative icons and the browser invitation prompt with the existing Sheet. Focused native Chromium passed 21 bulk-status and MFA scenarios. The production Next route was inspected at desktop 1440 and mobile 390 with no horizontal overflow or browser errors. A separate browser check verified that keeping an invitation sends no request and confirming sends one cancellation.

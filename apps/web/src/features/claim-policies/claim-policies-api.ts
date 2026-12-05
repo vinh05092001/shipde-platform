@@ -1,12 +1,16 @@
 import type { ClaimPolicy } from '@shipde/contracts';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+import { sessionRequest, type SessionOwner } from './session-request';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const CATEGORIES = ['LOST', 'DAMAGED', 'FEE', 'COD'] as const;
 const STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const;
-const TRIGGERS = ['PICKED_UP', 'DELIVERED', 'RETURN_RECEIVED', 'STATEMENT_RECEIVED'] as const;
-const EVIDENCE = [
+export const TRIGGERS = [
+  'PICKED_UP',
+  'DELIVERED',
+  'RETURN_RECEIVED',
+  'STATEMENT_RECEIVED',
+] as const;
+export const EVIDENCE = [
   'PACKING_PHOTO',
   'PACKING_VIDEO',
   'INVOICE',
@@ -22,11 +26,13 @@ export interface ClaimPolicyFilters {
   category: '' | ClaimPolicy['claim_category'];
 }
 
-export type FailureKind = 'session' | 'forbidden' | 'validation' | 'unavailable';
+/** `session` is a 401 for the stored token; `replaced` means another tab signed in (D22). */
+export type FailureKind = 'session' | 'replaced' | 'forbidden' | 'validation' | 'unavailable';
 
 /** Fixed Vietnamese text per kind: server messages are never shown (D2). */
 const MESSAGES: Record<FailureKind, string> = {
   session: 'Phiên đăng nhập không còn hiệu lực.',
+  replaced: 'Phiên này đã được thay bằng một lần đăng nhập khác.',
   forbidden: 'Vai trò của bạn chưa được cấp quyền xem biểu giá và chính sách hợp đồng.',
   validation: 'Bộ lọc không hợp lệ. Hãy xoá bộ lọc rồi tải lại.',
   unavailable: 'Chưa tải được chính sách khiếu nại. Dữ liệu không thay đổi.',
@@ -57,15 +63,15 @@ export function clientRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
 const isInt = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
 /** A real calendar day in `YYYY-MM-DD` form: 2026-02-30 fails the round trip (D14). */
-function isDate(v: unknown): v is string {
+export function isDate(v: unknown): v is string {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const day = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === v;
@@ -77,7 +83,7 @@ function isDate(v: unknown): v is string {
 const TIMESTAMP =
   /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 /** A full RFC 3339 date-time on a real calendar day. */
-function isTimestamp(v: unknown) {
+export function isTimestamp(v: unknown) {
   const match = typeof v === 'string' ? TIMESTAMP.exec(v) : null;
   return match !== null && isDate(match[1]);
 }
@@ -160,7 +166,7 @@ export function kindForStatus(status: number): FailureKind {
 }
 
 export async function fetchClaimPolicies(
-  token: string,
+  owner: SessionOwner | null,
   filters: ClaimPolicyFilters,
   page: number,
   signal: AbortSignal
@@ -168,24 +174,23 @@ export async function fetchClaimPolicies(
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (filters.carrier) query.set('carrier_code', filters.carrier);
   if (filters.category) query.set('claim_category', filters.category);
-  let response: Response;
+  let answer;
   try {
-    response = await fetch(`${API_BASE}/api/v1/policies/claims?${query}`, {
-      cache: 'no-store',
-      signal,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    });
+    answer = await sessionRequest(owner, `/api/v1/policies/claims?${query}`, { signal });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new ClaimPolicyApiError('unavailable', clientRequestId());
   }
-  const body: unknown = await response.json().catch(() => null);
+  const { body, status } = answer;
   const fromMeta =
     isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
       ? body.meta.correlation_id
       : null;
-  const correlationId = fromMeta || response.headers.get('x-correlation-id') || clientRequestId();
-  if (!response.ok) throw new ClaimPolicyApiError(kindForStatus(response.status), correlationId);
+  const correlationId = fromMeta || answer.headerCorrelation || clientRequestId();
+  if (answer.outcome === 'replaced') throw new ClaimPolicyApiError('replaced', correlationId);
+  if (answer.outcome === 'expired') throw new ClaimPolicyApiError('session', correlationId);
+  if (status === null || status < 200 || status > 299)
+    throw new ClaimPolicyApiError(kindForStatus(status ?? 0), correlationId);
   const items = decodeListBody(body, page);
   if (!items) throw new ClaimPolicyApiError('unavailable', correlationId);
   return { items, page, correlationId };

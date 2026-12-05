@@ -1,0 +1,4 @@
+# FEAT-RET-04 Slice A2 direct return evidence read
+bun test ./src/return-evidence/return-evidence-read.unit.spec.ts
+bun test ./src/return-evidence/return-evidence-http.unit.spec.ts
+bun test ./src/return-evidence/return-evidence-read.supertest.spec.ts
