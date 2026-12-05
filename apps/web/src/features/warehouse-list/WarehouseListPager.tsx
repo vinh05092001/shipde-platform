@@ -30,6 +30,9 @@ export function WarehouseListPager({
   onChange: (next: Partial<WarehouseListQuery>) => void;
 }) {
   const pages = total === null ? null : pageCount(total, query.limit);
+  const sizes: readonly number[] = PAGE_SIZES.some((size) => size === query.limit)
+    ? PAGE_SIZES
+    : [...PAGE_SIZES, query.limit].sort((a, b) => a - b);
   return (
     <nav
       aria-label="Phân trang danh sách kho hàng"
@@ -62,7 +65,7 @@ export function WarehouseListPager({
             onChange={(event) => onChange({ limit: Number(event.target.value) })}
             className={SELECT}
           >
-            {PAGE_SIZES.map((size) => (
+            {sizes.map((size) => (
               <option key={size} value={size}>
                 {size}
               </option>
