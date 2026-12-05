@@ -3911,6 +3911,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/imports/{import_id}/duplicate-deductions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-AUD-05. The deduction ledger of one carrier statement import of the session shop and its abnormal repetitions: a fee component charged (amount above 0) to the same waybill on more than one usable line (not ERROR, with a waybill). The first line in row order is the expected charge, every later one a suspected repeat (never a verdict). Each finding keeps its line lineage (line id, row, batch, report date, amount, raw hash). Read-only, no request body. An unknown id, another shop's import and an import of a carrier account outside the caller's scope are the same 404. Requires reconciliation:run_review_audit. */
+    get: operations['getCarrierStatementDuplicateDeductions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-statement-lines/{line_id}/matches': {
     parameters: {
       query?: never;
@@ -8968,6 +8985,53 @@ export interface components {
     };
     CodResultPageResponse: {
       data: components['schemas']['CodResultPage'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierStatementDeductionEntry: {
+      /** Format: uuid */
+      line_id: string;
+      row_number: number;
+      batch_ref: string | null;
+      /** Format: date */
+      reported_on: string | null;
+      amount_vnd: number;
+      raw_sha256: string;
+      /** @enum {string} */
+      occurrence: 'FIRST' | 'REPEAT';
+    };
+    CarrierStatementDeductionFinding: {
+      waybill: string;
+      /** @enum {string} */
+      fee_component: 'BASE' | 'SURCHARGE' | 'COD' | 'INSURANCE' | 'RETURN' | 'VAT';
+      /** @enum {string} */
+      kind: 'IDENTICAL_LINE' | 'SAME_AMOUNT' | 'DIFFERENT_AMOUNT';
+      occurrence_count: number;
+      charged_total_vnd: number;
+      suspected_repeat_vnd: number;
+      /** @description The first 20 lines of the repetition in row order; the first is FIRST. */
+      entries: components['schemas']['CarrierStatementDeductionEntry'][];
+      entries_truncated: boolean;
+    };
+    CarrierStatementDuplicateDeductions: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      revision: number;
+      /** @enum {string} */
+      import_status: 'STAGED' | 'BLOCKED';
+      rule_version: number;
+      line_count: number;
+      scanned_line_count: number;
+      excluded_line_count: number;
+      finding_count: number;
+      suspected_repeat_total_vnd: number;
+      /** @description The first 200 findings, ordered by their first row, then fee component. */
+      findings: components['schemas']['CarrierStatementDeductionFinding'][];
+      findings_truncated: boolean;
+    };
+    CarrierStatementDuplicateDeductionsResponse: {
+      data: components['schemas']['CarrierStatementDuplicateDeductions'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -20911,6 +20975,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CarrierStatementLineListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierStatementDuplicateDeductions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Duplicate deduction findings of the import */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
         };
       };
       400: components['responses']['Error'];

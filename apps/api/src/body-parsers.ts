@@ -24,6 +24,7 @@ import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-g
 import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
+import { registerDuplicateDeductionGuard } from './carrier-statements/duplicate-deduction-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerPromotionBodyParser } from './carrier-statements/statement-promotion-http';
@@ -103,7 +104,8 @@ import {
  * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
  * cancel route becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
- * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
+ * recovery read (FEAT-AVL-02 D7), the body-free duplicate deduction read (FEAT-AUD-05 D7), the
+ * body-free bank exact-match command (FEAT-BNK-01 D10), waybill
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the exception redelivery path guard and
  * strict body reader (FEAT-EXC-04 D8) and the settlement policy id guard
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
@@ -192,6 +194,7 @@ export function applyBodyParsers(
   registerTrackingPathGuard(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerDuplicateDeductionGuard(app);
   registerConditionPathGuard(app);
   registerRedeliveryParsers(app);
   registerCarrierSwitchGuard(app);

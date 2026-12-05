@@ -1542,6 +1542,14 @@ export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type CarrierStatementDeductionEntry =
+  components['schemas']['CarrierStatementDeductionEntry'];
+export type CarrierStatementDeductionFinding =
+  components['schemas']['CarrierStatementDeductionFinding'];
+export type CarrierStatementDuplicateDeductions =
+  components['schemas']['CarrierStatementDuplicateDeductions'];
+export type CarrierStatementDuplicateDeductionsResponse =
+  components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
 export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
 export type SettlementPeriod = components['schemas']['SettlementPeriod'];
 export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];

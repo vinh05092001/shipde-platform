@@ -9467,6 +9467,43 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/duplicate-deductions:
+    get:
+      tags: [Reconciliation]
+      operationId: getCarrierStatementDuplicateDeductions
+      description: >-
+        FEAT-AUD-05. The deduction ledger of one carrier statement import of the session shop and
+        its abnormal repetitions: a fee component charged (amount above 0) to the same waybill on
+        more than one usable line (not ERROR, with a waybill). The first line in row order is the
+        expected charge, every later one a suspected repeat (never a verdict). Each finding keeps
+        its line lineage (line id, row, batch, report date, amount, raw hash). Read-only, no
+        request body. An unknown id, another shop's import and an import of a carrier account
+        outside the caller's scope are the same 404. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Duplicate deduction findings of the import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementDuplicateDeductionsResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statement-lines/{line_id}/matches:
     post:
       tags: [Reconciliation]
@@ -19499,6 +19536,120 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CodResultPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementDeductionEntry:
+      type: object
+      additionalProperties: false
+      required: [line_id, row_number, batch_ref, reported_on, amount_vnd, raw_sha256, occurrence]
+      properties:
+        line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        raw_sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        occurrence:
+          type: string
+          enum: [FIRST, REPEAT]
+    CarrierStatementDeductionFinding:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [waybill, fee_component, kind, occurrence_count, charged_total_vnd, suspected_repeat_vnd, entries, entries_truncated]
+      properties:
+        waybill:
+          type: string
+        fee_component:
+          type: string
+          enum: [BASE, SURCHARGE, COD, INSURANCE, RETURN, VAT]
+        kind:
+          type: string
+          enum: [IDENTICAL_LINE, SAME_AMOUNT, DIFFERENT_AMOUNT]
+        occurrence_count:
+          type: integer
+          minimum: 2
+        charged_total_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        suspected_repeat_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        entries:
+          type: array
+          description: The first 20 lines of the repetition in row order; the first is FIRST.
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CarrierStatementDeductionEntry'
+        entries_truncated:
+          type: boolean
+    CarrierStatementDuplicateDeductions:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, revision, import_status, rule_version, line_count, scanned_line_count, excluded_line_count, finding_count, suspected_repeat_total_vnd, findings, findings_truncated]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        import_status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        rule_version:
+          type: integer
+          minimum: 1
+        line_count:
+          type: integer
+          minimum: 1
+        scanned_line_count:
+          type: integer
+          minimum: 0
+        excluded_line_count:
+          type: integer
+          minimum: 0
+        finding_count:
+          type: integer
+          minimum: 0
+        suspected_repeat_total_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        findings:
+          type: array
+          description: The first 200 findings, ordered by their first row, then fee component.
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/CarrierStatementDeductionFinding'
+        findings_truncated:
+          type: boolean
+    CarrierStatementDuplicateDeductionsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierStatementDuplicateDeductions'
         meta:
           $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
