@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 37, S02, Carrier accounts and configuration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses merged `FEAT-CAR-02` scope helpers read-only. Does not depend on unmerged `FEAT-CAR-07` (carrier health) or `FEAT-CAR-09` (fallback). |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Slice A1); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A shared failure state would let one shop's or one account's outage refuse every other carrier call; a leaky read would expose another tenant's accounts. |
-| Allowed paths | `apps/api/src/carrier-isolation/**`, one import line and one module entry in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Codex, fresh independent cross-family review of the exact head |
-| Branch | `feat/feat-car-08-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-CAR-08] Keep one failing carrier account from blocking the others`. |
+| Allowed paths | B: `apps/web/src/app/settings/carriers/isolation/page.tsx`, `apps/web/src/features/carrier-isolation/carrier-isolation-api.ts`, `apps/web/src/features/carrier-isolation/CarrierIsolationPanel.tsx`, `apps/web/src/tests/carrier-isolation.test.ts`, `apps/web/e2e/carrier-isolation.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1: `apps/api/src/carrier-isolation/**`, one import line and one module entry in `apps/api/src/app.module.ts`, test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-car-08-b-isolation-ui` |
+| Pull Request | A1: merged on main. B: pending, proposed title `[FEAT-CAR-08] Slice B: carrier account circuit-breaker isolation status UI`. |
 
 ## Business outcome
 
@@ -88,14 +88,17 @@ Out of scope: wiring any concrete adapter (none merged), persisting call events 
 | AC-CAR-08-05 | A1. Owner reads circuits after one of two accounts was tripped. | 200 shows that account OPEN with its circuit and the other CLOSED with no circuits; meta.correlation_id equals the response header; the closed account still accepts calls. | integration, HTTP + PostgreSQL |
 | AC-CAR-08-06 | A1. Another shop's owner, no session, a role without the grant, bad paging; the other shop trips a circuit using A's account ID. | Other shop sees only its accounts, all CLOSED; A's view is unaffected. 401, 403 and 400 return the canonical error with correlation and no data. | integration, HTTP + PostgreSQL |
 | AC-CAR-08-07 | A1. A non-HTTP error with sensitive text reaches the route filter. | 500 INTERNAL_ERROR with meta.correlation_id and no exception detail. | unit |
+| AC-CAR-08-08 | B. Strict decoder for circuit state pages (`CLOSED`/`HALF_OPEN`/`OPEN`), open-account invariant, counters, paging and extra keys. | Valid pages decode; OPEN accounts with empty circuits, negative counters or mismatched pages return null. | unit |
+| AC-CAR-08-09 | B. Real Chromium isolation screen shows tripped account isolated from healthy account, passes axe a11y, handles empty scope, invalid payload retry, 403 and 401. | Summary counts and per-capability metrics render cleanly; 0 axe violations; 403 hides data without raw text; 401 ends session cleanly. | interaction, Chromium |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Isolation primitive and read model | This branch. AC-01 to AC-07. About 420 production lines. |
+| A1 — Isolation primitive and read model (merged) | AC-01 to AC-07. About 420 production lines. |
 | A2 — First adapter adoption | When the first carrier adapter merges, wrap its calls in `run()` with an `isFailure` classifier mapping rejections, and map refusals to the normalized outcomes. Owned with the adapter Work Item. |
 | A3 — Optional fleet-wide state | Only if operations need cross-instance fail-fast: publish open state through Redis with memory fallback (D1). |
+| B — Isolation status screen (this branch) | `/settings/carriers/isolation` read-only circuit breaker monitor with strict decoder, unit tests and Chromium interaction specs. AC-08 to AC-09. |
 
 - [x] T01 — Record D1–D8.
 - [x] T02 — Write unit tests AC-01–04, 07 and HTTP tests AC-05–06.
@@ -118,6 +121,8 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 | AC-CAR-08-01–03 | `apps/api/src/carrier-isolation/carrier-isolation.unit.spec.ts:30` | RED with the key reduced to capability only (one shared circuit): AC-01, 02, 03 failed (`CIRCUIT_OPEN` / `BULKHEAD_FULL` refused account B). GREEN with the per merchant/account/capability key: pass. |
 | AC-CAR-08-04, 07 | `apps/api/src/carrier-isolation/carrier-isolation.unit.spec.ts:79` | GREEN: 5 pass, 0 fail. |
 | AC-CAR-08-05–06 | `apps/api/src/carrier-isolation/carrier-isolation.supertest.spec.ts:121` | Written, not run locally (no private database); `tsx --tsconfig tsconfig.json --test src/carrier-isolation/carrier-isolation.supertest.spec.ts` runs in the isolated gate. |
+| AC-CAR-08-08 | `apps/web/src/tests/carrier-isolation.test.ts` | B GREEN (2026-12-05): `bun src/tests/carrier-isolation.test.ts` passed all circuit list decoder and negative invariant checks. |
+| AC-CAR-08-09 | `apps/web/e2e/carrier-isolation.interactions.spec.ts` | B GREEN (2026-12-05): 5/5 serial Chromium tests passed (tripped vs healthy isolation + 0 axe violations, empty scope, invalid payload retry, 403 forbidden, 401 signed-out). |
 
 ## Verification commands
 
