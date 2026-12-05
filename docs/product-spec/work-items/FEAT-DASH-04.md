@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 126, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A2 builds on the merged FEAT-COD-01 A2 bank leg (#946: `apps/api/src/cod-ledger/cod-bank-leg.ts`, FEAT-COD-01 D15–D17) over the merged FEAT-BNK-03 settlement batches and bank allocations. Builds on the merged FEAT-COD-01 A1 ledger (`apps/api/src/cod-ledger/**`: ledger state rule, non-locking actor re-read, shipment scope, canonical filter, GET body drain) and the merged `shipments`, `carrier_statements` and `statement_rows` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) Slice B: Claude implementation and Codex integration. |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong total hides missing cash or invents a shortfall; a total over another shop's or another branch's shipments leaks COD amounts; a carrier report shown as received money breaks DEC-009. |
-| Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/cod-ledger/cod-bank-grants.ts` (the FEAT-COD-01 carrier account grant check moved out of `cod-ledger.service.ts` so both modules share it, behaviour unchanged) and `apps/api/test-manifest/1381-cod-dashboard-a2.txt`; no migration. |
+| Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/cod-ledger/cod-bank-grants.ts` (the FEAT-COD-01 carrier account grant check moved out of `cod-ledger.service.ts` so both modules share it, behaviour unchanged) and `apps/api/test-manifest/1381-cod-dashboard-a2.txt`; no migration. Slice B adds `apps/web/src/features/cod-dashboard/**`, `apps/web/src/app/reconciliation/cod-dashboard/page.tsx`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/cod-dashboard*.ts`, `apps/web/src/tests/cod-dashboard-decode.test.ts`, in `apps/web/src/features/cod-ledger/**` the shared GET helper, request hook and page frame extracted from the ledger (behavior unchanged) plus the carrier read from the drill-down link, the ledger page `apps/web/src/app/reconciliation/cod-ledger/page.tsx` (now the shared frame), and in `apps/web/e2e/cod-ledger-harness.ts` an optional bundled entry, endpoint and mount path (the ledger specs keep their defaults). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-04-a2` |
-| Implementation checkout | A2: `.worktrees/dash04a2` from main `6b335c6e`. A1 was `.worktrees/dash04` from main `138796bc`. |
-| Pull Request | A1: #814 (merged). A2: pending, proposed title `[FEAT-DASH-04] Slice A2: the COD dashboard shows what the bank actually received, in total and per statement batch`. |
+| Branch | `feat/feat-dash-04-b-verified` |
+| Implementation checkout | A1: `.worktrees/dash04` from main `138796bc`. B: `.worktrees/dash04b` from main `3459fa0b`. |
+| Pull Request | A1: #814 (merged). A2: #984 (merged). Slice B: pending. |
 
 ## Business outcome
 
@@ -58,6 +58,13 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 11. **D11 — Evidence status of a set of shipments.** `CodBankStatus` gains two values: for a set of shipments (the whole window, or one statement batch's dashboard shipments) it is `NO_EVIDENCE` when none is RECEIVED, `PARTLY_EVIDENCED` when some but not all are, and `EVIDENCED` when every one is. A shipment that is NO_TRANSFER_DUE, RESTRICTED, NOT_IN_BATCH, MULTIPLE_BATCHES, AWAITING_BANK or PARTIALLY_RECEIVED is not evidenced. The amount next to the status (`bank.received_cod_vnd`, each batch's `bank_received_vnd`) is the sum of the RECEIVED shipments' amounts and stays null under NO_EVIDENCE, as in A1, so zero is never shown as received money.
 12. **D12 — Additive contract.** The `bank` block gains `received_count` and `statuses` (one `CodDashboardBankStatusCount` per `CodLedgerBankStatus`, in enum order, zero counts included, each with `shipment_count` and `expected_cod_vnd`); each batch gains `bank_received_count`. A shipment reported on two statements (MULTIPLE_STATEMENTS) appears in both batch rows, exactly as its carrier figures do, but is counted once in the `bank` block. Per-carrier bank figures are not added (later slice if the screen needs them).
 
+Slice B decisions (Claude, 2026-12-04, standing authorization; the reviewer may challenge any of them):
+
+13. **D13 — Screen route and entry.** The information architecture's `SCR-BATCH-01` route `/reconciliation/batches/:id` is the single-batch screen with allocation editing (FEAT-BAT-02, FEAT-BNK-01), so the dashboard is served at `/reconciliation/cod-dashboard` beside the COD ledger, with one navigation entry in the Reconciliation group gated on `reconciliation:run_review_audit`, the permission `getCodDashboard` requires. The API still decides access (403 is the forbidden state). The screen changes no data.
+14. **D14 — Window and filter.** The first load sends no `from`/`to`, so the server's default window (D4) applies and its answered dates fill the date inputs. The user edits from, to and carrier and applies them together; the request carries exactly those values. A 400 shows a validation state with "reset to the default window" (fixed text, never server text). The decoded answer must echo the requested window and the normalized carrier, else it is off-contract.
+15. **D15 — Carrier leg and bank leg apart.** Totals show expected, carrier-reported (only one-statement shipments, as D3), signed difference and the awaiting count; the separate bank block and each batch row show only the amount and count with bank evidence, with an explicit no-evidence label when the amount is null (DEC-009, BR-BNK-04). Batch rows show the statement's period, stored status, shipment count and reported amount; when `batch_count` exceeds the rows, the table says "100 most recent of N".
+16. **D16 — Drill-down into the COD ledger.** Each carrier row and each batch row links to `/reconciliation/cod-ledger?carrier_code=<code>`; the ledger reads a canonical carrier from that parameter as its initial server filter (anything else is ignored and the ledger opens unfiltered). The parameter is read with Next's `useSearchParams` (the root layout already holds the Suspense boundary), never `window.location`, which still shows the previous address while a client-side navigation renders the new page; a later link to the ledger with another carrier replaces the filter. `listCodLedger` has no window, state or statement parameter, so the link says it opens the carrier's whole ledger; state counts link nowhere. Window, state and statement drill-down need ledger API parameters and stay deferred.
+17. **D17 — Strict decoding and errors.** A 200 is used only with a non-empty `meta.correlation_id` and a closed `CodDashboard` whose figures agree: all five states in enum order, state counts and expected sums equal the totals, carriers (known codes, ascending, each with a shipment) sum to the totals, `awaiting_report_count` equals the AWAITING state count, bank status and amount agree with the evidenced counts, and status counts agree with the window totals, at most 100 batches with `batch_count` at least their number, each batch with a UUID, known carrier, real dates and at least one shipment; any safe-integer VND. Errors reuse the FEAT-COD-01 Slice B handling (D13, D14 there): the kind comes from the status line, the header id shows at once and the body's id replaces it, a 401 signs out only for the current stored token through the shared session-end store, and only 200 is an answer. To share it without a copy, the ledger's GET-and-status code and its request hook are extracted into helpers the ledger and the dashboard both call, with the ledger's behavior unchanged.
 
 ## Author boundary and scope
 
@@ -65,7 +72,7 @@ In scope: the aggregate endpoint, its OpenAPI operation and schemas, generated c
 
 Slice A2 scope: the bank leg of the totals and of each batch (D9–D12), additive contract fields, unit and HTTP + PostgreSQL tests. No migration, write, event or job.
 
-Out of scope: carrier transfer status per batch (FEAT-BAT-02), exports, the dashboard screen (Slice B), any write.
+Slice B adds the COD dashboard screen on the merged A2 operation and carrier drill-down into the COD ledger. The ledger currently accepts a carrier filter. Additional drill-down dimensions, exports and writes are separate deliverables.
 
 ## Business rules and edge cases
 
@@ -87,6 +94,10 @@ New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmount
 - `apps/api/src/cod-dashboard/cod-dashboard-bank.ts:30` — A2: evidence status of a set of shipments (D11) and the window's bank block (D12).
 - `apps/api/src/cod-dashboard/cod-dashboard.service.ts:55` — A2: per-chunk FEAT-COD-01 bank legs inside the snapshot, granted accounts only (D9, D10).
 - `apps/api/src/cod-ledger/cod-bank-grants.ts:12` — A2: the carrier account grant check shared by the ledger and the dashboard (D10).
+- `apps/web/src/features/cod-dashboard/cod-dashboard-api.ts` — strict decoder and request (Slice B, D10, D13).
+- `apps/web/src/features/cod-dashboard/CodDashboardView.tsx`, `CodDashboardFigures.tsx` — window form, states, carrier and bank legs, batches, drill-down links (D10–D12).
+- `apps/web/src/app/reconciliation/cod-dashboard/page.tsx` — the route (D9).
+- `apps/web/src/features/cod-ledger/{SessionScreen.tsx,useSessionRequest.ts}`, `cod-ledger-api.ts` (`getSessionJson`, `carrierFromSearch`) — ledger code shared with the dashboard; the ledger reads its initial carrier from the link (D12, D13).
 
 ## Acceptance matrix
 
@@ -101,24 +112,29 @@ New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmount
 | AC-DASH-04-07 | A2. Window shipments in a fully allocated batch, a partly allocated batch, an unallocated batch, no batch, and a twice-reported (MULTIPLE_STATEMENTS) shipment whose batch is paid. | `bank` counts every FEAT-COD-01 bank status once; received sums only RECEIVED amounts (never prorated, never a carrier report); status PARTLY_EVIDENCED; all RECEIVED gives EVIDENCED; none gives NO_EVIDENCE with null amount. | unit + integration, HTTP + PostgreSQL |
 | AC-DASH-04-08 | A2. Statement batches whose shipments are all, some or none RECEIVED. | Each batch's `bank_status`, `bank_received_count` and `bank_received_vnd` cover only its own dashboard shipments. | unit + integration |
 | AC-DASH-04-09 | A2. A caller whose carrier account grants exclude an account; another shop allocates to a batch with the same reference; more than one chunk. | Those shipments are RESTRICTED and never received; the foreign allocation changes nothing; legs are computed per chunk in the same snapshot. | unit + integration |
+| AC-DASH-04-10 | B. A finance user opens the dashboard with matched, short, awaiting and twice-reported shipments over two carriers and two batches. | Server default window shown in the date inputs; totals, state counts, carrier and batch tables in VND with signed difference; a separate bank block and bank column showing only bank-evidenced amounts, with missing evidence clearly labelled; "100 most recent of N" when capped. | unit (decoder) + e2e, browser with stubbed API |
+| AC-DASH-04-11 | B. The user applies a window and a carrier, then follows a carrier row's and a batch row's ledger link. | The request carries exactly from, to and carrier; the ledger opens with that carrier as its server filter; an unknown carrier parameter is ignored. | unit + e2e, browser with stubbed API |
+| AC-DASH-04-12 | B. The API answers 400, 401, 403, 503, an answer whose figures disagree, or an answer for another window. | Validation with reset, sign-in with the 401 id, dedicated forbidden, retryable error with no partial figures; server text never shown. | unit (decoder) + e2e, browser with stubbed API |
 
 ## UI states
 
-No UI in A1. The dashboard screen (window picker, carrier and batch tables, separate bank column) is Slice B.
+No UI in A1. Slice B (`/reconciliation/cod-dashboard`) covers loading, empty window (no delivered COD shipment), data (totals, separate bank block, states, carriers, batches with a bank column and the capped note), validation with reset, forbidden, session expired, stale-tab session and retryable error with correlation id.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Carrier leg aggregate (merged, #814) | Read API, contract, AC-01…06. About 330 production lines plus the contract. |
-| A2 — Bank leg (this branch) | Bank-evidenced amounts and statuses per batch and in totals from the FEAT-COD-01 A2 bank leg (D9–D12). AC-07…09. |
-| B — Screen | Dashboard view with drill-down to the COD ledger. |
+| A2 — Bank leg (merged, #984) | Bank-evidenced amounts and statuses per batch and in totals from the FEAT-COD-01 A2 bank leg (D9–D12). AC-07…09. |
+| B — Screen | Dashboard view over A2 bank evidence with drill-down to the COD ledger, AC-10…12. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — A2: record D9–D12 and AC-07…09; unit rows GREEN; HTTP + PostgreSQL rows written for the isolated gate.
+- [x] T06 — Integrate the Slice B UI and strict decoder with the merged A2 contract.
+- [ ] T07 — Hosted application gate.
 
 ## Constitution check
 
@@ -141,6 +157,9 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-a2.unit.spec.ts` (`bun test` from `apps/api`) | GREEN: 3 pass; the A1 unit file (with bank legs on its fixtures) 8 pass and the FEAT-COD-01 unit files unchanged and passing after the grant check moved to `cod-bank-grants.ts`. |
 | AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-bank.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1381-cod-dashboard-a2.txt` in the isolated gate. |
 | AC-DASH-04-01…06 | `apps/api/src/cod-dashboard/cod-dashboard.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1380-cod-dashboard.txt` in the isolated gate. |
+| AC-DASH-04-10…12 (Slice B) | `apps/web/src/tests/cod-dashboard-decode.test.ts` (`bun test`, from `apps/web`) | RED with the D13 consistency check removed from `decodeDashboard`: the AC-09 "figures that disagree" test fails (carriers off the totals decode). RED with the carrier echo check removed: the AC-09 window/carrier test and the AC-08 request test fail. GREEN: 6 pass; the FEAT-COD-01 unit file still 9 pass; all 48 web unit files pass. |
+| AC-DASH-04-10…12 (Slice B) | `apps/web/e2e/cod-dashboard.interactions.spec.ts` | Written, type-checked and linted; not run locally (no Playwright by local rule). Runs in the interaction suite in CI. Each step waits for the previous answer on screen before acting or reading the recorded query. |
+| AC-DASH-04-08 (Slice B, author self-review) | `apps/web/src/features/cod-ledger/useCodLedger.ts` | Found before review: the first writer read the drill-down carrier from `window.location.search` in a state initializer, which during a Next client-side `Link` navigation still holds the dashboard's address, so the filter would be lost. Replaced by `useSearchParams` plus a follow-the-link state update. Not reproducible in the stubbed harness (it mounts at the link's address), so the evidence is the code path; web typecheck, lint and 48 unit files pass. |
 
 ## Verification commands
 

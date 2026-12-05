@@ -83,14 +83,8 @@ export function allow(page: Page, ...statuses: number[]) {
   problems.get(page)!.allowed.push(...statuses);
 }
 
-/** Registers the bundle, runtime guard and session for the calling spec file. */
-export function registerLedgerHarness() {
-  test.beforeAll(async () => {
-    const require = createRequire(resolve('package.json'));
-    const { build } = require('esbuild');
-    const bundle = await build({
-      stdin: {
-        contents: `import React from 'react';
+/** The ledger page inside the real AppShell; `window.mountLedger()` renders it. */
+const LEDGER_APP = `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/reconciliation/cod-ledger/page';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -114,7 +108,19 @@ export function registerLedgerHarness() {
           window.history.replaceState(null, '', '/reconciliation/cod-ledger');
           createRoot(document.getElementById('root')).render(
             <AuthProvider><AppShell defaultOpen><Screens /></AppShell></AuthProvider>);
-        };`,
+        };`;
+
+/**
+ * Registers the bundle, runtime guard and session for the calling spec file. `app` is the bundled
+ * entry (default: the COD ledger); it must define the mount function its spec calls.
+ */
+export function registerLedgerHarness(app = LEDGER_APP) {
+  test.beforeAll(async () => {
+    const require = createRequire(resolve('package.json'));
+    const { build } = require('esbuild');
+    const bundle = await build({
+      stdin: {
+        contents: app,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
@@ -185,10 +191,15 @@ export function registerLedgerHarness() {
 }
 
 /**
- * Routes the ledger endpoint and the shell's navigation reads, mounts the page inside the real
- * AppShell and records every ledger query string it receives.
+ * Routes the ledger endpoint (or `options.list`) and the shell's navigation reads, mounts the page
+ * inside the real AppShell (at `options.at` when the bundled entry routes by path) and records every
+ * query string the endpoint receives.
  */
-export async function serve(page: Page, answer: (url: URL, route: Route) => unknown) {
+export async function serve(
+  page: Page,
+  answer: (url: URL, route: Route) => unknown,
+  options: { list?: string; at?: string } = {}
+) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
     route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
@@ -209,7 +220,7 @@ export async function serve(page: Page, answer: (url: URL, route: Route) => unkn
       },
     })
   );
-  await page.route(`${ORIGIN}${LIST}*`, async (route) => {
+  await page.route(`${ORIGIN}${options.list ?? LIST}*`, async (route) => {
     const url = new URL(route.request().url());
     seen.push(url);
     expect(route.request().headers().authorization).toBe('Bearer session-token');
@@ -217,6 +228,9 @@ export async function serve(page: Page, answer: (url: URL, route: Route) => unkn
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => (window as unknown as { mountLedger: () => void }).mountLedger());
+  await page.evaluate(
+    (at) => (window as unknown as { mountLedger: (at?: string) => void }).mountLedger(at),
+    options.at
+  );
   return seen;
 }
