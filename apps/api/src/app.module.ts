@@ -96,6 +96,7 @@ import { TrackingPollModule } from './tracking-poll/tracking-poll.module';
 import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
+import { DetectionModule } from './exception-detection/detection.module';
 
 @Module({
   imports: [
@@ -186,6 +187,7 @@ import { BillingModule } from './billing/billing.module';
     ReturnsModule,
     ClaimSubmissionsModule,
     BillingModule,
+    DetectionModule,
   ],
   controllers: [HealthController],
   providers: [

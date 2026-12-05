@@ -6187,6 +6187,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/exception-detection:
+    post:
+      tags: [Tracking]
+      operationId: detectShipmentExceptions
+      summary: Evaluate one shipment and open its delivery exception case when a rule fires
+      description: >-
+        FEAT-EXC-01 A1. Requires shipment:track_exceptions; the actor, role and permissions are
+        locked and re-read with the session (ACTIVE, not revoked, absolute expiry, inactivity
+        limit) before the id is used. The shipment must be the session shop's and, unless the
+        caller holds every branch and warehouse, its own branch and warehouse must be granted
+        (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and
+        malformed ids return the same 404. The basis is the event that occurred last (occurred_at,
+        then received_at, then id); without an event nothing is detected. PICKING for at least 24
+        hours since occurred_at opens PICKUP_DELAY with deadline occurred_at + 30 hours;
+        IN_TRANSIT for at least 48 hours opens STUCK_IN_TRANSIT with deadline occurred_at + 96
+        hours; time is the database clock (meta.evaluated_at). One case exists per shipment and
+        type: when it already exists, whatever its status, it is returned unchanged with opened
+        false, unless the branch or warehouse stored on that case is outside the caller's grants, which returns
+        the same 404 (audited). The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Detection outcome for the shipment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionDetectionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking/events:
     get:
       tags: [Tracking]
@@ -22952,6 +22993,74 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/ClaimEvidenceChecklist'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
+    ExceptionDetectionCase:
+      type: object
+      additionalProperties: false
+      required: [id, exception_type, status, deadline_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        exception_type:
+          type: string
+          enum: [PICKUP_DELAY, STUCK_IN_TRANSIT, DELIVERY_FAIL, STATUS_MISMATCH]
+        status:
+          type: string
+          enum:
+            [
+              OPEN,
+              ASSIGNED,
+              CONTACTING,
+              WAITING_CUSTOMER,
+              REATTEMPT_REQUESTED,
+              WAITING_REATTEMPT,
+              RESCUED,
+              RETURNING,
+              RETURNED,
+              UNRESOLVED,
+            ]
+        deadline_at:
+          type: string
+          format: date-time
+          description: Computed from the carrier occurred_at of the basis event, never from detection time.
+        created_at: { type: string, format: date-time }
+    ExceptionDetection:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, basis_status, basis_occurred_at, case, opened]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        basis_status:
+          description: Canonical status of the event that occurred last; null without events.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+        basis_occurred_at:
+          type: [string, 'null']
+          format: date-time
+        case:
+          description: The case of the detected type (new or existing); null when no rule fires.
+          oneOf:
+            - $ref: '#/components/schemas/ExceptionDetectionCase'
+            - type: 'null'
+        opened:
+          type: boolean
+          description: True only when this request created the case.
+    ExceptionDetectionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ExceptionDetection'
         meta:
           type: object
           additionalProperties: false
