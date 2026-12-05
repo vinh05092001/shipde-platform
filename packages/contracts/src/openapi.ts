@@ -76,7 +76,7 @@ export interface paths {
     put?: never;
     /**
      * Submit a support ticket for the authenticated shop
-     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID.
+     * @description Requires support:request_create. Reusing the same shop key and body within 24 hours returns the original ticket ID. With draft_version, draft_writer or draft_create_id, the creating transaction also discards the caller's support_request draft (FEAT-COM-08 D8); a replay does not.
      */
     post: operations['createSupportRequest'];
     delete?: never;
@@ -201,13 +201,13 @@ export interface paths {
     get: operations['getFormDraft'];
     /**
      * Save the caller's draft of a form
-     * @description Send version null when no unexpired draft exists, otherwise the version last read. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
+     * @description Send version null when no unexpired draft exists, otherwise the version last read. For the draft lifetime after a discard, only a save sending the discarded_version from a DRAFT_DISCARDED answer starts a new draft (any other save gets 409 DRAFT_DISCARDED), so a save sent before the discard cannot recreate it. Each save sets expiry to FORM_DRAFT_TTL_DAYS days after that save (server configuration, 1-90, default 7); read expires_at for the actual expiry.
      */
     put: operations['saveFormDraft'];
     post?: never;
     /**
      * Discard the caller's draft of a form
-     * @description Returns 204 whether or not a draft existed.
+     * @description Discards only the draft the caller last saw. Send version with the version of that draft, or omit it when no unexpired draft is known; an unexpired draft of any other version is newer and is kept (409 CONFLICT, nothing written). Otherwise returns 204 whether or not a draft existed and keeps a tombstone for the draft lifetime that refuses saves not based on its version (409 DRAFT_DISCARDED on PUT). Repeating a discard that succeeded returns 204 and writes nothing.
      */
     delete: operations['discardFormDraft'];
     options?: never;
@@ -5631,9 +5631,14 @@ export interface components {
     /** @enum {string} */
     SupportContext: 'NONE' | 'ORDER' | 'SHIPMENT' | 'STATEMENT' | 'CLAIM' | 'DISCREPANCY';
     FormDraftSave: {
-      /** @description Version last read, or null for a new draft. Required so every save states what it was based on. */
+      /** @description Version last read, or null for a new draft (the discarded_version of a DRAFT_DISCARDED answer after a discard). Required so every save states what it was based on. */
       version: number | null;
       fields: components['schemas']['SupportRequestDraftFields'];
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: id of the form instance saving (one per open form). A support request created with the same draft_writer discards the draft this form saved, even a save whose answer was lost.
+       */
+      writer?: string | null;
     };
     /** @description Partial support request input. Values are not validated against submit rules until submission. */
     SupportRequestDraftFields: {
@@ -5653,10 +5658,27 @@ export interface components {
       expires_at: string;
     };
     FormDraftConflict: components['schemas']['ErrorResponse'] & {
-      error: {
-        /** @description Version of the unexpired draft, or null when none exists. */
-        current_version: number | null;
-      };
+      /** @description FEAT-COM-08 D8: one variant per code. A DRAFT_DISCARDED answer without discarded_version or discarded_by_create is invalid. */
+      error:
+        | {
+            /** @constant */
+            code: 'CONFLICT';
+            /** @description Version of the unexpired draft, or null when none exists. */
+            current_version: number | null;
+          }
+        | {
+            /** @constant */
+            code: 'DRAFT_DISCARDED';
+            /** @description Always null: no unexpired draft exists. */
+            current_version: null;
+            /** @description Send it as version to start a new draft. */
+            discarded_version: number;
+            /**
+             * Format: uuid
+             * @description The draft_create_id of the support request create whose transaction wrote this tombstone, or null when a DELETE ended the draft. Always present. A form ends its unsent text only when this equals the id of its own create (FEAT-COM-08 D8).
+             */
+            discarded_by_create: string | null;
+          };
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
@@ -5736,6 +5758,18 @@ export interface components {
       context_type?: components['schemas']['SupportContext'];
       /** Format: uuid */
       context_id?: string | null;
+      /** @description FEAT-COM-08 D8: the support_request draft version this form last knew (null: none). The transaction that creates the ticket discards the caller's draft (a held tombstone at the next version, as DELETE) unless a live draft is newer than this version and was saved by another writer, which is kept. A replay of the same Idempotency-Key discards nothing. Omit both draft fields to leave drafts untouched. */
+      draft_version?: number | null;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: the writer id this form sends with its draft saves; a live draft it wrote is discarded whatever its version.
+       */
+      draft_writer?: string | null;
+      /**
+       * Format: uuid
+       * @description FEAT-COM-08 D8: the client's id for this create, fixed with the command (a retry sends the same body). Recorded on the tombstone this create writes and returned as discarded_by_create in DRAFT_DISCARDED answers.
+       */
+      draft_create_id?: string | null;
     } & (
       | {
           /** @constant */
@@ -14627,7 +14661,7 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
-      /** @description CONFLICT when version does not match the stored draft. error.current_version gives the stored version, or null when none exists. */
+      /** @description CONFLICT when version does not match the stored draft; error.current_version gives the stored version, or null when none exists. DRAFT_DISCARDED when the draft was discarded within its lifetime and version is not that discard's; error.current_version is null, error.discarded_version is the version that starts a new draft and error.discarded_by_create names the create that wrote the tombstone (null after a DELETE). */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14642,7 +14676,10 @@ export interface operations {
   };
   discardFormDraft: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Version of the draft being discarded (decimal, no leading zeros). Omit when no unexpired draft is known. */
+        version?: string;
+      };
       header?: never;
       path: {
         /** @description Recoverable form. Slice A1 supports support_request, which needs support:request_create. */
@@ -14662,6 +14699,15 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      /** @description CONFLICT when an unexpired draft of another version exists (saved by another tab or session after the one being discarded); error.current_version gives its version. Nothing is written. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FormDraftConflict'];
+        };
+      };
       500: components['responses']['Error'];
     };
   };

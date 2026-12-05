@@ -74,7 +74,17 @@ test('creates once, ignores Enter while pending and opens the ticket from the AP
   await page.getByTestId('support-submit').click({ force: true });
   expect(h.sent).toHaveLength(1);
   expect(h.sent[0].key).toMatch(/^[0-9a-f]{32}$/);
-  expect(h.sent[0].body).toEqual({ subject: SUBJECT, description: DESCRIPTION });
+  // FEAT-COM-08 D8: the create also names the form's draft, which the API discards with it.
+  const { draft_version, draft_writer, draft_create_id, ...text } = h.sent[0].body as Record<
+    string,
+    unknown
+  >;
+  expect(text).toEqual({ subject: SUBJECT, description: DESCRIPTION });
+  expect(draft_writer).toMatch(/^[0-9a-f-]{36}$/);
+  // D8 round 9: the create's own id, which the tombstone it writes names.
+  expect(draft_create_id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(draft_create_id).not.toBe(draft_writer);
+  expect(draft_version === null || Number.isSafeInteger(draft_version)).toBe(true);
   await expect(page.getByTestId('support-created')).toHaveCount(0);
   release((route) => created(route));
   await expect(page.getByTestId('support-created')).toContainText('corr-created');
@@ -181,13 +191,17 @@ test('ending the session aborts the pending create and drops its late answer', a
   expect(h.reads).toEqual([]);
 });
 
-test('leaving the page forgets the typed text', async ({ page }) => {
+test('leaving the page forgets the typed text once its draft is saved', async ({ page }) => {
   await openNew(page);
   await page.getByLabel('Tiêu đề *').fill(SUBJECT);
   await page.evaluate(() =>
     (window as unknown as { renderDetail: (id: string) => void }).renderDetail('x')
   );
   await expect(page.getByLabel('Tiêu đề *')).toHaveCount(0);
+  // FEAT-COM-08 D9: leaving flushes the text; it is forgotten after the save's 200, never before.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { draftText: () => string }).draftText()))
+    .toBe('');
   await openNew(page);
   await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
 });

@@ -7,7 +7,7 @@ import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
-import type { DraftForm, DraftSave } from './drafts.forms';
+import type { DraftClaim, DraftForm, DraftSave } from './drafts.forms';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 type DraftRow = {
@@ -87,7 +87,8 @@ export class DraftsService {
   /**
    * Saves when `version` matches the live draft, or is null when there is none (D4). The row outlives
    * discard and expiry as a tombstone, so a new draft continues the version sequence and a save based
-   * on any earlier read conflicts.
+   * on any earlier read conflicts. For the draft lifetime after a discard, only a save sending the
+   * tombstone's own version (learned from this 409 after the discard) starts a new draft (D8).
    */
   async save(actor: ActorContext, form: DraftForm, input: DraftSave, correlationId: string) {
     return this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -95,8 +96,29 @@ export class DraftsService {
       await this.authorized(tx, actor, form);
       const where = { merchant_id_user_id_form_key: this.key(actor, form) };
       const current = await tx.formDraft.findUnique({ where });
-      const live = current && current.expires_at.getTime() > Date.now() ? current : null;
-      if ((live?.version ?? null) !== input.version) {
+      const now = Date.now();
+      const live = current && current.expires_at.getTime() > now ? current : null;
+      const held = !live && (current?.discarded_until?.getTime() ?? 0) > now ? current : null;
+      if (held && input.version !== held.version) {
+        // A save sent before the discard (its answer may have been lost) never recreates it.
+        throw new CanonicalApiException(
+          409,
+          'DRAFT_DISCARDED',
+          'Bản nháp đã được huỷ',
+          false,
+          'Bắt đầu bản nháp mới với discarded_version',
+          undefined,
+          undefined,
+          {
+            current_version: null,
+            discarded_version: held.version,
+            // Whose create wrote this tombstone (null: a DELETE or purge), so a form ends its
+            // text only for a tombstone its own create wrote (D8).
+            discarded_by_create: held.discarded_by_create ?? null,
+          }
+        );
+      }
+      if (!held && (live?.version ?? null) !== input.version) {
         throw new CanonicalApiException(
           409,
           'CONFLICT',
@@ -111,7 +133,10 @@ export class DraftsService {
       const data = {
         fields: input.fields,
         version: (current?.version ?? 0) + 1,
-        expires_at: new Date(Date.now() + this.ttlMs),
+        expires_at: new Date(now + this.ttlMs),
+        discarded_until: null,
+        writer: input.writer,
+        discarded_by_create: null,
       };
       const row = await tx.formDraft.upsert({
         where,
@@ -125,20 +150,96 @@ export class DraftsService {
   }
 
   /**
-   * Discards the draft: clears its fields and ends it at the epoch, keeping the version (D4
-   * tombstone).
-   * Repeating it, or discarding nothing, has the same outcome.
+   * Discards the draft the client last saw (D8): `expected` is its version, or null when the client
+   * knows no live draft. A live draft of another version is newer (another tab, a session signed in
+   * again) and is never erased: 409 CONFLICT with its version, nothing written. Otherwise the fields
+   * are cleared, the row ends at the epoch and stays as a tombstone (D4) under a new version, held
+   * for the draft lifetime so a save sent earlier cannot recreate it. A repeat of a discard that
+   * already succeeded finds its held tombstone (newer than `expected`) and writes nothing.
    */
-  async discard(actor: ActorContext, form: DraftForm, correlationId: string) {
+  async discard(
+    actor: ActorContext,
+    form: DraftForm,
+    expected: number | null,
+    correlationId: string
+  ) {
     await this.db.extended.$transaction(async (tx: Prisma.TransactionClient) => {
+      // The actor row lock serializes this user's saves and discards, so the check cannot race.
       await this.authorized(tx, actor, form);
       const where = { merchant_id_user_id_form_key: this.key(actor, form) };
       const current = await tx.formDraft.findUnique({ where });
-      if (!current) return;
-      await tx.formDraft.update({ where, data: { fields: {}, expires_at: DISCARDED_AT } });
-      if (current.expires_at.getTime() > Date.now())
-        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', current.version, correlationId);
+      const now = Date.now();
+      const live = current && current.expires_at.getTime() > now ? current : null;
+      if (live && live.version !== expected) {
+        throw new CanonicalApiException(
+          409,
+          'CONFLICT',
+          'Bản nháp đã được lưu ở nơi khác',
+          false,
+          'Tải lại bản nháp mới nhất trước khi huỷ',
+          undefined,
+          undefined,
+          { current_version: live.version }
+        );
+      }
+      const held = !live && (current?.discarded_until?.getTime() ?? 0) > now;
+      if (held && current && (expected === null || current.version > expected)) return;
+      const tombstone = {
+        fields: {},
+        version: (current?.version ?? 0) + 1,
+        expires_at: DISCARDED_AT,
+        discarded_until: new Date(now + this.ttlMs),
+        writer: null,
+        discarded_by_create: null,
+      };
+      await tx.formDraft.upsert({
+        where,
+        create: { ...this.key(actor, form), ...tombstone },
+        update: tombstone,
+      });
+      if (live)
+        await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', live.version, correlationId);
     });
+  }
+
+  /**
+   * AC-COM-08-10, D8: the create that made a ticket discards the form's draft in its own
+   * transaction, after the caller locked and authorized the actor (the form's own permission), so
+   * it is serialized with this user's saves and discards. A live draft that is newer than
+   * `claim.version` and was not written by `claim.writer` is another tab's or session's work and
+   * is kept untouched. Otherwise the draft ends as a held tombstone at the next version, written
+   * even when no live draft exists: a save the form sent before the create (in flight, or its
+   * answer lost) then lands on it and is refused with DRAFT_DISCARDED instead of reappearing.
+   */
+  async discardSubmitted(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    form: DraftForm,
+    claim: DraftClaim,
+    correlationId: string
+  ) {
+    const where = { merchant_id_user_id_form_key: this.key(actor, form) };
+    const current = await tx.formDraft.findUnique({ where });
+    const now = Date.now();
+    const live = current && current.expires_at.getTime() > now ? current : null;
+    const ownSave = claim.writer !== null && live?.writer === claim.writer;
+    if (live && live.version > (claim.version ?? 0) && !ownSave) return;
+    const tombstone = {
+      fields: {},
+      version: (current?.version ?? 0) + 1,
+      expires_at: DISCARDED_AT,
+      discarded_until: new Date(now + this.ttlMs),
+      writer: null,
+      // The tombstone names this create, so only the form that sent it ends its text (D8).
+      discarded_by_create: claim.createId,
+    };
+    await tx.formDraft.upsert({
+      where,
+      create: { ...this.key(actor, form), ...tombstone },
+      update: tombstone,
+    });
+    if (live)
+      await this.audit(tx, actor, form, 'FORM_DRAFT_DISCARDED', live.version, correlationId);
   }
 
   // Drafts hold free text that can contain addresses or phone numbers: audit facts, never values.

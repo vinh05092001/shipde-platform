@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Put,
+  Query,
   Req,
   UseFilters,
   UseGuards,
@@ -16,7 +17,7 @@ import { RbacSeedGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { DraftsExceptionFilter } from './drafts-exception.filter';
-import { draftForm, draftSave } from './drafts.forms';
+import { draftDiscardVersion, draftForm, draftSave } from './drafts.forms';
 import { DraftsService } from './drafts.service';
 
 type ShopSession = {
@@ -59,9 +60,15 @@ export class DraftsController {
 
   @Delete(':formKey')
   @HttpCode(204)
-  async discard(@Req() session: ShopSession, @Param('formKey') formKey: string) {
+  async discard(
+    @Req() session: ShopSession,
+    @Param('formKey') formKey: string,
+    @Query() query: unknown
+  ) {
     const form = draftForm(formKey);
+    const version = draftDiscardVersion(query);
     const actor = await this.rbac.resolveActorFromSession(session);
-    await this.drafts.discard(actor, form, normalizeCorrelationId(session.correlationId));
+    const correlationId = normalizeCorrelationId(session.correlationId);
+    await this.drafts.discard(actor, form, version, correlationId);
   }
 }
