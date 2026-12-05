@@ -1,0 +1,2 @@
+# Settlement periods (FEAT-BAT-01)
+bun test ./src/settlement-periods/settlement-periods.unit.spec.ts && bun test ./src/settlement-periods/settlement-periods.supertest.spec.ts

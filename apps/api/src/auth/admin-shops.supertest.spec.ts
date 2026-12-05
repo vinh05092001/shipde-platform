@@ -89,6 +89,12 @@ async function runAdminShopsSupertestSuite() {
     PASSWORD_RESET_TTL_SECONDS: 3600,
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: 'test-key-32-chars',
+    MAX_IMPORT_FILE_SIZE_BYTES: 10 * 1024 * 1024,
+    ALLOWED_IMPORT_MIME_TYPES: ['text/csv', 'text/plain'],
+    MALWARE_SCANNER_ENABLED: false,
+    MAX_ATTACHMENT_SIZE_BYTES: 10 * 1024 * 1024,
+    ATTACHMENT_DEFAULT_RETENTION_DAYS: 90,
+    BULK_ACTION_MAX_ITEMS: 100,
   };
 
   const mockDeliveryAdapter = new MockVerificationDeliveryAdapter();
@@ -117,7 +123,7 @@ async function runAdminShopsSupertestSuite() {
       );
     }
     console.warn(
-      "⚠️ PostgreSQL is not reachable. Skipping live Admin Shops Supertest tests (run 'pnpm infra:up' to enable)."
+      "⚠️ PostgreSQL is not reachable. Skipping live Admin Shops Supertest tests (run 'bun run infra:up' to enable)."
     );
     await app.close();
     console.log('🎉 Admin Shops Supertest suite skipped offline safely!');
@@ -381,6 +387,7 @@ async function runAdminShopsSupertestSuite() {
     assert.ok(dbUser);
     assert.strictEqual(dbUser.status, 'active');
     assert.ok(dbUser.email_verified_at);
+    assert.ok(dbUser.merchant);
     assert.strictEqual(dbUser.merchant.status, 'active');
     assert.ok(dbUser.merchant.code);
 

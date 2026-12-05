@@ -5,12 +5,12 @@
   "private": true,
   "scripts": {
     "build": "tsgo -p tsconfig.json",
-    "start": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/main.js",
-    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=.env src/main.ts",
+    "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
+    "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
     "lint": "oxlint",
     "typecheck": "tsgo --noEmit",
-    "test": "tsx src/worker.test.ts && tsx --tsconfig tsconfig.json src/worker.supertest.spec.ts && tsx --tsconfig tsconfig.json --test src/notifications/notifications.unit.spec.ts",
-    "test:notifications-integration": "tsx --tsconfig tsconfig.json --test --test-concurrency=1 src/notifications/notifications.recipients.integration.spec.ts src/notifications/notifications.dispatch.integration.spec.ts src/notifications/notifications.audit.integration.spec.ts src/notifications/notifications.http-paths.integration.spec.ts src/notifications/notifications.email-attempts.integration.spec.ts src/notifications/notifications.email-recovery.integration.spec.ts src/notifications/notifications.enqueue.integration.spec.ts src/notifications/notifications.retention.integration.spec.ts src/notifications/notifications.retention-holds.integration.spec.ts src/notifications/notifications.digest.integration.spec.ts src/notifications/notifications.schedule.integration.spec.ts"
+    "test": "bun src/worker.test.ts && bun src/worker.supertest.spec.ts && bun test ./src/notifications/notifications.unit.spec.ts && bun test ./src/dispatcher/source-order-sync.unit.spec.ts",
+    "test:notifications-integration": "bun test ./src/notifications/notifications.recipients.integration.spec.ts && bun test ./src/notifications/notifications.dispatch.integration.spec.ts && bun test ./src/notifications/notifications.audit.integration.spec.ts && bun test ./src/notifications/notifications.http-paths.integration.spec.ts && bun test ./src/notifications/notifications.email-attempts.integration.spec.ts && bun test ./src/notifications/notifications.email-recovery.integration.spec.ts && bun test ./src/notifications/notifications.enqueue.integration.spec.ts && bun test ./src/notifications/notifications.retention.integration.spec.ts && bun test ./src/notifications/notifications.retention-holds.integration.spec.ts && bun test ./src/notifications/notifications.digest.integration.spec.ts && bun test ./src/notifications/notifications.schedule.integration.spec.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.758.0",
@@ -25,6 +25,7 @@
     "@shipde/config": "workspace:*",
     "@shipde/contracts": "workspace:*",
     "bullmq": "^5.41.6",
+    "express": "^5.2.1",
     "ioredis": "^5.6.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
@@ -39,7 +40,6 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "supertest": "^7.2.2",
-    "tsx": "^4.21.0",
     "typescript": "^5"
   }
 }

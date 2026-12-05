@@ -16,8 +16,8 @@
 | Allowed paths | `apps/api/src/exception-tasks/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/930-exception-task-workflow.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-exc-03-a1-assign` |
-| Implementation checkout | `.worktrees/exc03` from main. |
-| Pull Request | Pending. Proposed title `[FEAT-EXC-03] Slice A1: assign or acknowledge a delivery exception case`. |
+| Implementation checkout | `.worktrees/exc03-delivery` for the PR #820 remerge. |
+| Pull Request | #820. `[FEAT-EXC-03] Slice A1: assign or acknowledge a delivery exception case`. |
 
 ## Business outcome
 
@@ -123,6 +123,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.unit.spec.ts` | GREEN: 6 of 6 pass before round 2; the round 2 case (7th) runs on CI. |
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/930-exception-task-workflow.txt` for the isolated gate. |
 
+On the PR #820 remerge with main at `338cafcd2`, Bun 1.4.5 passed all eight assignment unit tests and the HTTP acceptance suite against a dedicated PostgreSQL 16 instance with all repository migrations applied. From `apps/api`, the focused commands were `bun test ./src/exception-tasks/exception-tasks.unit.spec.ts` and `bun test ./src/exception-tasks/exception-tasks.supertest.spec.ts`.
+
 ## Verification commands
 
 ```sh
@@ -149,4 +151,4 @@ git diff --check
 
 ## Residual limitations
 
-No case exists in production until FEAT-EXC-01 creates them. The stored state names differ from the state machine until A2 (D2). The assignee is not notified. The HTTP + PostgreSQL suite was not executed locally.
+No case exists in production until FEAT-EXC-01 creates them. The stored state names differ from the state machine until A2 (D2). The assignee is not notified.

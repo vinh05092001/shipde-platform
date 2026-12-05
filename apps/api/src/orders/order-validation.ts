@@ -1,8 +1,13 @@
 import type { OrderValidationIssue } from '@shipde/contracts';
-import { parseManualOrder, type ManualOrderInput } from './order-input';
+import {
+  ACK_REQUIRED_MESSAGE,
+  PROHIBITED_GOODS_ACK,
+  parseManualOrder,
+  splitAcknowledgement,
+  type ManualOrderInput,
+} from './order-input';
 
-/** The acknowledgement field of POST /orders/validate (FEAT-SRC-03 D2). */
-export const PROHIBITED_GOODS_ACK = 'prohibited_goods_acknowledged';
+export { PROHIBITED_GOODS_ACK };
 
 export type OrderIssue = OrderValidationIssue;
 
@@ -10,10 +15,14 @@ export type OrderIssue = OrderValidationIssue;
 export const ISSUE_MESSAGES = {
   REQUIRED: 'Bắt buộc nhập',
   INVALID: 'Giá trị không hợp lệ',
-  PROHIBITED_GOODS_ACK_REQUIRED: 'Xác nhận hàng gửi không thuộc danh mục hàng cấm',
+  PROHIBITED_GOODS_ACK_REQUIRED: ACK_REQUIRED_MESSAGE,
   NOT_FOUND: 'Không tồn tại hoặc đã ngừng hoạt động',
   DUPLICATE_ORDER_CODE: 'Mã đơn đã tồn tại trong cửa hàng',
   DIMENSIONS_MISSING: 'Chưa có kích thước; giá theo thể tích chưa tính được',
+  CONFIRMATION_REQUIRED: 'Địa chỉ khớp nhiều đơn vị hành chính, cần chọn một',
+  NOT_A_CANDIDATE: 'Địa chỉ đã xác nhận không khớp với địa chỉ đã nhập',
+  REFERENCE_CHANGED: 'Dữ liệu hành chính đã đổi phiên bản, cần xác nhận lại',
+  POSSIBLE_DUPLICATE: 'Có đơn cùng số điện thoại người nhận và tiền COD trong 24 giờ qua',
 } as const;
 
 export type IssueCode = keyof typeof ISSUE_MESSAGES;
@@ -37,11 +46,8 @@ export type LocalChecks = {
  * blocks. Missing dimensions do not block: carriers price by volume only when they are given.
  */
 export function localChecks(raw: unknown): LocalChecks {
-  const isObject = raw !== null && typeof raw === 'object' && !Array.isArray(raw);
-  const body = isObject ? new Map(Object.entries(raw)) : null;
-  const acknowledged = body?.get(PROHIBITED_GOODS_ACK) === true;
-  body?.delete(PROHIBITED_GOODS_ACK);
-  const { input, errors } = parseManualOrder(body ? Object.fromEntries(body) : raw);
+  const { body, acknowledged } = splitAcknowledgement(raw);
+  const { input, errors } = parseManualOrder(body);
   // Parser messages vary per field; the response carries the fixed text of each code instead.
   const blocking = errors.map(({ field, code }) =>
     issue(field, code === 'REQUIRED' ? 'REQUIRED' : 'INVALID')
