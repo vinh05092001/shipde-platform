@@ -6,6 +6,7 @@ import {
 } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
+import { registerRateContractBodyParser } from './rate-contracts/rate-contract-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
@@ -24,6 +25,7 @@ import { registerExactMatchRouteGuard } from './bank-matches/exact-match-route-g
 import { registerSuggestionRouteGuard } from './bank-match-suggestions/suggestion-route-guard';
 import { registerCarrierProfileBodyParser } from './carrier-accounts/carrier-profile-body-parser';
 import { registerCodCheckGuard } from './carrier-statements/cod-check-guard';
+import { registerDuplicateDeductionGuard } from './carrier-statements/duplicate-deduction-guard';
 import { registerLateDeliveryGuard } from './carrier-statements/late-delivery-guard';
 import { registerStatementBodyParser } from './carrier-statements/statement-body-parser';
 import { registerPromotionBodyParser } from './carrier-statements/statement-promotion-http';
@@ -58,6 +60,7 @@ import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRetentionBodyParser } from './privacy/retention-body-parser';
+import { registerRecipientGuards } from './recipient/recipient-guards';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
@@ -104,7 +107,8 @@ import {
  * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
  * cancel route becomes a fixed unknown id, FEAT-TRK-04 D6), the shipment draft path
  * guard (the same for a draft id, FEAT-SHP-01 D11) and the same guard for the shipment draft
- * recovery read (FEAT-AVL-02 D7), the body-free bank exact-match command (FEAT-BNK-01 D10), waybill
+ * recovery read (FEAT-AVL-02 D7), the body-free duplicate deduction read (FEAT-AUD-05 D7), the
+ * body-free bank exact-match command (FEAT-BNK-01 D10), waybill
  * link (FEAT-SHP-04 D7), the raw import id (FEAT-IMP-01 D13), the exception redelivery path guard and
  * strict body reader (FEAT-EXC-04 D8) and the settlement policy id guard
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
@@ -115,8 +119,7 @@ import {
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
- * FEAT-SEC-01 adds its own route-scoped reader or guard in the same position.
+ * rate contract registration FEAT-RATE-01, retention policies FEAT-SEC-01, support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -164,6 +167,7 @@ import {
  * position.
  * FEAT-BNK-02 A2 adds its own route-scoped reader for the bank match suggestion decision in the
  * same position.
+ * FEAT-RECIP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -192,8 +196,10 @@ export function applyBodyParsers(
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   applyQueryParser(app);
   registerTrackingPathGuard(app);
+  registerRecipientGuards(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
+  registerDuplicateDeductionGuard(app);
   registerConditionPathGuard(app);
   registerRedeliveryParsers(app);
   registerCarrierSwitchGuard(app);
@@ -227,11 +233,12 @@ export function applyBodyParsers(
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
+  registerWebhookBodyReader(app);
   registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerRetentionBodyParser(app);
-  registerWebhookBodyReader(app);
+  registerRateContractBodyParser(app, maxAttachmentBytes);
   registerSupportReplyBodyParser(app);
   registerPickupRequestBodyParser(app);
   registerSupportAccessBodyParser(app);

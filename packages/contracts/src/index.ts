@@ -1544,6 +1544,14 @@ export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type CarrierStatementDeductionEntry =
+  components['schemas']['CarrierStatementDeductionEntry'];
+export type CarrierStatementDeductionFinding =
+  components['schemas']['CarrierStatementDeductionFinding'];
+export type CarrierStatementDuplicateDeductions =
+  components['schemas']['CarrierStatementDuplicateDeductions'];
+export type CarrierStatementDuplicateDeductionsResponse =
+  components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
 export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
 export type SettlementPeriod = components['schemas']['SettlementPeriod'];
 export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];
@@ -1684,6 +1692,11 @@ export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
 export type AuditFinding = components['schemas']['AuditFinding'];
 export type ShipmentFindings = components['schemas']['ShipmentFindings'];
 export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
+
+// FEAT-RECIP-01: protected recipient tracking link and view.
+export type RecipientTrackingLinkResponse = components['schemas']['RecipientTrackingLinkResponse'];
+export type RecipientTracking = components['schemas']['RecipientTracking'];
+export type RecipientTrackingResponse = components['schemas']['RecipientTrackingResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];
