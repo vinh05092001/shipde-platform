@@ -1,7 +1,7 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Attachment, Prisma } from '@prisma/client';
-import type { AppConfig } from '@shipde/config';
+import { type AppConfig, formatStructuredLog } from '@shipde/config';
 import type { FormattedAttachment } from '@shipde/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
@@ -24,6 +24,7 @@ import {
   uploadFailed,
   storageUnavailable,
 } from './upload-request.store';
+import { UPLOAD_PUT_DEADLINE_MS } from './retention-claims';
 
 @Injectable()
 export class AttachmentsService {
@@ -101,7 +102,13 @@ export class AttachmentsService {
     });
     if ('cached' in intent) return authorizeReplay(intent.cached);
     try {
-      await this.storage.putObject(storageKey, buffer, dto.mime_type.trim().toLowerCase());
+      await this.storage.putObject(
+        storageKey,
+        buffer,
+        dto.mime_type.trim().toLowerCase(),
+        undefined,
+        UPLOAD_PUT_DEADLINE_MS
+      );
     } catch {
       await recordFailure(
         this.prisma,
@@ -170,7 +177,21 @@ export class AttachmentsService {
         return result;
       });
     } catch (err) {
-      if (err instanceof CanonicalApiException && err.code === 'UPLOAD_EXPIRED') throw err;
+      if (err instanceof CanonicalApiException && err.code === 'UPLOAD_EXPIRED') {
+        // The reconciler closed this intent, and the rollback undid the attachment, so nothing
+        // tracks the bytes this request wrote: delete them here (D-A4.4).
+        await this.storage.deleteObject(storageKey).catch(() =>
+          console.error(
+            formatStructuredLog({
+              level: 'error',
+              service: 'api',
+              message: 'Expired upload left its object; the reconciler cannot see it',
+              metadata: { code: 'STORAGE_DELETE_ERROR', intent_id: intent.id },
+            })
+          )
+        );
+        throw err;
+      }
       // Never delete bytes the commit may already own; a keyed caller gets its stored result.
       if (!(await claimRollback(this.prisma, actor.merchantId, intent.id))) {
         const committed = await existingReceipt(this.prisma, actor.merchantId, identity);
