@@ -9,6 +9,7 @@ import {
   credentialStateLabel,
 } from '@/features/carriers/credential';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
+import { PermissionProfileControl } from '@/features/carriers/permission-profile';
 import { AccountHealthCell, AccountHealthNotice, useAccountHealth } from './AccountHealth';
 import { listAccounts, type Failure } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
@@ -48,14 +49,16 @@ export function CarrierAccountsPanel(props: Props) {
       // A refresh keeps the current rows (and the Connect button that owns focus) on screen.
       setState((s) => (s.phase === 'ready' ? s : { phase: 'loading' }));
       const result = await listAccounts(token);
-      if (id !== request.current) return;
+      // A superseded read cannot vouch for the rows on screen.
+      if (id !== request.current) return false;
       setState((s) => settleList(s, result, { silent }));
+      return result.ok;
     },
     [token]
   );
   const load = useCallback(() => read(false), [read]);
   // FEAT-CAR-04 B decision 8: after a connection test a failed re-read keeps the old list,
-  // so each row keeps its test result and cooldown.
+  // so each row keeps its test result and cooldown. FEAT-CAR-03 B reads the outcome (D-B2).
   const refreshSilently = useCallback(() => read(true), [read]);
   // FEAT-CAR-07 B: health and last successful call follow each settled list.
   const health = useAccountHealth(token, state.phase === 'ready' ? state.accounts : null);
@@ -173,6 +176,12 @@ export function CarrierAccountsPanel(props: Props) {
                 onForbidden={props.onTestForbidden}
                 onSignIn={onSignIn}
                 onSettled={refreshSilently}
+              />
+              <PermissionProfileControl
+                account={acc}
+                token={token}
+                onSignIn={onSignIn}
+                onRefetch={refreshSilently}
               />
               <CredentialAction
                 account={acc}
