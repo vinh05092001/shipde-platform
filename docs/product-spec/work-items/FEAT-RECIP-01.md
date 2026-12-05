@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 68, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged `FEAT-TRK-04` Slice A1 tracking read (current state, freshness, event order, in-snapshot session re-check), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants) and the order read scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CODEX` (Slice B1), `CLAUDE` (Plan + Slice A1) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The read is public: a leaked or guessable link, or a view carrying too much, exposes a parcel and its recipient to anyone. Issuing is a write that must respect shop and warehouse scope. No carrier call, no money. |
 | Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261207000000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-recip-01-a1` |
+| Branch | `feat/feat-recip-01-b` |
 | Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery checkout `.worktrees/recip01-delivery` on `feat/feat-recip-01-a1-delivery` started at `4c94d8427be04accd273fca13d896bf8046d46b1` and incorporated main through `a1a66458c13b2ad145071280e95466f6e6040be8`. |
 | Pull Request | #788. Proposed title `[FEAT-RECIP-01] Slice A1: protected recipient tracking links with a minimum-data public view`. |
 
@@ -153,6 +153,26 @@ Review rounds:
 | 1 | `e9a3151c` | CHANGES_REQUIRED | P1 public route not rate limited → D8 per-IP limit consumed before the lookup, 429 RATE_LIMITED with Retry-After, OpenAPI 429. P1 HEAD bypassed the body guard → guard covers GET and HEAD. |
 | 2 | pending | pending | — |
 - [ ] Record READY-to-merge time, repair rounds, gate time and cleanup in the PR receipt.
+
+## Slice B1 — Public tracking page
+
+| Field | Value |
+|---|---|
+| Status | `IN_PROGRESS` |
+| Author / reviewer | Codex |
+| Branch | `feat/feat-recip-01-b` |
+| Base | `8fc5e12fc`, including merged A1 #788 |
+| Allowed paths | `apps/web/src/app/recipient-tracking/[token]/page.tsx`, `apps/web/src/features/recipient-tracking/**`, the public-route entry in `apps/web/src/components/shell/AppShell.tsx`, the matching response headers in `apps/web/next.config.mjs`, `apps/web/e2e/live/recipient-tracking.live.ts`, this Work Item, its register and TRACEABILITY rows. |
+
+The public page at `/recipient-tracking/{token}` calls the merged read operation directly from the browser so the API can still apply its per-client-IP limit. The call omits credentials, referrer and redirects. The page sends no-store, no-referrer and noindex headers. It uses the shared Vietnamese tracking labels and timestamps and shows only the carrier, masked code, canonical shipment status, freshness, canonical event times and expiry. An invalid token shape skips the API call. All API 404s use the same expired-link message. Rate-limited and temporary failures have a retry action. This slice keeps the staff share action for a separate Slice B2 and the recipient action form in FEAT-RECIP-02.
+
+| Acceptance ID | Evidence |
+|---|---|
+| AC-RECIP-01-05 | Signed-out route displays the recipient projection with security headers, no Authorization or Referer, and no extra fields or staff navigation. Playwright RED on base: missing Referrer-Policy; GREEN on Next dev. |
+| AC-RECIP-01-06 | API 503 supports retry. Subsequent 404 and malformed page token show the same unavailable message. No upstream details appear. |
+| AC-RECIP-01-07 | Fresh, stale, final and empty timeline states render in Vietnamese. Desktop 1440×900 and mobile 390×844 were captured and visually inspected on the actual Next route with a loopback API fixture. ui-shot reported zero console errors, horizontal overflow and unlabeled buttons. |
+
+Native Windows interaction evidence: from `apps/web`, set `SHIPDE_RECIPIENT_WEB_URL` to the running Next app, then run `bun run playwright test -c e2e/live/playwright.config.ts recipient-tracking.live.ts --workers=1` (3/3). Captures: `shipde-ops/shots/20261205-recip01b`.
 
 ## Residual limitations
 

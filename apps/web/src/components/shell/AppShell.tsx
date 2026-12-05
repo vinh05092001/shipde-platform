@@ -260,6 +260,7 @@ export function AppShell({
     '/forgot-password',
     '/reset-password',
     '/invite/accept',
+    '/recipient-tracking',
     '/paseo',
   ].some((p) => pathname === p || pathname.startsWith(p + '/'));
   useEffect(() => {
