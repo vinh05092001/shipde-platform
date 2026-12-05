@@ -26,6 +26,7 @@ tags:
   - name: Imports
   - name: Attachments
   - name: Drafts
+  - name: Reports
   - name: Admin
   - name: Billing
 paths:
@@ -6239,6 +6240,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/exception-detection:
+    post:
+      tags: [Tracking]
+      operationId: detectShipmentExceptions
+      summary: Evaluate one shipment and open its delivery exception case when a rule fires
+      description: >-
+        FEAT-EXC-01 A1. Requires shipment:track_exceptions; the actor, role and permissions are
+        locked and re-read with the session (ACTIVE, not revoked, absolute expiry, inactivity
+        limit) before the id is used. The shipment must be the session shop's and, unless the
+        caller holds every branch and warehouse, its own branch and warehouse must be granted
+        (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and
+        malformed ids return the same 404. The basis is the event that occurred last (occurred_at,
+        then received_at, then id); without an event nothing is detected. PICKING for at least 24
+        hours since occurred_at opens PICKUP_DELAY with deadline occurred_at + 30 hours;
+        IN_TRANSIT for at least 48 hours opens STUCK_IN_TRANSIT with deadline occurred_at + 96
+        hours; time is the database clock (meta.evaluated_at). One case exists per shipment and
+        type: when it already exists, whatever its status, it is returned unchanged with opened
+        false, unless the branch or warehouse stored on that case is outside the caller's grants, which returns
+        the same 404 (audited). The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Detection outcome for the shipment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionDetectionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/tracking/events:
     get:
       tags: [Tracking]
@@ -6417,8 +6459,10 @@ paths:
         READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL,
         CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID;
         CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to
-        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409
-        TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice).
+        SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED; and (FEAT-CAS-03 A2)
+        RECOVERED_FULL to CLOSED_RECOVERED, only while received_vnd equals accepted_vnd. Any other
+        pair returns 409 TRANSITION_NOT_ALLOWED: the edges into PARTIALLY_RECOVERED and
+        RECOVERED_FULL follow recorded recovery installments (recordFindingCaseRecovery).
         A case already in the decided state returns 200 and writes nothing; a case no longer in
         from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing,
         out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404
@@ -6473,7 +6517,8 @@ paths:
         naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide
         does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404
         RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or
-        CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most
+        CLOSED case returns 409 CASE_CLOSED; changing accepted_vnd once a recovery installment is
+        recorded returns 409 RECOVERY_STARTED (FEAT-CAS-03 A2). The body must be application/json (UTF-8) of at most
         1024 bytes without repeated keys, and every amount an integer literal; otherwise 400
         VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing.
         Responses are Cache-Control private, no-store and carry no ETag.
@@ -6492,6 +6537,100 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FindingCaseResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /findings/{id}/case/recoveries:
+    get:
+      tags: [Reconciliation]
+      operationId: listFindingCaseRecoveries
+      summary: List the recovery installments of a finding case
+      description: >-
+        FEAT-CAS-03 A2, read-only. Requires reconciliation:run_review_audit; the session, user,
+        permission and grants are re-read with ordinary reads in one RepeatableRead snapshot, and
+        the finding must be visible under the order read rule. Returns the case and every recovery
+        installment, oldest received first. Foreign, missing, out-of-scope and malformed ids return
+        404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The
+        request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store
+        and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The case and its recovery installments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: recordFindingCaseRecovery
+      summary: Record one recovery installment of an accepted case from an inbound bank line
+      description: >-
+        FEAT-CAS-03 A2. Requires reconciliation:run_review_audit, claim:verify_submit and
+        reconciliation:allocate_bank_receipt, re-read live after the actor rows are locked; the
+        finding must be in the caller's branch and warehouse write scope (search:tenant_wide does
+        not widen it). The installment is proven by a bank statement line of the session shop
+        (BR-BNK-04): a line of a STAGED import, CREDIT, not ERROR and not a duplicate (else 409
+        LINE_NOT_ELIGIBLE); a foreign or missing line returns 404 RESOURCE_NOT_FOUND with field
+        bank_line_id. The line's allocations plus every installment on it may not exceed its amount
+        (409 LINE_AMOUNT_EXCEEDED). The case must be ACCEPTED_UNPAID or PARTIALLY_RECOVERED (409
+        CASE_NOT_RECOVERABLE) with accepted_vnd above zero (409 ACCEPTED_AMOUNT_MISSING), and the
+        installments may not total more than accepted_vnd (409 RECOVERY_EXCEEDS_ACCEPTED). The
+        case becomes PARTIALLY_RECOVERED below the accepted amount and RECOVERED_FULL at it, and
+        received_vnd becomes the total; the installment's received_at is the line's posted time.
+        The first record returns 201; the same line and amount again returns 200 and writes
+        nothing; the same line with another amount returns 409 RECOVERY_EXISTS. Foreign, missing,
+        out-of-scope and malformed finding ids return 404 RESOURCE_NOT_FOUND; a finding without a
+        case returns 404 CASE_NOT_OPENED. The body must be application/json (UTF-8) of at most 1024
+        bytes without repeated keys and with integer literals (else 400 VALIDATION_ERROR, 413 when
+        larger). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FindingCaseRecoveryRequest'
+      responses:
+        '200':
+          description: The installment was already recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
+        '201':
+          description: The installment was recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindingCaseRecoveriesResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -6863,6 +7002,54 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /reports/carrier-performance:
+    get:
+      tags: [Reports]
+      operationId: getCarrierPerformance
+      summary: Compare carriers by volume, delivery outcome, exceptions, returns and cost
+      description: >-
+        FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and
+        branch/warehouse grants are re-read in one snapshot before the parameters are checked.
+        Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of
+        `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days
+        before `to` but not before 1970-01-01; at most 92 days; `from` not after today; dates
+        before 1970-01-01 are refused). Only shipments the caller may read
+        count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
+        otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming
+        neither counts for tenant-wide readers only. One row per carrier with at least one counted
+        shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by
+        its current status; settled = delivered + returned + lost_or_damaged; rates are basis
+        points rounded half up, null when their base is zero. Money is integer VND. Responses are
+        Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or
+        repeated parameter, an invalid date or a date before 1970-01-01 gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: First Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          description: Last Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Per-carrier performance inside the caller's scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierPerformanceResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -23102,6 +23289,74 @@ components:
             evaluated_at:
               type: string
               format: date-time
+    ExceptionDetectionCase:
+      type: object
+      additionalProperties: false
+      required: [id, exception_type, status, deadline_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        exception_type:
+          type: string
+          enum: [PICKUP_DELAY, STUCK_IN_TRANSIT, DELIVERY_FAIL, STATUS_MISMATCH]
+        status:
+          type: string
+          enum:
+            [
+              OPEN,
+              ASSIGNED,
+              CONTACTING,
+              WAITING_CUSTOMER,
+              REATTEMPT_REQUESTED,
+              WAITING_REATTEMPT,
+              RESCUED,
+              RETURNING,
+              RETURNED,
+              UNRESOLVED,
+            ]
+        deadline_at:
+          type: string
+          format: date-time
+          description: Computed from the carrier occurred_at of the basis event, never from detection time.
+        created_at: { type: string, format: date-time }
+    ExceptionDetection:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, basis_status, basis_occurred_at, case, opened]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        basis_status:
+          description: Canonical status of the event that occurred last; null without events.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: 'null'
+        basis_occurred_at:
+          type: [string, 'null']
+          format: date-time
+        case:
+          description: The case of the detected type (new or existing); null when no rule fires.
+          oneOf:
+            - $ref: '#/components/schemas/ExceptionDetectionCase'
+            - type: 'null'
+        opened:
+          type: boolean
+          description: True only when this request created the case.
+    ExceptionDetectionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ExceptionDetection'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
     ShipmentTrackingEventPage:
       type: object
       additionalProperties: false
@@ -23220,6 +23475,69 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+    FindingCaseRecoveryRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_line_id, amount_vnd]
+      properties:
+        bank_line_id:
+          type: string
+          format: uuid
+          description: The inbound bank statement line that proves the installment.
+        amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+    FindingCaseRecovery:
+      type: object
+      additionalProperties: false
+      required: [id, bank_line_id, amount_vnd, received_at, recorded_by, recorded_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bank_line_id:
+          type: string
+          format: uuid
+        amount_vnd:
+          type: integer
+          minimum: 1
+        received_at:
+          type: string
+          format: date-time
+          description: The bank line's posted time.
+        recorded_by:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    FindingCaseRecoveries:
+      type: object
+      additionalProperties: false
+      required: [case, recoveries]
+      properties:
+        case:
+          $ref: '#/components/schemas/FindingCase'
+        recoveries:
+          type: array
+          description: Every recovery installment of the case, oldest received first.
+          items:
+            $ref: '#/components/schemas/FindingCaseRecovery'
+    FindingCaseRecoveriesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/FindingCaseRecoveries'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     FindingCaseResponse:
       type: object
       additionalProperties: false
@@ -23538,6 +23856,97 @@ components:
           properties:
             correlation_id:
               type: string
+    CarrierPerformanceRow:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, shipments, outcomes, settled, delivery_success_bps, return_bps, with_exception, exception_bps, cost]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        shipments: { type: integer, minimum: 0 }
+        outcomes:
+          type: object
+          additionalProperties: false
+          required: [in_progress, delivered, returned, cancelled, lost_or_damaged]
+          description: >-
+            By current status: PICKING, IN_TRANSIT and OUT_FOR_DELIVERY are in_progress; RETURNING
+            and RETURNED are returned; LOST and DAMAGED are lost_or_damaged.
+          properties:
+            in_progress: { type: integer, minimum: 0 }
+            delivered: { type: integer, minimum: 0 }
+            returned: { type: integer, minimum: 0 }
+            cancelled: { type: integer, minimum: 0 }
+            lost_or_damaged: { type: integer, minimum: 0 }
+        settled: { type: integer, minimum: 0 }
+        delivery_success_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: delivered / settled in basis points.
+        return_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: returned / settled in basis points.
+        with_exception:
+          type: integer
+          minimum: 0
+          description: Shipments with at least one exception case.
+        exception_bps:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 10000
+          description: with_exception / shipments in basis points.
+        cost:
+          type: object
+          additionalProperties: false
+          required: [charged_shipments, charged_fee_total, average_charged_fee, quoted_fee_of_charged, fee_variance_total]
+          properties:
+            charged_shipments:
+              type: integer
+              minimum: 0
+              description: Shipments with a carrier-charged fee.
+            charged_fee_total: { type: integer, minimum: 0 }
+            average_charged_fee:
+              type: [integer, 'null']
+              minimum: 0
+              description: charged_fee_total / charged_shipments, rounded down; null without charges.
+            quoted_fee_of_charged:
+              type: integer
+              minimum: 0
+              description: Quoted fees of the same charged shipments.
+            fee_variance_total:
+              type: integer
+              description: charged_fee_total minus quoted_fee_of_charged (negative when charged less).
+    CarrierPerformance:
+      type: object
+      additionalProperties: false
+      required: [from, to, time_zone, scope, carriers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        time_zone: { type: string, enum: [Asia/Ho_Chi_Minh] }
+        scope: { type: string, enum: [SHOP, GRANTED] }
+        carriers:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/CarrierPerformanceRow'
+    CarrierPerformanceResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierPerformance'
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id:
+              type: string
+            evaluated_at:
+              type: string
+              format: date-time
     ShipmentCancelInput:
       type: object
       additionalProperties: false
