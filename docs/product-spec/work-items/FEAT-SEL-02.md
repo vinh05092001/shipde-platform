@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 50, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions (`FEAT-AUTH-06`), RBAC (`FEAT-RBAC-01`) and shops (`FEAT-ORG-01`). Needs no quote, comparison or carrier code. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02); `GEMINI` (Slice B1, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A weight saved by the wrong person, or silently overwritten, changes which carrier every later recommendation puts first; another shop's weights reveal its commercial priorities. |
-| Allowed paths | `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206123000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-sel-02-a1` |
-| Implementation checkout | `.worktrees/sel02-a1` from main `ab248e6e`. |
-| Pull Request | Pending. Proposed title `[FEAT-SEL-02] Plan + Slice A1: shops set versioned recommendation weights`. |
+| Allowed paths | B1: `apps/web/src/app/settings/recommendation-weights/page.tsx`, `apps/web/src/features/recommendation-weights/recommendation-weights-api.ts`, `apps/web/src/features/recommendation-weights/RecommendationWeightsPanel.tsx`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/recommendation-weights.test.ts`, `apps/web/e2e/recommendation-weights.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206123000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-sel-02-b-weights-ui` |
+| Implementation checkout | B1: `.worktrees/20261205-sel02b-delivery` from `origin/main` `6357f17f3`. |
+| Pull Request | A1: #767 (merged). B1: pending, proposed title `[FEAT-SEL-02] Slice B1: shop recommendation weights configuration UI`. |
 
 ## Business outcome
 
@@ -59,9 +59,10 @@ Author owns the allowed paths above. No change to RBAC, carrier accounts, carrie
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Weight profile (this branch) | Table, read and save API, contract, AC-01…06. About 450 production lines including the generated contract. |
+| A1 — Weight profile (merged, #767) | Table, read and save API, contract, AC-01…06. About 450 production lines including the generated contract. |
 | A2 — Scored recommendation | When FEAT-QTE-01/SEL-01 land: score eligible options with the effective weights, store score, inputs and weight version per recommendation, record a manual override. |
-| B — Screen | SCR-QUOTE-01 reason display and the weight editor in shop settings. |
+| B1 — Shop weight editor (this branch) | `/settings/recommendation-weights` editor with live 100% sum check, presets, BR-SEL-03 effective ratio preview, optimistic locking, 409/403/401 recovery, unit and Chromium interaction tests. AC-07…09. |
+| B2 — SCR-QUOTE-01 reason display | Reason display and score breakdown on SCR-QUOTE-01 (pending). |
 
 ## In scope
 
@@ -87,7 +88,7 @@ Scoring, ranking, recommendation records, override capture, history listing of o
 
 ## UI states
 
-No UI in A1. Slice B consumes these operations: loading, default profile notice, editor with live sum, saving (locked), 409 reload prompt, 403 read-only state.
+Slice B1 ships `/settings/recommendation-weights`: loading, default profile notice (v0 50/30/20), editor with live 100% sum validation and presets, saving (in-flight lock), 409 conflict reload prompt, 403 inline edit notice / full `ForbiddenPanel`, 401 session termination, and retryable error recovery. Slice B2 will render recommendation reason breakdowns on SCR-QUOTE-01.
 
 ## API, event and data impact
 
@@ -103,6 +104,9 @@ New table `recommendation_weight_versions` (additive, unique `(merchant_id, vers
 | AC-SEL-02-04 | A1. Requests without a session, a save without iam:shop_config, a read without shipment:quote_carrier, a revoked session, and a session idle past the inactivity limit inside the transaction. | 401 UNAUTHENTICATED, 403 FORBIDDEN, or 401 SESSION_INVALID with next_action LOGIN; no data and no write. A quoting role without shop config can still read. | unit (recheck) + integration, HTTP |
 | AC-SEL-02-05 | A1. Another shop's owner reads and saves. | It sees the default profile, its first save is its own version 1, a save naming this shop's version is 409, and this shop's profile is unchanged. | integration, HTTP + PostgreSQL |
 | AC-SEL-02-06 | A1. A handler fails with a non-HTTP error, a non-canonical 5xx, or a canonical error carrying extra field data. | 500 INTERNAL_ERROR or 503 SERVICE_UNAVAILABLE with meta.correlation_id and no message, stack, driver detail or submitted value; no-store. | unit, exception filter |
+| AC-SEL-02-07 | B1. Strict decoder for DEFAULT (v0) and SHOP (v>=1) weights, sum != 100, fractional/negative values, extra keys, bad UUID/timestamp, input parser 0..100. | Valid profiles decode cleanly; every malformed shape returns null. | unit |
+| AC-SEL-02-08 | B1. Real Chromium editor loads DEFAULT 50/30/20, passes axe a11y, blocks save while sum != 100, locks submit while pending and saves v1 (70/20/10). | `POST` sends `{ expected_version: 0, cost_weight: 70, speed_weight: 20, reliability_weight: 10 }`, updates badge/version to v1 SHOP, 0 axe violations. | interaction, Chromium |
+| AC-SEL-02-09 | B1. Real Chromium error and recovery paths: `409` conflict reload to v2, `403` on save (inline notice) and load (`ForbiddenPanel`), `401` session termination, malformed payload retry. | No server text leaked; 409 reloads v2; 401 ends session with correlation ID; retry recovers cleanly. | interaction, Chromium |
 
 ## Task breakdown
 
@@ -152,6 +156,8 @@ Unit rows, from `apps/api`: `bun test ./src/recommendation-weights/recommendatio
 | AC-SEL-02-04 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:79`, `:89` | RED with the inactivity condition removed: both rows fail. GREEN: pass. |
 | AC-SEL-02-06 | `apps/api/src/recommendation-weights/recommendation-weights.unit.spec.ts:157` | RED with raw `fields` forwarded: the submitted marker reaches the body. GREEN: pass. |
 | AC-SEL-02-01…05 | `apps/api/src/recommendation-weights/recommendation-weights.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/640-recommendation-weights.txt` in the isolated gate. |
+| AC-SEL-02-07 | `apps/web/src/tests/recommendation-weights.test.ts` | B1 GREEN (2026-12-05): `bun src/tests/recommendation-weights.test.ts` passed all DEFAULT/SHOP decoder and integer parser checks. |
+| AC-SEL-02-08–09 | `apps/web/e2e/recommendation-weights.interactions.spec.ts` | B1 GREEN (2026-12-05): 6/6 serial Chromium tests passed (0 axe violations, live 100% sum guard, v0->v1 save lock, 409 conflict reload, 403 load/save, 401 save, malformed retry). |
 
 ## Codex review record
 

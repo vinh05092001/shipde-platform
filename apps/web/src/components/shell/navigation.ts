@@ -19,6 +19,7 @@ import {
   Shield,
   LifeBuoy,
   Banknote,
+  Scale,
   ScrollText,
 } from 'lucide-react';
 
@@ -232,6 +233,14 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: Key,
     permissions: ['iam:connect_observe_token'],
+  },
+  {
+    id: 'recommendation-weights',
+    label: 'Trọng số gợi ý hãng',
+    href: '/settings/recommendation-weights',
+    group: 'Cấu hình',
+    icon: Scale,
+    permissions: ['shipment:quote_carrier', 'iam:shop_config'],
   },
   {
     id: 'notifications',
