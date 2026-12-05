@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 102, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reads the staged carrier statement imports and lines of `FEAT-IMP-04` A1 (merged, #783) without changing them. Uses merged sessions and RBAC (`FEAT-RBAC-01`), the carrier account scope filter (`FEAT-CAR-02`) and the non-locking actor reader of `FEAT-ADR-02`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A repeated deduction is money the shop can claim back; a missed repeat loses it, a false one sends a wrong claim, and another shop's statement is confidential. |
-| Allowed paths | `apps/api/src/carrier-statements/duplicate-deduction*.ts`, the new route and provider in `apps/api/src/carrier-statements/carrier-statements.{controller,module}.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1090-duplicate-deductions.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-05-a1` |
-| Implementation checkout | `.worktrees/aud05` from main `539302b1` |
-| Pull Request | pending, proposed title `[FEAT-AUD-05] Slice A1: flag fee deductions a carrier repeats on one statement, with their line ledger` |
+| Allowed paths | Slice B: `apps/web/src/features/duplicate-deductions/**`, `apps/web/src/app/reconciliation/imports/[id]/duplicate-deductions/**`, `apps/web/src/tests/duplicate-deductions.test.ts`, `apps/web/e2e/duplicate-deductions.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/carrier-statements/duplicate-deduction*.ts`, `apps/api/src/carrier-statements/carrier-statements.{controller,module}.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1090-duplicate-deductions.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-aud-05-b-duplicate-deductions-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `df4f481e1`. A1: `.worktrees/aud05`. |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-AUD-05] Slice B: duplicate deductions review UI (/reconciliation/imports/[id]/duplicate-deductions)`. |
 
 ## Business outcome
 
@@ -61,7 +61,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 |---|---|
 | A1 — Read the repeated deductions of one import (this branch) | Pure rule, read service, path and body guard, route, contract, AC-01…03. About 330 production lines plus OpenAPI 151 and generated types. |
 | A2 — Persist findings in audit runs | Store each finding with its line references and rule version in an immutable audit run (with FEAT-AUD-08); review status per finding. |
-| B — SCR-AUD-01 findings view | Repeated deductions per statement with their ledger lines, filters and truncation notice. |
+| B — SCR-AUD-01 findings view (this branch) | Repeated deductions per statement at `/reconciliation/imports/[id]/duplicate-deductions` with line ledger, filters and truncation notices; AC-AUD-05-04. |
 
 ## In scope
 
@@ -89,7 +89,7 @@ Persisted findings, review or dispute status, repetition across imports or revis
 
 ## UI states
 
-No UI in A1. Slice B covers loading, no repetition, findings, truncated lists, not found, forbidden, session expired and retryable errors.
+Slice B adds `/reconciliation/imports/[id]/duplicate-deductions` inside `SessionScreen` covering loading, zero-repetition empty state, findings with component/kind filters and line ledger, truncation notices (`findings_truncated` and `entries_truncated`), forbidden (`403`), not-found/error (`404`/`400`/`503`), and signed-out (`401`) recovery states.
 
 ## API, event and data impact
 
@@ -102,6 +102,7 @@ New operation `getCarrierStatementDuplicateDeductions` and schemas `CarrierState
 | AC-AUD-05-01 | A1. An accountant reviews a statement where a waybill's fee components are charged on several lines. | 200 with one finding per repeated waybill and component: kind, occurrence count, charged total and suspected repeat in integer VND, and the lines (id, row, batch, report date, amount, raw hash, FIRST/REPEAT). Zero amounts never count; repetition across batches counts; no repetition gives no finding; the stored lines are unchanged. | unit + integration, HTTP + PostgreSQL |
 | AC-AUD-05-02 | A1. A statement has more than 200 findings or a repetition with more than 20 lines. | The first 200 findings and 20 lines each are listed with truncation flags; counts and totals cover everything. | unit |
 | AC-AUD-05-03 | A1. No session, a role without the grant, another shop's owner, a reviewer outside the account scope, an unknown, malformed or undecodable id, a GET body, or an amount beyond the safe range. | 401, 403, the same 404 for foreign, out-of-scope, unknown and malformed ids, canonical 400 for a body, non-retryable 500 for an unsafe amount; all with meta.correlation_id. | unit + integration |
+| AC-AUD-05-04 | B. Accountant opens `/reconciliation/imports/[id]/duplicate-deductions` with IDENTICAL_LINE and DIFFERENT_AMOUNT findings, filters by fee component, and handles 403/401 responses. | Renders integer VND totals, FIRST vs REPEAT line ledger with SHA-256 hashes, filters cleanly, passes AxeBuilder with 0 violations, renders safe 403 panel without raw server text, and ends session cleanly on 401. | `apps/web/src/tests/duplicate-deductions.test.ts` + `apps/web/e2e/duplicate-deductions.interactions.spec.ts` |
 
 ## Task breakdown
 
