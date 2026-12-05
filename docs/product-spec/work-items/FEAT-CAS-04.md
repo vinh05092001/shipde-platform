@@ -157,7 +157,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/f
 | AC-CAS-04-08 | `apps/web/src/tests/finding-case-periods-choices.test.ts` | Slice B. RED with carried months not removed from the offer. GREEN: only months not yet carried. |
 | AC-CAS-04-07…11 | `apps/web/src/tests/finding-case-periods-{decode,choices,requests}.test.ts` | Slice B GREEN: 14 of 14 pass with `bun test` from `apps/web`. |
 | AC-CAS-04-08 | `apps/api/src/cors.supertest.spec.ts` | Slice B (D14). RED without `PUT` in `enableWebCors`: the PUT preflight answer lacked `PUT` (2 of 15 fail). GREEN: 15 of 15 pass with `bun test` from `apps/api` (no database). |
-| AC-CAS-04-07…11 | `apps/web/e2e/finding-case-periods.interactions.spec.ts` | Slice B. Written and type-checked; Playwright is not run locally (no Node by rule), CI runs it. |
+| AC-CAS-04-07…11 | `apps/web/e2e/finding-case-periods.interactions.spec.ts` | Slice B. Native Playwright with one worker covers both retry paths. Hosted AC-CAS-03-12 exposed two identical action names. Reproduced locally and corrected the two period actions to describe their specific behavior. |
 | AC-CAS-04-01…06 | `apps/api/src/finding-cases/case-periods.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1440-finding-case-carry-forward.txt` for the isolated gate. |
 
 ## Verification commands

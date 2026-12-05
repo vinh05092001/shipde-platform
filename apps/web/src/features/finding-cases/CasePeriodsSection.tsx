@@ -107,7 +107,7 @@ function Periods({ token, findingCase }: { token: string; findingCase: FindingCa
           <p className="font-semibold">Không tải được các kỳ của hồ sơ</p>
           <CorrelationId value={list.correlationId} />
           <button type="button" className="btn-secondary" onClick={reload}>
-            Thử lại
+            Tải lại danh sách kỳ
           </button>
         </div>
       );
@@ -155,7 +155,7 @@ function Periods({ token, findingCase }: { token: string; findingCase: FindingCa
           <CorrelationId value={last.outcome.correlationId} />
           {carryUnsettled(state) && !busy && (
             <button type="button" className="btn-secondary" onClick={() => carry(last.period)}>
-              Thử lại
+              Thử chuyển kỳ lại
             </button>
           )}
         </div>

@@ -188,7 +188,7 @@ test('AC-CAS-04-09/11: a refused month, then an unknown carry retried with the s
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await carry.click();
   await expect(page.getByTestId('periods-carry-unknown')).toContainText('corr-CONFLICT');
-  await section(page).getByRole('button', { name: 'Thử lại' }).click();
+  await section(page).getByRole('button', { name: 'Thử chuyển kỳ lại' }).click();
   await expect(page.getByTestId('periods-already')).toContainText('corr-again');
   const puts = requests.filter((r) => r.method === 'PUT').map((r) => r.path);
   expect(new Set(puts).size).toBe(1);
@@ -198,7 +198,7 @@ test('AC-CAS-04-09/11: a refused month, then an unknown carry retried with the s
 test('AC-CAS-04-11: a failed list shows the error; retry reads again', async ({ page }) => {
   await mount(page, [() => failure(503, 'SERVICE_UNAVAILABLE'), () => periods([])]);
   await expect(page.getByTestId('periods-error')).toContainText('corr-SERVICE_UNAVAILABLE');
-  await section(page).getByRole('button', { name: 'Thử lại' }).click();
+  await section(page).getByRole('button', { name: 'Tải lại danh sách kỳ' }).click();
   await expect(page.getByTestId('periods-empty')).toBeVisible();
 });
 
