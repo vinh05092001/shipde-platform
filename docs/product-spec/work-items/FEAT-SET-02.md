@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 87, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and carrier accounts with their grant filter (`FEAT-CAR-02`). Does not import FEAT-SET-01 (open, separate table and module). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A threshold tested per waybill instead of per account flags held COD as missing (false alerts) or hides a real missing transfer; a leaked threshold exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line), `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line; A2: two approval columns), `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, A2: `prisma/migrations/20261205130000_feat_set_02_threshold_approval/`, `apps/api/test-manifest/881-settlement-threshold-approval.txt` and one path-guard registration in `apps/api/src/body-parsers.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-set-02-a1` |
-| Implementation checkout | `.worktrees/set02` from main `89fca20e`. |
-| Pull Request | Pending. Proposed title `[FEAT-SET-02] Slice A1: record per-account remittance thresholds and evaluate carry-forward`. |
+| Branch | `feat/feat-set-02-a2` |
+| Implementation checkout | `.worktrees/set02a2` from main `69a06880`. |
+| Pull Request | A1: #800 (merged on `feat/feat-set-02-a1`). A2: #907, proposed title `[FEAT-SET-02] Slice A2: a different user approves a remittance threshold and each account has one effective threshold per date`. |
 
 ## Business outcome
 
@@ -51,12 +51,19 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Masked audit.** Each create writes one `AuditLog` row in the same transaction with account, version, status, amount and effective date through `redactSensitiveData`. The free-text source is excluded; the correlation id is kept only when it is a UUID (a client-chosen id could carry personal data).
 8. **D8 — Errors and body.** A catch-all filter passes a canonical error through only when it has string `code` and `message`, boolean `retryable`, an absent or string `next_action` and well-formed `fields` (rebuilt from `field`, `code`, `message`); other HTTP errors are rebuilt by status (5xx becomes 503) and anything else is 500 INTERNAL_ERROR with one structured `console.error` line holding only the class name. A route-scoped reader registered in `applyBodyParsers` records malformed JSON, invalid UTF-8 or a repeated key (400), a body over 8 KiB (413), another media type, charset or encoding (415) and a body on the list route (400); it never answers by itself, so 401 and 403 always come first (D5). A repeated contract field is named in `fields[0].field` with code `DUPLICATE_KEY`; any other repeated key is `body`. Content-Length is read as a decimal. Every response, success or error, is written with `res.end` and `Cache-Control: private, no-store`, so no ETag or 304 exists.
 9. **D9 — No Idempotency-Key.** Creating a draft has no external effect; a retried POST creates another visible draft version.
+10. **D10 — A2 approval (DEC-013).** `POST /api/v1/policies/settlement-thresholds/{id}/approve` moves a DRAFT straight to APPROVED; there is no submit step, and reject or withdraw stays deferred (a draft that is never approved is simply never used). It needs `reconciliation:approve_rate_policy`, the approve grant of the other rate and settlement policies. The approver must differ from the author (`created_by`): the author is 403 `SELF_REVIEW_FORBIDDEN` even when holding the approve grant. Only a DRAFT can be approved; anything else is 409 `INVALID_STATE_TRANSITION`. An APPROVED version is immutable and records `approved_by` and `approved_at`. A database CHECK ties the status to those two columns.
+11. **D11 — One effective version per account and date.** A threshold has a start date and no end date. On date `d` the effective version of an account is the APPROVED version with the greatest `effective_from` on or before `d`; a later approved version supersedes it from its own start date. Two APPROVED versions of one account cannot share a start date: approving one is 409 `EFFECTIVE_DATE_TAKEN`, checked on the locked rows and backed by a partial unique index on `(merchant_id, carrier_account_id, effective_from) WHERE status = 'APPROVED'` (a P2002 from it is the same 409). So exactly zero or one version is effective per account and date. A start date in the past is allowed (contracts are often recorded late); A3 freezes which version a batch used, so a late approval does not silently rewrite a classified batch. A draft is never effective.
+12. **D12 — Approval concurrency.** The approval runs in READ COMMITTED: actor, role and permissions locked by `authorizeThresholdWriter`, the version read inside the caller's tenant and grants (404 otherwise, before any lock), the carrier account locked `FOR NO KEY UPDATE` (the same lock as the create, D2), the grant re-read after the lock, the version locked `FOR UPDATE`, then the state, self-review and start-date checks and a status-guarded update. Every statement after the lock sees approvals committed while it waited. A deadlock or serialization failure is retried up to three attempts, then 503 retryable.
+13. **D13 — Approve and effective routes.** The approve route takes no body: any body is recorded by the route-scoped reader and thrown as 400 after the guards (D5). An unknown, foreign, out-of-grant or non-UUID id is the same 404 `NOT_FOUND`. Express decodes the path id before Nest runs, so a path guard registered in `applyBodyParsers` replaces an undecodable id segment (`%FF`) with a fixed unknown value; the request still meets the guards first (401/403) and then gets the same 404. `GET /api/v1/policies/settlement-thresholds/effective?carrier_account_id=&on=` (both required; `on` a calendar date; view grant) returns the effective version or `data: null`; an account outside the caller's tenant or grants gives `null`, like an account with no approved threshold, so ids cannot be probed.
+14. **D14 — Approval audit.** Each approval writes one `AuditLog` row `settlement_threshold.approved` in the same transaction with version id, account, version, from and to status, start date and the correlation id only when it is a UUID; the source text stays out (D7).
 
 ## Author boundary and scope
 
-In scope: the table and migration, `POST /api/v1/policies/settlement-thresholds`, `GET /api/v1/policies/settlement-thresholds` (filter `carrier_account_id`, page/page_size), the pure `evaluateAccountRemittance` rule, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
+In scope (A1): the table and migration, `POST /api/v1/policies/settlement-thresholds`, `GET /api/v1/policies/settlement-thresholds` (filter `carrier_account_id`, page/page_size), the pure `evaluateAccountRemittance` rule, OpenAPI and generated contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: editing or deleting a draft, approval and activation, effective-version selection, persisted per-batch carry balances, the VALID_EXCLUSION classification in the missing-statement check, the SCR-RATE-01 threshold tab and any carrier call.
+In scope (A2): the approval columns, state CHECK and partial unique index migration, `POST /api/v1/policies/settlement-thresholds/{id}/approve`, `GET /api/v1/policies/settlement-thresholds/effective`, the effective-version selector the A3 classifier will call, the path guard, OpenAPI and generated types, unit and HTTP + PostgreSQL tests (AC-SET-02-08…12).
+
+Out of scope: editing or deleting a draft, rejecting or withdrawing a draft, persisted per-batch carry balances, the VALID_EXCLUSION classification in the missing-statement check, the SCR-RATE-01 threshold tab and any carrier call.
 
 ## Business rules and edge cases
 
@@ -79,6 +86,9 @@ New table `settlement_threshold_versions` (additive migration; unique `(merchant
 - `apps/api/src/settlement-thresholds/settlement-threshold-body-parser.ts:106` — strict JSON (repeated keys, integer literals) and the deferring route-scoped reader (D5, D8).
 - `apps/api/src/settlement-thresholds/settlement-thresholds.filter.ts:87` — catch-all canonical envelope.
 - `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/migration.sql:1` — table, unique index, composite FK and CHECK.
+- A2: `apps/api/src/settlement-thresholds/settlement-threshold-approval.service.ts:89` — approval under the account lock in READ COMMITTED with masked audit (D10, D12, D14); `:161` effective-version selector for A3 (D11).
+- A2: `apps/api/src/settlement-thresholds/settlement-threshold-path-guard.ts:28` — undecodable approve id to the canonical 404 (D13).
+- A2: `prisma/migrations/20261205130000_feat_set_02_threshold_approval/migration.sql:1` — approval columns, status CHECK and the partial unique index per account and start date (D10, D11).
 
 ## Acceptance matrix
 
@@ -91,17 +101,22 @@ New table `settlement_threshold_versions` (additive migration; unique `(merchant
 | AC-SET-02-05 | A1. Filtered and paged list, a reader granted one account, invalid paging, filter or a body on the list. | Rows filtered by account and grants, newest version first; paging honoured; invalid input is 400. | integration, HTTP + PostgreSQL |
 | AC-SET-02-06 | A1. Batches whose waybills are each below the threshold, a batch below it with opening carry, and carry that lifts a small batch over it. | Threshold tested once on batch total plus carry: remit all and close carry at 0, or carry everything forward; bad amounts throw. | unit |
 | AC-SET-02-07 | A1. A handler fails with a non-HTTP error, or a stored amount is outside its range. | Canonical 500 with meta.correlation_id and no detail; a corrupt amount is non-retryable, never rounded. | unit, exception filter |
+| AC-SET-02-08 | A2. A different user with the approve grant approves a DRAFT, then approves it again. | 200 APPROVED with approved_by and approved_at; one masked audit row without source text; the second call is 409 INVALID_STATE_TRANSITION. | unit + integration, HTTP + PostgreSQL |
+| AC-SET-02-09 | A2. The author approves its own draft while holding the approve grant; a user without the approve grant approves. | 403 SELF_REVIEW_FORBIDDEN, then 403 FORBIDDEN; the version stays DRAFT and no audit row is written. | unit + integration, HTTP |
+| AC-SET-02-10 | A2. A second version of the same account with the start date of an approved one is approved; one with a later date is approved. | 409 EFFECTIVE_DATE_TAKEN and the version stays DRAFT; the later one is 200. | unit + integration, HTTP + PostgreSQL |
+| AC-SET-02-11 | A2. The effective threshold is read before the first approved start date, on and after each start date, with only drafts, for another shop's account and with an invalid query. | null, then the approved version with the greatest start date on or before the date; drafts never; foreign account null; invalid query 400. | unit + integration, HTTP + PostgreSQL |
+| AC-SET-02-12 | A2. Approve with an unknown, foreign, non-UUID or undecodable id, without a session, and with a body. | 401 without a session; then the same 404 NOT_FOUND for every bad id; a body is 400; nothing is written. | unit + integration, HTTP |
 
 ## UI states
 
-No UI in A1. The SCR-RATE-01 threshold tab (versions per account, create draft) is Slice B and consumes these operations.
+No UI in A1 or A2. The SCR-RATE-01 threshold tab (versions per account, create draft) is Slice B and consumes these operations.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 — Draft thresholds and rule (this branch) | Table, create/list API, contract, pure account-level rule, AC-01…07. |
-| A2 — Approval and effective version | Approve by a different user (DEC-013), one effective version per account and date. |
+| A2 — Approval and effective version (`feat/feat-set-02-a2`) | Approve by a different user (DEC-013), one effective version per account and date, AC-08…12. |
 | A3 — Carry balances and exclusion | Persist closing carry per account and batch; the missing-statement check classifies held COD as VALID_EXCLUSION using the effective threshold. |
 | B — Screen | SCR-RATE-01 threshold tab with version history. |
 
@@ -109,6 +124,9 @@ No UI in A1. The SCR-RATE-01 threshold tab (versions per account, create draft) 
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement module, migration and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D10–D14 and the A2 matrix (AC-SET-02-08…12).
+- [x] T06 — Implement approval, effective selection, migration and contract; A2 unit rows GREEN.
+- [ ] T07 — Run the A2 HTTP + PostgreSQL suite (manifest 881) in the isolated gate.
 
 ## Constitution check
 
@@ -130,6 +148,11 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-SET-02-06 (round 1) | `apps/api/src/settlement-thresholds/settlement-thresholds.unit.spec.ts:100` | RED at `65c67c4d`: `new Array(1)` with carry 500 and threshold 500 gave `REMIT` (`Missing expected exception (RangeError)`). GREEN: pass. |
 | AC-SET-02-07 (round 1) | `apps/api/src/settlement-thresholds/settlement-threshold-request.unit.spec.ts:99` | RED at `65c67c4d`: a P2010 with `meta.code` `40001` escaped as the raw Prisma error (500). GREEN: retryable 503. |
 | AC-SET-02-01…05 | `apps/api/src/settlement-thresholds/settlement-thresholds.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/880-settlement-thresholds.txt` for the isolated gate. |
+| AC-SET-02-09 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts:171` | RED with the author check disabled in `assertApprovable`: the self-approval resolved instead of 403 SELF_REVIEW_FORBIDDEN. GREEN: pass. |
+| AC-SET-02-10 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts:181` | RED with the start-date check removed: the second approval for the same date was written. GREEN: pass. |
+| AC-SET-02-12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approve-request.unit.spec.ts:63` | RED with the path guard returning the URL unchanged: `%FF` stayed in the path. GREEN: pass. |
+| AC-SET-02-08, -11 (A2) | `settlement-threshold-approval.unit.spec.ts:135`, `:199`; `settlement-threshold-approve-request.unit.spec.ts:82`, `:104` | GREEN (bun test): lock order, READ COMMITTED, masked audit, selector query shape, body and order rules. |
+| AC-SET-02-08…12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` | PR #907 remerge on `8fc5e12f`. Prisma deployed all 129 migrations to an isolated native PostgreSQL 16.9 database. From `apps/api`, `bun test ./src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` passed all 5 HTTP tests. |
 
 ## Verification commands
 
@@ -158,4 +181,4 @@ Review record:
 
 ## Residual limitations
 
-Drafts are not used yet (A2/A3). The HTTP + PostgreSQL suite and the migration were not executed locally. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
+Approved versions are not yet used by the missing-statement check (A3); a draft cannot be rejected or withdrawn (later slice). The A1 HTTP suite remains outside the A2 remerge verification. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.

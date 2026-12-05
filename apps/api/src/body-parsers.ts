@@ -60,6 +60,8 @@ import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
+import { registerSavedViewPathGuard } from './lists/saved-view-path-guard';
 import { registerRetentionBodyParser } from './privacy/retention-body-parser';
 import { registerRecipientGuards } from './recipient/recipient-guards';
 import { applyQueryParser } from './query-parser';
@@ -68,6 +70,7 @@ import { registerManualMatchBodyParser } from './manual-matching/manual-match-ht
 import { registerManualQueueGuard } from './manual-matching/manual-queue-guard';
 import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
+import { registerQuoteSelectionHttp } from './quote-snapshots/quote-selection-http';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
@@ -80,6 +83,7 @@ import {
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
+import { registerSettlementThresholdPathGuard } from './settlement-thresholds/settlement-threshold-path-guard';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerSupportAccessBodyParser } from './support-access/support-access-body-parser';
@@ -121,7 +125,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * FEAT-EXC-03 D7 guards the exception assignment path and reads its body before the global parser.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
- * serviceability check FEAT-AVL-01,
+ * saved view path guard and create reader FEAT-COM-02, serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
  * rate contract registration FEAT-RATE-01, retention policies FEAT-SEC-01, support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
@@ -184,6 +188,8 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-QTE-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
@@ -220,6 +226,9 @@ export function applyBodyParsers(
   registerStatementReadsGuard(app);
   registerBankStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
+  // FEAT-SET-02 D13: an undecodable threshold id on approve gets the canonical 404 after the guards.
+  registerSettlementThresholdPathGuard(app);
+  registerSavedViewPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
@@ -233,6 +242,7 @@ export function applyBodyParsers(
   registerAuditDashboardBodyDrain(app);
   registerMissingStatementBodyDrain(app);
   registerClaimPolicyReviewBodyParser(app);
+  registerSavedViewBodyParser(app);
   registerRouteJsonReader(app, SERVICEABILITY_PATH, SERVICEABILITY_BODY_LIMIT);
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
@@ -248,6 +258,7 @@ export function applyBodyParsers(
   registerSupportAccessBodyParser(app);
   registerWeightsBodyParser(app);
   registerQuoteBodyParser(app);
+  registerQuoteSelectionHttp(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
@@ -273,7 +284,7 @@ export function applyBodyParsers(
   registerClaimEvidenceBodyGuard(app);
   registerDetectionGuards(app);
   registerClaimDeadlineBodyGuard(app);
-  // FEAT-SET-02 D8: settlement threshold create and list.
+  // FEAT-SET-02 D8, D13: settlement threshold create, list, approve and effective read.
   registerSettlementThresholdBodyParser(app);
   registerExceptionOutcomesBodyGuard(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON

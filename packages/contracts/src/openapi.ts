@@ -215,6 +215,62 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/lists/{list_key}/views': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    /**
+     * List the caller's own saved views of a list, newest first
+     * @description Only views saved by the session user in the session shop, at most 50 per list. A platform session without a shop gets 403.
+     */
+    get: operations['listSavedListViews'];
+    put?: never;
+    /**
+     * Save a named view of filters, sort, limit and visible columns
+     * @description query is checked by the list's own policy exactly as the list route checks its parameters; columns must come from the list's column allowlist. Names are unique per user and list (409 CONFLICT), and a user keeps at most 50 views per list (409 CONFLICT). Field errors name the field only, never the submitted value.
+     */
+    post: operations['createSavedListView'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/lists/{list_key}/views/{view_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Apply one of the caller's saved views
+     * @description Re-validates the stored query and columns against the list's current policy and returns them with query_string in canonical order (page, limit, sort, then filters). A field or value the policy no longer supports returns 400 VALIDATION_ERROR with per-field errors.
+     */
+    get: operations['applySavedListView'];
+    put?: never;
+    post?: never;
+    /**
+     * Delete one of the caller's saved views
+     * @description Deleting a view that is already gone returns 404.
+     */
+    delete: operations['deleteSavedListView'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -1715,11 +1771,35 @@ export interface paths {
      */
     get: operations['listAdminCarrierCatalogRevisions'];
     put?: never;
-    post?: never;
+    /**
+     * Tạo phiên bản nháp danh mục từ phiên bản đang dùng (quản trị nền tảng)
+     * @description FEAT-ADM-01 A2 (D7, D8, D11). Copies every row of the live revision into a new draft revision. The identifier is CATALOG-YYYY-MM-DD, a real date sorting after the live revision, unused in every catalog table. Tenant reads keep serving the live revision. Writes the platform audit row PLATFORM_CARRIER_CATALOG_DRAFT_CREATED. The body is read as UTF-8 application/json, at most 4096 bytes, and validated after authorization.
+     */
+    post: operations['createAdminCarrierCatalogDraft'];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/admin/carrier-catalog/revisions/{revision}/{kind}/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Sửa một dòng của phiên bản nháp danh mục (quản trị nền tảng)
+     * @description FEAT-ADM-01 A2 (D9-D11). Changes editable fields of one row of a DRAFT revision. The body names at least one editable field of the kind and nothing else; a mapping takes disposition and canonical_code together (UNMAPPED with null, or MAPPED with a code present in the same draft for its domain). 404 for an unknown kind, malformed revision, non-UUID id or a row not in the draft; 409 CATALOG_REVISION_NOT_EDITABLE for a revision that is not a draft, including the live one. Writes PLATFORM_CARRIER_CATALOG_ROW_UPDATED with the changed fields before and after.
+     */
+    patch: operations['editAdminCarrierCatalogDraftRow'];
     trace?: never;
   };
   '/carrier-address-mappings/resolve': {
@@ -2248,6 +2328,46 @@ export interface paths {
     put?: never;
     /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
     post: operations['compareQuotes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/{id}/quote-snapshots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
+     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+     */
+    post: operations['captureQuoteSnapshot'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/quote-snapshots/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one chosen-quote snapshot with its integrity check (FEAT-QTE-03 Slice A2)
+     * @description Requires order:view and the snapshot's order inside the caller's read scope. Both stored bodies are re-hashed on every read and integrity is VERIFIED or MISMATCH. Bodies are returned only to a caller holding pii:unmask, otherwise null; digests are always returned. A foreign, missing, malformed or out-of-scope id is the same 404.
+     */
+    get: operations['getQuoteSnapshot'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4547,6 +4667,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement-thresholds/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED). Requires reconciliation:approve_rate_policy by a user other than the author (403 SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED version of the same carrier account with the same effective_from is 409 EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is 404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415. Deadlocks are retried, then 503 (retryable). */
+    post: operations['approveSettlementThreshold'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are never effective. An account outside the session shop or the caller's carrier-account grants is null, like an account without an approved threshold. Requires reconciliation:view_contract_rates. A request body is 400. */
+    get: operations['getEffectiveSettlementThreshold'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/recommendation-weights': {
     parameters: {
       query?: never;
@@ -5356,6 +5510,57 @@ export interface components {
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewCreate: {
+      /** @description Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code points, with no leading or trailing whitespace, control characters or lone surrogates. The wire bound is 320 code points because one NFC code point decomposes into at most 4 (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted. A longer NFC form returns 400 VALIDATION_ERROR on field name. */
+      name: string;
+      /** @description List parameters as the list route takes them (warehouses - page, limit, sort, status). */
+      query: {
+        [key: string]: string;
+      };
+      /** @description Visible columns in display order, from the list's column allowlist. */
+      columns: string[];
+    };
+    SavedListView: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      list_key: 'warehouses';
+      name: string;
+      query: {
+        [key: string]: string;
+      };
+      columns: string[];
+      /** Format: date-time */
+      created_at: string;
+    };
+    /** @description A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object. */
+    SavedListViewApplied: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      list_key: 'warehouses';
+      name: string;
+      query: {
+        [key: string]: string;
+      };
+      columns: string[];
+      /** Format: date-time */
+      created_at: string;
+      /** @description URL-encoded parameters in canonical order, ready for the list route. */
+      query_string: string;
+    };
+    SavedListViewResponse: {
+      data: components['schemas']['SavedListView'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewApplyResponse: {
+      data: components['schemas']['SavedListViewApplied'];
+      meta: components['schemas']['Meta'];
+    };
+    SavedListViewListResponse: {
+      data: components['schemas']['SavedListView'][];
       meta: components['schemas']['Meta'];
     };
     CarrierWebhookReceipt: {
@@ -6548,6 +6753,58 @@ export interface components {
         truncated: boolean;
       };
     };
+    CarrierCatalogDraftInput: {
+      catalog_revision: string;
+    };
+    CarrierCatalogDraft: {
+      catalog_revision: string;
+      /** @description The live revision the rows were copied from. */
+      source_revision: string;
+      /** @enum {string} */
+      status: 'DRAFT';
+      counts: components['schemas']['CarrierCatalogRevisionCounts'];
+    };
+    CarrierCatalogDraftResponse: {
+      data: components['schemas']['CarrierCatalogDraft'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    CarrierCatalogRevisionCounts: {
+      carriers: number;
+      services: number;
+      statuses: number;
+      fee_components: number;
+      mappings: number;
+      unmapped_mappings: number;
+    };
+    /** @enum {string} */
+    CarrierCatalogRowKind: 'carriers' | 'services' | 'statuses' | 'fee-components' | 'mappings';
+    /** @description Editable fields; which ones apply depends on the kind. carriers name, description (nullable), is_active; services name, description, is_active; statuses label, description; fee-components name, description, is_refundable, vat_applicable; mappings disposition and canonical_code. */
+    CarrierCatalogRowValues: {
+      name?: string;
+      label?: string;
+      description?: string | null;
+      is_active?: boolean;
+      is_refundable?: boolean;
+      vat_applicable?: boolean;
+      /** @enum {string} */
+      disposition?: 'MAPPED' | 'UNMAPPED';
+      canonical_code?: string | null;
+    };
+    CarrierCatalogRow: {
+      catalog_revision: string;
+      kind: components['schemas']['CarrierCatalogRowKind'];
+      /** Format: uuid */
+      id: string;
+      values: components['schemas']['CarrierCatalogRowValues'];
+    };
+    CarrierCatalogRowResponse: {
+      data: components['schemas']['CarrierCatalogRow'];
+      meta: {
+        correlation_id: string;
+      };
+    };
     CarrierAccountInput: {
       /**
        * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
@@ -6698,6 +6955,65 @@ export interface components {
           reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE';
         };
       };
+      meta: components['schemas']['Meta'];
+    };
+    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service. */
+    QuoteSnapshotCaptureRequest: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+      origin: components['schemas']['AdministrativeCodes'];
+      destination: components['schemas']['AdministrativeCodes'];
+      /** @description Dimensions are optional but must be given together. */
+      parcel: {
+        weight_gram: number;
+        length_cm?: number;
+        width_cm?: number;
+        height_cm?: number;
+        declared_value_vnd: number;
+      };
+      cod_amount_vnd: number;
+    };
+    QuoteSnapshotBody: {
+      /** @description The exact text exchanged with the carrier; null without pii:unmask. */
+      body: string | null;
+      sha256: string;
+    };
+    QuoteSnapshot: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      service_code: string;
+      request: components['schemas']['QuoteSnapshotBody'];
+      response: components['schemas']['QuoteSnapshotBody'];
+      /** @description The FEAT-QTE-02 normalized quote recomputed by the server (components, VAT, SLA, pickup window, expiry). */
+      normalized: Record<string, never>;
+      total_payable_vnd: number;
+      fee_catalog_revision: string;
+      adapter_version: string;
+      /** Format: date-time */
+      received_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** @enum {string} */
+      expiry_source: 'PROVIDER' | 'PLATFORM_POLICY';
+      /** Format: uuid */
+      captured_by: string;
+      /** Format: date-time */
+      captured_at: string;
+      /**
+       * @description Both stored bodies re-hashed on this read; MISMATCH means the evidence is not trusted.
+       * @enum {string}
+       */
+      integrity: 'VERIFIED' | 'MISMATCH';
+    };
+    QuoteSnapshotEnvelope: {
+      data: components['schemas']['QuoteSnapshot'];
       meta: components['schemas']['Meta'];
     };
     /** @description The LiveQuoteRequest body plus an optional routing strategy and override. Without strategy the shop's enabled routing policy decides (FEAT-SEL-03 A2). */
@@ -10405,7 +10721,7 @@ export interface components {
       carrier_account_id: string;
       version: number;
       /** @enum {string} */
-      status: 'DRAFT';
+      status: 'DRAFT' | 'APPROVED';
       minimum_remittance_vnd: number;
       source_reference: string;
       /** Format: date */
@@ -10414,11 +10730,20 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: uuid */
+      approved_by: string | null;
+      /** Format: date-time */
+      approved_at: string | null;
     };
     SettlementThresholdResponse: {
       data: components['schemas']['SettlementThreshold'];
       meta: components['schemas']['Meta'];
     };
+    SettlementThresholdEffectiveResponse: {
+      data: components['schemas']['SettlementThreshold'] | null;
+      meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdEmptyActionInput: Record<string, never>;
     SettlementThresholdListResponse: {
       data: components['schemas']['SettlementThreshold'][];
       meta: {
@@ -13420,6 +13745,8 @@ export interface components {
     };
   };
   parameters: {
+    /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+    SavedViewListKey: 'warehouses';
     Id: string;
     SessionId: string;
     IdempotencyKey: string;
@@ -13970,6 +14297,124 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+    };
+  };
+  listSavedListViews: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's views */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createSavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SavedListViewCreate'];
+      };
+    };
+    responses: {
+      /** @description Saved view */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  applySavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The view, re-validated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SavedListViewApplyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  deleteSavedListView: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
+        list_key: components['parameters']['SavedViewListKey'];
+        /** @description A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND. */
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The view is deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   receiveCarrierWebhook: {
@@ -16500,6 +16945,71 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  createAdminCarrierCatalogDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCatalogDraftInput'];
+      };
+    };
+    responses: {
+      /** @description Draft created with the copied row counts */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  editAdminCarrierCatalogDraftRow: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        revision: string;
+        kind: components['schemas']['CarrierCatalogRowKind'];
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCatalogRowValues'];
+      };
+    };
+    responses: {
+      /** @description The row after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogRowResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   resolveCarrierAddressMapping: {
     parameters: {
       query: {
@@ -17776,6 +18286,79 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  captureQuoteSnapshot: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['QuoteSnapshotCaptureRequest'];
+      };
+    };
+    responses: {
+      /** @description Replay of the snapshot already stored under this Idempotency-Key */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      /** @description Snapshot recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      422: components['responses']['Error'];
+      500: components['responses']['Error'];
+      502: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getQuoteSnapshot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The snapshot */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotEnvelope'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   decideRoute: {
@@ -22911,6 +23494,69 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  approveSettlementThreshold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Version approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getEffectiveSettlementThreshold: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        on: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The effective version, or null */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdEffectiveResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

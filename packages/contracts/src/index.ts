@@ -1024,6 +1024,12 @@ export type FormDraft = components['schemas']['FormDraft'];
 export type FormDraftSave = components['schemas']['FormDraftSave'];
 export type FormDraftResponse = components['schemas']['FormDraftResponse'];
 export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+export type SavedListView = components['schemas']['SavedListView'];
+export type SavedListViewCreate = components['schemas']['SavedListViewCreate'];
+export type SavedListViewApplied = components['schemas']['SavedListViewApplied'];
+export type SavedListViewResponse = components['schemas']['SavedListViewResponse'];
+export type SavedListViewApplyResponse = components['schemas']['SavedListViewApplyResponse'];
+export type SavedListViewListResponse = components['schemas']['SavedListViewListResponse'];
 export type CarrierWebhookReceipt = components['schemas']['CarrierWebhookReceipt'];
 export type CarrierWebhookReceiptResponse = components['schemas']['CarrierWebhookReceiptResponse'];
 
@@ -1461,6 +1467,10 @@ export type CarrierHealthListResponse = components['schemas']['CarrierHealthList
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
 export type CarrierCatalogRevisionListResponse =
   components['schemas']['CarrierCatalogRevisionListResponse'];
+export type CarrierCatalogDraft = components['schemas']['CarrierCatalogDraft'];
+export type CarrierCatalogDraftResponse = components['schemas']['CarrierCatalogDraftResponse'];
+export type CarrierCatalogRow = components['schemas']['CarrierCatalogRow'];
+export type CarrierCatalogRowResponse = components['schemas']['CarrierCatalogRowResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
@@ -1503,6 +1513,10 @@ export type SettlementThresholdInput = components['schemas']['SettlementThreshol
 export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
 export type SettlementThresholdListResponse =
   components['schemas']['SettlementThresholdListResponse'];
+export type SettlementThresholdEffectiveResponse =
+  components['schemas']['SettlementThresholdEffectiveResponse'];
+export type SettlementThresholdEmptyActionInput =
+  components['schemas']['SettlementThresholdEmptyActionInput'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =
@@ -1729,6 +1743,12 @@ export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLe
 export type CarrierAddressResolution = components['schemas']['CarrierAddressResolution'];
 export type CarrierAddressResolutionResponse =
   components['schemas']['CarrierAddressResolutionResponse'];
+
+// FEAT-QTE-03 A2: chosen-quote snapshot capture and read.
+export type QuoteSnapshotCaptureRequest = components['schemas']['QuoteSnapshotCaptureRequest'];
+export type QuoteSnapshotBody = components['schemas']['QuoteSnapshotBody'];
+export type QuoteSnapshot = components['schemas']['QuoteSnapshot'];
+export type QuoteSnapshotEnvelope = components['schemas']['QuoteSnapshotEnvelope'];
 
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
