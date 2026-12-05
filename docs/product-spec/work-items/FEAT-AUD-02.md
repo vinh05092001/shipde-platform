@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 99, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04`, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`, `orders/order-scope.ts`), the carrier account scope of `FEAT-CAR-01` and the foundation `shipments` table. It does not need `FEAT-AUD-01` (no shared model; that branch adds no table). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and COD; a wrong outcome could make Finance chase a carrier for COD it paid correctly. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/cod-check*.ts`, `apps/api/src/carrier-statements/cod-findings*.ts` (A2), the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-02-a2` |
-| Implementation checkout | `.worktrees/aud02a2` from main `ae74d1ba` (A1 from `539302b1`). |
-| Pull Request | A1 #876 (merged from `feat/feat-aud-02-a1`). A2 pending, proposed title `[FEAT-AUD-02] Slice A2: page through every COD result of a checked carrier statement, filtered by outcome`. |
+| Allowed paths | Slice B: `apps/web/src/features/cod-findings/**`, `apps/web/src/app/reconciliation/imports/[id]/cod-findings/**`, `apps/web/src/tests/cod-findings.test.ts`, `apps/web/e2e/cod-findings.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/carrier-statements/cod-check*.ts`, `apps/api/src/carrier-statements/cod-findings*.ts`, `apps/api/src/carrier-statements/carrier-statements.module.ts`, `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-aud-02-b-cod-findings-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `d1005f703`. A2: `.worktrees/aud02a2`. |
+| Pull Request | A1 #876 (merged), A2 merged. Slice B pending, proposed title `[FEAT-AUD-02] Slice B: statement COD findings UI (/reconciliation/imports/[id]/cod-findings)`. |
 
 ## Business outcome
 
@@ -102,18 +102,19 @@ New operation `checkCarrierStatementCod` with schemas `CodCheck`, `CodCheckCount
 | AC-AUD-02-06 | A2. A checked import holding every outcome; `outcome=COD_SHORT`; pages with `limit=1`. | Every result in row order with amounts only on compared outcomes; the filter lists only that outcome; the cursor walks every page once and ends with null; a broken stored compared row is listed UNVERIFIABLE without amounts and never under a COD filter. | unit + integration |
 | AC-AUD-02-07 | A2. An unknown, repeated or bad `outcome`/`limit`/`cursor`, a cursor of another filter; a body on the GET; a BLOCKED import; an import not checked yet; a foreign, missing, malformed or `%FF` id. | 400 naming the field only; 400 VALIDATION_ERROR unread; 409 IMPORT_NOT_STAGED; 409 COD_CHECK_NOT_RUN; the same 404. | unit + integration |
 | AC-AUD-02-08 | A2. A reader whose order scope excludes one stored shipment (on another page); a role without the permission; no session. | 403 with nothing listed; 403; 401; no-store, no ETag, nothing written. | unit + integration |
+| AC-AUD-02-09 | B. Finance opens `/reconciliation/imports/[id]/cod-findings` on an unchecked import (`409 COD_CHECK_NOT_RUN`), runs body-free `POST` check, filters by `COD_SHORT`, and handles 403/401 safely. | Renders suspected-only notice, runs body-free COD check (`201`), shows outcome counts and integer VND findings table, filters cleanly by outcome, AxeBuilder 0 violations, safe 403/401 recovery without raw server text. | `apps/web/src/tests/cod-findings.test.ts` + `apps/web/e2e/cod-findings.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged, out of scope, empty and error states).
+Slice B adds `/reconciliation/imports/[id]/cod-findings` inside `SessionScreen` covering loading, `409 COD_CHECK_NOT_RUN` initial-run prompt, body-free COD check summary counts, paged outcome-filterable table, `409 IMPORT_NOT_STAGED`, forbidden (`403`), not-found/error (`404`/`400`/`503`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — COD check (this branch) | Stored per-line COD results for a staged import, contract, AC-01…05. |
-| A2 — Findings list (this branch) | Paged, filterable read of every result of an import (D9–D12, AC-06…08). No migration. |
-| B — Screen | COD findings in SCR-AUD-01. |
+| A1 — COD check (merged #876) | Stored per-line COD results for a staged import, contract, AC-01…05. |
+| A2 — Findings list (merged) | Paged, filterable read of every result of an import (D9–D12, AC-06…08). No migration. |
+| B — Screen (this branch) | COD findings UI at `/reconciliation/imports/[id]/cod-findings` (SCR-AUD-01); AC-AUD-02-09. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
