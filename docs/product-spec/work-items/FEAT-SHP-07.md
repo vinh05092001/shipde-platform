@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 58, S04, Shipment, pickup and labels |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 uses merged code only: `shipments`/`shipment_events` and the `FEAT-TRK-04` `currentState` rule, the `FEAT-SHP-02` create gate (`activeAccount`, `actorGranted`, `createRefusal`, `CARRIER_CREATE_GATEWAY`), `orderAccess` (`FEAT-SHP-01`), order scopes (`FEAT-RBAC-02`), the `FEAT-CAR-06` capability check and the non-locking `readActorPermissions`. The label void of a switched-away waybill (`voidLabel(CARRIER_SWITCHED)`) is defined by the PASSed, unmerged `FEAT-LBL-03` branch `feat/feat-lbl-03-a1`; A1 does not stack on it, and the void is wired into the A2 switch command once `FEAT-LBL-03` lands on main (D8). |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Slice A1); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A switch after pickup sends a second carrier for a parcel already moving with the first, and the old label can still be printed; a switch offered to an account the user may not use, or that cannot create, leaves the shop with no waybill. |
-| Allowed paths | `apps/api/src/carrier-switch/**`, one import and one module entry in `apps/api/src/app.module.ts`, one guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1270-carrier-switch.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, type aliases in `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-shp-07-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-SHP-07] Slice A1: tell whether a shipment may still switch carrier before pickup, and to which accounts`. |
+| Allowed paths | B: `apps/web/src/app/shipments/[id]/carrier-switch/page.tsx`, `apps/web/src/features/carrier-switch/carrier-switch-api.ts`, `apps/web/src/features/carrier-switch/CarrierSwitchPanel.tsx`, `apps/web/src/features/carrier-switch/ShipmentCarrierSwitchScreen.tsx`, `apps/web/src/tests/carrier-switch.test.ts`, `apps/web/e2e/carrier-switch.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. A1: `apps/api/src/carrier-switch/**`, one import and one module entry in `apps/api/src/app.module.ts`, one guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1270-carrier-switch.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, type aliases in `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-shp-07-b-switch-ui` |
+| Pull Request | A1: merged on main. B: pending, proposed title `[FEAT-SHP-07] Slice B: shipment carrier-switch eligibility and target account UI`. |
 
 ## Business outcome
 
@@ -93,9 +93,9 @@ B. On SCR-SHIP-01 the switch action is shown only when `switchable`; otherwise t
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Switch plan read | Pickup gate, accounts, decision, guarded HTTP read, OpenAPI. AC-01 through AC-06. |
+| A1 — Switch plan read (merged) | Pickup gate, accounts, decision, guarded HTTP read, OpenAPI. AC-01 through AC-06. |
 | A2 — Switch command | Idempotent command, carrier cancel and create, label void via FEAT-LBL-03. AC-07. |
-| B — Switch action | SCR-SHIP-01 action and reasons. AC-08. |
+| B — Switch action (this branch) | `/shipments/[id]/carrier-switch` UI showing eligibility, Vietnamese blocked reasons, target account outcomes, strict decoder, unit and Chromium interaction tests. AC-08. |
 
 - [x] T01 — Record D1–D9 and the acceptance matrix.
 - [x] T02 — Write the A1 tests and observe RED on the stage, decision, account outcome and path guard.
@@ -118,6 +118,7 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-SHP-07-01 | `carrier-switch.unit.spec.ts` | RED with only the stored status read: 1 failed. RED with the handover ignored: 1 failed. GREEN: pass. |
 | AC-SHP-07-02 | `carrier-switch.unit.spec.ts` | RED with AFTER_PICKUP allowed: 1 failed. GREEN: pass. |
 | AC-SHP-07-03 | `carrier-switch.unit.spec.ts` | RED with the refusal ignored: 1 failed. GREEN: pass. |
+| AC-SHP-07-08 | `apps/web/src/tests/carrier-switch.test.ts`, `apps/web/e2e/carrier-switch.interactions.spec.ts` | B GREEN (2026-12-05): decoder unit tests and 5/5 serial Chromium tests passed (switchable action + 0 axe violations, AFTER_PICKUP blocked reason hides action, 404 with correlation ID, 403 forbidden, 401 signed-out). |
 | AC-SHP-07-05 | `carrier-switch.unit.spec.ts` | RED with the path rewrite disabled: 1 failed. GREEN: pass. |
 | AC-SHP-07-01, 04–06 | `carrier-switch.supertest.spec.ts` | Written, type-checked, not run locally (no private database by rule). The isolated gate runs it. |
 
