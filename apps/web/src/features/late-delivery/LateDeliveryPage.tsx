@@ -1,0 +1,34 @@
+'use client';
+
+import React, { useCallback } from 'react';
+import { SignInPanel } from '@/components/notifications/StatePanels';
+import { useAuth } from '@/context/AuthContext';
+import { storedSessionToken } from '@/features/branch-activity/api';
+import { LateDeliveryPanel } from './LateDeliveryPanel';
+
+/** `/reconciliation/imports/{id}/late-delivery` (SCR-AUD-01, FEAT-AUD-06 Slice B, D11). */
+export function LateDeliveryPage({ importId }: { importId: string }) {
+  const { token, isHydrating, logout } = useAuth();
+  // D11: a 401 signs out only if it answered the session still stored; a stale tab's 401 must not
+  // end a newer sign-in.
+  const onExpired = useCallback(() => {
+    if (token && storedSessionToken() === token) logout();
+  }, [token, logout]);
+  if (isHydrating) return null;
+  return (
+    <div className="mx-auto max-w-6xl space-y-4">
+      <header>
+        <h1 className="text-2xl font-bold">Kiểm tra giao trễ của bảng kê hãng</h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          Bảng kê: <span className="font-mono break-all">{importId}</span>
+        </p>
+      </header>
+      {token ? (
+        // Remounted per session, so no result of one session is shown in another.
+        <LateDeliveryPanel key={token} importId={importId} token={token} onExpired={onExpired} />
+      ) : (
+        <SignInPanel />
+      )}
+    </div>
+  );
+}

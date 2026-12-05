@@ -33,7 +33,7 @@ export function invalid(fields: CanonicalFieldError[]): never {
 }
 
 /** A real calendar date: `2026-02-30` does not survive the round trip and is rejected. */
-function calendarDate(value: unknown): string | null {
+export function calendarDate(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const m = DATE.exec(value);
   if (!m) return null;

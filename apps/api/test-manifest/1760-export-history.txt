@@ -1,0 +1,3 @@
+# FEAT-COM-05 Slice A4a export history
+bun test ./src/exports/export-history-query.unit.spec.ts && bun test ./src/exports/export-history.unit.spec.ts
+bun test ./src/exports/export-history.supertest.spec.ts

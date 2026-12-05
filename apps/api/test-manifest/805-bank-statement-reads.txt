@@ -1,0 +1,2 @@
+# FEAT-IMP-05 A2 Bank statement reads
+bun test ./src/bank-statements/bank-statement-reads.unit.spec.ts && bun test ./src/bank-statements/bank-statement-read-rules.unit.spec.ts && bun test ./src/bank-statements/bank-statement-reads.supertest.spec.ts
