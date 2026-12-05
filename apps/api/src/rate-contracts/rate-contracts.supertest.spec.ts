@@ -159,14 +159,21 @@ test('AC-RATE-01-01 owner registers a private PDF as DRAFT, audited, readable by
   });
   assert.equal(audit.action, 'RATE_CONTRACT_DOCUMENT_REGISTERED');
   assert.equal(audit.reason, `correlation_id:${res.body.meta.correlation_id}`);
-  const one = await get(s.owner, '/' + doc.id);
+  const one = await get(s.owner, '/' + doc.id).set('If-None-Match', '*');
+  confidential(one);
   assert.deepEqual(one.body.data, doc);
-  const list = await get(s.owner, '?carrier_account_id=' + s.a1);
+  const list = await get(s.owner, '?carrier_account_id=' + s.a1).set('If-None-Match', '*');
+  confidential(list);
   assert.deepEqual(
     list.body.data.map((d: { id: string }) => d.id),
     [doc.id]
   );
 });
+
+function confidential(res: request.Response) {
+  assert.equal(res.headers['cache-control'], 'private, no-store');
+  assert.equal(res.headers.etag, undefined);
+}
 
 test('AC-RATE-01-02 same key replays once; changed body conflicts; duplicate version conflicts', async () => {
   const s = await shop();
@@ -207,7 +214,9 @@ test('AC-RATE-01-03 invalid input is rejected with field names only and stores n
 test('AC-RATE-01-04 session and permission guards deny with canonical envelopes', async () => {
   const s = await shop();
   const created = await post(s.owner, body(s.a1));
-  canonical(await get(null), 401, 'UNAUTHENTICATED');
+  const denied = await get(null);
+  canonical(denied, 401, 'UNAUTHENTICATED');
+  confidential(denied);
   canonical(await post(null, body(s.a1)), 401, 'UNAUTHENTICATED');
   const warehouse = await login(s.id, 'WAREHOUSE');
   canonical(await get(warehouse), 403, 'FORBIDDEN');

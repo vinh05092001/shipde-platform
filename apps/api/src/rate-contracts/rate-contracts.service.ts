@@ -2,16 +2,23 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type RateContractDocument } from '@prisma/client';
 import type { AppConfig } from '@shipde/config';
+import { CanonicalPermissionCode as Permission } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { maskAttachmentAuditObject } from '../attachments/upload-audit';
 import { APP_CONFIG } from '../config.token';
+import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { StorageService } from '../storage/storage.service';
+import { assertLiveSession, readTrackingActor } from '../tracking/tracking-actor';
 import { discardObject, objectKey, reserveObject } from './rate-contract-file';
 import { type ListInput, type RegisterInput, uuid } from './rate-contract-input';
 
 type AccountFilter = { in: string[] } | undefined;
+type Tx = Prisma.TransactionClient;
+const VIEW = Permission.RECONCILIATION_VIEW_CONTRACT_RATES;
+const AUTHOR = Permission.RECONCILIATION_AUTHOR_RATE_POLICY;
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 const versionExists = () =>
@@ -48,12 +55,13 @@ export class RateContractsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(StorageService) private readonly storage: StorageService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
   /** D2: owners see every account; others only their carrier-account grants. Empty denies. */
-  private async accountFilter(actor: ActorContext): Promise<AccountFilter> {
-    const user = await this.prisma.user.findFirst({
+  private async accountFilter(tx: Tx, actor: ActorContext): Promise<AccountFilter> {
+    const user = await tx.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
       select: { role: true, custom_role_id: true, carrier_account_scopes: true },
     });
@@ -66,73 +74,89 @@ export class RateContractsService {
     };
   }
 
-  async list(actor: ActorContext, q: ListInput) {
-    const scope = await this.accountFilter(actor);
-    const rows = await this.prisma.rateContractDocument.findMany({
-      where: {
-        merchant_id: actor.merchantId,
-        AND: [{ carrier_account_id: scope }, { carrier_account_id: q.carrier_account_id }],
-      },
-      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
-      skip: (q.page - 1) * q.page_size,
-      take: q.page_size,
+  private readScoped<T>(
+    actor: ActorContext,
+    permission: string,
+    read: (tx: Tx, scope: AccountFilter) => Promise<T>
+  ) {
+    return inScopeSnapshot(this.prisma, async (tx) => {
+      const { actor: live } = await readTrackingActor(
+        tx,
+        this.rbac,
+        actor,
+        permission,
+        'Không có quyền trong phạm vi này'
+      );
+      return read(tx, await this.accountFilter(tx, live));
     });
-    return rows.map(view);
   }
 
-  async get(actor: ActorContext, id: string) {
-    const scope = await this.accountFilter(actor);
-    const row = await this.prisma.rateContractDocument.findFirst({
-      where: { id, merchant_id: actor.merchantId, carrier_account_id: scope },
+  list(actor: ActorContext, q: ListInput) {
+    return this.readScoped(actor, VIEW, async (tx, scope) => {
+      const rows = await tx.rateContractDocument.findMany({
+        where: {
+          merchant_id: actor.merchantId,
+          AND: [{ carrier_account_id: scope }, { carrier_account_id: q.carrier_account_id }],
+        },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        skip: (q.page - 1) * q.page_size,
+        take: q.page_size,
+      });
+      return rows.map(view);
     });
-    if (!row) notFound('RATE_CONTRACT_DOCUMENT_NOT_FOUND');
-    return view(row);
   }
 
-  /** Same key and body replays the stored document; a changed body is a conflict. */
-  private async replay(actor: ActorContext, key: string, hash: string, scope: AccountFilter) {
-    const row = await this.prisma.rateContractDocument.findUnique({
-      where: {
-        merchant_id_idempotency_key: { merchant_id: actor.merchantId, idempotency_key: key },
-      },
+  get(actor: ActorContext, id: string) {
+    return this.readScoped(actor, VIEW, async (tx, scope) => {
+      const row = await tx.rateContractDocument.findFirst({
+        where: { id, merchant_id: actor.merchantId, carrier_account_id: scope },
+      });
+      if (!row) notFound('RATE_CONTRACT_DOCUMENT_NOT_FOUND');
+      return view(row);
     });
-    if (!row) return null;
-    // Scope first: an out-of-scope key answers like a fresh key, never revealing its use (D2).
-    if (scope && !scope.in.includes(row.carrier_account_id)) notFound('CARRIER_ACCOUNT_NOT_FOUND');
-    if (row.request_hash !== hash)
-      throw new CanonicalApiException(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key đã được dùng');
-    return view(row);
   }
 
-  /** A concurrent request won: the same key replays, otherwise the version label is taken. */
-  private async replayOrConflict(actor: ActorContext, key: string, hash: string, s: AccountFilter) {
-    const raced = await this.replay(actor, key, hash, s);
-    if (raced) return { data: raced, replayed: true };
-    throw versionExists();
+  private async requireAccount(tx: Tx, merchant: string, id: string, scope: AccountFilter) {
+    const account = await tx.carrierAccount.findFirst({
+      where: { merchant_id: merchant, id, AND: [{ id: scope }] },
+      select: { id: true },
+    });
+    if (!account) notFound('CARRIER_ACCOUNT_NOT_FOUND');
   }
 
-  /** A lost cleanup claim means the document transaction committed: return its row. */
-  private async committed(merchant: string, id: string, err: unknown) {
-    const row = await this.prisma.rateContractDocument.findFirst({
-      where: { id, merchant_id: merchant },
+  /** The key, version and account grant are read together, including after a unique conflict. */
+  private checkRegistration(actor: ActorContext, input: RegisterInput, key: string) {
+    return this.readScoped(actor, AUTHOR, async (tx, scope) => {
+      const merchant = actor.merchantId;
+      const { carrier_account_id, version } = input.intent;
+      const row = await tx.rateContractDocument.findUnique({
+        where: {
+          merchant_id_idempotency_key: { merchant_id: merchant, idempotency_key: key },
+        },
+      });
+      if (row) {
+        if (scope && !scope.in.includes(row.carrier_account_id))
+          notFound('CARRIER_ACCOUNT_NOT_FOUND');
+        if (row.request_hash !== input.request_hash)
+          throw new CanonicalApiException(
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            'Idempotency-Key đã được dùng'
+          );
+        return view(row);
+      }
+      await this.requireAccount(tx, merchant, carrier_account_id, scope);
+      const where = { merchant_id: merchant, carrier_account_id, version };
+      if ((await tx.rateContractDocument.count({ where })) > 0) throw versionExists();
+      return null;
     });
-    if (!row) throw err;
-    return { data: view(row), replayed: false };
   }
 
   async register(actor: ActorContext, input: RegisterInput, key: string, correlationId: string) {
     const merchant = actor.merchantId;
-    const scope = await this.accountFilter(actor);
-    const replayed = await this.replay(actor, key, input.request_hash, scope);
+    const replayed = await this.checkRegistration(actor, input, key);
     if (replayed) return { data: replayed, replayed: true };
     const { intent, file } = input;
-    const account = await this.prisma.carrierAccount.findFirst({
-      where: { merchant_id: merchant, id: intent.carrier_account_id, AND: [{ id: scope }] },
-      select: { id: true },
-    });
-    if (!account) notFound('CARRIER_ACCOUNT_NOT_FOUND');
-    if (await this.versionTaken(merchant, intent.carrier_account_id, intent.version))
-      return this.replayOrConflict(actor, key, input.request_hash, scope);
 
     const id = randomUUID();
     const bucket = this.config.S3_BUCKET;
@@ -152,7 +176,11 @@ export class RateContractsService {
       throw new CanonicalApiException(503, 'STORAGE_UNAVAILABLE', 'Kho lưu trữ tạm lỗi', true);
     }
     try {
-      const row = await this.prisma.$transaction(async (tx) => {
+      const row = await inScopeSnapshot(this.prisma, async (tx) => {
+        const { actorSnapshot } = await this.rbac.lockAndAuthorizeActor(tx, actor, [AUTHOR]);
+        await assertLiveSession(tx, actorSnapshot);
+        const scope = await this.accountFilter(tx, actorSnapshot);
+        await this.requireAccount(tx, merchant, intent.carrier_account_id, scope);
         const created = await tx.rateContractDocument.create({
           data: {
             id,
@@ -214,14 +242,21 @@ export class RateContractsService {
       ).catch(() => {
         throw err;
       });
-      if (!discarded) return this.committed(merchant, id, err);
+      if (err instanceof CanonicalApiException) throw err;
+      if (!discarded) {
+        return this.readScoped(actor, AUTHOR, async (tx, scope) => {
+          await this.requireAccount(tx, merchant, intent.carrier_account_id, scope);
+          const row = await tx.rateContractDocument.findFirst({
+            where: { id, merchant_id: merchant, carrier_account_id: intent.carrier_account_id },
+          });
+          if (!row) throw err;
+          return { data: view(row), replayed: false };
+        });
+      }
       if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== 'P2002') throw err;
-      return this.replayOrConflict(actor, key, input.request_hash, scope);
+      const raced = await this.checkRegistration(actor, input, key);
+      if (!raced) throw versionExists();
+      return { data: raced, replayed: true };
     }
-  }
-
-  private async versionTaken(merchant: string, account: string, version: string) {
-    const where = { merchant_id: merchant, carrier_account_id: account, version };
-    return (await this.prisma.rateContractDocument.count({ where })) > 0;
   }
 }

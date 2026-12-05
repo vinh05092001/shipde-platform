@@ -21,6 +21,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { id, idempotencyKey, listInput, registerInput } from './rate-contract-input';
 import { RateContractsExceptionFilter } from './rate-contracts-exception.filter';
 import { RateContractsService } from './rate-contracts.service';
@@ -55,22 +56,23 @@ export class RateContractsController {
   @RequirePermissions(Permission.RECONCILIATION_VIEW_CONTRACT_RATES)
   async list(
     @Req() req: ShopRequest,
+    @Res() res: Response,
     @Query('page') page: unknown,
     @Query('page_size') pageSize: unknown,
     @Query('carrier_account_id') account: unknown
   ) {
-    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const correlation_id = correlationOf(req, res);
     const q = listInput(page, pageSize, account);
     const data = await this.documents.list(await this.actor(req), q);
-    return { data, meta: { correlation_id, page: q.page, page_size: q.page_size } };
+    sendJson(res, 200, { data, meta: { correlation_id, page: q.page, page_size: q.page_size } });
   }
 
   @Get(':id')
   @RequirePermissions(Permission.RECONCILIATION_VIEW_CONTRACT_RATES)
-  async get(@Req() req: ShopRequest, @Param('id') raw: string) {
-    const correlation_id = req.correlationId || normalizeCorrelationId();
+  async get(@Req() req: ShopRequest, @Res() res: Response, @Param('id') raw: string) {
+    const correlation_id = correlationOf(req, res);
     const data = await this.documents.get(await this.actor(req), id(raw, 'id'));
-    return { data, meta: { correlation_id } };
+    sendJson(res, 200, { data, meta: { correlation_id } });
   }
 
   // D8: a first registration returns 201; a replay of the same key and body returns 200.

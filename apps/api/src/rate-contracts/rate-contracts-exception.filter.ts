@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 
 /**
  * Canonical error envelope for /rate-contract-documents (FEAT-RATE-01). Guard exceptions keep
@@ -15,11 +15,7 @@ export class RateContractsExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const req = ctx.getRequest<Request & { correlationId?: string }>();
     const res = ctx.getResponse<Response>();
-    let correlationId = req.correlationId;
-    if (!correlationId) {
-      correlationId = normalizeCorrelationId();
-      res.setHeader(CORRELATION_ID_HEADER, correlationId);
-    }
+    const correlationId = correlationOf(req, res);
     let status = 500;
     let body: Record<string, unknown> = {
       error: { code: 'INTERNAL_ERROR', message: 'Lỗi hệ thống, vui lòng thử lại', retryable: true },
@@ -36,6 +32,6 @@ export class RateContractsExceptionFilter implements ExceptionFilter {
       const name = exception instanceof Error ? exception.name : typeof exception;
       this.logger.error(`Unhandled ${name}`, undefined, { correlation_id: correlationId });
     }
-    res.status(status).json({ ...body, meta: { correlation_id: correlationId } });
+    sendJson(res, status, { ...body, meta: { correlation_id: correlationId } });
   }
 }

@@ -3401,7 +3401,8 @@ paths:
       description: >-
         FEAT-RATE-01. Contract documents of the session shop, newest first. Owners see every carrier
         account; other readers only accounts in their carrier-account grants, and an empty grant list
-        returns an empty page (D2). Storage bucket and key are never returned.
+        returns an empty page (D2). Storage bucket and key are never returned. GET responses carry
+        Cache-Control private, no-store and no ETag.
       parameters:
         - name: page
           in: query
@@ -3420,6 +3421,8 @@ paths:
       responses:
         '200':
           description: Contract documents in scope
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:
             application/json:
               schema:
@@ -3429,6 +3432,8 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
@@ -3483,12 +3488,15 @@ paths:
       operationId: getRateContractDocument
       description: >-
         FEAT-RATE-01. One contract document. Foreign, missing and out-of-scope IDs return the same
-        404 RATE_CONTRACT_DOCUMENT_NOT_FOUND.
+        404 RATE_CONTRACT_DOCUMENT_NOT_FOUND. GET responses carry Cache-Control private, no-store
+        and no ETag.
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
         '200':
           description: Contract document
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:
             application/json:
               schema:
@@ -3500,6 +3508,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '404':
+          $ref: '#/components/responses/Error'
+        '503':
           $ref: '#/components/responses/Error'
   /raw-imports:
     get:
