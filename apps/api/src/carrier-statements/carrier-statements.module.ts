@@ -10,6 +10,7 @@ import { CarrierStatementsService } from './carrier-statements.service';
 import { CodCheckController } from './cod-check.controller';
 import { CodCheckService } from './cod-check.service';
 import { CodFindingsService } from './cod-findings.service';
+import { DuplicateDeductionsService } from './duplicate-deductions.service';
 import { LateDeliveryController } from './late-delivery.controller';
 import { LateDeliveryService } from './late-delivery.service';
 import { StatementPromotionController } from './statement-promotion.controller';
@@ -38,6 +39,7 @@ import { WeightCheckService } from './weight-check.service';
     CarrierStatementsService,
     CodCheckService,
     CodFindingsService,
+    DuplicateDeductionsService,
     StatementValidationService,
     StatementValidationIssuesService,
     WeightCheckService,
