@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 74, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`), the in-snapshot actor reader of `FEAT-TRK-04` and the foundation `exception_cases` table. Independent of the in-flight `FEAT-EXC-01`…`03` branches: no shared file, no schema change. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Counts leaking another shop's or another warehouse's cases expose their volumes; a wrong rate misleads staffing decisions. Read-only: no write, no carrier call, no money. |
-| Allowed paths | `apps/api/src/exception-outcomes/**`, one import line in `apps/api/src/app.module.ts`, the `FINANCE` template's permission list in `apps/api/src/rbac/rbac.constants.ts` (D8), the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/950-exception-outcomes.txt`, the data-only migration `prisma/migrations/20261206460000_feat_exc_05_finance_exception_view/` (D8), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-05-a1-outcome-metrics` |
-| Implementation checkout | `.worktrees/exc05` from main `ac11a2e6`. |
-| Pull Request | Pending. Proposed title `[FEAT-EXC-05] Slice A1: read rescue rate, time to outcome and prevented returns of delivery exceptions`. |
+| Allowed paths | B: `apps/web/src/app/reports/exception-outcomes/page.tsx`, `apps/web/src/features/exception-outcomes/exception-outcomes-api.ts`, `apps/web/src/features/exception-outcomes/ExceptionOutcomesPanel.tsx`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/exception-outcomes.test.ts`, `apps/web/e2e/exception-outcomes.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/exception-outcomes/**`, one import line in `apps/api/src/app.module.ts`, the `FINANCE` template's permission list in `apps/api/src/rbac/rbac.constants.ts` (D8), the body guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/950-exception-outcomes.txt`, the data-only migration `prisma/migrations/20261206460000_feat_exc_05_finance_exception_view/` (D8), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-exc-05-b-outcomes-ui` |
+| Implementation checkout | B: `.worktrees/20261205-exc05b-delivery` from `origin/main` `6357f17f3`. |
+| Pull Request | A1: merged on main. B: pending, proposed title `[FEAT-EXC-05] Slice B: exception rescue outcome metrics report screen (REP-EXC-01)`. |
 
 ## Business outcome
 
@@ -83,18 +83,20 @@ New operation `getExceptionOutcomes` with schemas `ExceptionOutcomeCounts`, `Exc
 | AC-EXC-05-03 | A1. Feb 30, a word, an unknown key, a repeated key, a 151-day and a reversed window. | 400 VALIDATION_ERROR each, values not echoed. | unit + integration |
 | AC-EXC-05-04 | A1. A warehouse-scoped user, a Finance reader, another shop's owner. | The scoped user (and a Finance-template reader with the same grant) counts only cases of the granted warehouse (stored by id or code); cases of another warehouse, an unknown reference or no origin are left out; another shop's owner sees only their own. | unit + integration |
 | AC-EXC-05-05 | A1. No session, a role without the permission (with a bad parameter), a body, a revoked session, out-of-range data. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN, 500 fail-closed; errors with meta.correlation_id and no-store. | unit + integration |
+| AC-EXC-05-06 | B. Strict closed-schema decoder and arithmetic invariants for totals and four per-type rows, path builder and Vietnamese formatters. | Valid populated and empty cohorts decode; arithmetic/order/timestamp violations return null; presets build valid RFC 3339 ranges. | unit |
+| AC-EXC-05-07 | B. Real Chromium report screen loads KPIs and per-type table, passes axe a11y, switches period preset to 7d empty cohort, and handles inconsistent payload retry, 403 and 401. | KPIs and per-type rows render accurately; 0 axe violations; empty cohort displays status banner and link; 403 hides data without leaking server text; 401 ends session cleanly. | interaction, Chromium |
 
 ## UI states
 
-No UI in A1. The exception report screen (loading, empty, forbidden and error states) is Slice B and consumes this operation.
+Slice B ships `/reports/exception-outcomes` (REP-EXC-01) inside `SessionScreen`: period preset selector (default 30d, 7d, 30d, 90d), loading, ready KPI cards + per-type breakdown table, empty cohort notice, 400 validation hint, 403 `ForbiddenPanel`, 401 `signed-out`, and retryable error recovery.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Outcome metrics read (this branch) | Read-only metrics, contract, AC-01…05. About 400 production lines. |
+| A1 — Outcome metrics read (merged) | Read-only metrics, contract, AC-01…05. About 400 production lines. |
 | A2 — Acknowledge time and avoided fee | Time to acknowledge once FEAT-EXC-03 records it; avoided return fee from approved rates. |
-| B — Report screen | REP-EXC-01 summary with period picker. |
+| B — Report screen (this branch) | `/reports/exception-outcomes` (REP-EXC-01) summary with period picker, strict decoder, unit tests and Chromium interaction specs. AC-06…07. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -118,6 +120,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-05-05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | RED with the query parsed before the actor read: a role without the permission got 400 instead of 403. GREEN: pass. |
 | AC-EXC-05-03 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fixes. RED without the round-up of digits past the sixth (`.0000001Z` read as midnight); RED with fractions capped at 9 digits (10-digit midnight refused); RED with years below 100 shifted by 1900. GREEN: pass. |
 | AC-EXC-05-05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED with an unchecked `cases` sum: MAX_SAFE_INTEGER rescued plus 2 open returned 200. GREEN: 500. |
+| AC-EXC-05-06 | `apps/web/src/tests/exception-outcomes.test.ts` | B GREEN (2026-12-05): `bun src/tests/exception-outcomes.test.ts` passed all decoder, invariant, path builder and formatter checks. |
+| AC-EXC-05-07 | `apps/web/e2e/exception-outcomes.interactions.spec.ts` | B GREEN (2026-12-05): 4/4 serial Chromium tests passed (KPIs + table + period preset + 0 axe violations, inconsistent payload retry, 403 forbidden, 401 signed-out). |
 | AC-EXC-05-01 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED with floating-point division: 1,999,799,999,999 rescued of 1,999,999,999,999 resolved gave 9999 bps. GREEN: 9998. |
 | AC-EXC-05-04 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 1 fix. RED without `shipment:track_exceptions` in the `FINANCE` template. GREEN: pass. |
 | AC-EXC-05-03 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | Round 2 fix. RED at `9e51c882`: `.0000001Z`…`.0000009Z` returned 400 `NOT_BEFORE_TO` (both bounds rounded to one microsecond). GREEN: accepted; 92 days + 0.9 µs refused; reversed and equal sub-microsecond bounds refused. |

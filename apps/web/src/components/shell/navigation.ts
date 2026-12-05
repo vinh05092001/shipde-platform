@@ -90,6 +90,14 @@ const targets: NavTarget[] = [
     permissions: ['shipment:track_exceptions'],
   },
   {
+    id: 'exception-outcomes',
+    label: 'Hiệu quả cứu đơn',
+    href: '/reports/exception-outcomes',
+    group: 'Vận hành giao hàng',
+    icon: TrendingUp,
+    permissions: ['shipment:track_exceptions'],
+  },
+  {
     id: 'returns',
     label: 'Quản Lý Nhập Hoàn',
     href: '/?view=returns',
