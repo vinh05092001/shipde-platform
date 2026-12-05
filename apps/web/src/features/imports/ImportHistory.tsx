@@ -229,11 +229,9 @@ function HistoryTable({
                     type="button"
                     data-testid="import-history-open"
                     className={`btn-secondary whitespace-nowrap ${FOCUS_RING}`}
-                    aria-label="Xem chi tiết"
                     onClick={() => onOpen(item.id)}
                   >
-                    <span className="sm:hidden">Chi tiết</span>
-                    <span className="hidden sm:inline">Xem chi tiết</span>
+                    Chi tiết
                   </button>
                 </td>
               </tr>
