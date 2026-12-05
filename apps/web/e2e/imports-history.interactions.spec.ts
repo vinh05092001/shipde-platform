@@ -83,7 +83,9 @@ test('AC-COM-04-12a: warehouse selection loads its history and downloads its CSV
   expect(uploads[0].body.template_type).toBe('warehouses');
   expect(uploads[0].auth).toBe('Bearer warehouse-token');
   await page.getByTestId('import-history-open').click();
-  await expect(page.getByTestId('import-detail-note')).toContainText('Tệp kho hàng');
+  await expect(page.getByTestId('import-detail-note')).toContainText(
+    'chưa có kho hàng nào thay đổi'
+  );
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await page.getByLabel('Loại dữ liệu').selectOption('branches');
   await expect(page.getByTestId('import-history-empty')).toContainText(

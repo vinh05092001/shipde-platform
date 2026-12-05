@@ -97,6 +97,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-11a | Upload and review a warehouse CSV revision. | The warehouse template, validation, issue export and replay work end to end. Warehouse history requires an explicit template filter. Promotion rejects the staged warehouse revision without writing location records. | import validation unit spec and upload HTTP spec | Implemented (Slice A2a) |
 | AC-COM-04-11b | Apply the latest staged warehouse revision. | Require shop configuration permission and live warehouse scope for every affected row and any displaced default. Apply the warehouse rows, revision transitions and audit in one transaction. Report denied row numbers. | promotion HTTP spec | Implemented (Slice A2b) |
 | AC-COM-04-12a | Choose warehouse CSV, download the template, upload and read the revision, then switch back to branches. | The template, upload payload, history and detail use the selected data type. The active session owns the request and its result. Switching data type clears the previous file and result. | serial Chromium interactions, UI audit and visual inspection | Implemented (Slice B2a) |
+| AC-COM-04-12b | Confirm and apply a staged warehouse revision. | The dialog explains the tenant transaction and scope on a displaced default. Scope denial shows safe row numbers and a lookup code. Successful promotion refreshes the revision history. An uncertain result is checked before retry. | serial Chromium interactions, UI audit and visual inspection | Implemented (Slice B2b) |
 
 ## WHERE (key files)
 
@@ -423,3 +424,15 @@ Allowed paths are `apps/web/src/features/imports/`, `apps/web/e2e/imports-histor
 AC-COM-04-12a was RED with no data type selector. All 35 import interactions passed serially after implementation. Web TypeScript, scoped lint, UI audit and 31 import unit tests passed. The UI uses synthetic HTTP fixtures. Applying staged warehouse rows is Slice B2b. XLSX remains open.
 
 Production captures in `shipde-ops/shots/20261206-com04b2` show the warehouse selector, upload and history, and the selected revision at 1440 and 390 px. The screen title now uses the app shell's existing banner landmark. Both viewports passed with zero axe violations in the import screen, zero page overflow and zero browser errors.
+
+## Slice B2b — Apply a warehouse CSV revision
+
+1. Put the apply action beside the refresh and close controls for the newest eligible revision.
+2. Reuse the confirmation dialog with warehouse copy that explains scope on the affected rows and any replaced default.
+3. Keep the existing pending guard, authoritative refresh and uncertain-outcome reconciliation.
+4. Show denied row numbers and lookup codes without displaying server error text.
+5. Keep the confirmation controls and committed result legible at 390 px.
+
+Allowed paths are `apps/web/src/features/imports/`, the imports history and promotion interaction specs, `apps/web/src/tests/import-promote.test.ts`, this Work Item, and its register and traceability rows.
+
+AC-COM-04-12b was RED when the warehouse revision lacked the apply action. Serial Chromium passed the 21 affected history and promotion cases, and the other 15 import interaction cases passed. Web TypeScript, scoped lint, UI audit, 31 import unit tests and native production compilation passed. Four inspected captures at 1440 and 390 px in `shipde-ops/shots/20261206-com04b2b` show the warehouse confirmation and committed result. Both viewports had zero axe findings in the confirmation and result, page overflow or browser errors. Browser HTTP responses are synthetic.

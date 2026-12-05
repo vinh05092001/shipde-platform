@@ -11,15 +11,20 @@ import {
   type ImportDetailView,
   latestOnly,
 } from './detail-api';
-import { IMPORT_STATUS_META, type ImportRequestError, type UploadOwner } from './import-state';
+import {
+  IMPORT_STATUS_META,
+  IMPORT_TEMPLATE_LABEL,
+  type ImportRequestError,
+  type UploadOwner,
+} from './import-state';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { ImportIssuesDownload } from './ImportIssuesDownload';
 import { ImportCounts } from './ImportResultSummary';
 import { ImportRows } from './ImportRows';
 import {
   asPromoteRequestError,
-  canPromoteBranchImport,
-  promoteBranchImport,
+  canPromoteImport,
+  promoteImport,
   promoteErrorCopy,
   shouldRefreshAfterPromoteError,
   type PromoteImportResult,
@@ -132,13 +137,13 @@ export function ImportDetail({
   };
 
   const handleConfirmPromote = async () => {
-    if (templateType !== 'branches' || promoting || reconciling || view.kind !== 'ready') return;
+    if (promoting || reconciling || view.kind !== 'ready' || !canPromoteImport(view.detail)) return;
     if (!ensureOwnerActive()) return;
     const targetRevision = view.detail.revision;
     setPromoting(true);
     setReconcileFeedback(null);
     try {
-      const result = await promoteBranchImport(owner.token, id);
+      const result = await promoteImport(owner.token, id);
       if (!mounted.current || !isSameOwner(currentOwner(), owner)) return;
       setPromoting(false);
       setConfirmOpen(false);
@@ -191,7 +196,7 @@ export function ImportDetail({
           revision: latest.revision,
           promotedAt: latest.promoted_at,
         });
-      } else if (canPromoteBranchImport(latest)) {
+      } else if (canPromoteImport(latest)) {
         setReconcileFeedback({ kind: 'still_staged' });
       } else {
         setConfirmOpen(false);
@@ -206,8 +211,7 @@ export function ImportDetail({
     }
   };
 
-  const eligible =
-    templateType === 'branches' && view.kind === 'ready' && canPromoteBranchImport(view.detail);
+  const eligible = view.kind === 'ready' && canPromoteImport(view.detail);
   const inlineRejected =
     promoteError && promoteError.kind !== 'conflict' && promoteError.kind !== 'uncertain'
       ? promoteError
@@ -270,24 +274,26 @@ export function ImportDetail({
           </button>
         </div>
       </div>
-      {promoteSuccess && <PromoteSuccessBanner state={promoteSuccess} />}
+      {promoteSuccess && (
+        <PromoteSuccessBanner state={promoteSuccess} label={IMPORT_TEMPLATE_LABEL[templateType]} />
+      )}
       {inlineRejected && (
         <Notice
           testId="import-promote-error"
-          title={promoteErrorCopy(inlineRejected).title}
+          title={promoteErrorCopy(inlineRejected, templateType).title}
           correlationId={inlineRejected.correlationId}
         >
-          <p>{promoteErrorCopy(inlineRejected).detail}</p>
+          <p>{promoteErrorCopy(inlineRejected, templateType).detail}</p>
         </Notice>
       )}
       {inlineConflict && (
         <Notice
           testId="import-promote-error"
-          title={promoteErrorCopy(inlineConflict).title}
+          title={promoteErrorCopy(inlineConflict, templateType).title}
           correlationId={inlineConflict.correlationId}
           onRetry={eligible ? () => setConfirmOpen(true) : undefined}
         >
-          <p>{promoteErrorCopy(inlineConflict).detail}</p>
+          <p>{promoteErrorCopy(inlineConflict, templateType).detail}</p>
         </Notice>
       )}
       {inlineUncertain && (
@@ -296,8 +302,8 @@ export function ImportDetail({
           data-testid="import-promote-uncertain-inline"
           className="space-y-2 rounded-lg border border-[var(--status-warn-border)] bg-[var(--status-warn-bg)] p-4 text-sm text-[var(--text-primary)]"
         >
-          <p className="font-semibold">{promoteErrorCopy(inlineUncertain).title}</p>
-          <p>{promoteErrorCopy(inlineUncertain).detail}</p>
+          <p className="font-semibold">{promoteErrorCopy(inlineUncertain, templateType).title}</p>
+          <p>{promoteErrorCopy(inlineUncertain, templateType).detail}</p>
           {inlineUncertain.correlationId && (
             <p className="text-xs text-[var(--text-secondary)]">
               Mã tra cứu: <span className="font-mono">{inlineUncertain.correlationId}</span>
@@ -347,6 +353,7 @@ export function ImportDetail({
       {confirmOpen && view.kind === 'ready' && (
         <PromoteImportDialog
           detail={view.detail}
+          templateType={templateType}
           pending={promoting}
           reconciling={reconciling}
           activeError={
@@ -364,7 +371,7 @@ export function ImportDetail({
   );
 }
 
-function PromoteSuccessBanner({ state }: { state: PromoteSuccessState }) {
+function PromoteSuccessBanner({ state, label }: { state: PromoteSuccessState; label: string }) {
   return (
     <div
       role="status"
@@ -372,13 +379,13 @@ function PromoteSuccessBanner({ state }: { state: PromoteSuccessState }) {
       className="space-y-1 rounded-lg border border-[var(--status-ok-border)] bg-[var(--status-ok-bg)] p-4 text-sm text-[var(--text-primary)]"
     >
       <p className="font-semibold text-[var(--status-ok-text)]">
-        Đã áp dụng phiên bản <span className="tabular-nums">{state.revision}</span> vào danh sách
-        chi nhánh
+        Đã áp dụng phiên bản <span className="tabular-nums">{state.revision}</span> vào danh sách{' '}
+        {label}
       </p>
       {state.kind === 'committed' ? (
         <>
           <p className="tabular-nums">
-            Đã áp dụng {state.result.promoted_rows_count} dòng chi nhánh lúc{' '}
+            Đã áp dụng {state.result.promoted_rows_count} dòng {label} lúc{' '}
             {DATE_TIME.format(new Date(state.result.promoted_at))}.
             {state.result.superseded_revisions_count > 0
               ? ` Có ${state.result.superseded_revisions_count} phiên bản đã áp dụng trước đó được chuyển sang trạng thái Đã thay thế.`

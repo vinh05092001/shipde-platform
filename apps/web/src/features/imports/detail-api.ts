@@ -252,9 +252,7 @@ export function detailNote(
       if (detail.total_rows === 0) {
         return `Tệp không có dòng dữ liệu ${label} để áp dụng; chưa có ${label} nào thay đổi.`;
       }
-      if (templateType === 'warehouses')
-        return 'Tệp kho hàng đã kiểm tra xong. Xem kết quả từng dòng bên dưới.';
-      return 'Tệp hợp lệ và sẵn sàng áp dụng. Kiểm tra kết quả từng dòng trước khi bấm "Áp dụng phiên bản này"; chưa có chi nhánh nào thay đổi.';
+      return `Tệp hợp lệ và sẵn sàng áp dụng. Kiểm tra kết quả từng dòng trước khi bấm "Áp dụng phiên bản này"; chưa có ${label} nào thay đổi.`;
     }
     case 'PROMOTED':
       return `Phiên bản này đã được áp dụng vào danh sách ${label} của cửa hàng.`;

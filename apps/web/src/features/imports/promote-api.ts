@@ -1,3 +1,4 @@
+import type { ImportTemplateType } from '@shipde/contracts';
 import {
   CORRELATION_ID_RE,
   isCount,
@@ -9,7 +10,7 @@ import {
   UUID_RE,
 } from './api';
 import type { ImportDetailView } from './detail-api';
-import type { ImportRequestError } from './import-state';
+import { IMPORT_TEMPLATE_LABEL, type ImportRequestError } from './import-state';
 
 /** Strictly decoded 200 answer from POST /api/v1/imports/{id}/promote (OpenAPI PromoteImportResponse). */
 export interface PromoteImportResult {
@@ -45,21 +46,21 @@ const MAX_SHOWN_SCOPE_ROWS = 10;
 const ignoreStatus = () => {};
 
 /** True when no revision in the detail DTO has a higher revision number than `detail.revision`. */
-export function isLatestBranchRevision(
+export function isLatestImportRevision(
   detail: Pick<ImportDetailView, 'revision' | 'revisions'>
 ): boolean {
   return !detail.revisions.some((rev) => rev.revision > detail.revision);
 }
 
-/** True when this branch import is eligible for explicit promotion (Slice B1d). */
-export function canPromoteBranchImport(
+/** True when the selected revision is eligible for explicit promotion. */
+export function canPromoteImport(
   detail: Pick<ImportDetailView, 'status' | 'error_rows' | 'total_rows' | 'revision' | 'revisions'>
 ): boolean {
   return (
     detail.status === 'STAGED' &&
     detail.error_rows === 0 &&
     detail.total_rows > 0 &&
-    isLatestBranchRevision(detail)
+    isLatestImportRevision(detail)
   );
 }
 
@@ -147,7 +148,7 @@ export function asPromoteRequestError(value: unknown): PromoteRequestError {
  * Only a strictly decoded 200 succeeds; an off-contract 2xx throws an `uncertain` error because
  * the server may have committed the promotion.
  */
-export async function promoteBranchImport(token: string, id: string): Promise<PromoteImportResult> {
+export async function promoteImport(token: string, id: string): Promise<PromoteImportResult> {
   const res = await request(
     `/api/v1/imports/${encodeURIComponent(id)}/promote`,
     { method: 'POST' },
@@ -174,7 +175,11 @@ export function shouldRefreshAfterPromoteError(error: PromoteRequestError): bool
 }
 
 /** Safe Vietnamese operational copy for promotion failures; never echoes backend text. */
-export function promoteErrorCopy(error: PromoteRequestError): { title: string; detail: string } {
+export function promoteErrorCopy(
+  error: PromoteRequestError,
+  templateType: ImportTemplateType = 'branches'
+): { title: string; detail: string } {
+  const label = IMPORT_TEMPLATE_LABEL[templateType];
   switch (error.kind) {
     case 'scope_unauthorized': {
       const shown = error.scopeDeniedRows.slice(0, MAX_SHOWN_SCOPE_ROWS);
@@ -182,10 +187,10 @@ export function promoteErrorCopy(error: PromoteRequestError): { title: string; d
       const rowList =
         shown.length > 0
           ? `Các dòng ngoài phạm vi: dòng ${shown.join(', ')}${extra > 0 ? ` (và ${extra} dòng khác)` : ''}. `
-          : 'Một hoặc nhiều dòng (hoặc chi nhánh mặc định bị thay thế) nằm ngoài phạm vi chi nhánh được cấp. ';
+          : `Một hoặc nhiều dòng (hoặc ${label} mặc định bị thay thế) nằm ngoài phạm vi ${label} được cấp. `;
       return {
-        title: 'Không thể áp dụng: có dòng nằm ngoài phạm vi chi nhánh được cấp',
-        detail: `${rowList}Chưa có chi nhánh nào thay đổi; hãy kiểm tra phạm vi chi nhánh hoặc liên hệ chủ shop.`,
+        title: `Không thể áp dụng: có dòng nằm ngoài phạm vi ${label} được cấp`,
+        detail: `${rowList}Chưa có ${label} nào thay đổi; hãy kiểm tra phạm vi ${label} hoặc liên hệ chủ shop.`,
       };
     }
     case 'already_promoted':
@@ -196,29 +201,27 @@ export function promoteErrorCopy(error: PromoteRequestError): { title: string; d
     case 'revision_not_latest':
       return {
         title: 'Không thể áp dụng vì đã có phiên bản mới hơn',
-        detail:
-          'Chỉ phiên bản mới nhất của danh sách chi nhánh mới được phép áp dụng. Chưa có chi nhánh nào thay đổi.',
+        detail: `Chỉ phiên bản mới nhất của danh sách ${label} mới được phép áp dụng. Chưa có ${label} nào thay đổi.`,
       };
     case 'not_eligible':
       return {
         title: 'Phiên bản này không còn ở trạng thái sẵn sàng áp dụng',
-        detail: 'Chưa có chi nhánh nào thay đổi. Hãy xem trạng thái mới nhất của lượt nhập.',
+        detail: `Chưa có ${label} nào thay đổi. Hãy xem trạng thái mới nhất của lượt nhập.`,
       };
     case 'blocked':
       return {
-        title: 'Phiên bản bị chặn áp dụng do dữ liệu hoặc quy tắc chi nhánh không hợp lệ',
-        detail:
-          'Chưa có chi nhánh nào thay đổi. Kiểm tra kết quả từng dòng, chi nhánh mặc định hoặc giới hạn số dòng rồi tải lên tệp đã sửa.',
+        title: `Phiên bản bị chặn áp dụng do dữ liệu hoặc quy tắc ${label} không hợp lệ`,
+        detail: `Chưa có ${label} nào thay đổi. Kiểm tra kết quả từng dòng, ${label} mặc định hoặc giới hạn số dòng rồi tải lên tệp đã sửa.`,
       };
     case 'not_found':
       return {
         title: 'Không tìm thấy lượt nhập này trong cửa hàng',
-        detail: 'Chưa có chi nhánh nào thay đổi. Hãy làm mới lại lịch sử nhập.',
+        detail: `Chưa có ${label} nào thay đổi. Hãy làm mới lại lịch sử nhập.`,
       };
     case 'conflict':
       return {
         title: 'Máy chủ đang xử lý xung đột đồng thời (HTTP 409)',
-        detail: 'Chưa có chi nhánh nào thay đổi. Bạn có thể bấm "Thử lại áp dụng" để gửi lại.',
+        detail: `Chưa có ${label} nào thay đổi. Bạn có thể bấm "Thử lại áp dụng" để gửi lại.`,
       };
     default:
       return {

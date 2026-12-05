@@ -13,9 +13,7 @@ function outcomeNote(result: ImportResult, templateType: ImportTemplateType): st
     case 'BLOCKED':
       return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có ${label} nào thay đổi.`;
     case 'STAGED':
-      if (templateType === 'warehouses')
-        return 'Tệp đã kiểm tra xong. Bấm "Chi tiết" ở lịch sử nhập bên dưới để xem từng dòng.';
-      return 'Tệp hợp lệ và sẵn sàng áp dụng. Bấm "Chi tiết" ở lịch sử nhập bên dưới để kiểm tra từng dòng và xác nhận áp dụng; chưa có chi nhánh nào thay đổi.';
+      return `Tệp hợp lệ và sẵn sàng áp dụng. Bấm "Chi tiết" ở lịch sử nhập bên dưới để kiểm tra từng dòng và xác nhận áp dụng; chưa có ${label} nào thay đổi.`;
     case 'FAILED':
       // The server replays the same import for identical bytes, so resending cannot help.
       return `Xử lý tệp thất bại; chưa có ${label} nào thay đổi. Sửa nội dung tệp (ví dụ thêm dòng dữ liệu ${label}) rồi tải lên tệp đã sửa: tải lại cùng một tệp sẽ chỉ hiện lại kết quả này.`;
