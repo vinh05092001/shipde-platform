@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 81, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 also uses merged RBAC (`FEAT-RBAC-01/02`), sessions, private storage (`FEAT-COM-06` attachments) and carrier accounts (`carrier_accounts` table). |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Plan + Slice A1); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Contracts are Confidential data. A leak across shops or carrier-account grants exposes negotiated prices; an untrusted stored key could read or delete another shop's object. |
-| Allowed paths | `apps/api/src/rate-contracts/**`, one import in `apps/api/src/app.module.ts`, the route parser registration in `applyBodyParsers` (`apps/api/src/body-parsers.ts`), the `Idempotency-Key` CORS header in `apps/api/src/cors.ts` and its spec, test registration in `apps/api/package.json`, `prisma/schema.prisma` (one model and one back-relation), `prisma/migrations/20261203124400_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Codex — fresh independent task, cross-family review of the exact head |
-| Branch | `feat/feat-rate-01-a1` |
-| Pull Request | Pending. Proposed title `[FEAT-RATE-01] Register a carrier contract PDF as a private draft source document`. |
+| Allowed paths | Slice B: `apps/web/src/features/rate-contracts/**`, `apps/web/src/app/reconciliation/rates/documents/**`, `apps/web/src/tests/rate-contracts.test.ts`, `apps/web/e2e/rate-contracts.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/rate-contracts/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/cors.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261203124400_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-rate-01-b-documents-ui` |
+| Pull Request | A1 merged. Slice B pending; proposed title `[FEAT-RATE-01] Slice B: private rate contract source documents UI (SCR-RATE-01)`. |
 
 ## Business outcome
 
@@ -89,22 +89,25 @@ In scope: the three routes, the `rate_contract_documents` table, OpenAPI and gen
 | AC-RATE-01-06 | A1. Private storage write fails during registration. | 503 STORAGE_UNAVAILABLE, retryable; no document row; the ledger reservation is no longer PENDING. | integration, HTTP + PostgreSQL |
 | AC-RATE-01-07 | A1. An unexpected non-HTTP error reaches the module filter. | 500 INTERNAL_ERROR with meta.correlation_id equal to the header; the error message never appears in the body. | unit, filter |
 | AC-RATE-01-08 | A1. A stored key from another tenant, another bucket, another module or with a traversal segment. | ownsObject accepts only this tenant's rate-contracts prefix in the configured bucket. | unit, storage trust |
+| AC-RATE-01-09 | Slice B. Rate author opens `/reconciliation/rates/documents`, inspects scoped PDF contract documents, and registers a new `%PDF-` contract with `Idempotency-Key`, title, version, and effective dates. | `GET /api/v1/rate-contract-documents` renders metadata without any storage key; `POST /api/v1/rate-contract-documents` sends `Idempotency-Key` + base64 PDF and refreshes the list; passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-RATE-01-10 | Slice B. Non-PDF file rejected client-side, `409 CONTRACT_VERSION_EXISTS`, `403` missing permission, `503` storage retry, and `401` expired session. | Invalid PDF signature shows inline alert; `409` displays a safe Vietnamese warning with correlation ID without raw server text; `403` renders `ForbiddenPanel`; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-Slice B: SCR-RATE-01 "Source documents" tab lists documents per carrier account with version, effective range, status and scan status; upload form with Vietnamese field errors; empty, loading, forbidden and storage-retry states; correlation ID shown on errors.
+Slice B (`/reconciliation/rates/documents`, SCR-RATE-01 "Source documents" tab): lists private PDF documents per carrier account with version, effective date range, file size, SHA-256 checksum prefix, status (`DRAFT`), and scan status (`HEURISTIC_PASSED`); upload form validates `%PDF-` signature, <= 10 MB size, and date range client-side and sends a per-draft `Idempotency-Key`; full empty, loading, forbidden, conflict, and storage-retry states with correlation IDs.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Register and read | This branch. AC-RATE-01-01…08. About 530 production TypeScript lines plus schema and migration. |
+| A1 — Register and read (merged) | AC-RATE-01-01…08. |
 | A2 — Authorized download | Short-lived download gated by scope and AV clearance, audited; reuse `StorageService`. |
-| B — Source documents tab | SCR-RATE-01 tab consuming A1/A2 with accessible states. |
+| B — Source documents tab (this branch) | SCR-RATE-01 `/reconciliation/rates/documents` consuming A1 list/register with accessible states (AC-RATE-01-09…10). |
 
 - [x] T01 — Decide D1–D8 and write the A1 matrix.
 - [x] T02 — Implement routes, scope, storage reuse, contract and tests.
-- [ ] T03 — Isolated Docker gate runs the supertests; cross-family review.
+- [x] T03 — Isolated Docker gate ran the supertests and A1 merged.
+- [x] T04 — Slice B: implement `/reconciliation/rates/documents` UI (`rate-contracts-api.ts`, `RateContractDocumentsPanel.tsx`, `app/reconciliation/rates/documents/page.tsx`), unit tests (`rate-contracts.test.ts`), and Playwright Chromium + axe suite (`rate-contracts.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -122,6 +125,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/rate-cont
 ```
 
 RED: with the filter treating any `Error` as HTTP and with the `..` check removed from `ownsObject`, both tests failed (0/2). GREEN: 2/2 pass. The supertests (AC-01…06) were written but not run locally (no private database by rule); the controller runs them in the isolated Docker gate.
+
+Slice B (AC-RATE-01-09…10): `apps/web/src/tests/rate-contracts.test.ts` verifies `%PDF-` signature detection, base64 encoding, and closed-schema `RateContractDocument` decoding (rejecting `storage_key` leaks); `apps/web/e2e/rate-contracts.interactions.spec.ts` verifies list + PDF upload with `Idempotency-Key` + refresh + axe 0 violations, `409 CONTRACT_VERSION_EXISTS` safe banner, `403 ForbiddenPanel`, and `401` session end.
 
 ## Verification commands
 
