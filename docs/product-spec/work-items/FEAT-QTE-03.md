@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 48, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged FEAT-QTE-02 normalizer (`apps/api/src/quote-normalization`, #777). Slice A1 merged as #825. Slice A2 builds on the merged FEAT-QTE-01 live-quote input and account scope (#754). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A snapshot that can be edited, that stores a carrier credential, or that belongs to another shop's order would make price disputes and carrier reconciliation untrustworthy. |
-| Allowed paths | A1: `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/705-quote-snapshot.txt`. A2: `apps/api/src/quote-snapshots/**`, `apps/api/src/app.module.ts` (module import), `apps/api/src/body-parsers.ts` (one reader), `apps/api/test-manifest/706-quote-selection.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. Both: this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-qte-03-a2` |
-| Implementation checkout | `.worktrees/qte03a2` from main `69a06880`. |
-| Pull Request | A1 #825 (merged, branch `feat/feat-qte-03-a1-r2`). A2 pending, proposed title `[FEAT-QTE-03] Slice A2: an operator chooses a live carrier price for an order and it is kept as untouchable evidence`. |
+| Allowed paths | Slice B: `apps/web/src/features/quote-snapshots/**`, `apps/web/src/app/shipping-options/quote-snapshots/[id]/**`, `apps/web/src/tests/quote-snapshots.test.ts`, `apps/web/e2e/quote-snapshots.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/quote-snapshots/**`, `prisma/schema.prisma`, `prisma/migrations/20261203150000_feat_qte_03_quote_snapshots/**`, `apps/api/test-manifest/705-quote-snapshot.txt`, `apps/api/test-manifest/706-quote-selection.txt`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-qte-03-b-quote-snapshot-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `06e16fc9a`. A2: `.worktrees/qte03a2`. |
+| Pull Request | A1 #825 (merged), A2 merged. Slice B pending, proposed title `[FEAT-QTE-03] Slice B: immutable quote snapshot evidence UI (/shipping-options/quote-snapshots/[id])`. |
 
 ## Business outcome
 
@@ -114,18 +114,19 @@ A2: `POST /api/v1/orders/{id}/quote-snapshots` and `GET /api/v1/quote-snapshots/
 | AC-QTE-03-11 | A2. Selection by a role without `order:view_create`; by an operator whose grants exclude the order's warehouse; tenant-wide search only; Owner on an order with no branch or warehouse. | 403; 404 without a carrier call; 404; allowed. | unit |
 | AC-QTE-03-12 | A2. Snapshot read with and without `pii:unmask`; MISMATCH integrity is reported. | Bodies shown only with `pii:unmask`; digests and integrity always. | unit |
 | AC-QTE-03-13 | A2. PostgreSQL over HTTP: no session; malformed JSON; `%FF` ids; a selection by an operator then the read; another shop's order; another shop's snapshot. | 401; 400; 404; 201 then 200 with VERIFIED; 404 without a row; 404. | supertest (DB) |
+| AC-QTE-03-14 | B. Operator opens `/shipping-options/quote-snapshots/[id]` on VERIFIED masked snapshot, MISMATCH snapshot, and 401 session end. | Renders integer VND total, SHA-256 request/response digests, `pii:unmask` masking notice when bodies are null, prominent MISMATCH integrity alert, AxeBuilder 0 violations, and clean 401 session end without raw server text. | `apps/web/src/tests/quote-snapshots.test.ts` + `apps/web/e2e/quote-snapshots.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1 or A2. The shipment and dispute screens show the snapshot in Slice B.
+Slice B adds `/shipping-options/quote-snapshots/[id]` inside `SessionScreen` covering loading, VERIFIED integrity banner, MISMATCH alert banner, PII-masked vs unmasked request/response exchange display with SHA-256 digests, normalized quote breakdown, forbidden (`403`), not-found/error (`404`/`503`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Snapshot store (merged #825) | Table, trigger, evidence checks, service, AC-01…07. About 580 production lines including the migration and schema. |
-| A2 — Choose a live quote (this branch) | Selection route under session, permission, order and account scope asks the carrier and calls `record`; snapshot read endpoint; OpenAPI and HTTP tests; AC-08…13 (D10–D17). |
-| B — Evidence view | Show the chosen price, its exchange digests and integrity on the shipment screen. |
+| A1 — Snapshot store (merged #825) | Table, trigger, evidence checks, service, AC-01…07. |
+| A2 — Choose a live quote (merged) | Selection route under session, permission, order and account scope asks the carrier and calls `record`; snapshot read endpoint; OpenAPI and HTTP tests; AC-08…13 (D10–D17). |
+| B — Evidence view (this branch) | Immutable chosen-quote evidence viewer at `/shipping-options/quote-snapshots/[id]`; AC-QTE-03-14. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
