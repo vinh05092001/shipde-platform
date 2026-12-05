@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 128, S11, Reporting, billing and administration (EPIC-REPORT) |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged `carrier_statements`, `statement_rows`, `shipments` and `carrier_accounts` tables, sessions, RBAC (`FEAT-RBAC-01`, `lockAndAuthorizeActor`) and the FEAT-RBAC-02 scope rule (`apps/api/src/orders/order-scope.ts`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B billable event recording UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A double event overbills the shop; a missed one underbills Ship Dễ; a leaked event exposes another shop's usage. |
-| Allowed paths | `apps/api/src/billing/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and one comment line in `apps/api/src/body-parsers.ts`, the `BillableEvent` model and two back-relations in `prisma/schema.prisma`, `prisma/migrations/20261203140100_feat_bil_01_billable_events/**`, `apps/api/test-manifest/830-billable-events.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/billing/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and one comment line in `apps/api/src/body-parsers.ts`, the `BillableEvent` model and two back-relations in `prisma/schema.prisma`, `prisma/migrations/20261203140100_feat_bil_01_billable_events/**`, `apps/api/test-manifest/830-billable-events.txt`, `apps/web/src/features/billable-events/**`, `apps/web/src/app/reconciliation/billing/events/page.tsx`, `apps/web/src/tests/billable-events.test.ts`, `apps/web/e2e/billable-events.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bil-01-a1` |
-| Implementation checkout | `.worktrees/bil01` from main `2aaac0b7`. |
-| Pull Request | Pending. Proposed title `[FEAT-BIL-01] Slice A1: bill each waybill once when its carrier statement audit concludes`. |
+| Branch | `feat/feat-bil-01-b-billable-events-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `acd992120`. |
+| Pull Request | A1 merged (`feat/feat-bil-01-a1`). B pending, proposed title `[FEAT-BIL-01] Slice B: concluded carrier statement billable events recording UI (/reconciliation/billing/events)`. |
 
 ## Business outcome
 
@@ -88,10 +88,11 @@ New operation `recordBillableEvents` and schemas `BillableEventsRecordResult`, `
 | AC-BIL-01-04 | A1. A DRAFT statement. | 409 CONFLICT canonical; nothing recorded. | unit + integration |
 | AC-BIL-01-05 | A1. Another shop's owner, this shop's owner on a foreign statement, an unknown id, `%FF`, a scoped accountant outside and inside the statement's warehouse, a platform role. | Same 404 without echo for foreign/unknown/malformed/out-of-scope; 403 for the platform role; the granted accountant records; the other shop bills only its own statement. | unit + integration |
 | AC-BIL-01-06 | A1. No session, a role without the permission, a body, a revoked session. | 401 UNAUTHENTICATED (also for `%FF`), 403 FORBIDDEN, 400 VALIDATION_ERROR `body`/NOT_ALLOWED without reading it, 401 SESSION_INVALID with LOGIN; all `private, no-store`. | unit + integration |
+| AC-BIL-01-07 | B. Finance triggers body-free billable-event recording on `/reconciliation/billing/events`, sees idempotent replay (`recorded: 0`), handles 409 DRAFT/404/403/401 safely, and passes axe WCAG 2.1 AA. | Strict decoder validates counts (`recorded <= billed_waybills`), UI omits Content-Type/body per D8, renders counts and safe error panels cleanly with zero axe violations. | unit (`billable-events.test.ts`) + Playwright Chromium & AxeBuilder (`billable-events.interactions.spec.ts`) |
 
 ## UI states
 
-No UI in A1. The usage screen (SCR-BILL-01 `/settings/billing`) is FEAT-BIL-02.
+Slice B (`/reconciliation/billing/events`) implements UUID statement input, body-free `POST /billing/carrier-statements/{id}/billable-events`, new-record vs idempotent-replay (`recorded: 0`) count summary, 409 DRAFT conflict alert, 404 out-of-scope alert, `ForbiddenPanel` (403), `SessionScreen` (401), and retryable `ErrorPanel`. The usage statement screen (SCR-BILL-01 `/settings/billing`) is FEAT-BIL-02.
 
 ## Slice plan and task breakdown
 
@@ -99,6 +100,7 @@ No UI in A1. The usage screen (SCR-BILL-01 `/settings/billing`) is FEAT-BIL-02.
 |---|---|
 | A1 — Record from concluded statements (this branch) | Command, table, contract, AC-01…06. About 360 production lines. |
 | A2 — Record from audit runs | When FEAT-AUD-08 lands, its first OFFICIAL run per waybill calls the same recorder. |
+| B — Billable event trigger screen (`/reconciliation/billing/events`, this branch) | Body-free recording form, idempotent count summary (`billed_waybills`, `already_billed_waybills`, `not_billable_rows`, `recorded`), and 409/404/403/401 states (`AC-BIL-01-07`). |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests; observe RED on the unit rows.
