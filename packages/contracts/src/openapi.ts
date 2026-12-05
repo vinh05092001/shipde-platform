@@ -2895,6 +2895,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/{id}/assignment': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Assign or acknowledge one delivery exception case
+     * @description FEAT-EXC-03 A1. Requires shipment:track_exceptions; the actor row, session and permissions are locked and re-read in one repeatable-read snapshot. The caller must be able to read the case (Owner, search:tenant_wide, or every branch or warehouse it names granted) or it is 404, like foreign, missing and malformed ids; changing it needs branch and warehouse grants (tenant-wide search never grants a write; a case naming no place needs every branch and warehouse) or it is 403 SCOPE_FORBIDDEN. The assignee must be an active user of the same shop holding shipment:track_exceptions who can read the case, else 400 ASSIGNEE_NOT_ELIGIBLE. Assigning an OPEN case makes it ASSIGNED; other working states keep their state; RESCUED, RETURNED and UNRESOLVED cases are 409 CASE_CLOSED. A command naming the current owner of a non-OPEN case returns the case unchanged; otherwise `version` must equal the case version or the answer is 409 VERSION_CONFLICT with current_version. Each change increments the version and writes one audit row. The body must be JSON without repeated keys and with integer numbers only. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['assignExceptionCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/reports/exception-outcomes': {
     parameters: {
       query?: never;
@@ -7235,6 +7255,42 @@ export interface components {
         draft_id?: string;
       };
     };
+    ExceptionAssignmentInput: {
+      /** Format: uuid */
+      assignee_user_id: string;
+      version: number;
+    };
+    ExceptionAssignment: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status:
+        | 'OPEN'
+        | 'ASSIGNED'
+        | 'CONTACTING'
+        | 'WAITING_CUSTOMER'
+        | 'REATTEMPT_REQUESTED'
+        | 'WAITING_REATTEMPT'
+        | 'RESCUED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'UNRESOLVED';
+      /** Format: uuid */
+      assigned_to: string | null;
+      version: number;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ExceptionAssignmentResponse: {
+      data: components['schemas']['ExceptionAssignment'];
+      meta: components['schemas']['Meta'];
+    };
+    /** @description 409 CASE_CLOSED, or VERSION_CONFLICT with the case version read in the same snapshot. */
+    ExceptionAssignmentConflictError: components['schemas']['ErrorResponse'] & {
+      error: {
+        current_version?: number;
+      };
+    };
     /** @description 409 VERSION_CONFLICT on update, with the draft's current version when it was read. */
     ShipmentDraftVersionConflictError: components['schemas']['ErrorResponse'] & {
       error: {
@@ -10620,6 +10676,10 @@ export interface components {
         page_size: number;
         /** Format: date-time */
         evaluated_at: string;
+        /** @description Current producers return one entry per case in data, keyed by its id. Pass this value as version in the assignment command. Earlier responses omit this map and support display only. */
+        case_versions?: {
+          [key: string]: number;
+        };
       };
     };
     OutboxEventSummary: {
@@ -18704,6 +18764,47 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  assignExceptionCase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExceptionAssignmentInput'];
+      };
+    };
+    responses: {
+      /** @description The case after the assignment */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionAssignmentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description CASE_CLOSED, or VERSION_CONFLICT with the case's current_version */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionAssignmentConflictError'];
+        };
+      };
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

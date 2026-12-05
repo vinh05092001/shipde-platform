@@ -86,6 +86,7 @@ import { RecommendationWeightsModule } from './recommendation-weights/recommenda
 import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-status-mapping.module';
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
+import { ExceptionTasksModule } from './exception-tasks/exception-tasks.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { RecipientModule } from './recipient/recipient.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
@@ -180,6 +181,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     TrackingStatusMappingModule,
     WaybillLinkModule,
     ExceptionsModule,
+    ExceptionTasksModule,
     TrackingModule,
     RecipientModule,
     FindingCasesModule,
