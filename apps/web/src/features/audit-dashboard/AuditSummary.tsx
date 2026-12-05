@@ -14,6 +14,7 @@ import { CARRIER_LABEL } from '@/features/cod-ledger/labels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
 import { SHIPMENT_STATUS_LABEL } from '@/features/exceptions/labels';
+import { AuditDrillDown } from './AuditDrillDown';
 import { loadSummary, MONEY_LABELS, MONEY_LEVELS, type SummaryFilters } from './summary-api';
 
 const UNFILTERED: SummaryFilters = { from: '', to: '', carrier: '' };
@@ -186,6 +187,7 @@ export function AuditSummary({
 }) {
   const [filters, setFilters] = useState(UNFILTERED);
   const [draft, setDraft] = useState(UNFILTERED);
+  const [showFindings, setShowFindings] = useState(false);
   const { loading, data, failure } = useSessionRequest(
     token,
     filters,
@@ -271,7 +273,24 @@ export function AuditSummary({
         </div>
       </form>
       {loading && <LoadingPanel label="Đang tải số liệu kiểm tra đối soát…" />}
-      {data && <Figures data={data} />}
+      {data && (
+        <>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-expanded={showFindings}
+              onClick={() => setShowFindings(!showFindings)}
+            >
+              {showFindings ? 'Ẩn danh sách sai lệch' : 'Xem danh sách sai lệch'}
+            </button>
+          </div>
+          {showFindings && (
+            <AuditDrillDown token={token} filters={filters} onSessionInvalid={onSessionInvalid} />
+          )}
+          <Figures data={data} />
+        </>
+      )}
       {failure?.error.kind === 'validation' ? (
         <section role="alert" className="modern-card space-y-2 p-4 sm:p-5">
           <h2 className="font-semibold">Không áp dụng được bộ lọc</h2>
