@@ -3240,6 +3240,102 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    post:
+      tags: [Carrier Catalog]
+      operationId: createAdminCarrierCatalogDraft
+      summary: Tạo phiên bản nháp danh mục từ phiên bản đang dùng (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D7, D8, D11). Copies every row of the live revision into a new draft
+        revision. The identifier is CATALOG-YYYY-MM-DD, a real date sorting after the live revision,
+        unused in every catalog table. Tenant reads keep serving the live revision. Writes the
+        platform audit row PLATFORM_CARRIER_CATALOG_DRAFT_CREATED. The body is read as UTF-8
+        application/json, at most 4096 bytes, and validated after authorization.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogDraftInput'
+      responses:
+        '201':
+          description: Draft created with the copied row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogDraftResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions/{revision}/{kind}/{id}:
+    patch:
+      tags: [Carrier Catalog]
+      operationId: editAdminCarrierCatalogDraftRow
+      summary: Sửa một dòng của phiên bản nháp danh mục (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D9-D11). Changes editable fields of one row of a DRAFT revision. The body
+        names at least one editable field of the kind and nothing else; a mapping takes disposition
+        and canonical_code together (UNMAPPED with null, or MAPPED with a code present in the same
+        draft for its domain). 404 for an unknown kind, malformed revision, non-UUID id or a row not
+        in the draft; 409 CATALOG_REVISION_NOT_EDITABLE for a revision that is not a draft,
+        including the live one. Writes PLATFORM_CARRIER_CATALOG_ROW_UPDATED with the changed fields
+        before and after.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: kind
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CarrierCatalogRowKind'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogRowValues'
+      responses:
+        '200':
+          description: The row after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRowResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -11458,6 +11554,91 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/{id}/approve:
+    post:
+      tags: [Reconciliation]
+      operationId: approveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED).
+        Requires reconciliation:approve_rate_policy by a user other than the author (403
+        SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED
+        version of the same carrier account with the same effective_from is 409
+        EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is
+        404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415.
+        Deadlocks are retried, then 503 (retryable).
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdEmptyActionInput'
+      responses:
+        '200':
+          description: Version approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/effective:
+    get:
+      tags: [Reconciliation]
+      operationId: getEffectiveSettlementThreshold
+      description: >-
+        FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the
+        APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are
+        never effective. An account outside the session shop or the caller's carrier-account
+        grants is null, like an account without an approved threshold. Requires
+        reconciliation:view_contract_rates. A request body is 400.
+      parameters:
+        - name: carrier_account_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: on
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: The effective version, or null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementThresholdEffectiveResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipping-options/recommendation-weights:
     get:
       tags: [Shipping]
@@ -15277,6 +15458,124 @@ components:
             truncated:
               type: boolean
               description: True when more than 100 revisions exist and older ones were left out.
+    CarrierCatalogDraftInput:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision]
+      properties:
+        catalog_revision:
+          type: string
+          pattern: '^CATALOG-[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    CarrierCatalogDraft:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, source_revision, status, counts]
+      properties:
+        catalog_revision:
+          type: string
+        source_revision:
+          type: string
+          description: The live revision the rows were copied from.
+        status:
+          type: string
+          enum: [DRAFT]
+        counts:
+          $ref: '#/components/schemas/CarrierCatalogRevisionCounts'
+    CarrierCatalogDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogDraft'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    CarrierCatalogRevisionCounts:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+      properties:
+        carriers:
+          type: integer
+          minimum: 0
+        services:
+          type: integer
+          minimum: 0
+        statuses:
+          type: integer
+          minimum: 0
+        fee_components:
+          type: integer
+          minimum: 0
+        mappings:
+          type: integer
+          minimum: 0
+        unmapped_mappings:
+          type: integer
+          minimum: 0
+    CarrierCatalogRowKind:
+      type: string
+      enum: [carriers, services, statuses, fee-components, mappings]
+    CarrierCatalogRowValues:
+      type: object
+      additionalProperties: false
+      description: >-
+        Editable fields; which ones apply depends on the kind. carriers name, description
+        (nullable), is_active; services name, description, is_active; statuses label, description;
+        fee-components name, description, is_refundable, vat_applicable; mappings disposition and
+        canonical_code.
+      properties:
+        name:
+          type: string
+          maxLength: 150
+        label:
+          type: string
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        is_active:
+          type: boolean
+        is_refundable:
+          type: boolean
+        vat_applicable:
+          type: boolean
+        disposition:
+          type: string
+          enum: [MAPPED, UNMAPPED]
+        canonical_code:
+          type: [string, 'null']
+          maxLength: 50
+    CarrierCatalogRow:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, kind, id, values]
+      properties:
+        catalog_revision:
+          type: string
+        kind:
+          $ref: '#/components/schemas/CarrierCatalogRowKind'
+        id:
+          type: string
+          format: uuid
+        values:
+          $ref: '#/components/schemas/CarrierCatalogRowValues'
+    CarrierCatalogRowResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogRow'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     CarrierAccountInput:
       type: object
       # prettier-ignore
@@ -22629,7 +22928,7 @@ components:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at]
+      required: [id, carrier_account_id, version, status, minimum_remittance_vnd, source_reference, effective_from, created_by, created_at, approved_by, approved_at]
       properties:
         id:
           type: string
@@ -22642,7 +22941,7 @@ components:
           minimum: 1
         status:
           type: string
-          enum: [DRAFT]
+          enum: [DRAFT, APPROVED]
         minimum_remittance_vnd:
           type: integer
           minimum: 0
@@ -22658,6 +22957,12 @@ components:
         created_at:
           type: string
           format: date-time
+        approved_by:
+          type: [string, 'null']
+          format: uuid
+        approved_at:
+          type: [string, 'null']
+          format: date-time
     SettlementThresholdResponse:
       type: object
       required: [data, meta]
@@ -22666,6 +22971,20 @@ components:
           $ref: '#/components/schemas/SettlementThreshold'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementThresholdEffectiveResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/SettlementThreshold'
+            - type: 'null'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementThresholdEmptyActionInput:
+      type: object
+      additionalProperties: false
+      properties: {}
     SettlementThresholdListResponse:
       type: object
       required: [data, meta]

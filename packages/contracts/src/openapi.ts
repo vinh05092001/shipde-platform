@@ -1715,11 +1715,35 @@ export interface paths {
      */
     get: operations['listAdminCarrierCatalogRevisions'];
     put?: never;
-    post?: never;
+    /**
+     * Tạo phiên bản nháp danh mục từ phiên bản đang dùng (quản trị nền tảng)
+     * @description FEAT-ADM-01 A2 (D7, D8, D11). Copies every row of the live revision into a new draft revision. The identifier is CATALOG-YYYY-MM-DD, a real date sorting after the live revision, unused in every catalog table. Tenant reads keep serving the live revision. Writes the platform audit row PLATFORM_CARRIER_CATALOG_DRAFT_CREATED. The body is read as UTF-8 application/json, at most 4096 bytes, and validated after authorization.
+     */
+    post: operations['createAdminCarrierCatalogDraft'];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/admin/carrier-catalog/revisions/{revision}/{kind}/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Sửa một dòng của phiên bản nháp danh mục (quản trị nền tảng)
+     * @description FEAT-ADM-01 A2 (D9-D11). Changes editable fields of one row of a DRAFT revision. The body names at least one editable field of the kind and nothing else; a mapping takes disposition and canonical_code together (UNMAPPED with null, or MAPPED with a code present in the same draft for its domain). 404 for an unknown kind, malformed revision, non-UUID id or a row not in the draft; 409 CATALOG_REVISION_NOT_EDITABLE for a revision that is not a draft, including the live one. Writes PLATFORM_CARRIER_CATALOG_ROW_UPDATED with the changed fields before and after.
+     */
+    patch: operations['editAdminCarrierCatalogDraftRow'];
     trace?: never;
   };
   '/carrier-address-mappings/resolve': {
@@ -4587,6 +4611,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement-thresholds/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-SET-02 A2. Approves a DRAFT minimum remittance threshold version (DRAFT -> APPROVED). Requires reconciliation:approve_rate_policy by a user other than the author (403 SELF_REVIEW_FORBIDDEN). Another status is 409 INVALID_STATE_TRANSITION; an APPROVED version of the same carrier account with the same effective_from is 409 EFFECTIVE_DATE_TAKEN. A foreign, unknown, out-of-grant, malformed or undecodable id is 404. Takes no body or {}; any other body is 400, over 8 KiB 413, another media type 415. Deadlocks are retried, then 503 (retryable). */
+    post: operations['approveSettlementThreshold'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds/effective': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SET-02 A2. The threshold version in effect for one carrier account on one date: the APPROVED version with the greatest effective_from on or before `on`, or null. Drafts are never effective. An account outside the session shop or the caller's carrier-account grants is null, like an account without an approved threshold. Requires reconciliation:view_contract_rates. A request body is 400. */
+    get: operations['getEffectiveSettlementThreshold'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipping-options/recommendation-weights': {
     parameters: {
       query?: never;
@@ -6586,6 +6644,58 @@ export interface components {
         live_revision: string;
         /** @description True when more than 100 revisions exist and older ones were left out. */
         truncated: boolean;
+      };
+    };
+    CarrierCatalogDraftInput: {
+      catalog_revision: string;
+    };
+    CarrierCatalogDraft: {
+      catalog_revision: string;
+      /** @description The live revision the rows were copied from. */
+      source_revision: string;
+      /** @enum {string} */
+      status: 'DRAFT';
+      counts: components['schemas']['CarrierCatalogRevisionCounts'];
+    };
+    CarrierCatalogDraftResponse: {
+      data: components['schemas']['CarrierCatalogDraft'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    CarrierCatalogRevisionCounts: {
+      carriers: number;
+      services: number;
+      statuses: number;
+      fee_components: number;
+      mappings: number;
+      unmapped_mappings: number;
+    };
+    /** @enum {string} */
+    CarrierCatalogRowKind: 'carriers' | 'services' | 'statuses' | 'fee-components' | 'mappings';
+    /** @description Editable fields; which ones apply depends on the kind. carriers name, description (nullable), is_active; services name, description, is_active; statuses label, description; fee-components name, description, is_refundable, vat_applicable; mappings disposition and canonical_code. */
+    CarrierCatalogRowValues: {
+      name?: string;
+      label?: string;
+      description?: string | null;
+      is_active?: boolean;
+      is_refundable?: boolean;
+      vat_applicable?: boolean;
+      /** @enum {string} */
+      disposition?: 'MAPPED' | 'UNMAPPED';
+      canonical_code?: string | null;
+    };
+    CarrierCatalogRow: {
+      catalog_revision: string;
+      kind: components['schemas']['CarrierCatalogRowKind'];
+      /** Format: uuid */
+      id: string;
+      values: components['schemas']['CarrierCatalogRowValues'];
+    };
+    CarrierCatalogRowResponse: {
+      data: components['schemas']['CarrierCatalogRow'];
+      meta: {
+        correlation_id: string;
       };
     };
     CarrierAccountInput: {
@@ -10504,7 +10614,7 @@ export interface components {
       carrier_account_id: string;
       version: number;
       /** @enum {string} */
-      status: 'DRAFT';
+      status: 'DRAFT' | 'APPROVED';
       minimum_remittance_vnd: number;
       source_reference: string;
       /** Format: date */
@@ -10513,11 +10623,20 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: uuid */
+      approved_by: string | null;
+      /** Format: date-time */
+      approved_at: string | null;
     };
     SettlementThresholdResponse: {
       data: components['schemas']['SettlementThreshold'];
       meta: components['schemas']['Meta'];
     };
+    SettlementThresholdEffectiveResponse: {
+      data: components['schemas']['SettlementThreshold'] | null;
+      meta: components['schemas']['Meta'];
+    };
+    SettlementThresholdEmptyActionInput: Record<string, never>;
     SettlementThresholdListResponse: {
       data: components['schemas']['SettlementThreshold'][];
       meta: {
@@ -16596,6 +16715,71 @@ export interface operations {
       };
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createAdminCarrierCatalogDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCatalogDraftInput'];
+      };
+    };
+    responses: {
+      /** @description Draft created with the copied row counts */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogDraftResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  editAdminCarrierCatalogDraftRow: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        revision: string;
+        kind: components['schemas']['CarrierCatalogRowKind'];
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCatalogRowValues'];
+      };
+    };
+    responses: {
+      /** @description The row after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogRowResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -23083,6 +23267,69 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  approveSettlementThreshold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Version approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getEffectiveSettlementThreshold: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+        on: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The effective version, or null */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementThresholdEffectiveResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

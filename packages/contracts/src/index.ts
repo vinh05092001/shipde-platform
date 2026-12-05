@@ -1461,6 +1461,10 @@ export type CarrierHealthListResponse = components['schemas']['CarrierHealthList
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
 export type CarrierCatalogRevisionListResponse =
   components['schemas']['CarrierCatalogRevisionListResponse'];
+export type CarrierCatalogDraft = components['schemas']['CarrierCatalogDraft'];
+export type CarrierCatalogDraftResponse = components['schemas']['CarrierCatalogDraftResponse'];
+export type CarrierCatalogRow = components['schemas']['CarrierCatalogRow'];
+export type CarrierCatalogRowResponse = components['schemas']['CarrierCatalogRowResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
 export type OutboxEventListResponse = components['schemas']['OutboxEventListResponse'];
 export type OutboxEventCommandResponse = components['schemas']['OutboxEventCommandResponse'];
@@ -1503,6 +1507,10 @@ export type SettlementThresholdInput = components['schemas']['SettlementThreshol
 export type SettlementThresholdResponse = components['schemas']['SettlementThresholdResponse'];
 export type SettlementThresholdListResponse =
   components['schemas']['SettlementThresholdListResponse'];
+export type SettlementThresholdEffectiveResponse =
+  components['schemas']['SettlementThresholdEffectiveResponse'];
+export type SettlementThresholdEmptyActionInput =
+  components['schemas']['SettlementThresholdEmptyActionInput'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =

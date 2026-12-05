@@ -1,0 +1,2 @@
+# Admin carrier catalog drafts and row edits (FEAT-ADM-01 A2)
+bun test ./src/admin-catalog/catalog-drafts.unit.spec.ts && bun test ./src/admin-catalog/catalog-draft-body.unit.spec.ts && bun test ./src/admin-catalog/catalog-draft.supertest.spec.ts

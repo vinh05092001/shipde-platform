@@ -81,6 +81,7 @@ import {
 import { registerSettlementPolicyBodyParser } from './settlement-policies/settlement-policy-body-parser';
 import { registerSettlementPolicyPathGuard } from './settlement-policies/settlement-policy-path-guard';
 import { registerSettlementThresholdBodyParser } from './settlement-thresholds/settlement-threshold-body-parser';
+import { registerSettlementThresholdPathGuard } from './settlement-thresholds/settlement-threshold-path-guard';
 import { registerShipmentCancelBodyParser } from './shipment-cancel/cancel-body-parser';
 import { registerShipmentDraftBodyParser } from './shipment-drafts/shipment-draft-body-parser';
 import { registerSupportAccessBodyParser } from './support-access/support-access-body-parser';
@@ -186,6 +187,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
  * FEAT-QTE-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-IMP-01 adds its own route-scoped reader or guard in the same position.
@@ -222,6 +224,8 @@ export function applyBodyParsers(
   registerStatementReadsGuard(app);
   registerBankStatementReadsGuard(app);
   registerSettlementPolicyPathGuard(app);
+  // FEAT-SET-02 D13: an undecodable threshold id on approve gets the canonical 404 after the guards.
+  registerSettlementThresholdPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
@@ -276,7 +280,7 @@ export function applyBodyParsers(
   registerClaimEvidenceBodyGuard(app);
   registerDetectionGuards(app);
   registerClaimDeadlineBodyGuard(app);
-  // FEAT-SET-02 D8: settlement threshold create and list.
+  // FEAT-SET-02 D8, D13: settlement threshold create, list, approve and effective read.
   registerSettlementThresholdBodyParser(app);
   registerExceptionOutcomesBodyGuard(app);
   // FEAT-IMP-05 bank statement import: the body is set aside, unread, before the global JSON
