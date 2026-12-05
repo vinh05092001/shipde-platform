@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 105, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-AUD-01` Slice A1 (branch `feat/feat-aud-01-a1-expected-fee`, PASSed, not yet merged): the expected-fee calculation is the only audit rule on any branch, and main has no audit-run model (D1). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`) and the `FEAT-TRK-04` session re-read and body/path guards. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A run that changed after the fact, or a rerun that overwrote it, would let a later rate edit silently rewrite evidence Finance already relied on; a leaked run exposes another shop's parcels and contract prices. No carrier call, no money movement. |
-| Allowed paths | `apps/api/src/audit-runs/**`, `apps/api/src/expected-fees/{expected-fee-inputs,expected-fee.service}.ts` (reads moved into a shared reader, behaviour unchanged), the shared guards in `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts` (generalized, existing routes unchanged), one import in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205130000_feat_aud_08_audit_runs/`, `apps/api/test-manifest/1240-audit-runs.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-08-a1` |
-| Implementation checkout | `.worktrees/aud08` from `feat/feat-aud-01-a1-expected-fee` at `984e3a80`. |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-08] Slice A1: keep each shipment audit run immutable with its input and rule snapshot; reruns create linked new runs`. |
+| Allowed paths | Slice B: `apps/web/src/features/audit-runs/**`, `apps/web/src/app/reconciliation/audit-runs/**`, `apps/web/src/tests/audit-runs.test.ts`, `apps/web/e2e/audit-runs.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/audit-runs/**`, `apps/api/src/expected-fees/{expected-fee-inputs,expected-fee.service}.ts`, `apps/api/src/tracking/{tracking-actor,tracking-body-guard,tracking-path-guard}.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205130000_feat_aud_08_audit_runs/`, `apps/api/test-manifest/1240-audit-runs.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-aud-08-b-audit-runs-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8a26cee3c`. A1: `.worktrees/aud08`. |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-AUD-08] Slice B: immutable shipment audit runs UI (SCR-AUD-01)`. |
 
 ## Business outcome
 
@@ -86,18 +86,19 @@ New operations `createShipmentAuditRun` and `getAuditRun`; schemas `AuditRun` an
 | AC-AUD-08-04 | A1. Two runs of one shipment at once. | Consecutive run numbers, each linked to the previous; a second lost insert is 409 AUDIT_RUN_CONFLICT. | unit + integration |
 | AC-AUD-08-05 | A1. A warehouse-scoped accountant, another shop's owner, unknown and malformed ids, each with a valid, used, invalid or no Idempotency-Key. | The same audited 404 with one denial row for create and read. On create, in the D7 order: (1) permissions; (2) the requested shipment is resolved, and a malformed, unknown, foreign or out-of-scope id is this 404 before the key is read, so whatever the key. | unit + integration |
 | AC-AUD-08-06 | A1. No session, a role without the permissions, a body, a revoked session. | 401 UNAUTHENTICATED, 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN. | unit + integration |
+| AC-AUD-08-07 | B. Operator runs audit #1, prepares a fresh Idempotency-Key for rerun #2, inspects linked immutable run #1 via `previous_run_id`, and sees safe Vietnamese banners on 409/403/401. | Run #1 (`201`) and linked rerun #2 (`201`) render integer VND totals, SHA-256 snapshot hash, inputs/rules/tiers snapshot, non-authoritative BR-RATE-02 notice; clicking previous run fetches immutable run #1; 409/403/401 render safe messages with correlation IDs and zero raw server text; AxeBuilder 0 violations. | `apps/web/src/tests/audit-runs.test.ts` + `apps/web/e2e/audit-runs.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows runs and their history in a later slice (loading, inconclusive, forbidden and error states).
+Slice B adds `/reconciliation/audit-runs` (SCR-AUD-01) with idle, loading, created (`201`), idempotent replay (`200`), inconclusive reason breakdown, non-authoritative BR-RATE-02 notice, run-chain navigation (`previous_run_id`), forbidden (`403`), conflict/not-found/unavailable error, and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Immutable shipment runs (this branch) | Run, store and read one shipment's expected-fee audit; rerun chain; AC-01…06. 734 inserted hand-written production lines, about 90 of them moved from the FEAT-AUD-01 service into the shared reader (net +642), plus 410 OpenAPI and generated contract lines. |
+| A1 — Immutable shipment runs (merged) | Run, store and read one shipment's expected-fee audit; rerun chain; AC-01…06. |
 | A2 — Period runs | Runs over an audit period with findings (FEAT-AUD-02…07) and the official-run choice. |
-| B — Screen | Run history in SCR-AUD-01. |
+| B — Screen (this branch) | Immutable shipment audit runner & snapshot viewer at `/reconciliation/audit-runs` (SCR-AUD-01); AC-AUD-08-07. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
