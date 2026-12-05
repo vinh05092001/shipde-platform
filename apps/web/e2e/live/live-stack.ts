@@ -50,7 +50,6 @@ const env: NodeJS.ProcessEnv = {
   WORKER_HEALTH_PORT: '3002',
   DATABASE_URL: services.databaseUrl,
   REDIS_HOST: '127.0.0.1',
-  REDIS_PORT: services.redisPort,
   REDIS_PASSWORD: '',
   AUTH_TOKEN_SECRET: secret,
   FRONTEND_URL: WEB,
@@ -106,7 +105,7 @@ async function start(
   args: string[],
   url: string,
   nodeEnv: 'development' | 'production',
-  overrides?: NodeJS.ProcessEnv
+  redisPort = services.redisPort
 ): Promise<ChildProcess> {
   if (await answers(url)) throw new Error(`[FAIL_CLOSED] ${url} is already in use`);
   fs.mkdirSync(LOGS, { recursive: true });
@@ -114,7 +113,7 @@ async function start(
   const log = fs.openSync(logFile, 'a');
   const child = spawn(process.execPath, args, {
     cwd: path.join(APPS, app),
-    env: { ...env, NODE_ENV: nodeEnv, ...overrides },
+    env: { ...env, NODE_ENV: nodeEnv, REDIS_PORT: redisPort },
     stdio: ['ignore', log, log],
   });
   fs.closeSync(log);
@@ -169,7 +168,7 @@ async function startWeb() {
 /** Read-only list journeys need the web, API and marked database only. */
 export async function startListStack() {
   await assertOwnedDatabase();
-  api = await start('api', ['dist/main.js'], API, 'development', { REDIS_PORT: '9' });
+  api = await start('api', ['dist/main.js'], API, 'development', '9');
   await startWeb();
 }
 
