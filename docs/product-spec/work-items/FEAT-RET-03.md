@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 77, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-RET-02` Slice A1 (scan receipt, merged with Slice A1 of this Work Item in #850). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order scope rule (`apps/api/src/orders/order-scope.ts`), `lockAndAuthorizeActor` and the foundation `return_records`, `shipments` and `order_items` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The checklist is the first evidence of a damaged, wrong or short return and later feeds the issue case and claim (FEAT-RET-06, FEAT-CLM). A second or altered checklist, or one written for another shop's or warehouse's parcel, corrupts that evidence. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**` (new checklist files; the RET-02 body reader, error filter and module gain the small additions listed in D8), the path guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1040-return-condition-checklist.txt`, `prisma/schema.prisma` (`ReturnConditionCheck` and its back-relations), `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/**`; A2 adds `apps/api/test-manifest/1041-return-condition-corrections.txt`, `prisma/schema.prisma` (`ReturnConditionCorrection`, the checklist's revision columns) and `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/**`; `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-03-a2` |
-| Implementation checkout | A2: `.worktrees/ret03a2`, from `origin/main` `b4256a2f`. A1 (branch `feat/feat-ret-03-a1`): `.worktrees/ret03`, stacked on `feat/feat-ret-02-a1` at `53628d0a`. |
-| Pull Request | A1 merged (#850). A2 pending: proposed title `[FEAT-RET-03] Slice A2: read a return's condition checklist and let a second person correct it with history`. |
+| Allowed paths | B: `apps/web/src/app/returns/scans/[id]/condition/page.tsx`, `apps/web/src/features/return-condition/return-condition-api.ts`, `apps/web/src/features/return-condition/ReturnConditionPanel.tsx`, `apps/web/src/features/return-condition/ReturnConditionScreen.tsx`, `apps/web/src/tests/return-condition.test.ts`, `apps/web/e2e/return-condition.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/return-scans/**`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1040-return-condition-checklist.txt`, `apps/api/test-manifest/1041-return-condition-corrections.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203181500_feat_ret_03_return_condition_checklist/**`, `prisma/migrations/20261206290000_feat_ret_03_a2_condition_corrections/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-ret-03-b-condition-ui` |
+| Implementation checkout | B: `.worktrees/20261205-ret03b-delivery` from `origin/main` `c28cbac55`. |
+| Pull Request | A1 merged (#850). A2 merged on main. B pending: proposed title `[FEAT-RET-03] Slice B: return condition checklist and second-person correction UI (SCR-RET-01)`. |
 
 ## Business outcome
 
@@ -106,18 +106,20 @@ New operation `recordReturnCondition` with schemas `ReturnConditionInput`, `Retu
 | AC-RET-03-07 | A2. A second user corrects a short count to the expected count with reason `MISCOUNTED`. | 200; answers, outcome `OK` and `revision` 2 are current; one correction holds the replaced answers, `ISSUE`, the reason, server time and corrector; one RETURN_CONDITION_CORRECT audit row with ids and closed values only. | unit + integration |
 | AC-RET-03-08 | A2. The checker corrects their own checklist; a stale `revision`; answers equal to the current ones; ungranted warehouse or tenant-wide search only. | 403 SECOND_PERSON_REQUIRED; 409 CONDITION_REVISION_STALE with check_id; 400 NO_CHANGE; 403 SCOPE_FORBIDDEN. Nothing written on refusal. | unit + integration |
 | AC-RET-03-09 | A2. The same correction resent; its key reused with another body; unknown field, bad reason or revision, `2.0` revision, EMPTY with a count. | 200 replay with the current checklist and no second correction; 409 IDEMPOTENCY_CONFLICT; 400 VALIDATION_ERROR naming fields only. | unit + integration |
+| AC-RET-03-10 | B. Strict closed-schema decoders for checklist and versioned condition records (EMPTY/0 invariant, OK/issues invariant, revision/corrections length) and quantity parser. | Valid v1 and v2 records decode cleanly; inconsistent shapes return null. | unit |
+| AC-RET-03-11 | B. Real Chromium checklist screen opens 5-question form on `CONDITION_NOT_RECORDED`, submits with `Idempotency-Key`, shows verdict/issues, surfaces `SECOND_PERSON_REQUIRED` on self-correction, handles 404/403/401. | 0 axe violations; initial checklist submits cleanly and renders OK verdict; 403 second-person notice hides raw server text; 404/403/401 recover cleanly. | interaction, Chromium |
 
 ## UI states
 
-No UI in A1. SCR-RET-01 consumes this operation later: 201 shows the verdict and issues, 409 opens the existing checklist, 404/403 show the ownership banner, 503 keeps the checklist queued.
+Slice B ships `/returns/scans/[id]/condition` (SCR-RET-01 condition checklist) inside `SessionScreen`: loading, initial 5-question inspection form (with EMPTY <-> 0 guard and `Idempotency-Key`), recorded checklist view with OK/ISSUE badge and issue chips, second-person correction panel with reason selector and history table, `403 SECOND_PERSON_REQUIRED` and `409 CONDITION_REVISION_STALE` recovery notices, 404 not-found, 403 `ForbiddenPanel`, and 401 `signed-out`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Checklist (this branch) | Checklist command, verdict, one per receipt, scope, contract, AC-01…05. About 590 hand-written production lines (module 458, RET-02 additions 53, migration and schema 72, wiring 7) plus 164 OpenAPI and 151 generated contract lines. |
-| A2 — Read and correct (this branch) | `getReturnCondition` and `correctReturnCondition` with a second-person rule, stale-revision refusal, key replay and append-only history; contract, migration, AC-06…09. |
-| B — Screen | Checklist step on SCR-RET-01. |
+| A1 — Checklist (merged, #850) | Checklist command, verdict, one per receipt, scope, contract, AC-01…05. |
+| A2 — Read and correct (merged) | `getReturnCondition` and `correctReturnCondition` with a second-person rule, stale-revision refusal, key replay and append-only history; contract, migration, AC-06…09. |
+| B — Screen (this branch) | `/returns/scans/[id]/condition` checklist and correction UI on SCR-RET-01 with strict decoders, unit tests and Chromium specs. AC-10…11. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
@@ -153,6 +155,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-03-06…09 (A2) | `return-condition-corrections.unit.spec.ts` with the return-scans unit files | GREEN: `bun test ./src/return-scans/*.unit.spec.ts` 18 of 18 pass (5 A2). |
 | AC-RET-03-06…09 (A2) | `return-condition-corrections.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1041-return-condition-corrections.txt`. |
 | AC-RET-03-01…05 | `return-conditions.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1040-return-condition-checklist.txt` for the isolated gate. |
+| AC-RET-03-10 | `apps/web/src/tests/return-condition.test.ts` | B GREEN (2026-12-05): `bun src/tests/return-condition.test.ts` passed all checklist, record and quantity parser checks. |
+| AC-RET-03-11 | `apps/web/e2e/return-condition.interactions.spec.ts` | B GREEN (2026-12-05): 5/5 serial Chromium tests passed (initial form + `Idempotency-Key` submit + 0 axe violations, 403 `SECOND_PERSON_REQUIRED` notice, 404 not-found, 403 forbidden, 401 signed-out). |
 
 ## Verification commands
 
