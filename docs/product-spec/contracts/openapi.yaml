@@ -29,6 +29,7 @@ tags:
   - name: Reports
   - name: Admin
   - name: Billing
+  - name: Lists
 paths:
   /exports:
     post:
@@ -501,6 +502,89 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+    get:
+      tags: [Lists]
+      operationId: listSavedListViews
+      summary: List the caller's own saved views of a list, newest first
+      description: Only views saved by the session user in the session shop, at most 50 per list. A platform session without a shop gets 403.
+      responses:
+        '200':
+          description: The caller's views
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewListResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Lists]
+      operationId: createSavedListView
+      summary: Save a named view of filters, sort, limit and visible columns
+      description: >-
+        query is checked by the list's own policy exactly as the list route checks its parameters;
+        columns must come from the list's column allowlist. Names are unique per user and list (409
+        CONFLICT), and a user keeps at most 50 views per list (409 CONFLICT). Field errors name the
+        field only, never the submitted value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedListViewCreate' }
+      responses:
+        '201':
+          description: Saved view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /lists/{list_key}/views/{view_id}:
+    parameters:
+      - { $ref: '#/components/parameters/SavedViewListKey' }
+      - in: path
+        name: view_id
+        required: true
+        description: A view of another user or shop, a malformed id and an unknown id all return 404 RESOURCE_NOT_FOUND.
+        schema: { type: string }
+    get:
+      tags: [Lists]
+      operationId: applySavedListView
+      summary: Apply one of the caller's saved views
+      description: >-
+        Re-validates the stored query and columns against the list's current policy and returns them
+        with query_string in canonical order (page, limit, sort, then filters). A field or value the
+        policy no longer supports returns 400 VALIDATION_ERROR with per-field errors.
+      responses:
+        '200':
+          description: The view, re-validated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedListViewApplyResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Lists]
+      operationId: deleteSavedListView
+      summary: Delete one of the caller's saved views
+      description: Deleting a view that is already gone returns 404.
+      responses:
+        '204': { description: The view is deleted }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-webhooks/{account_id}:
     post:
       tags: [Tracking]
@@ -3240,6 +3324,102 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    post:
+      tags: [Carrier Catalog]
+      operationId: createAdminCarrierCatalogDraft
+      summary: Tạo phiên bản nháp danh mục từ phiên bản đang dùng (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D7, D8, D11). Copies every row of the live revision into a new draft
+        revision. The identifier is CATALOG-YYYY-MM-DD, a real date sorting after the live revision,
+        unused in every catalog table. Tenant reads keep serving the live revision. Writes the
+        platform audit row PLATFORM_CARRIER_CATALOG_DRAFT_CREATED. The body is read as UTF-8
+        application/json, at most 4096 bytes, and validated after authorization.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogDraftInput'
+      responses:
+        '201':
+          description: Draft created with the copied row counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogDraftResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions/{revision}/{kind}/{id}:
+    patch:
+      tags: [Carrier Catalog]
+      operationId: editAdminCarrierCatalogDraftRow
+      summary: Sửa một dòng của phiên bản nháp danh mục (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A2 (D9-D11). Changes editable fields of one row of a DRAFT revision. The body
+        names at least one editable field of the kind and nothing else; a mapping takes disposition
+        and canonical_code together (UNMAPPED with null, or MAPPED with a code present in the same
+        draft for its domain). 404 for an unknown kind, malformed revision, non-UUID id or a row not
+        in the draft; 409 CATALOG_REVISION_NOT_EDITABLE for a revision that is not a draft,
+        including the live one. Writes PLATFORM_CARRIER_CATALOG_ROW_UPDATED with the changed fields
+        before and after.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: kind
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CarrierCatalogRowKind'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierCatalogRowValues'
+      responses:
+        '200':
+          description: The row after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogRowResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -3307,16 +3487,28 @@ paths:
       description: >-
         FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals
         allowed to connect in the same scope (D2). Credentials and vault references are never returned.
+        Sent with Cache-Control private, no-store and no ETag.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
           description: Carrier accounts in scope
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CarrierAccountListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
@@ -3332,7 +3524,12 @@ paths:
         IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503
         CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays.
         A request missing the header or required fields gets 400 VALIDATION_ERROR listing each
-        missing name (D11).
+        missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413
+        PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409
+        PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is
+        read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or
+        explicitly delegated operations manager with iam:grant_action_permission and active scopes,
+        plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -3351,6 +3548,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -4226,6 +4425,48 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /orders/ingestions/files:
+    post:
+      tags: [Orders]
+      operationId: ingestOrderFile
+      summary: Ingest the order rows of a stored source file with file, revision and row lineage (FEAT-SRC-02 A3)
+      description: >-
+        Same permission, scope, per-row outcomes, snapshot and idempotency as ingestOrders (the key is
+        shop, source system and external_order_id whatever the channel). raw_import_id must name a
+        SOURCE_ORDER raw import of the shop, else 404 RAW_IMPORT_NOT_FOUND after the permission checks
+        and nothing is stored. Each created order's lineage records the file, its SHA-256 (the
+        revision) and source_row. A source_row repeated in the batch is a row VALIDATION_ERROR; one
+        already linked to another external id is REJECTED SOURCE_ROW_CONFLICT (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderFileIngestionInput'
+      responses:
+        '200':
+          description: Batch processed; every row has an outcome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderIngestionEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /orders/ingestions/{batch_id}:
     get:
       tags: [Orders]
@@ -4719,6 +4960,99 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /orders/{id}/quote-snapshots:
+    post:
+      tags: [Shipping]
+      operationId: captureQuoteSnapshot
+      summary: Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch
+        and warehouse grants (tenant-wide search does not grant this write) and the account an
+        ACTIVE connected account of the shop inside the caller's carrier-account scope. The server
+        asks the carrier itself for that one account and service and stores the exact request and
+        response bodies with SHA-256 digests, the normalized price and who chose it when; no price
+        is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
+        replays with 200 when its order, account and service match, otherwise 409
+        IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or
+        account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked.
+        No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that
+        does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the
+        evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired
+        price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a
+        caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or
+        compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[\x21-\x7E]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteSnapshotCaptureRequest'
+      responses:
+        '200':
+          description: Replay of the snapshot already stored under this Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '201':
+          description: Snapshot recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /quote-snapshots/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getQuoteSnapshot
+      summary: Read one chosen-quote snapshot with its integrity check (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires order:view and the snapshot's order inside the caller's read scope. Both stored
+        bodies are re-hashed on every read and integrity is VERIFIED or MISMATCH. Bodies are
+        returned only to a caller holding pii:unmask, otherwise null; digests are always returned.
+        A foreign, missing, malformed or out-of-scope id is the same 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
   /shipping-options/routing-decision:
     post:
       tags: [Shipping]
@@ -10898,6 +11232,54 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /claims/{id}/deadline:
+    post:
+      tags: [Claims]
+      operationId: recordClaimDeadline
+      description: >-
+        FEAT-CLM-01 A2. Records a DRAFT claim's deadline from the session shop's APPROVED claim
+        policy versions for the shipment's carrier and the claim's type. Each version counts from
+        its own trigger event, whose instant is read from the shop's records (first IN_TRANSIT or
+        DELIVERED tracking event, the return record's receipt, or the first carrier statement
+        import naming the waybill); the version whose inclusive range holds that local day is used.
+        The claim stores deadline_at with the policy version, trigger event and instant; an
+        unchanged result writes nothing (meta.changed false). expired is judged at evaluated_at,
+        the real time after the locks; an expired deadline is still stored and submitClaim then
+        refuses the claim. Requires claim:verify_submit and a warehouse or branch grant on the
+        claim's shipment and on any branch or warehouse the claim names. No request body (400
+        NOT_ALLOWED after 401/403). 404 for an unknown, other-shop or out-of-scope claim; 409
+        INVALID_STATE_TRANSITION (not DRAFT), CLAIM_TRIGGER_NOT_RECORDED (no approved version's
+        event is recorded yet) or CONFLICT (two versions qualify); 422 RULE_NOT_APPROVED.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: The deadline stored on the claim and whether it has passed
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimDeadlineRecordResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /rates/versions:
     post:
       tags: [Rates]
@@ -12758,6 +13140,12 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    SavedViewListKey:
+      in: path
+      name: list_key
+      required: true
+      description: List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND.
+      schema: { type: string, enum: [warehouses] }
     Id:
       name: id
       in: path
@@ -13223,6 +13611,85 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewCreate:
+      type: object
+      additionalProperties: false
+      required: [name, query, columns]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: >-
+            Normalised to NFC before it is checked and stored. The NFC form holds 1-80 Unicode code
+            points, with no leading or trailing whitespace, control characters or lone surrogates.
+            The wire bound is 320 code points because one NFC code point decomposes into at most 4
+            (for example U+1F82), so a decomposed name of 80 NFC characters is still accepted.
+            A longer NFC form returns 400 VALIDATION_ERROR on field name.
+        query:
+          type: object
+          description: List parameters as the list route takes them (warehouses - page, limit, sort, status).
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 11
+          uniqueItems: true
+          description: Visible columns in display order, from the list's column allowlist.
+          items: { type: string }
+    SavedListView:
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+    SavedListViewApplied:
+      description: A saved view re-validated for apply; the SavedListView fields plus query_string, in one closed object.
+      type: object
+      additionalProperties: false
+      required: [id, list_key, name, query, columns, created_at, query_string]
+      properties:
+        id: { type: string, format: uuid }
+        list_key: { type: string, enum: [warehouses] }
+        name: { type: string }
+        query:
+          type: object
+          additionalProperties: { type: string }
+        columns:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        query_string: { type: string, description: 'URL-encoded parameters in canonical order, ready for the list route.' }
+    SavedListViewResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListView' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewApplyResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/SavedListViewApplied' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    SavedListViewListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/SavedListView' }
         meta: { $ref: '#/components/schemas/Meta' }
     CarrierWebhookReceipt:
       type: object
@@ -15367,7 +15834,147 @@ components:
             truncated:
               type: boolean
               description: True when more than 100 revisions exist and older ones were left out.
+    CarrierCatalogDraftInput:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision]
+      properties:
+        catalog_revision:
+          type: string
+          pattern: '^CATALOG-[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    CarrierCatalogDraft:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, source_revision, status, counts]
+      properties:
+        catalog_revision:
+          type: string
+        source_revision:
+          type: string
+          description: The live revision the rows were copied from.
+        status:
+          type: string
+          enum: [DRAFT]
+        counts:
+          $ref: '#/components/schemas/CarrierCatalogRevisionCounts'
+    CarrierCatalogDraftResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogDraft'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    CarrierCatalogRevisionCounts:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carriers, services, statuses, fee_components, mappings, unmapped_mappings]
+      properties:
+        carriers:
+          type: integer
+          minimum: 0
+        services:
+          type: integer
+          minimum: 0
+        statuses:
+          type: integer
+          minimum: 0
+        fee_components:
+          type: integer
+          minimum: 0
+        mappings:
+          type: integer
+          minimum: 0
+        unmapped_mappings:
+          type: integer
+          minimum: 0
+    CarrierCatalogRowKind:
+      type: string
+      enum: [carriers, services, statuses, fee-components, mappings]
+    CarrierCatalogRowValues:
+      type: object
+      additionalProperties: false
+      description: >-
+        Editable fields; which ones apply depends on the kind. carriers name, description
+        (nullable), is_active; services name, description, is_active; statuses label, description;
+        fee-components name, description, is_refundable, vat_applicable; mappings disposition and
+        canonical_code.
+      properties:
+        name:
+          type: string
+          maxLength: 150
+        label:
+          type: string
+          maxLength: 100
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        is_active:
+          type: boolean
+        is_refundable:
+          type: boolean
+        vat_applicable:
+          type: boolean
+        disposition:
+          type: string
+          enum: [MAPPED, UNMAPPED]
+        canonical_code:
+          type: [string, 'null']
+          maxLength: 50
+    CarrierCatalogRow:
+      type: object
+      additionalProperties: false
+      required: [catalog_revision, kind, id, values]
+      properties:
+        catalog_revision:
+          type: string
+        kind:
+          $ref: '#/components/schemas/CarrierCatalogRowKind'
+        id:
+          type: string
+          format: uuid
+        values:
+          $ref: '#/components/schemas/CarrierCatalogRowValues'
+    CarrierCatalogRowResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CarrierCatalogRow'
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     CarrierAccountInput:
+      description: >-
+        D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs
+        its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered
+        409 before the credential is read.
+      allOf:
+        - $ref: '#/components/schemas/CarrierAccountFields'
+        - oneOf:
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHN] }
+                external_account_ref: { type: string, pattern: '^[1-9][0-9]{0,31}$' }
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHTK] }
+                external_account_ref: { type: 'null' }
+            - type: object
+              required: [carrier_code]
+              properties:
+                carrier_code: { type: string, enum: [VIETTEL_POST, JT, VTP, JT_EXPRESS] }
+    CarrierAccountFields:
       type: object
       # prettier-ignore
       required: [carrier_code, alias, permission_profile, environment, scope, external_account_ref, credential]
@@ -15375,16 +15982,25 @@ components:
       properties:
         carrier_code:
           type: string
-          enum: [GHN, GHTK, VIETTEL_POST, JT]
-          description: Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
+          enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
+          description: >-
+            Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and
+            normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409
+            PARTNER_CONFIRMATION_REQUIRED.
         alias:
           type: string
           minLength: 1
           maxLength: 128
+          # Not blank and no control characters, as the API checks.
+          pattern: '^(?=[\s\S]*\S)[^\x00-\x1f\x7f-\x9f]*$'
         permission_profile:
           type: string
           enum: [OBSERVE, ACTION]
-          description: Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+          description: >-
+            Requested profile only; it grants no verified capability. ACTION also needs FEAT-CAR-03
+            authority (built-in owner or explicitly delegated operations manager holding
+            iam:grant_action_permission and active scopes) and fresh MFA (403
+            MFA_FRESH_AUTH_REQUIRED otherwise).
         environment:
           type: string
           enum: [sandbox, production]
@@ -15392,9 +16008,11 @@ components:
         scope:
           $ref: '#/components/schemas/CarrierAccountScope'
         external_account_ref:
-          type: string
+          type: [string, 'null']
           pattern: '^[1-9][0-9]{0,31}$'
-          description: Documented carrier account identifier, the GHN shop ID (D3).
+          description: >-
+            Documented carrier account identifier (D3); CarrierAccountInput constrains it per
+            carrier.
         credential:
           type: object
           writeOnly: true
@@ -15405,6 +16023,7 @@ components:
               type: string
               minLength: 1
               maxLength: 4096
+              pattern: '\S'
               writeOnly: true
     CarrierAccountScope:
       type: object
@@ -15415,9 +16034,8 @@ components:
           type: string
           format: uuid
         warehouse_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
           description: Null for an explicit whole-shop account (D4).
     CarrierPermissionProfile:
       type: string
@@ -15471,7 +16089,15 @@ components:
           items:
             $ref: '#/components/schemas/CarrierAccountSummary'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
     AdministrativeCodes:
       type: object
       additionalProperties: false
@@ -15635,6 +16261,75 @@ components:
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
+    QuoteSnapshotCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
+      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service.
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+    QuoteSnapshotBody:
+      type: object
+      additionalProperties: false
+      required: [body, sha256]
+      properties:
+        body:
+          type: [string, 'null']
+          description: The exact text exchanged with the carrier; null without pii:unmask.
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    QuoteSnapshot:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, order_id, carrier_account_id, carrier_code, service_code, request, response, normalized, total_payable_vnd, fee_catalog_revision, adapter_version, received_at, expires_at, expiry_source, captured_by, captured_at, integrity]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        service_code: { type: string }
+        request: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        response: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        normalized:
+          type: object
+          description: The FEAT-QTE-02 normalized quote recomputed by the server (components, VAT, SLA, pickup window, expiry).
+        total_payable_vnd: { type: integer, minimum: 0 }
+        fee_catalog_revision: { type: string }
+        adapter_version: { type: string }
+        received_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        expiry_source: { type: string, enum: [PROVIDER, PLATFORM_POLICY] }
+        captured_by: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        integrity:
+          type: string
+          enum: [VERIFIED, MISMATCH]
+          description: Both stored bodies re-hashed on this read; MISMATCH means the evidence is not trusted.
+    QuoteSnapshotEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/QuoteSnapshot' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionRequest:
       type: object
       additionalProperties: false
@@ -17979,6 +18674,39 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/OrderIngestionRowInput'
+    OrderFileIngestionInput:
+      type: object
+      additionalProperties: false
+      required: [source_system, raw_import_id, orders]
+      properties:
+        source_system:
+          $ref: '#/components/schemas/IngestSourceSystem'
+        raw_import_id:
+          type: string
+          description: A SOURCE_ORDER raw import of the shop; any other value is 404 RAW_IMPORT_NOT_FOUND.
+        orders:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrderFileIngestionRowInput'
+    OrderFileIngestionRowInput:
+      type: object
+      additionalProperties: false
+      required: [source_row, external_order_id, order]
+      properties:
+        source_row:
+          type: integer
+          minimum: 1
+          maximum: 50000
+          description: Data-record number after the header; unique within the file.
+        external_order_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[!-~]+$'
+        order:
+          $ref: '#/components/schemas/IngestedOrderInput'
     IngestSourceSystem:
       type: string
       enum: [PANCAKE, HARAVAN, SAPO, KIOTVIET]
@@ -18027,6 +18755,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderIngestionRow'
+        raw_import_id:
+          type: string
+          format: uuid
+          description: File batches only (ingestOrderFile); the raw file every created row's lineage names.
     OrderIngestionRow:
       type: object
       required: [row_no, external_order_id, outcome, order_id, error]
@@ -18034,6 +18766,9 @@ components:
         row_no:
           type: integer
           minimum: 1
+        source_row:
+          type: [integer, 'null']
+          description: File batches only; the row's data-record number in the file, null when it was not valid.
         external_order_id:
           type: [string, 'null']
           description: 'Null only when the submitted value was not a valid id.'
@@ -18053,7 +18788,7 @@ components:
       properties:
         code:
           type: string
-          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE.
+          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT, DUPLICATE_ORDER_CODE or (file rows) SOURCE_ROW_CONFLICT.
         status:
           type: integer
           description: The HTTP status this row would have had on its own (400, 403 or 409).
@@ -22364,6 +23099,40 @@ components:
           $ref: '#/components/schemas/ClaimDeadline'
         meta:
           $ref: '#/components/schemas/Meta'
+    ClaimDeadlineRecord:
+      type: object
+      additionalProperties: false
+      required: [claim_id, deadline, trigger_source, expired, evaluated_at]
+      properties:
+        claim_id:
+          type: string
+          format: uuid
+        deadline:
+          $ref: '#/components/schemas/ClaimDeadline'
+        trigger_source:
+          type: string
+          enum: [SHIPMENT_EVENT, RETURN_RECORD, STATEMENT_IMPORT]
+          description: The kind of record the trigger instant was read from.
+        expired:
+          type: boolean
+          description: True when deadline_at is not after evaluated_at.
+        evaluated_at:
+          type: string
+          format: date-time
+    ClaimDeadlineRecordResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ClaimDeadlineRecord'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, changed]
+          properties:
+            correlation_id: { type: string }
+            changed: { type: boolean }
     RateZone:
       type: string
       enum: [INTRA_PROVINCE, INTRA_REGION, ADJACENT_REGION, INTER_REGION, SPECIAL]
@@ -22956,7 +23725,8 @@ components:
           $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
-      enum: [CARRIER_STATEMENT, BANK_STATEMENT]
+      description: SOURCE_ORDER files feed ingestOrderFile (FEAT-SRC-02 D14).
+      enum: [CARRIER_STATEMENT, BANK_STATEMENT, SOURCE_ORDER]
     RawImport:
       type: object
       additionalProperties: false

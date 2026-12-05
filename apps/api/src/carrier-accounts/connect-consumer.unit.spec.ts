@@ -87,7 +87,7 @@ const kinds = (writes: Write[]) => writes.map(([kind]) => kind);
 test('AC-CAR-04-08 connect opens only where the consumer has the vault key and a probe endpoint', () => {
   const providers = Reflect.getMetadata('providers', CarrierAccountsModule) as Array<{
     provide?: unknown;
-    useFactory?: (consumer: ConnectQueueConsumer) => (env: string) => boolean;
+    useFactory?: (consumer: ConnectQueueConsumer) => (carrier: string, env: string) => boolean;
   }>;
   const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
   const { consumer } = harness();
@@ -97,9 +97,11 @@ test('AC-CAR-04-08 connect opens only where the consumer has the vault key and a
     { canProbe: () => true, probe: async () => ({ kind: 'UNAVAILABLE' }) },
     {} as CapabilityRegistry
   );
-  assert.equal(factory(consumer)('sandbox'), true);
-  assert.equal(factory(consumer)('production'), false);
-  assert.equal(factory(keyless)('sandbox'), false);
+  assert.equal(factory(consumer)('GHN', 'sandbox'), true);
+  assert.equal(factory(consumer)('GHN', 'production'), false);
+  assert.equal(factory(keyless)('GHN', 'sandbox'), false);
+  // Only GHN connects are claimed, so no other carrier opens connect yet (CAR-02 D14).
+  assert.equal(factory(consumer)('GHTK', 'sandbox'), false);
 });
 
 test('AC-CAR-04-08 a queued connect is probed with its own credential and recorded once', async () => {

@@ -130,7 +130,7 @@ export function stepAtStatusLine(status: number, stored: boolean): StatusLineSte
 }
 
 export interface SessionRequestInit {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT';
   body?: string;
   /** Extra request headers, such as an `Idempotency-Key` (FEAT-CLM-03 Slice B). */
   headers?: Record<string, string>;

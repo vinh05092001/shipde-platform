@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Prisma } from '@prisma/client';
 import { createAccount } from './carrier-account-store';
 import type { CarrierVault } from './carrier-vault';
-import type { ConnectIntent } from './carrier-account-input';
+import type { SealIntent } from './carrier-account-input';
 import type { VerificationQueue } from './verification-queue';
 
 const root = join(__dirname, '../../../../prisma');
@@ -41,7 +41,7 @@ test('AC-CAR-02-10 legacy rows keep their IDs, become unverified once and alias 
       findFirst: async (args: unknown) => (lookups.push(args), { id: 'taken' }),
     },
   } as unknown as Prisma.TransactionClient;
-  const intent = { alias: 'Kho chính' } as ConnectIntent;
+  const intent = { carrier_code: 'GHN', alias: 'Kho chính' } as SealIntent;
   const deps = { vault: {} as CarrierVault, queue: {} as VerificationQueue };
   const caller = { merchantId: 'm-1', userId: 'u-1', correlationId: 'c-1' };
   await assert.rejects(

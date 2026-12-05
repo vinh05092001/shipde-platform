@@ -65,8 +65,9 @@ export function registerAddressBodyParser(app: { use: (...args: any[]) => unknow
 }
 
 /**
- * The same strict reader for another exact route (also used by FEAT-SUP-01 replies and, with
- * `PATCH`, its status route). Only the given method is read; `POST` when none is given.
+ * The same strict reader for another exact route (also used by FEAT-CAR-02 connect, FEAT-SUP-01
+ * replies and, with `PATCH`, its status route). Only the given method is read; `POST` when none is
+ * given.
  */
 export function registerRouteJsonReader(
   app: { use: (...args: any[]) => unknown },

@@ -1,0 +1,2 @@
+# Record a claim deadline from its own records (FEAT-CLM-01 A2)
+bun test ./src/claim-deadlines/claim-deadline-triggers.unit.spec.ts && bun test ./src/claim-deadlines/claim-deadline-record.unit.spec.ts && bun test ./src/claim-deadlines/claim-deadline-record-http.unit.spec.ts && bun test ./src/claim-deadlines/claim-deadline-record.supertest.spec.ts

@@ -1,5 +1,7 @@
 'use client';
 
+import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
+
 import React, { useState, useMemo } from 'react';
 import {
   GitBranch,
@@ -552,6 +554,7 @@ export function BranchManagementView({
       </div>
 
       {/* Branch List or Empty State */}
+      <ShopBulkToolbar />
       {filteredBranches.length === 0 ? (
         <div
           className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-xs space-y-4"
@@ -609,6 +612,7 @@ export function BranchManagementView({
                 <div className="space-y-3">
                   {/* Card Header: Badges & Code */}
                   <div className="flex items-center justify-between gap-2">
+                    <ShopBulkCheckbox row={branch} />
                     <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md">
                       {branch.code}
                     </span>
@@ -735,7 +739,7 @@ export function BranchManagementView({
       {/* Modal / Form for Create & Edit */}
       {isFormOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 animate-in fade-in duration-150"
           data-testid="branch-form-modal"
           role="dialog"
           aria-modal="true"

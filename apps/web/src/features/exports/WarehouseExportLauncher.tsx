@@ -3,28 +3,38 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FileDown } from 'lucide-react';
 import { loadPermissionCodes } from './api';
+import { useStoredSessionToken } from '@/features/branch-activity/useBranchActivity';
 import { WarehouseExportDialog } from './WarehouseExportDialog';
 
 /**
  * FEAT-COM-05 B1: the export entry point, shown only when the caller's role grants
  * iam:shop_config (fails closed while loading or on any error). The API still enforces it.
  */
-export function WarehouseExportLauncher() {
-  const [allowed, setAllowed] = useState(false);
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+export function useShopConfigPermission() {
+  const token = useStoredSessionToken();
+  const [grantedToken, setGrantedToken] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!token) return;
     const abort = new AbortController();
     loadPermissionCodes(abort.signal)
       .then((codes) => {
-        if (!abort.signal.aborted) setAllowed(codes.includes('iam:shop_config'));
+        if (!abort.signal.aborted)
+          setGrantedToken(codes.includes('iam:shop_config') ? token : null);
       })
       .catch(() => undefined);
     return () => abort.abort();
-  }, []);
+  }, [token]);
+  return !!token && token === grantedToken;
+}
 
-  if (!allowed) return null;
+export function WarehouseExportLauncher() {
+  return useShopConfigPermission() ? <WarehouseExportButton /> : null;
+}
+
+export function WarehouseExportButton() {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
     <div className="flex justify-end">
       <button
