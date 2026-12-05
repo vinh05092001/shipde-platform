@@ -6,6 +6,7 @@ import { inScopeSnapshot } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
+import { lockMerchantWarehouses } from '../warehouses/warehouse-canonical';
 import { authorizeCaseActor } from './case-actor';
 import {
   type EvidenceLine,
@@ -22,8 +23,7 @@ import { FindingCasesService } from './finding-cases.service';
 type Tx = Prisma.TransactionClient;
 type LiveActor = Awaited<ReturnType<typeof authorizeCaseActor>>;
 
-/** Each installment spends a distinct bank line; the cap only bounds the read. */
-const LIST_LIMIT = 500;
+const PAGE_SIZE = 500;
 
 function lineNotFound(): never {
   throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy', false, undefined, [
@@ -83,6 +83,10 @@ export class CaseRecoveriesService {
       RECOVERY_PERMISSION,
     ]);
     const { merchantId, userId } = live.actor;
+    // Warehouse grants and the finding can each name a warehouse by code. Under Read Committed,
+    // hold the warehouse writers' lock across both resolutions for actors subject to scope.
+    if (live.actor.role !== 'OWNER' || live.actor.customRoleId)
+      await lockMerchantWarehouses(tx, merchantId);
     const { finding, row: seen } = await this.caseOf(tx, live, findingId, true);
     // D19: the line first (the FEAT-BNK-03 allocation write takes the same lock), then the case.
     const [line] = await tx.$queryRaw<EvidenceLine[]>`
@@ -152,7 +156,7 @@ export class CaseRecoveriesService {
       select: { id: true },
     });
     const updated = await tx.findingCase.update({
-      where: { id: row.id },
+      where: { id: row.id, merchant_id: merchantId },
       data: { status: next.status, received_vnd: next.received },
       select: CASE_SELECT,
     });
@@ -195,19 +199,27 @@ export class CaseRecoveriesService {
     return { finding, row };
   }
 
-  /** The case and its installments, oldest received first. */
+  /** GET holds one snapshot across pages. POST and replay hold the case lock through the last page. */
   private async view(
     tx: Tx,
     merchantId: string,
     row: CaseRow,
     finding: FindingRow
   ): Promise<FindingCaseRecoveries> {
-    const rows = await tx.findingCaseRecovery.findMany({
-      where: { case_id: row.id, merchant_id: merchantId },
-      orderBy: [{ received_at: 'asc' }, { recorded_at: 'asc' }, { id: 'asc' }],
-      take: LIST_LIMIT,
-      select: RECOVERY_SELECT,
-    });
-    return { case: caseView(row, finding), recoveries: rows.map(recoveryView) };
+    const recoveries: FindingCaseRecoveries['recoveries'] = [];
+    let cursor: { id: string } | undefined;
+    for (;;) {
+      const page = await tx.findingCaseRecovery.findMany({
+        where: { case_id: row.id, merchant_id: merchantId },
+        orderBy: [{ received_at: 'asc' }, { recorded_at: 'asc' }, { id: 'asc' }],
+        take: PAGE_SIZE,
+        ...(cursor && { cursor, skip: 1 }),
+        select: RECOVERY_SELECT,
+      });
+      recoveries.push(...page.map(recoveryView));
+      if (page.length < PAGE_SIZE) break;
+      cursor = { id: page[page.length - 1].id };
+    }
+    return { case: caseView(row, finding), recoveries };
   }
 }

@@ -38,6 +38,8 @@ type Options = {
 function fixture(o: Options = {}) {
   const audits: Array<Record<string, unknown>> = [];
   const sql: string[] = [];
+  const scopeReads: string[] = [];
+  const isolationLevels: string[] = [];
   const recoveries: Recovery[] = [...(o.recoveries ?? [])];
   const kase = {
     id: 'case-1',
@@ -71,10 +73,16 @@ function fixture(o: Options = {}) {
     { id: WH_A, code: 'HN-01' },
     { id: WH_B, code: 'HCM-01' },
   ];
-  const findMany = async ({ where }: { where: { OR: Array<Record<string, { in: string[] }>> } }) =>
-    rows.filter((r) =>
+  const findMany = async ({
+    where,
+  }: {
+    where: { OR: Array<Record<string, { in: string[] }>> };
+  }) => {
+    scopeReads.push('resolve');
+    return rows.filter((r) =>
       where.OR.some((c) => c.id?.in.includes(r.id) || c.code?.in.includes(r.code))
     );
+  };
   const line: EvidenceLine = {
     amount_vnd: 80000n,
     posted_at: new Date('2026-12-01T03:00:00Z'),
@@ -114,8 +122,13 @@ function fixture(o: Options = {}) {
         return { ...kase };
       },
     },
-    $queryRaw: async (strings: TemplateStringsArray) => {
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const text = strings.join('?');
+      if (text.includes('pg_advisory_xact_lock')) {
+        assert.deepEqual(values, [`warehouse-default:${SHOP}`]);
+        scopeReads.push('warehouse-lock');
+        return [];
+      }
       sql.push(text.includes('bank_statement_import_lines') ? 'line-lock' : 'case-lock');
       if (text.includes('bank_statement_import_lines')) return o.line === null ? [] : [line];
       return [{ id: kase.id }];
@@ -131,20 +144,51 @@ function fixture(o: Options = {}) {
         recoveries.push(row);
         return { id: row.id };
       },
-      findMany: async () =>
-        recoveries.map((r) => ({ ...r, recorded_by: USER, recorded_at: new Date(0) })),
+      findMany: async (query: {
+        where: { case_id: string; merchant_id: string };
+        orderBy: object[];
+        take: number;
+        cursor?: { id: string };
+        skip?: number;
+      }) => {
+        assert.deepEqual(query.where, { case_id: kase.id, merchant_id: SHOP });
+        assert.deepEqual(query.orderBy, [
+          { received_at: 'asc' },
+          { recorded_at: 'asc' },
+          { id: 'asc' },
+        ]);
+        assert.ok(Number.isInteger(query.take) && query.take > 0);
+        // All fixture rows have the same recorded_at.
+        const rows = [...recoveries].sort(
+          (a, b) => a.received_at.getTime() - b.received_at.getTime() || a.id.localeCompare(b.id)
+        );
+        const start =
+          (query.cursor ? rows.findIndex((r) => r.id === query.cursor?.id) : 0) + (query.skip ?? 0);
+        return rows
+          .slice(start, start + query.take)
+          .map((r) => ({ ...r, recorded_by: USER, recorded_at: new Date(0) }));
+      },
     },
     auditLog: { create: async ({ data }: { data: Record<string, unknown> }) => audits.push(data) },
   };
-  const db = { extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) } };
+  const db = {
+    extended: {
+      $transaction: async (run: (t: unknown) => unknown, options: { isolationLevel: string }) => {
+        isolationLevels.push(options.isolationLevel);
+        return run(tx);
+      },
+    },
+  };
   const rbac = {
-    lockAndAuthorizeActor: async () => undefined,
+    lockAndAuthorizeActor: async () => {
+      scopeReads.push('actor-lock');
+    },
     getActorPermissions: async () => o.permissions ?? ALL,
   };
   const cases = new FindingCasesService(db as never, rbac as never);
   const service = new CaseRecoveriesService(db as never, rbac as never, cases);
   const actor = { userId: USER, merchantId: SHOP, role: 'ACCOUNTANT', sessionId: 's1' };
-  return { service, actor, audits, sql, recoveries, kase };
+  return { service, actor, audits, sql, scopeReads, isolationLevels, recoveries, kase };
 }
 
 async function failure(run: Promise<unknown> | (() => unknown)): Promise<Record<string, unknown>> {
@@ -230,7 +274,7 @@ test('AC-CAS-03-15 every refused installment is a 409 or 404 and writes nothing'
   assert.equal(ok.view.case.status, 'PARTIALLY_RECOVERED');
 });
 
-test('AC-CAS-03-16 permission, scope and unopened cases are refused before any lock', async () => {
+test('AC-CAS-03-16 permission, scope and unopened cases are refused before any money lock', async () => {
   const noAllocate = fixture({ permissions: ALL.slice(0, 2) });
   const a = await failure(noAllocate.service.record(noAllocate.actor, FINDING, pay(LINE_1, 1n)));
   assert.deepEqual([a.status, a.code], [403, 'FORBIDDEN']);
@@ -244,6 +288,15 @@ test('AC-CAS-03-16 permission, scope and unopened cases are refused before any l
     assert.equal(f.sql.length, 0);
     assert.equal(f.audits.length, 0);
   }
+});
+
+test('AC-CAS-03-16 a scoped write resolves both warehouse references under the metadata writer lock', async () => {
+  const f = fixture({ wh: 'HCM-01' });
+  const err = await failure(f.service.record(f.actor, FINDING, pay(LINE_1, 1n)));
+  assert.deepEqual([err.status, err.code], [404, 'RESOURCE_NOT_FOUND']);
+  assert.deepEqual(f.scopeReads, ['actor-lock', 'warehouse-lock', 'resolve', 'resolve']);
+  assert.equal(f.audits.length, 0);
+  assert.equal(f.recoveries.length, 0);
 });
 
 test('AC-CAS-03-17 the body is exactly a bank line id and a positive whole amount', () => {
@@ -298,6 +351,44 @@ test('AC-CAS-03-19 the list returns the case and its installments', async () => 
   const outside = fixture({ wh: WH_B });
   const err = await failure(outside.service.list(outside.actor, FINDING));
   assert.deepEqual([err.status, err.code], [404, 'RESOURCE_NOT_FOUND']);
+});
+
+test('AC-CAS-03-13/14/19 POST, GET and replay reconcile every installment across a page boundary', async () => {
+  const seed = Array.from({ length: 500 }, (_, i) => ({
+    id: `seed-${String(i).padStart(3, '0')}`,
+    bank_line_id: `line-${i}`,
+    amount_vnd: 1n,
+    received_at: new Date('2026-12-02'),
+  }));
+  const f = fixture({
+    status: 'PARTIALLY_RECOVERED',
+    accepted: 502n,
+    recoveries: [...seed].reverse(),
+  });
+  const payment = pay(LINE_1, 2n);
+  const post = await f.service.record(f.actor, FINDING, payment);
+  const get = await f.service.list(f.actor, FINDING);
+  const replay = await f.service.record(f.actor, FINDING, payment);
+  assert.equal(post.created, true);
+  assert.equal(replay.created, false);
+  assert.deepEqual(f.isolationLevels, ['ReadCommitted', 'RepeatableRead', 'ReadCommitted']);
+  assert.deepEqual(f.sql, ['line-lock', 'case-lock', 'line-lock', 'case-lock']);
+  assert.equal(f.audits.length, 1);
+  for (const view of [post.view, get, replay.view]) {
+    assert.equal(view.recoveries.length, 501);
+    assert.deepEqual(
+      view.recoveries.map((r) => r.bank_line_id),
+      [LINE_1, ...seed.map((r) => r.bank_line_id)]
+    );
+    assert.equal(view.case.status, 'RECOVERED_FULL');
+    assert.equal(view.case.received_vnd, 502);
+    assert.equal(
+      view.recoveries.reduce((sum, r) => sum + r.amount_vnd, 0),
+      view.case.received_vnd
+    );
+  }
+  assert.deepEqual(post.view, get);
+  assert.deepEqual(replay.view, get);
 });
 
 test('AC-CAS-03-15 a FEAT-BNK-03 allocation counts case installments in its line total', async () => {

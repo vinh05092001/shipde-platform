@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
@@ -10,6 +11,7 @@ import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { lockMerchantWarehouses } from '../warehouses/warehouse-canonical';
 
 const shop = randomUUID();
 const other = randomUUID();
@@ -45,7 +47,8 @@ const line = (n: number) => lines[`FR${run}${n}`];
 async function session(
   merchant: string,
   role: RoleEnum,
-  custom_role_id?: string
+  custom_role_id?: string,
+  warehouse_scopes = ['*']
 ): Promise<{ token: string; sid: string }> {
   const user = await db.user.create({
     data: {
@@ -55,7 +58,7 @@ async function session(
       role,
       status: 'active',
       store_scopes: ['*'],
-      warehouse_scopes: ['*'],
+      warehouse_scopes,
       carrier_account_scopes: ['*'],
       custom_role_id,
     },
@@ -299,7 +302,7 @@ before(async () => {
     bankLine(4, '50000'),
   ]);
   await bankStatement(otherOwner, other, [bankLine(9, '100000')]);
-  for (const key of ['walk', 'spent']) await finding(shop, key, granted);
+  for (const key of ['walk', 'spent', 'pages']) await finding(shop, key, granted);
   await accepted('walk', 100000);
   await accepted('spent', 100000);
 });
@@ -442,4 +445,90 @@ test('AC-CAS-03-16 another shop line, a missing line and no allocate permission'
   assert.equal(read.status, 200);
   assert.equal((read.body as FindingCaseRecoveriesResponse).data.recoveries.length, 2);
   denied(await listOf(otherOwner, 'spent'), 404, 'RESOURCE_NOT_FOUND');
+});
+
+test('AC-CAS-03-13/14/19 the 501st installment reconciles in POST, GET and replay', async () => {
+  await accepted('pages', 502);
+  const row = await db.findingCase.findFirstOrThrow({
+    where: { merchant_id: shop, discrepancy_id: findings.pages },
+  });
+  const seed = Array.from({ length: 500 }, (_, i) => ({ n: i + 100, id: randomUUID() }));
+  await bankStatement(owner, shop, [
+    ...seed.map(({ n }) => bankLine(n, '1')),
+    bankLine(600, '2', '2026-11-30T09:00:00+07:00'),
+  ]);
+  await db.$transaction([
+    db.findingCaseRecovery.createMany({
+      data: seed.map(({ id, n }) => ({
+        id,
+        case_id: row.id,
+        merchant_id: shop,
+        bank_line_id: line(n),
+        received_at: new Date('2026-12-01T09:00:00+07:00'),
+        amount_vnd: 1n,
+        recorded_by: row.opened_by,
+      })),
+    }),
+    db.findingCase.update({
+      where: { id: row.id, merchant_id: shop },
+      data: { received_vnd: 500n, status: 'PARTIALLY_RECOVERED' },
+    }),
+  ]);
+  const payment = installment(600, 2);
+  const post = await recover(owner, 'pages', payment).expect(201);
+  const get = await listOf(owner, 'pages').expect(200);
+  const replay = await recover(owner, 'pages', payment).expect(200);
+  const view = (post.body as FindingCaseRecoveriesResponse).data;
+  assert.deepEqual(get.body.data, view);
+  assert.deepEqual(replay.body.data, view);
+  assert.equal(view.recoveries.length, 501);
+  assert.equal(view.recoveries[0].bank_line_id, payment.bank_line_id);
+  assert.deepEqual(
+    view.recoveries.slice(1).map((r) => r.id),
+    seed.map((r) => r.id).sort()
+  );
+  assert.equal(view.case.received_vnd, 502);
+  assert.equal(view.case.status, 'RECOVERED_FULL');
+  assert.equal(
+    view.recoveries.reduce((total, r) => total + r.amount_vnd, 0),
+    view.case.received_vnd
+  );
+  assert.equal((await audits('pages')).length, 1);
+});
+
+test('AC-CAS-03-16 a scoped POST waits for a warehouse rename and denies the finding', async () => {
+  const grant = `GRANT-${run}`;
+  const origin = `ORIGIN-${run}`;
+  const id = await warehouse(shop, grant);
+  const scoped = await session(shop, 'ACCOUNTANT', undefined, [grant]);
+  await finding(shop, 'rename', origin);
+  await accepted('rename', 1000);
+  await bankStatement(owner, shop, [bankLine(6, '1000')]);
+  const post = () => recover(scoped.token, 'rename', installment(6, 1));
+  denied(await post(), 404, 'RESOURCE_NOT_FOUND');
+
+  // Only the grant resolves before the rename, and only the finding resolves after it.
+  const { response, waited } = await db.$transaction(async (tx) => {
+    await lockMerchantWarehouses(tx, shop);
+    await tx.warehouse.update({ where: { merchant_id: shop, id }, data: { code: origin } });
+    let finished = false;
+    const response = post().then((res) => {
+      finished = true;
+      return res;
+    });
+    for (let i = 0; i < 100 && !finished; i++) {
+      const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+      if (row.waiting) return { response, waited: true };
+      await delay(20);
+    }
+    return { response, waited: false };
+  });
+  denied(await response, 404, 'RESOURCE_NOT_FOUND');
+  assert.ok(waited, 'the recovery must wait for the metadata writer before resolving scope');
+  assert.deepEqual(await caseOf('rename'), ['ACCEPTED_UNPAID', 1000n, null]);
+  assert.equal(await installments('rename'), 0);
+  assert.equal((await audits('rename')).length, 0);
 });
