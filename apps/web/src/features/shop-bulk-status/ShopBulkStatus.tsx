@@ -5,6 +5,8 @@ import { LoaderCircle } from 'lucide-react';
 import type { BulkActionResponseData } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
 import { Sheet } from '@/components/ui/sheet';
+import { BULK_MAX_ITEMS } from '@/components/users/bulk-status/bulk-status-command';
+import { saveBlob } from '@/features/raw-imports/raw-import-download';
 import { useStoredSessionToken } from '@/features/branch-activity/useBranchActivity';
 import { newIdempotencyKey } from '@/features/exports/api';
 import {
@@ -111,7 +113,7 @@ function StatusSelection({
   const finish = () => {
     if (busy.current) return;
     setPhase(null);
-    if (refresh.current) {
+    if (phase?.command.action !== 'export_csv' && refresh.current) {
       setSelected([]);
       reload(saved.current);
       refresh.current = false;
@@ -120,6 +122,10 @@ function StatusSelection({
   };
   const run = async (command: StatusCommand) => {
     if (busy.current || denied || !enabled || !currentSession()) return;
+    const exporting = command.action === 'export_csv';
+    // A page change clears the sheet. A late response must not reopen it.
+    const settle = (next: Phase) =>
+      setPhase((current) => (current?.command === command ? next : current));
     busy.current = true;
     setPhase({ kind: 'pending', command });
     try {
@@ -133,30 +139,32 @@ function StatusSelection({
         setDenied(true);
         setPhase(null);
         setSelected([]);
-        if (refresh.current) reload(saved.current);
+        if (!exporting && refresh.current) reload(saved.current);
         return;
       }
       if (response.status === 400 || response.status === 409) {
-        setPhase({ kind: 'rejected', command });
+        settle({ kind: 'rejected', command });
         return;
       }
-      const data = response.ok ? readOutcome(await response.json(), command) : null;
+      const data = response.status === 200 ? readOutcome(await response.json(), command) : null;
       if (!currentSession()) return;
       if (!data) throw new Error('Incomplete bulk response');
-      refresh.current = true;
-      saved.current ||= data.success_count > 0;
-      setPhase({ kind: 'result', command, data });
+      if (!exporting) {
+        refresh.current = true;
+        saved.current ||= data.success_count > 0;
+      }
+      settle({ kind: 'result', command, data });
     } catch {
       if (currentSession()) {
-        refresh.current = true;
-        setPhase({ kind: 'uncertain', command });
+        if (!exporting) refresh.current = true;
+        settle({ kind: 'uncertain', command });
       }
     } finally {
       busy.current = false;
     }
   };
   const start = (action: StatusAction, ids: string[]) => {
-    if (!ids.length || busy.current || !currentSession()) return;
+    if (!ids.length || ids.length > BULK_MAX_ITEMS || busy.current || !currentSession()) return;
     const command = { entity, action, ids, key: newIdempotencyKey() };
     if (action === 'deactivate') setPhase({ kind: 'confirm', command });
     else void run(command);
@@ -164,6 +172,7 @@ function StatusSelection({
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   const all = selected.length === rows?.length;
+  const blocked = selected.length > BULK_MAX_ITEMS || phase?.kind === 'pending';
   const toolbar = (
     <section
       aria-label={'Chọn ' + noun}
@@ -186,11 +195,34 @@ function StatusSelection({
           <span role="status" className="tabular-nums">
             Đã chọn {selected.length} {noun}
           </span>
-          <button type="button" className={BUTTON} onClick={() => start('activate', selected)}>
+          {selected.length > BULK_MAX_ITEMS && (
+            <span>
+              Tối đa {BULK_MAX_ITEMS} {noun} mỗi lần.
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={blocked}
+            className={BUTTON}
+            onClick={() => start('activate', selected)}
+          >
             Kích hoạt
           </button>
-          <button type="button" className={BUTTON} onClick={() => start('deactivate', selected)}>
+          <button
+            type="button"
+            disabled={blocked}
+            className={BUTTON}
+            onClick={() => start('deactivate', selected)}
+          >
             Tạm ngưng
+          </button>
+          <button
+            type="button"
+            disabled={blocked}
+            className={BUTTON}
+            onClick={() => start('export_csv', selected)}
+          >
+            Xuất CSV đã chọn
           </button>
           <button type="button" className={BUTTON} onClick={() => setSelected([])}>
             Bỏ chọn
@@ -201,13 +233,28 @@ function StatusSelection({
   );
   const value = enabled && !denied ? { selected, toggle, toolbar } : null;
   const count = phase?.command.ids.length;
-  const verb = phase?.command.action === 'deactivate' ? 'Tạm ngưng' : 'Kích hoạt';
+  const exporting = phase?.command.action === 'export_csv';
+  const csv =
+    exporting && phase?.kind === 'result' && phase.data.success_count > 0
+      ? phase.data.csv
+      : undefined;
+  const download = () => {
+    if (csv && currentSession()) {
+      const filename = entity === 'branches' ? 'chi-nhanh-da-chon.csv' : 'kho-hang-da-chon.csv';
+      saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename);
+    }
+  };
+  const verb = exporting
+    ? 'Xuất CSV'
+    : phase?.command.action === 'deactivate'
+      ? 'Tạm ngưng'
+      : 'Kích hoạt';
   return (
     <Context.Provider value={value}>
       {denied && (
         <p role="alert" className="text-sm text-[var(--status-risk-text)]">
-          Bạn không có quyền cập nhật hàng loạt {noun}. Liên hệ người quản lý cửa hàng để kiểm tra
-          quyền.
+          Bạn không có quyền thao tác hàng loạt với {noun}. Liên hệ người quản lý cửa hàng để kiểm
+          tra quyền.
         </p>
       )}
       {children}
@@ -217,7 +264,9 @@ function StatusSelection({
           variant="command"
           onOpenChange={finish}
           title={
-            phase.kind === 'result' ? 'Kết quả cập nhật ' + noun : verb + ' ' + count + ' ' + noun
+            phase.kind === 'result'
+              ? (exporting ? 'Kết quả xuất CSV ' : 'Kết quả cập nhật ') + noun
+              : verb + ' ' + count + ' ' + noun
           }
         >
           <div className="space-y-4 p-4 text-sm">
@@ -259,8 +308,11 @@ function StatusSelection({
             {phase.kind === 'uncertain' && (
               <>
                 <p role="alert">
-                  Chưa xác minh được kết quả cập nhật {noun}. Thử lại cùng yêu cầu để kiểm tra kết
-                  quả.
+                  {exporting
+                    ? 'Chưa xác minh được tệp CSV. Dữ liệu không thay đổi. Thử lại cùng yêu cầu để lấy tệp.'
+                    : 'Chưa xác minh được kết quả cập nhật ' +
+                      noun +
+                      '. Thử lại cùng yêu cầu để kiểm tra kết quả.'}
                 </p>
                 <button type="button" className={BUTTON} onClick={() => void run(phase.command)}>
                   Thử lại yêu cầu
@@ -270,8 +322,8 @@ function StatusSelection({
             {phase.kind === 'rejected' && (
               <>
                 <p role="alert">
-                  Yêu cầu cập nhật {noun} bị từ chối. Kiểm tra số lượng và các mục đã chọn trước khi
-                  gửi lại.
+                  Yêu cầu {exporting ? 'xuất CSV' : 'cập nhật'} {noun} bị từ chối. Kiểm tra số lượng
+                  và các mục đã chọn trước khi gửi lại.
                 </p>
                 <button type="button" className={BUTTON} onClick={finish}>
                   Quay lại
@@ -281,7 +333,8 @@ function StatusSelection({
             {phase.kind === 'result' && (
               <>
                 <p role="status" className="font-semibold tabular-nums">
-                  {phase.data.success_count} thành công · {phase.data.failure_count} thất bại
+                  {phase.data.success_count} {exporting ? 'dòng được xuất' : 'thành công'} ·{' '}
+                  {phase.data.failure_count} {exporting ? 'dòng bị bỏ qua' : 'thất bại'}
                 </p>
                 <ul className="max-h-60 divide-y divide-[var(--border-subtle)] overflow-y-auto">
                   {phase.data.results.map((item) => {
@@ -300,20 +353,28 @@ function StatusSelection({
                           }
                         >
                           {item.status === 'FAILED'
-                            ? 'Thất bại · ' + failureDetail(item.error!.code)
-                            : note === 'ALREADY_ACTIVE'
-                              ? 'Đã hoạt động từ trước'
-                              : note === 'ALREADY_INACTIVE'
-                                ? 'Đã tạm ngưng từ trước'
-                                : phase.command.action === 'activate'
-                                  ? 'Đã kích hoạt'
-                                  : 'Đã tạm ngưng'}
+                            ? (exporting ? 'Bỏ qua · ' : 'Thất bại · ') +
+                              failureDetail(item.error!.code)
+                            : exporting
+                              ? 'Có trong tệp CSV'
+                              : note === 'ALREADY_ACTIVE'
+                                ? 'Đã hoạt động từ trước'
+                                : note === 'ALREADY_INACTIVE'
+                                  ? 'Đã tạm ngưng từ trước'
+                                  : phase.command.action === 'activate'
+                                    ? 'Đã kích hoạt'
+                                    : 'Đã tạm ngưng'}
                         </p>
                       </li>
                     );
                   })}
                 </ul>
                 <div className="flex flex-wrap gap-2">
+                  {csv && (
+                    <button type="button" className="btn-primary" onClick={download}>
+                      Tải CSV
+                    </button>
+                  )}
                   {phase.data.failed_ids.length > 0 && (
                     <button
                       type="button"

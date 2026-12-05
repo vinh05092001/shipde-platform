@@ -15,7 +15,7 @@
 | Risk | HIGH — authorization, tenant isolation, privilege ceiling and destructive action safety |
 | Allowed paths | Slice B4 adds `apps/web/src/components/users/bulk-status/**`, `apps/web/e2e/user-bulk-scopes.interactions.spec.ts` and this feature’s traceability row. `apps/api/src/` relevant bulk and action modules and tests; `apps/web/src/` relevant components, pages and tests; `apps/web/package.json`; `packages/contracts/src/`; `packages/config/src/`; `prisma/schema.prisma` and migrations; `docs/product-spec/contracts/openapi.yaml`; this Work Item and its register row |
 | Reviewer | Claude reviews Codex-written code and Codex reviews Claude-written fixes (cross-family, exact head); L4 also needs the Operator's explicit sign-off |
-| Branch | `feat/feat-com-03-b4-assign-scopes` |
+| Branch | `feat/feat-com-03-b5b6-shop-csv` |
 | Pull Request | Slice A1: #705 (merged from `feat/feat-com-03-a1-user-bulk`); Slice A2: #746 (merged); Slice A3: #831 (merged); Slice A4: #842 (merged from `feat/feat-com-03-a4-branch-warehouse-bulk`). Slice B1: new PR `[FEAT-COM-03] Slice B1: admins activate or suspend many users at once from the users list`; it supersedes the users part of #468. |
 
 ## Slice A (API)
@@ -141,6 +141,16 @@ An administrator with `iam:manage_users` can replace branch scopes, warehouse sc
 The submitted IDs and scope changes are frozen alongside the existing Idempotency-Key. An uncertain outcome replays the same request. A settled partial result allows a new request for the failed users using the same draft. The client accepts success only with a matching user ID and the submitted dimension values, and does not render server error messages.
 
 Accept AC-COM-03-11 and the selection, partial outcome and retry paths of AC-COM-03-16, 19, 20 and 21. The first Chromium check failed because the bulk scope action was absent. Thirty serial Chromium cases passed, including selected-user replacement, unchanged omitted fields, same-key replay, partial retry and the delegated actor without branch catalogue rights. Web lint, typecheck and the bulk status unit assertions passed. UI audit and the production build passed. The 1440 and 390 production views with synthetic responses were manually inspected with no document overflow or browser errors.
+
+#### B5/B6 — Export selected branches and warehouses
+
+Shop owners and delegated staff with `iam:shop_config` can export their current-page selection from the branch or warehouse settings list. The shared B2 toolbar submits the A4 command. The result sheet offers the server file when at least one row succeeded and shows which locations were skipped. Closing it keeps the selection and does not refresh the list. A retry after an uncertain response uses the original IDs and key. Retrying settled failures sends just the failed IDs with a new key.
+
+The browser checks the result partition, the entity-specific header, RFC 4180 fields, contact masks, formula prefixes and the exact set of successful IDs before offering a download. A4 owns masking and authorization. The browser keeps the file in memory until the sheet closes or the page or session changes.
+
+Allowed paths are `apps/web/src/features/shop-bulk-status/**`, `apps/web/e2e/shop-bulk-status.interactions.spec.ts`, this Work Item and its register and traceability rows. The existing A4 and B2 flows cover AC-COM-03-04 through 06, 08, 12, 15, 16 and 18 through 22 for these two exports. Run `bun run test:interactions e2e/shop-bulk-status.interactions.spec.ts --workers=1` in `apps/web`.
+
+On base `3b8be6dff9914cccbc16e957fa4dd73b03fc3e7f`, the new Chromium scenario failed at the missing export button after selecting two branches. With B5/B6, all 16 serial Chromium scenarios passed. Axe found zero violations in the tested dialogs. The UI audit passed with zero style violations. Production screenshots in `shipde-ops/shots/20261205-com03b5b6/` show selection and partial results on both routes at 1440×900 and 390×844 using synthetic responses. All eight captures had zero horizontal overflow and zero browser errors. The web build, typecheck, lint, 158 web unit test files and seven A4 unit cases passed. Live database integration was outside this UI verification.
 
 ## Verify & RED
 

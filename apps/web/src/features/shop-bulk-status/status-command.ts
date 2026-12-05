@@ -1,7 +1,8 @@
 import type { BulkActionResponseData, BulkEntityType, BulkActionType } from '@shipde/contracts';
+import { validExportCsv } from './export-csv';
 
 export type ShopEntity = Extract<BulkEntityType, 'branches' | 'warehouses'>;
-export type StatusAction = Extract<BulkActionType, 'activate' | 'deactivate'>;
+export type StatusAction = Extract<BulkActionType, 'activate' | 'deactivate' | 'export_csv'>;
 export interface StatusCommand {
   entity: ShopEntity;
   action: StatusAction;
@@ -13,6 +14,7 @@ export function submitStatus(command: StatusCommand, token: string) {
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
   return fetch(base + '/api/v1/bulk-actions', {
     method: 'POST',
+    cache: 'no-store',
     signal: AbortSignal.timeout(60_000),
     headers: {
       Authorization: 'Bearer ' + token,
@@ -65,7 +67,13 @@ export function readOutcome(body: unknown, command: StatusCommand): BulkActionRe
       continue;
     return null;
   }
-  return remaining.size === 0 ? data : null;
+  if (
+    remaining.size ||
+    (command.action === 'export_csv' &&
+      !validExportCsv(data.csv, command.entity, data.succeeded_ids))
+  )
+    return null;
+  return data;
 }
 
 const explanations: Record<string, string> = {
