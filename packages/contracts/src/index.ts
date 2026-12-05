@@ -1296,6 +1296,9 @@ export type TrackingStatusMappingVersionPublished =
   components['schemas']['TrackingStatusMappingVersionPublished'];
 export type TrackingStatusMappingVersionPublishResponse =
   components['schemas']['TrackingStatusMappingVersionPublishResponse'];
+export type TrackingUnmappedStatus = components['schemas']['TrackingUnmappedStatus'];
+export type TrackingUnmappedStatusListResponse =
+  components['schemas']['TrackingUnmappedStatusListResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
