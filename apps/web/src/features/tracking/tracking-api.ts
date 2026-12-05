@@ -3,7 +3,7 @@ import { isTimestamp } from './timestamp';
 
 export { isTimestamp };
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const CARRIERS = ['GHN', 'GHTK', 'VIETTEL_POST', 'JT'] as const;
 export const STATUSES = [
@@ -50,17 +50,17 @@ export interface TrackingRead {
   correlationId: string;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 const oneOf = (list: readonly string[], v: unknown): v is string =>
   typeof v === 'string' && list.includes(v);
 /** The object has exactly these keys: the A1 schemas are closed (additionalProperties: false). */
-const hasKeys = (v: Record<string, unknown>, keys: readonly string[]) =>
+export const hasKeys = (v: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(v).length === keys.length && keys.every((key) => Object.hasOwn(v, key));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 /** Same UUID whatever the hex letter case (A1 looks ids up lowercased); non-UUIDs never match. */
-const sameUuid = (a: unknown, b: unknown) =>
+export const sameUuid = (a: unknown, b: unknown) =>
   isUuid(a) && isUuid(b) && a.toLowerCase() === b.toLowerCase();
 const EVENT_KEYS = [
   'id',

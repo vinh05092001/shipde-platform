@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 68, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged `FEAT-TRK-04` Slice A1 tracking read (current state, freshness, event order, in-snapshot session re-check), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants) and the order read scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CODEX` (Slice B1), `CLAUDE` (Plan + Slice A1) |
+| Assigned author | `GEMINI` (Slice B2), `CODEX` (Slice B1), `CLAUDE` (Plan + Slice A1) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The read is public: a leaked or guessable link, or a view carrying too much, exposes a parcel and its recipient to anyone. Issuing is a write that must respect shop and warehouse scope. No carrier call, no money. |
 | Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261207000000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-recip-01-b` |
+| Branch | `feat/feat-recip-01-b2` |
 | Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery checkout `.worktrees/recip01-delivery` on `feat/feat-recip-01-a1-delivery` started at `4c94d8427be04accd273fca13d896bf8046d46b1` and incorporated main through `a1a66458c13b2ad145071280e95466f6e6040be8`. |
 | Pull Request | #788. Proposed title `[FEAT-RECIP-01] Slice A1: protected recipient tracking links with a minimum-data public view`. |
 
@@ -173,6 +173,33 @@ The public page at `/recipient-tracking/{token}` calls the merged read operation
 | AC-RECIP-01-07 | Fresh, stale, final and empty timeline states render in Vietnamese. Desktop 1440×900 and mobile 390×844 were captured and visually inspected on the actual Next route with a loopback API fixture. ui-shot reported zero console errors, horizontal overflow and unlabeled buttons. |
 
 Native Windows interaction evidence: from `apps/web`, set `SHIPDE_RECIPIENT_WEB_URL` to the running Next app, then run `bun run playwright test -c e2e/live/playwright.config.ts recipient-tracking.live.ts --workers=1` (3/3). Captures: `shipde-ops/shots/20261205-recip01b`.
+
+## Slice B2 — Staff share public tracking link
+
+| Field | Value |
+|---|---|
+| Status | `IN_PROGRESS` |
+| Author / reviewer | Gemini (Slice B2) / Codex (independent review) |
+| Branch | `feat/feat-recip-01-b2` |
+| Base | `e266bcd6a`, including merged A1 #788 and Slice B1 #1037 |
+| Allowed paths | `apps/web/src/features/recipient-tracking/recipient-link-api.ts`, `apps/web/src/features/recipient-tracking/ShareTrackingLinkAction.tsx`, `apps/web/src/features/tracking/ShipmentTrackingScreen.tsx`, `apps/web/src/features/tracking/tracking-api.ts`, `apps/web/src/app/shipments/[id]/tracking/page.tsx`, `apps/web/next.config.mjs`, `apps/web/src/tests/recipient-link-share.test.ts`, `apps/web/e2e/recipient-link-share.interactions.spec.ts`, this Work Item, its register and TRACEABILITY rows. |
+
+### Placement and future SCR-SHIP-01 reuse
+
+The product specification names the future full shipment detail screen `SCR-SHIP-01` at `/shipments/:id`, which does not yet exist in the web app. Slice B2 does not claim `SCR-SHIP-01` exists and does not build that unrelated full detail screen. Instead, Slice B2 implements the self-contained reusable component `ShareTrackingLinkAction` (`apps/web/src/features/recipient-tracking/ShareTrackingLinkAction.tsx`) and mounts it in the existing authenticated shipment tracking detail screen `SCR-TRACK-01` (`/shipments/[id]/tracking`, `ShipmentTrackingScreen`), whose `getTracking` read already enforces `shipment:track_exceptions` and the matching branch/warehouse scope. When `SCR-SHIP-01` is implemented later, it can mount `ShareTrackingLinkAction` directly with `(token, shipmentId, carrierCode, trackingCode, onSessionInvalid)` without duplicating issue, validation, staleness or copy logic.
+
+### Behavior and security contract
+
+- **Deliberate confirmation & authorized ready shipment only:** The trigger button renders only when `getTracking` succeeded (`read && !error`) and is disabled during an active refresh. Opening the `Sheet` shows shipment scope, 14-day minimum-data visibility, and an explicit note that earlier links remain valid until expiration; opening/canceling never sends a `POST`.
+- **Bodyless single-flight write & headers:** Confirmed issue sends `POST /api/v1/shipments/{id}/recipient-links` with no request body, no `Content-Type` header, `Authorization: Bearer <token>`, `cache: 'no-store'`, `referrerPolicy: 'no-referrer'`, and `redirect: 'error'`. `/shipments/:id/tracking` also sends `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`. Only one issue can be in flight at a time; uncertain failures (5xx, network, 400, off-contract 201) never auto-retry and offer no blind retry button.
+- **Strict OpenAPI validation & in-memory copy:** Decodes `RecipientTrackingLinkResponse` against its closed schema (UUID `link_id`, matching `shipment_id`, exact 43-character base64url `token`, valid RFC 3339 `expires_at`, non-empty `meta.correlation_id`). Builds the same-origin `/recipient-tracking/{token}` URL purely in memory (never written to `localStorage`/`sessionStorage`, never logged or echoed in errors). Copies via `navigator.clipboard.writeText` with honest status feedback and falls back to focusing and selecting the labeled read-only input when clipboard access is unavailable or denied.
+- **Staleness & auth/error handling:** Keyed by `(token, shipmentId)` plus request sequence and `AbortController` so dismissal, unmount, shipment switching, or cross-tab `shipde_token` replacement drops late responses and wipes any in-memory token without leaking tokens or lookup codes. `401` delegates to the shared `session-end.ts` recovery (`onSessionInvalid`); `403`, `404`, and temporary/uncertain failures render dedicated non-retrying states with `CorrelationId` only.
+
+| Acceptance ID | Evidence |
+|---|---|
+| AC-RECIP-01-08 | Deliberate confirmation required before `POST /api/v1/shipments/{id}/recipient-links`; bodyless single-flight POST with `no-store`/`no-referrer`; strict 43-char token validation; same-origin `/recipient-tracking/{token}` URL copied from memory with accessible manual selection fallback; no token persisted in `localStorage`/`sessionStorage` or logged; earlier-links-stay-valid notice shown before and after issue. Unit RED→GREEN (`recipient-link-share.test.ts` + `shipment-tracking.test.ts`, 16/16) and Playwright (`recipient-link-share.interactions.spec.ts`, `--workers=1`, 11/11, OpenAPI stub validated with `contractErrors('createRecipientTrackingLink', 201, ...)` = `[]`, 0 axe-core violations). |
+| AC-RECIP-01-09 | Stale responses across sheet dismissal, shipment switch, and cross-tab session change (both 201 and 401, plus pre-copy session change) are dropped without leaking tokens or lookup codes; `401` signs out only the asking session via `session-end.ts`; `403`, `404`, `503` and invalid 42-char 201 render dedicated non-retrying states without leaking server details; unauthorized `getTracking` hides the trigger. Verified in `recipient-link-share.test.ts` and `recipient-link-share.interactions.spec.ts`. |
+| AC-RECIP-01-10 | Visual and craft gates passed: `bun C:/ShipDeWorker/npm/ui-audit.mjs . e266bcd6a` (5 changed web/ui files, 0 UI craft issues, 678 style/VND findings / 0 violations), `lint`, `typecheck`, `format:check`, `check-no-hardcode.mjs`, and `next build`. Compiled `next start` `/shipments/[id]/tracking` verified `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`, and rendered Desktop `1440×900` and Mobile `390×844` ready, confirm, and issued states were captured and visually inspected with 0 horizontal overflow and 0 console/page errors. |
 
 ## Residual limitations
 
