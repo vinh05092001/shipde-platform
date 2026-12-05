@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
 import type { CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
@@ -8,6 +8,8 @@ import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { useAuth } from '@/context/AuthContext';
 import { WarehouseListPager } from './WarehouseListPager';
 import { useWarehouseList } from './useWarehouseList';
+import { WarehouseSavedViews } from './WarehouseSavedViews';
+import { COLUMN_LABELS, warehouseColumnValue, type WarehouseColumn } from './saved-views';
 
 export interface WarehouseMutations {
   onCreate: (input: CreateWarehouseInput) => Promise<void>;
@@ -58,7 +60,11 @@ export function WarehouseListPanel({
   mutations: WarehouseMutations;
 }) {
   const { query, view, setQuery, reload } = useWarehouseList();
-  const { logout } = useAuth();
+  const { token, logout } = useAuth();
+  const [layout, setLayout] = useState<{ token: string; columns: WarehouseColumn[] } | null>(null);
+  const columns = token && layout?.token === token ? layout.columns : null;
+  const changeColumns = (next: WarehouseColumn[] | null) =>
+    setLayout(token && next ? { token, columns: next } : null);
 
   if (view.kind === 'forbidden') {
     return (
@@ -140,6 +146,20 @@ export function WarehouseListPanel({
   const total = view.kind === 'ready' ? view.page.total : null;
   return (
     <div className="space-y-4">
+      {token && (
+        <WarehouseSavedViews
+          key={token}
+          token={token}
+          query={query}
+          columns={columns}
+          onColumnsChange={changeColumns}
+          onApply={(saved) => {
+            changeColumns(saved.columns);
+            setQuery(saved.query);
+          }}
+          onSessionExpired={logout}
+        />
+      )}
       <WarehouseManagementView
         warehouses={view.kind === 'ready' ? view.page.rows : []}
         loading={loading}
@@ -151,6 +171,22 @@ export function WarehouseListPanel({
         onSetDefault={thenReload(mutations.onSetDefault)}
         onActivate={thenReload(mutations.onActivate)}
         onDeactivate={thenReload(mutations.onDeactivate)}
+        renderFields={
+          columns
+            ? (warehouse) => (
+                <dl className="space-y-2 text-sm">
+                  {columns.map((column) => (
+                    <div key={column} className="grid min-w-0 grid-cols-2 gap-2">
+                      <dt className="text-[var(--text-secondary)]">{COLUMN_LABELS[column]}</dt>
+                      <dd className="break-words font-medium">
+                        {warehouseColumnValue(warehouse, column)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )
+            : undefined
+        }
         serverList={{
           status: query.status,
           onStatusChange: (status) => setQuery({ status }),

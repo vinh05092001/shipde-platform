@@ -80,6 +80,12 @@ Claude adopted these on 2026-12-03 under the Operator's standing delivery author
 3. **D15 — Search stays and is checked.** The existing `search` parameter (case-insensitive match on name, email or phone) stays beside the shared parameters until FEAT-COM-01. It must be one string of at most 100 code points after trimming; blank is ignored as before; a repeated or longer value is a field error reported together with any shared-parameter errors. Because the limit applies after trimming, the OpenAPI parameter has no raw `maxLength` and its description states the after-trim limit, so every value the API accepts is schema-valid.
 4. **D16 — Guards first, then input.** Session and permission checks (which read only the caller's own user row) run first: no or invalid session gives 401, a caller without `iam:manage_users` gives 403, and a session without a shop gets 403 before the query is parsed. All query parameters are then validated before any read of the users being listed: unknown, repeated or malformed parameters (previously coerced, such as `page=0` or `limit=500`) return one aggregated 400 `VALIDATION_ERROR`. This follows the repo-wide guards-first rule; the actor lookup is authorization, not a read of the listed users. The route uses `ListErrorFilter`, so errors carry `meta.correlation_id` and unexpected failures become 503. The users screen sends only `role`, `status` and `search`; its `STORE_MANAGER` role option, which matches no stored role and already failed, now gets a 400 instead of a server error.
 
+## Slice B2 decisions
+
+The warehouse list uses the A2 endpoints to load, save, apply and delete the signed-in user's views. A view restores the page, page size, sort, status filter and ordered visible fields. The screen renders those fields on each warehouse card while keeping the existing row actions. The default warehouse card remains available through the display reset button.
+
+If a save fails, the name draft, list and column selection remain available. A deleted view disappears from the saved list and its currently applied settings remain on screen until the user changes them.
+
 ## Slice B3 decisions
 
 Claude adopted these on 2026-12-03 under the Operator's standing delivery authorization.
@@ -159,6 +165,10 @@ The UI (Slice B), Users and Branches lists (A3), sharing views between users, de
 - `apps/api/src/users/users.service.ts` `listUsers` — rows and total in one repeatable-read batch.
 
 ## Verify & RED
+
+### Slice B2
+
+Run `bun run test:a11y --workers=1 warehouse-saved-views warehouse-list` from `apps/web`. The browser covers saving warehouse filters and columns, applying them after a reload, deleting the saved view and preserving the draft when a save fails. The routed browser fixtures use the A2 wire shape. Run `bun test src/lists/saved-views.supertest.spec.ts` from `apps/api` against isolated PostgreSQL to verify persistence and owner scoping. Inspect the production warehouse route at desktop 1440 and mobile 390 with the saved view applied.
 
 ### Slice B3
 
@@ -246,4 +256,4 @@ Verify on the round-2 head: API typecheck, lint, `format:check`, `contract:check
 
 ## Residual limitations
 
-An unpaged request still returns every authorized warehouse, as before; Slices B1 and B3 move the warehouses and branches screens to explicit paging. After A3a the branch list behaves the same way. The saved-view API stores queries and columns as JSON with shape and list-key checks in the database. Saved-view and column controls remain in B2. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (Slice A3b D16). B1 and B3 are proven against a stubbed transport; live-API browser journeys are pending. Both screens hide free-text search until FEAT-COM-01.
+An unpaged request still returns every authorized warehouse, as before; Slices B1 and B3 move the warehouses and branches screens to explicit paging. After A3a the branch list behaves the same way. The saved-view API stores queries and columns as JSON with shape and list-key checks in the database. Slice B2 adds the saved-view and column controls to the warehouse screen. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (Slice A3b D16). B1 and B3 are proven against a stubbed transport; live-API browser journeys are pending. Both screens hide free-text search until FEAT-COM-01.
