@@ -13,11 +13,11 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A list query can leak another tenant's or another scope's rows or counts, or accept an arbitrary predicate. |
-| Allowed paths | A3b adds `apps/api/src/users/user-list.policy.ts`, `apps/api/src/users/users.controller.ts`, `apps/api/src/users/users.service.ts` (list method only), `apps/api/src/users/users.dto.ts` (drops the list DTO), `apps/api/src/users/users.unit.spec.ts` (list calls and mock only), `apps/api/src/lists/user-list.unit.spec.ts`, `apps/api/src/lists/user-list.supertest.spec.ts` and `apps/api/test-manifest/1710-user-list.txt`. B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list*.ts` (interaction specs, fixtures, harness), `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
+| Allowed paths | A3b adds `apps/api/src/users/user-list.policy.ts`, `apps/api/src/users/users.controller.ts`, `apps/api/src/users/users.service.ts` (list method only), `apps/api/src/users/users.dto.ts` (drops the list DTO), `apps/api/src/users/users.unit.spec.ts` (list calls and mock only), `apps/api/src/lists/user-list.unit.spec.ts`, `apps/api/src/lists/user-list.supertest.spec.ts` and `apps/api/test-manifest/1710-user-list.txt`. B3 adds `apps/web/src/features/branch-list/*`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/components/BranchManagementView.tsx` (server-list mode only), `apps/web/e2e/branch-list.interactions.spec.ts`, `apps/web/e2e/branch-list-recovery.interactions.spec.ts`, `apps/web/e2e/branch-list-fixtures.ts`, `apps/web/e2e/branch-list-harness.ts` and `apps/web/playwright.interactions.config.ts` (test match). A3a adds `apps/api/src/branches/branch-list.policy.ts`, `apps/api/src/branches/branches.controller.ts`, `apps/api/src/branches/branches.service.ts` and `apps/api/src/branches/branches.unit.spec.ts` (call sites and mock only). A1 and A2: `apps/api/src/lists/*`, `apps/api/src/warehouses/warehouse-list.policy.ts`, `apps/api/src/warehouses/warehouses.controller.ts`, `apps/api/src/warehouses/warehouses.service.ts`, `apps/api/src/warehouses/warehouses.unit.spec.ts` (mock only), `apps/api/package.json`, A2: `prisma/schema.prisma`, `prisma/migrations/20261202230000_feat_com_02_saved_list_views/migration.sql`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/630-saved-list-views.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, B1: `apps/web/src/features/warehouse-list/*`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/src/components/WarehouseManagementView.tsx` (server-list mode only), `apps/web/e2e/warehouse-list*.ts` (interaction specs, fixtures, harness), `apps/web/playwright.interactions.config.ts` (test match), `docs/product-spec/docs/00-control/TRACEABILITY.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, this file |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-com-02-b1` |
-| Base | `origin/main` `06373be443a5e3dbf8d2a3114089c8485368d408`, merged with `origin/main` `17c80b87b4ad945f410f5ee696968b8b91512d71` |
-| Pull Request | A1 merged as #712 from `feat/feat-com-02-a1`. A3a merged as #737 from `feat/feat-com-02-a3`. B3 merged as #773 from `feat/feat-com-02-b3-branch-list`. A3b pending (branch `feat/feat-com-02-a3b-users-list`). B1 pending, proposed title `[FEAT-COM-02] Slice B1: page, filter and sort the warehouses screen through the API`. |
+| Branch | `feat/feat-com-02-a2` |
+| Base | `origin/main` `c2b8da3d3798ac63def3447068edfde206a23475` (A2), remerged with `origin/main` `7be1a01caed916ddc3b32013e8c2705d17454dde` |
+| Pull Request | A1 merged as #712 from `feat/feat-com-02-a1`. A3a merged as #737 from `feat/feat-com-02-a3`. B3 merged as #773 from `feat/feat-com-02-b3-branch-list`. A3b merged as #871 from `feat/feat-com-02-a3b-users-list`. B1 merged as #772 from `feat/feat-com-02-b1`. A2 is #808, proposed title `[FEAT-COM-02] Slice A2: save, apply and delete own list views`. |
 
 ## Business outcome
 
@@ -34,7 +34,7 @@ A shop user working through a long list reads one page at a time. They can narro
 | [FEAT-WH-01](FEAT-WH-01.md) | Warehouse list, `warehouse_scopes` and the merchant boundary of the first consumer. |
 | [Current implementation inventory](../evidence/CURRENT-IMPLEMENTATION-INVENTORY.md) | Lists were filtered and paged only on the client. No server query existed. |
 
-No BR, SCR or UC ID is assigned to FEAT-COM-02. Decisions D1–D8 below fill the gap for the API.
+No BR, SCR or UC ID is assigned to FEAT-COM-02. Decisions D1–D19 below fill the gap for the API. Slice A3b numbers its own decisions D13 to D16 in its section; references to those name Slice A3b.
 
 ## Decisions
 
@@ -51,18 +51,25 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 9. **D9 — A3 splits by list** (Claude, 2026-12-02). A3a adopts the shared parser on `GET /api/v1/branches`; A3b does the Users list. Each list has its own guards, scope rule and tests, and one PR per list stays within the size budget. A3a does not depend on A2, so it is delivered first.
 10. **D10 — Branch list compatibility** (Claude, 2026-12-02). The response keeps `data.branches` and `data.can_edit`. `meta` gains `total`, `page` and `limit`, as on warehouses. The status filter keeps its upper-case values `ACTIVE` and `INACTIVE`; lower-case values still fail. Sort fields are `name`, `code` and `created_at`; `phone` and `address` are not sortable. Unknown parameters, previously ignored, now return 400 (D4). The only caller, the branch settings screen, sends none.
 11. **D11 — Branch scope match follows the branch detail** (Claude, 2026-12-02). `checkActorBranchScope` grants a branch when a store scope entry equals its ID or its code. The list used to compare UUID-shaped entries only with `id` (case-insensitively) and other entries only with `code`, so a UUID-shaped code was granted by the detail but not by the list. A3a compares canonical lower-case UUIDs with `id` and every entry with `code`, as on warehouses, so the list and the detail grant the same branches.
+13. **D13 — Saved view routes (A2).** `GET` and `POST /api/v1/lists/:listKey/views`, `GET` (apply) and `DELETE /api/v1/lists/:listKey/views/:viewId`, behind `SessionGuard` and `RbacSeedGuard`. The tenant and user come only from the session. A view is the caller's own working state, so no extra grant is needed beyond reaching the list. Apply returns the view with `query_string` (one closed `SavedListViewApplied` schema) and never runs the list query itself.
+14. **D14 — List registry.** `saved-view.policies.ts` maps a list key to its query policy and column allowlist in a `Map`, so prototype names never resolve. Only `warehouses` exists, with the warehouse list DTO's table fields. An unknown key is 404 `RESOURCE_NOT_FOUND`. The migration CHECK holds the same keys.
+15. **D15 — Validation.** The body has exactly `name`, `query` and `columns`. The name is NFC-normalized, 1–80 code points, with no leading or trailing whitespace, control character or lone surrogate. The contract bounds the wire value at 320 code points (80 × 4, the longest canonical decomposition of one code point), so a decomposed name is judged by its NFC length. `query` keeps only the list's own parameters as strings and reuses `parseListQuery`, so it is judged as the list route judges it. `columns` is a non-empty, unique, ordered subset of the allowlist. Field errors use server strings only; an unknown key is reported as `query` or `body`, never by its name.
+16. **D16 — Ownership.** Every read and write filters by session `merchant_id` and `user_id`, `list_key` and `id`. A view of another user or shop, a malformed id and an unknown id are the same 404, and nothing changes. A session without a shop, a session bound to a shop other than the user's current one, or a `PLATFORM_ADMIN` gets 403 before any view read: the controller compares the session's own `merchant_id` with the resolved actor. An undecodable list key or view id (`%FF`) is rewritten to a fixed unknown value before routing (`saved-view-path-guard.ts`), so it passes the session checks and ends in the same 404 without being echoed.
+17. **D17 — Writes.** Create and delete run in one transaction that first calls `lockAndAuthorizeActor`, which re-checks the session and locks the user row, so one user's writes are serialized. That makes the cap of 50 views per user and list exact. A duplicate name is 409 `CONFLICT`, also when caught as `P2002`. Reads take no locks, following `DraftsService.read`.
+18. **D18 — Audit.** Create and delete each write one audit row in the same transaction, with `entity_type` `SavedListView` and only the correlation ID, list key and view ID. The name and query values stay out of the audit trail.
+19. **D19 — Errors.** A catch-all filter writes the canonical envelope with `meta.correlation_id` and `Cache-Control: private, no-store` and adds no ETag. It rebuilds canonical errors from typed members only. A 401 `SESSION_INVALID` always carries `next_action: LOGIN`. 5xx and non-HTTP failures become retryable 503 with one structured log that names only the error class. A route-scoped body reader answers malformed, non-JSON or oversized (over 16 KiB) create bodies with the same envelope.
 
 ## Slice plan
 
 | Slice | Scope | Acceptance IDs |
 | --- | --- | --- |
-| A1, this branch | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
-| A2 | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
-| A3a | Adopt the shared parser on the Branches list, keeping its response shape (D9 to D11). | 10 (Branches) |
-| A3b | Adopt the shared parser on the Users list, keeping its response shape (D13 to D16). | 10 (Users) |
-| B1, this branch | Warehouses settings screen drives page, filter and sort through the A1 API, with loading, empty, error and forbidden states (D17). | 11 |
+| A1, merged | Shared list-query parser, ordering and metadata. `GET /api/v1/warehouses` gains `page`, `limit`, `sort` and `status`, with canonical errors. | AC-COM-02-01 through 06 |
+| A2, this branch | Saved views API with migration: create, list, apply and delete views (filters, sort, limit, columns), owned per tenant, user and list. | 07 through 09 |
+| A3a, merged | Adopt the shared parser on the Branches list, keeping its response shape (D9 to D11). | 10 (Branches) |
+| A3b, merged | Adopt the shared parser on the Users list, keeping its response shape (Slice A3b decisions D13 to D16). | 10 (Users) |
+| B1, merged | Warehouses settings screen drives page, filter and sort through the A1 API, with loading, empty, error and forbidden states (D17). | 11 |
 | B2 | Saved view and column controls on the same screen, after A2. | 12 |
-| B3 | Branches settings screen (SCR-WH-01 branches tab) drives page, status filter and sort through the A3a API, with loading, empty, error and forbidden states (D12). | 11 (Branches) |
+| B3, merged | Branches settings screen (SCR-WH-01 branches tab) drives page, status filter and sort through the A3a API, with loading, empty, error and forbidden states (D12). | 11 (Branches) |
 
 ## Slice A3b decisions
 
@@ -96,6 +103,10 @@ Claude adopted these on 2026-12-02 under the Operator's standing delivery author
 ## Out of scope for A1
 
 Saved views, column settings, other lists, free-text search (FEAT-COM-01), cursor paging and any UI change.
+
+## Out of scope for A2
+
+The UI (Slice B), Users and Branches lists (A3), sharing views between users, default views, and renaming or updating a view.
 
 ## Acceptance matrix
 
@@ -135,8 +146,16 @@ Saved views, column settings, other lists, free-text search (FEAT-COM-01), curso
 - `apps/api/src/branches/branch-list.policy.ts:9` — A3a branch list policy; `:35` scope match (D11).
 - `apps/api/src/branches/branches.service.ts:150` — `listBranches` shared predicate and snapshot.
 - `apps/api/src/branches/branches.controller.ts:108` — validation before actor and branch reads, `ListErrorFilter`.
-- `apps/api/src/users/user-list.policy.ts` — A3b users list policy, `search` check and shared predicate (D13 to D15).
-- `apps/api/src/users/users.controller.ts` `listUsers` — after the guards, shopless 403, then validation before any read of the listed users (D16).
+- `apps/api/src/lists/saved-view.policies.ts:16` — A2 list registry; `:45` unknown key 404.
+- `apps/api/src/lists/saved-view-input.ts:101` — create body validation; `:129` apply re-validation (AC-09).
+- `apps/api/src/lists/saved-views.service.ts:44` — owner scope; `:68` apply; `:79` create; `:104` delete.
+- `apps/api/src/lists/saved-views.controller.ts:42` — the four routes; `:61` session shop must equal the actor's (D16).
+- `apps/api/src/lists/saved-view-path-guard.ts:27` — undecodable list key or view id to the canonical 404 (D16, D19).
+- `apps/api/src/lists/saved-views.filter.ts:52` — canonical error envelope.
+- `apps/api/src/lists/saved-view-body-parser.ts:43` — route-scoped create body reader.
+- `prisma/migrations/20261202230000_feat_com_02_saved_list_views/migration.sql:1` — `saved_list_views` table.
+- `apps/api/src/users/user-list.policy.ts` — A3b users list policy, `search` check and shared predicate (Slice A3b D13 to D15).
+- `apps/api/src/users/users.controller.ts` `listUsers` — after the guards, shopless 403, then validation before any read of the listed users (Slice A3b D16).
 - `apps/api/src/users/users.service.ts` `listUsers` — rows and total in one repeatable-read batch.
 
 ## Verify & RED
@@ -179,13 +198,16 @@ From `apps/api`:
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/list-query.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/warehouses/warehouses.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/warehouse-list.supertest.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/saved-views.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/saved-views-scope.unit.spec.ts
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/saved-views.supertest.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.unit.spec.ts src/branches/branches.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/branch-list.supertest.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.unit.spec.ts src/users/users.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/lists/user-list.supertest.spec.ts
 ```
 
-The Supertest commands need an injected `DATABASE_URL` with migrations applied. From the repository root:
+The supertest commands need an injected `DATABASE_URL` with migrations applied. From the repository root:
 
 ```powershell
 pnpm.cmd format:check
@@ -197,6 +219,31 @@ pnpm.cmd test:specs
 git diff --check origin/main...HEAD
 ```
 
+## A2 writer receipt
+
+RED: with `saved-view-input.ts` replaced by a pass-through stub (no validation, no re-validation), `saved-views.unit.spec.ts` failed 4 of 6: both AC-07 tests, AC-08 (no `query_string`) and AC-09 (stale field accepted). The list-key 404 and filter tests passed, as those files were unchanged. GREEN: all 6 pass on this head, with the 4 `list-query.unit.spec.ts` tests (10 of 10).
+
+Verify on this head: `prisma validate` (with a placeholder `DATABASE_URL`, no connection) valid; `format:check`, API `lint`, API `typecheck` and `contract:check` clean; the two new specs type-check with a temporary tsconfig that includes specs (no errors in the new files); `validate_docs.py`, `validate-work-item.js --strict` and `git diff --check` pass. `saved-views.supertest.spec.ts` (HTTP + PostgreSQL) is written but not run locally: it needs the isolated database gate.
+
+## A2 review round 1
+
+Codex found four P1s on `59d16797`; all fixed.
+
+1. `SavedListViewApplied` was `allOf` a closed `SavedListView` plus `query_string`, so every apply response failed validation. It is now one closed object with all seven fields. Evidence: an ajv check of `SavedListViewApplyResponse` rejected a real apply body before the fix and accepts it after; extra or missing keys are still rejected. Contracts regenerated.
+2. A shopless session (`merchant_id` null) of a user later assigned to a shop passed, because `resolveActorFromSession` skips the comparison when the session has no shop. The controller now requires the session's `merchant_id` to equal the actor's before any view call (D16); `rbac.service.ts` is unchanged. RED: `saved-views-scope.unit.spec.ts` got 200 for a null, empty or other-shop session; GREEN: 403 on all four routes with no service call.
+3. `%FF` in a path segment threw Express's own 400 that quotes the value. `origin/main` has no shared handler for this: Express decodes every `:param` in `decodeParam` (`router@2.2.0` `lib/layer.js:219-233`), so for example the shipped `GET /api/v1/policies/claims/:id` (`claim-policies.controller.ts:73`) gives the same 400 for `%FF`. This slice promises the canonical 404, so `saved-view-path-guard.ts` rewrites an undecodable list key or view id on these routes to a fixed unknown value before routing. RED: the in-memory Express 5 router returned `URIError: Failed to decode param '%FF'`; GREEN: the routes get `invalid` and answer 404 after the session checks. The supertest adds `GET …/views/%FF` as 404 with no echo.
+4. The contract's `maxLength: 80` applied to the wire value, so a decomposed name of 80 NFC characters broke the contract while the API accepted it. The wire bound is now 320 code points (80 × 4) with the NFC rule described; D15 records it. Evidence: the ajv check rejected 240 decomposed code points before and accepts them after; a unit case shows the API stores 80 NFC code points.
+
+Verify on the round-1 head: API typecheck, lint, `format:check`, `contract:generate` and `contract:check` (102 endpoints), unit specs 13/13 (saved views, scope, list query), new specs type-checked, `prisma validate`, `validate_docs.py` and `git diff --check` pass. The supertest is not run locally.
+
+## A2 review round 2
+
+Codex found one P1 on `bfc4e038`; fixed.
+
+1. Each handler resolved the list key before the shop-session check, so a session with no shop sending `GET /api/v1/lists/%FF/views` got 404 `RESOURCE_NOT_FOUND` instead of the 403 D16 requires. All four handlers now check the session and shop first, then the list key, then the view id, then the body. RED: a new case in `saved-views-scope.unit.spec.ts` (null or other-shop session, unknown list key, view id and body, all four routes) got 404 instead of 403. GREEN: 403 on all four routes with no service call.
+
+Verify on the round-2 head: API typecheck, lint, `format:check`, `contract:check` (102 endpoints), unit specs 14/14 (saved views, scope, list query), `validate_docs.py` and `git diff --check` pass. The supertest is not run locally.
+
 ## Residual limitations
 
-An unpaged request still returns every authorized warehouse, as before; Slices B1 and B3 move the warehouses and branches screens to explicit paging. After A3a the branch list behaves the same way. Saved views and column settings remain in A2 and B2. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (D16). B1 and B3 are proven against a stubbed transport; live-API browser journeys are pending. Both screens hide free-text search until FEAT-COM-01.
+An unpaged request still returns every authorized warehouse, as before; Slices B1 and B3 move the warehouses and branches screens to explicit paging. After A3a the branch list behaves the same way. The saved-view API stores queries and columns as JSON with shape and list-key checks in the database. Saved-view and column controls remain in B2. A3b gives the users list the shared parameters; the users screen does not page or sort yet and its `STORE_MANAGER` filter option gets a 400 (Slice A3b D16). B1 and B3 are proven against a stubbed transport; live-API browser journeys are pending. Both screens hide free-text search until FEAT-COM-01.

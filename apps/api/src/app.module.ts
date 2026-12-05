@@ -37,6 +37,7 @@ import { SupportModule } from './support/support.module';
 import { OrdersModule } from './orders/orders.module';
 import { SourceOrderImportsModule } from './source-order-imports/source-order-imports.module';
 import { DraftsModule } from './drafts/drafts.module';
+import { SavedViewsModule } from './lists/saved-views.module';
 import { SettlementPoliciesModule } from './settlement-policies/settlement-policies.module';
 import { MissingStatementListModule } from './missing-statements/missing-statement-list.module';
 import { MissingStatementSweepModule } from './missing-statements/missing-statement-sweep.module';
@@ -59,6 +60,7 @@ import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
+import { QuoteSnapshotsModule } from './quote-snapshots/quote-snapshots.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
@@ -149,6 +151,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     CarrierIsolationModule,
     RateContractsModule,
     QuotesModule,
+    QuoteSnapshotsModule,
     CarrierCapabilitiesModule,
     RedeliveryModule,
     ClaimPoliciesModule,
@@ -164,6 +167,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     OrdersModule,
     SourceOrderImportsModule,
     DraftsModule,
+    SavedViewsModule,
     AddressesModule,
     SettlementThresholdsModule,
     ServiceabilityModule,

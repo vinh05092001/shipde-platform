@@ -1,12 +1,12 @@
-import type { RawImportLineageView, RawImportRevision, RawSourceType } from '@shipde/contracts';
+import type { RawImportLineageView, RawImportRevision } from '@shipde/contracts';
 import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import {
   RawImportApiError,
-  SOURCE_TYPES,
   UUID,
   call,
   failureOf,
   isObject,
+  isRawSourceType,
   isTimestamp,
   metaId,
 } from './raw-imports-api';
@@ -81,7 +81,7 @@ export function isLineageView(v: unknown, requestedId: string): v is RawImportLi
     v.is_current === (own === last) &&
     sameId(lineage.lineage_id, list[0].raw_import_id) &&
     sameId(lineage.current_raw_import_id, last.raw_import_id) &&
-    SOURCE_TYPES.includes(lineage.source_type as RawSourceType) &&
+    isRawSourceType(lineage.source_type) &&
     new Set(list.map((r) => r.raw_import_id.toLowerCase())).size === list.length
   );
 }

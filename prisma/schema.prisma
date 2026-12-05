@@ -153,6 +153,7 @@ model Merchant {
   rate_cards        RateCard[]
   support_requests  SupportRequest[]
   form_drafts       FormDraft[]
+  saved_list_views  SavedListView[]
   orders            Order[]
   shipment_drafts   ShipmentDraft[]
   pickup_requests   PickupRequest[]
@@ -321,6 +322,7 @@ model User {
   support_requests      SupportRequest[]
   support_replies       SupportReply[]
   form_drafts           FormDraft[]
+  saved_list_views      SavedListView[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
   contact_logs          ExceptionContactLog[]
   device_sessions       DeviceSession[]
@@ -427,6 +429,24 @@ model FormDraft {
   @@id([merchant_id, user_id, form_key])
   @@index([expires_at])
   @@map("form_drafts")
+}
+
+model SavedListView {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchant_id String   @db.Uuid
+  user_id     String   @db.Uuid
+  list_key    String   @db.VarChar(64)
+  name        String   @db.VarChar(80)
+  query       Json     @db.JsonB
+  columns     Json     @db.JsonB
+  created_at  DateTime @default(now()) @db.Timestamptz
+  updated_at  DateTime @updatedAt @db.Timestamptz
+  merchant    Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, user_id, list_key, name])
+  @@index([merchant_id, user_id, list_key, created_at])
+  @@map("saved_list_views")
 }
 
 model VerificationToken {
@@ -789,6 +809,7 @@ model RawSourceFile {
   created_at          DateTime @default(now()) @db.Timestamptz
 
   merchant            Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  order_ingestions     OrderIngestion[]
   revision_links      RawSourceFileRevision[] @relation("RawRevisionFile")
   superseded_links    RawSourceFileRevision[] @relation("RawRevisionSupersedes")
   lineage_links       RawSourceFileRevision[] @relation("RawRevisionLineage")
@@ -796,6 +817,7 @@ model RawSourceFile {
   bank_promotions      BankStatementPromotion[]
 
   @@unique([merchant_id, source_type, sha256])
+  @@unique([id, merchant_id])
   @@unique([id, merchant_id, source_type])
   @@unique([merchant_id, id])
   @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)])
@@ -1785,11 +1807,17 @@ model OrderIngestion {
   row_no            Int
   ingested_by       String   @db.Uuid
   ingested_at       DateTime @default(now()) @db.Timestamptz
+  // FEAT-SRC-02 A3 (D12): set together for channel FILE, all null for API (DB CHECK).
+  raw_source_file_id     String? @db.Uuid
+  raw_source_file_sha256 String? @db.Char(64)
+  source_row             Int?
 
-  order Order @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  order           Order          @relation(fields: [order_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  raw_source_file RawSourceFile? @relation(fields: [raw_source_file_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "order_ingestions_raw_source_file_fkey")
 
   @@unique([merchant_id, source_system, external_order_id], map: "order_ingestions_merchant_source_external_order_key")
   @@unique([order_id, merchant_id])
+  @@unique([raw_source_file_id, source_row])
   @@index([merchant_id, batch_id])
   @@map("order_ingestions")
 }
@@ -2461,17 +2489,23 @@ model Claim {
   status               ClaimStatusEnum   @default(DRAFT)
   deadline_at          DateTime          @db.Timestamptz
   evidence_pack_url    String?           @db.VarChar(512)
+  // FEAT-CLM-01 A2: the approved policy version and recorded trigger the deadline came from.
+  deadline_policy_version_id String?       @db.Uuid
+  deadline_trigger_event     String?       @db.VarChar(32)
+  deadline_trigger_at        DateTime?     @db.Timestamptz
   created_at           DateTime          @default(now()) @db.Timestamptz
   updated_at           DateTime          @updatedAt @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  deadline_policy_version ClaimPolicyVersion? @relation(fields: [deadline_policy_version_id], references: [id], onDelete: NoAction)
   submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]
   unpaid_alerts        ClaimUnpaidAlert[]
 
   @@index([merchant_id, status, deadline_at])
+  @@index([deadline_policy_version_id])
   @@map("claims")
 }
 
@@ -2683,6 +2717,7 @@ model ClaimPolicyVersion {
   review_note           String?         @db.VarChar(500)
 
   merchant              Merchant        @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  claims                Claim[]
 
   @@unique([merchant_id, carrier_code, claim_category, version])
   @@map("claim_policy_versions")

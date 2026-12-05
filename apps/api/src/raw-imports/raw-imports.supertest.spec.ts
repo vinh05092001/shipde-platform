@@ -126,7 +126,7 @@ test('AC-IMP-01-05 rejects invalid uploads in the canonical envelope and stores 
   const cases: [Buffer, Record<string, string>, string, number, string][] = [
     [
       csv('a5'),
-      { source_type: 'SOURCE_ORDER' },
+      { source_type: 'PURCHASE_ORDER' },
       'application/octet-stream',
       400,
       'VALIDATION_ERROR',
