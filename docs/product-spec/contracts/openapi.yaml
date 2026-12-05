@@ -6947,6 +6947,76 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /recipient-tracking/{token}/actions:
+    post:
+      tags: [Tracking]
+      operationId: createRecipientAction
+      summary: Record a recipient's reschedule or delivery instructions behind a protected link
+      security: []
+      description: >-
+        FEAT-RECIP-02 A1, public: the recipient tracking link token is the only grant. Records the
+        request (status RECORDED) without calling the carrier. RESCHEDULE takes a delivery_date from
+        tomorrow to seven days ahead on the Vietnam calendar; DELIVERY_INSTRUCTIONS takes 1-200
+        characters of text without control characters. The closed body is read strictly (JSON
+        media type, UTF-8, no duplicate key, at most 4 KiB) and validated before any lookup. A
+        malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. The
+        shipment must be PICKING, IN_TRANSIT or OUT_FOR_DELIVERY (409 SHIPMENT_NOT_ACTIONABLE) and a
+        link records at most 10 actions (409 ACTION_LIMIT_REACHED). The carrier capability is
+        checked for the shipment's carrier account (REDELIVERY for RESCHEDULE, UPDATE for
+        DELIVERY_INSTRUCTIONS): a refusal returns 422 UNSUPPORTED or PARTNER_CONFIRMATION_REQUIRED,
+        or 503 TEMPORARILY_UNAVAILABLE (retryable), and records nothing. The same Idempotency-Key
+        and body on the same link replay the recorded action with 200; the same key with another
+        body returns 409 IDEMPOTENCY_CONFLICT. Each request first consumes a per-client-IP limit of
+        20 per 10 minutes (429 RATE_LIMITED with Retry-After). Responses are Cache-Control private,
+        no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag
+        noindex.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[!-~]{1,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipientActionRequest'
+      responses:
+        '200':
+          description: Replay of the action recorded with this Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipientActionResponse'
+        '201':
+          description: Action recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipientActionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /billing/carrier-statements/{id}/billable-events:
     post:
       tags: [Billing]
@@ -24385,6 +24455,55 @@ components:
           properties:
             correlation_id: { type: string }
             evaluated_at: { type: string, format: date-time }
+    RecipientActionRescheduleRequest:
+      type: object
+      additionalProperties: false
+      required: [type, delivery_date]
+      properties:
+        type: { type: string, enum: [RESCHEDULE] }
+        delivery_date: { type: string, format: date }
+    RecipientActionDeliveryInstructionsRequest:
+      type: object
+      additionalProperties: false
+      required: [type, instructions]
+      properties:
+        type: { type: string, enum: [DELIVERY_INSTRUCTIONS] }
+        instructions: { type: string, minLength: 1, maxLength: 200 }
+    RecipientActionRequest:
+      oneOf:
+        - $ref: '#/components/schemas/RecipientActionRescheduleRequest'
+        - $ref: '#/components/schemas/RecipientActionDeliveryInstructionsRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          RESCHEDULE: '#/components/schemas/RecipientActionRescheduleRequest'
+          DELIVERY_INSTRUCTIONS: '#/components/schemas/RecipientActionDeliveryInstructionsRequest'
+    RecipientAction:
+      type: object
+      additionalProperties: false
+      required: [action_id, type, status, delivery_date, created_at]
+      properties:
+        action_id: { type: string, format: uuid }
+        type: { type: string, enum: [RESCHEDULE, DELIVERY_INSTRUCTIONS] }
+        status: { type: string, enum: [RECORDED] }
+        delivery_date:
+          type: [string, 'null']
+          format: date
+          description: Set for RESCHEDULE only. Instructions text is never returned.
+        created_at: { type: string, format: date-time }
+    RecipientActionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RecipientAction'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     BillableEventsRecordResult:
       type: object
       additionalProperties: false
