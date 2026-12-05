@@ -501,6 +501,64 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
+  /carrier-webhooks/{account_id}:
+    post:
+      tags: [Tracking]
+      operationId: receiveCarrierWebhook
+      summary: Receive one signed carrier webhook delivery (FEAT-TRK-01)
+      description: >-
+        Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes
+        from the account. The signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes,
+        which are stored unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id,
+        or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the
+        stored event, and the same event id with other bytes is 409.
+      security: []
+      parameters:
+        - in: path
+          name: account_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-ShipDe-Webhook-Timestamp
+          required: true
+          description: Signing time in Unix seconds.
+          schema: { type: string, pattern: '^[0-9]{1,12}$' }
+        - in: header
+          name: X-ShipDe-Webhook-Signature
+          required: true
+          description: Lowercase hex HMAC-SHA256 with the account's webhook secret.
+          schema: { type: string, pattern: '^v1=[0-9a-f]{64}$' }
+        - in: header
+          name: X-ShipDe-Webhook-Id
+          required: false
+          description: Provider event id. Signed with the body when present.
+          schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,128}$' }
+      requestBody:
+        required: true
+        description: Carrier payload, a JSON object of at most 64 KiB, uncompressed.
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        '202':
+          description: New delivery stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierWebhookReceiptResponse' }
+        '200':
+          description: Redelivery of a stored event; nothing new is stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierWebhookReceiptResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: WEBHOOK_SIGNATURE_INVALID for a missing, malformed, wrong or expired signature, or an unknown or revoked account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /search:
     get:
       tags: [Search]
@@ -12631,6 +12689,19 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/FormDraft' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CarrierWebhookReceipt:
+      type: object
+      required: [event_id, status, received_at]
+      properties:
+        event_id: { type: string, format: uuid, description: Stored delivery; the original one for a duplicate. }
+        status: { type: string, enum: [ACCEPTED, DUPLICATE] }
+        received_at: { type: string, format: date-time }
+    CarrierWebhookReceiptResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/CarrierWebhookReceipt' }
         meta: { $ref: '#/components/schemas/Meta' }
     SupportRequestCreate:
       type: object

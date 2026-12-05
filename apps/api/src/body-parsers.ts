@@ -32,6 +32,7 @@ import { registerPromotionBodyParser } from './carrier-statements/statement-prom
 import { registerStatementReadGuard } from './carrier-statements/statement-read-guard';
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
+import { registerWebhookBodyReader } from './carrier-webhooks/webhook-body-reader';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
 import { registerRawImportSupersedeReader } from './raw-imports/raw-import-supersede-body';
@@ -145,6 +146,7 @@ import {
  * canonical envelope too.
  * FEAT-AUD-08: the tracking path guard also rewrites an undecodable shipment or run id on the audit
  * run routes, and the body-free audit run create and read guard follows the weight check.
+ * FEAT-TRK-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-MAT-01 A2 adds the body-free statement match guard, which also rewrites an undecodable import id.
  * FEAT-MAT-01 adds its own route-scoped reader or guard in the same position; it also covers the
@@ -233,6 +235,7 @@ export function applyBodyParsers(
   registerClaimTrackingHttp(app);
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
+  registerWebhookBodyReader(app);
   registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);

@@ -1015,6 +1015,8 @@ export type FormDraft = components['schemas']['FormDraft'];
 export type FormDraftSave = components['schemas']['FormDraftSave'];
 export type FormDraftResponse = components['schemas']['FormDraftResponse'];
 export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+export type CarrierWebhookReceipt = components['schemas']['CarrierWebhookReceipt'];
+export type CarrierWebhookReceiptResponse = components['schemas']['CarrierWebhookReceiptResponse'];
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {

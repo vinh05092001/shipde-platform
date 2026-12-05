@@ -215,6 +215,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive one signed carrier webhook delivery (FEAT-TRK-01)
+     * @description Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes from the account. The signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with other bytes is 409.
+     */
+    post: operations['receiveCarrierWebhook'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/search': {
     parameters: {
       query?: never;
@@ -5212,6 +5232,21 @@ export interface components {
     };
     FormDraftResponse: {
       data: components['schemas']['FormDraft'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierWebhookReceipt: {
+      /**
+       * Format: uuid
+       * @description Stored delivery; the original one for a duplicate.
+       */
+      event_id: string;
+      /** @enum {string} */
+      status: 'ACCEPTED' | 'DUPLICATE';
+      /** Format: date-time */
+      received_at: string;
+    };
+    CarrierWebhookReceiptResponse: {
+      data: components['schemas']['CarrierWebhookReceipt'];
       meta: components['schemas']['Meta'];
     };
     SupportRequestCreate: {
@@ -13673,6 +13708,64 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       500: components['responses']['Error'];
+    };
+  };
+  receiveCarrierWebhook: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Signing time in Unix seconds. */
+        'X-ShipDe-Webhook-Timestamp': string;
+        /** @description Lowercase hex HMAC-SHA256 with the account's webhook secret. */
+        'X-ShipDe-Webhook-Signature': string;
+        /** @description Provider event id. Signed with the body when present. */
+        'X-ShipDe-Webhook-Id'?: string;
+      };
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Carrier payload, a JSON object of at most 64 KiB, uncompressed. */
+    requestBody: {
+      content: {
+        'application/json': {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Redelivery of a stored event; nothing new is stored */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookReceiptResponse'];
+        };
+      };
+      /** @description New delivery stored */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookReceiptResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      /** @description WEBHOOK_SIGNATURE_INVALID for a missing, malformed, wrong or expired signature, or an unknown or revoked account */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   globalSearch: {

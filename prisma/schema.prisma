@@ -1091,6 +1091,7 @@ model CarrierAccount {
   // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
   legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  webhook_events       CarrierWebhookEvent[]
   credential_versions  CarrierCredentialVersion[]
   contract_documents   RateContractDocument[]
   settlement_policy_versions SettlementPolicyVersion[]
@@ -1110,6 +1111,28 @@ model CarrierAccount {
   @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
+}
+
+// FEAT-TRK-01: append-only ledger of verified carrier webhook deliveries, raw bytes kept as received.
+model CarrierWebhookEvent {
+  id                 String   @id @default(uuid()) @db.Uuid
+  merchant_id        String   @db.Uuid
+  carrier_account_id String   @db.Uuid
+  dedupe_key         String   @db.VarChar(135)
+  provider_event_id  String?  @db.VarChar(128)
+  body_sha256        String   @db.Char(64)
+  raw_body           Bytes
+  signed_at          DateTime @db.Timestamptz
+  timestamp_text     String?  @db.VarChar(12)
+  sender_signature   String?  @db.VarChar(67)
+  received_at        DateTime @default(now()) @db.Timestamptz
+
+  // Tenant comes from the account row; the composite key keeps merchant_id consistent with it.
+  account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([carrier_account_id, dedupe_key])
+  @@index([merchant_id, received_at])
+  @@map("carrier_webhook_events")
 }
 
 // Encrypted credential material bound to tenant, account and version (FEAT-CAR-02 D5).
