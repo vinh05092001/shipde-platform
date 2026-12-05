@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 125, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reads the merged `shipments`, `discrepancies`, `finding_cases`, `claims`, `carrier_statements`, `statement_rows` and `carrier_statement_import_lines` tables; reuses the FEAT-COD-01 non-locking actor re-read and shipment scope (`apps/api/src/cod-ledger/cod-scope.ts`), FEAT-DASH-04 Vietnam calendar-day window parser (`apps/api/src/cod-dashboard/cod-dashboard-input.ts`), FEAT-AUD-07 finding view (`apps/api/src/audit-findings/findings-view.ts`), FEAT-REP-01 raw query-parameter check (`apps/api/src/cod-drill-down/cod-drill-down.controller.ts`), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B1) · `GEMINI` (Slice A2, 2026-12-05, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan, A1 and B1), `GEMINI` (A2), `CODEX` (B2a under the Operator's standing authorization, 2026-12-05) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A leaked figure exposes another shop's or another warehouse's money at stake; a summed or rounded money level misstates what is suspected against what was actually received. Read-only: no write, no carrier call. |
 | Allowed paths | A2 paths: `apps/api/src/audit-dashboard/**`, `apps/api/test-manifest/1361-audit-dashboard-a2.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its exact register row and its TRACEABILITY row (no migration, no protected paths or hook edits). B1 added `apps/web/src/app/reconciliation/audit-dashboard/page.tsx`, `apps/web/src/features/audit-dashboard/*`, one shell navigation target, and `apps/web/e2e/audit-dashboard.interactions.spec.ts`. A1 paths: `apps/api/src/audit-dashboard/**`, one import and one module line in `apps/api/src/app.module.ts`, one appended permission (`reconciliation:view_audit`) in `apps/api/src/rbac/rbac.constants.ts` (D2), one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1360-audit-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-03-a2` |
+| Branch | `feat/feat-dash-03-b2a-summary-filters` |
 | Implementation checkout | A2: `.worktrees/20261205-dash03a2-delivery` from main `3b8be6dff`. A1: `.worktrees/dash03` from main `aaf28a98`. |
-| Pull Request | Pending. Proposed title `[FEAT-DASH-03] Slice A2: audit dashboard explicit period/carrier filters and scoped finding drill-down with lineage`. |
+| Pull Request | A2: #1070. B2a: pending. |
 
 ## Business outcome
 
@@ -103,6 +103,7 @@ A1: operation `getAuditDashboard` and schemas `AuditDashboard`, `AuditDashboardR
 | AC-DASH-03-10 | A2. `GET /audit-dashboard/findings/{id}` for a waybill with multiple findings; undecodable `%FF` id; query param on detail; GET body sent on drill-down routes. | Detail returns full lineage plus `sibling_findings` (non-collapsed, D1–D7 only); `%FF` rewritten to canonical 404 after guards; query param returns 400 on `query` without echo; GET body drained (200). | unit + integration, HTTP + PostgreSQL |
 | AC-DASH-03-11 | A2. Another shop queries findings/detail; a shop's finding references another shop's or another waybill's `StatementRow`, foreign `FindingCase` or foreign/wrong-shipment `Claim`. | Cross-tenant finding reads return 404 RESOURCE_NOT_FOUND; foreign/wrong-waybill statement row, foreign case and foreign/wrong-shipment claim are stripped and never leak observed figures. | unit + integration, HTTP + PostgreSQL |
 | AC-DASH-03-12 | A2. Branch-scoped Accountant, warehouse-scoped Accountant, Ops manager with `reconciliation:view_audit`, unauthorized Warehouse role, platform session, unauthenticated request, serialization abort (`P2034`). | Branch/warehouse-scoped readers and Ops manager V see only in-scope findings (404 out of scope); unauthorized/platform get 403 before queries; unauthenticated gets 401; serialization abort maps to retryable 503. | unit + integration, HTTP + PostgreSQL |
+| AC-DASH-03-13 | B2a. Apply or clear the Vietnam date and carrier filters. Submit a rejected date window, then correct it. | The summary sends only selected filters and renders the scoped response. Clearing restores the unfiltered request. Rejected filters retain editable values and hide totals until a valid response arrives. | Chromium interactions and 1440/390 visual check |
 
 ## UI states
 
@@ -115,7 +116,8 @@ B1 opens SCR-AUD-01 at `/reconciliation/audit-dashboard`. The navigation admits 
 | A1 — Aggregate summary (merged) | Read API, contract, AC-01…07. About 450 production lines. |
 | A2 — Drill-down and filters (this branch) | Explicit period/carrier filters on summary, per-finding list & detail with lineage, AC-08…12. |
 | B1 — Summary (merged) | SCR-AUD-01 statement quality, shipment states, finding counts and four distinct money levels. |
-| B2 — Drill-down | Period and carrier filters, source evidence and detail routes after A2. |
+| B2a — Summary filters | Explicit Vietnam period and carrier filters for the existing summary. |
+| B2b — Drill-down | Finding list and detail with source evidence from A2. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on a unit row.
@@ -124,6 +126,18 @@ B1 opens SCR-AUD-01 at `/reconciliation/audit-dashboard`. The navigation admits 
 - [x] T05 — A2: record D10–D15 and AC-08…12; write A2 unit regressions and observe causal RED.
 - [x] T06 — A2: implement explicit filters, finding drill-down list/detail, OpenAPI/contracts, and unit + supertest suites; unit rows GREEN.
 - [ ] T07 — A2: run the HTTP + PostgreSQL suite (`1361-audit-dashboard-a2.txt`) in the isolated gate.
+
+### B2a design and verification
+
+1. Place the date and carrier form above the figures on SCR-AUD-01.
+2. Keep edits in the form until the operator applies them. Clear sends the original unfiltered request.
+3. Stack controls as needed at 390 px and keep the four VND evidence levels separate.
+4. Use labels and the existing session, loading and access-denial states.
+5. Keep invalid dates editable and show the server's lookup code with local guidance.
+
+Allowed paths are `apps/web/src/features/audit-dashboard/{AuditSummary.tsx,summary-api.ts}`, `apps/web/e2e/audit-dashboard.interactions.spec.ts`, this Work Item, and the exact register and TRACEABILITY rows. The dedicated list and finding details remain in B2b.
+
+AC-DASH-03-13 failed when the filter form was absent and passed after implementation. The focused serial Chromium suite passed all 7 cases, including no axe violations and existing 401, 403 and invalid VND behavior. UI audit reported zero violations. Native Next production compile and `next start` produced 1440/390 populated screenshots with no horizontal overflow or page errors. Both were visually inspected in `shipde-ops/shots/20261205-dash03b2a`. Source and test TypeScript passed with generated `.next` declarations excluded because the ordinary post-build command reports existing page-export errors outside this slice.
 
 ## Constitution check
 

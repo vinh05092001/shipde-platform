@@ -41,6 +41,59 @@ const reply = (data: AuditDashboard) => ({
   json: { data, meta: { correlation_id: 'audit-summary' } },
 });
 
+test('applies Vietnam date and carrier filters, then resets the period', async ({ page }) => {
+  const requests = await serve(
+    page,
+    (url) => {
+      const data = dashboard();
+      if (url.searchParams.has('carrier_code')) data.money_levels.verified.amount_vnd = 63000;
+      return reply(data);
+    },
+    options
+  );
+  const evidence = page.getByRole('region', { name: 'Tiền theo mức chứng cứ' });
+  await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  const filters = page.getByRole('form', { name: 'Lọc số liệu đối soát' });
+  await expect(filters).toBeVisible();
+  await filters.getByLabel('Từ ngày').fill('2026-11-01');
+  await filters.getByLabel('Đến ngày').fill('2026-11-30');
+  await filters.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
+  expect(requests.map((url) => url.search)).toEqual(['']);
+  await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
+  expect(requests[1]?.search).toBe('?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST');
+  await filters.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('');
+  expect(requests[2]?.search).toBe('');
+});
+
+test('a rejected window preserves the draft and suppresses totals until it is corrected', async ({
+  page,
+}) => {
+  allow(page, 400);
+  await serve(
+    page,
+    (url) =>
+      url.searchParams.get('from') === '2026-12-01'
+        ? failure(400, 'VALIDATION_ERROR')
+        : reply(dashboard()),
+    options
+  );
+  const filters = page.getByRole('form', { name: 'Lọc số liệu đối soát' });
+  const amount = page.getByText('240.000 ₫', { exact: true });
+  await expect(amount).toBeVisible();
+  await filters.getByLabel('Từ ngày').fill('2026-12-01');
+  await filters.getByLabel('Đến ngày').fill('2026-11-30');
+  await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(page.getByRole('heading', { name: 'Không áp dụng được bộ lọc' })).toBeVisible();
+  await expect(amount).toHaveCount(0);
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-12-01');
+  await filters.getByLabel('Từ ngày').fill('2026-11-01');
+  await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await expect(amount).toBeVisible();
+});
+
 test('shows separate evidence levels and scoped counts', async ({ page }) => {
   const requests = await serve(page, () => reply(dashboard()), options);
   const evidence = page.getByRole('region', { name: 'Tiền theo mức chứng cứ' });
