@@ -221,6 +221,24 @@ export class ImportsController {
     res.status(HttpStatus.OK).send('\uFEFF' + csvContent);
   }
 
+  @Post(':id/promote')
+  @RequirePermissions('iam:shop_config')
+  async promoteImport(
+    @Param('id') id: string,
+    @Req() req: Request & { correlationId?: string },
+    @Res() res: Response
+  ): Promise<Response> {
+    assertImportId(id);
+    const actor = await this.resolveActor(req);
+    const result = await this.importsService.promoteImport(
+      id,
+      actor,
+      req.correlationId || normalizeCorrelationId(),
+      extractClientIp(req)
+    );
+    return res.status(HttpStatus.OK).json(result);
+  }
+
   @Get()
   @RequirePermissions('iam:shop_config')
   async listImports(

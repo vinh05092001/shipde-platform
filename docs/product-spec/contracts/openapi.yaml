@@ -2745,6 +2745,37 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /imports/{id}/promote:
+    post:
+      tags: [Imports]
+      summary: Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
+      description: >-
+        All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default
+        branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an
+        IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with
+        a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+      operationId: promoteImport
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Import promoted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoteImportResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /imports/{id}/rows:
     get:
       tags: [Imports]
@@ -13948,6 +13979,13 @@ components:
         created_by_user_id:
           type: string
           nullable: true
+        promoted_by_user_id:
+          type: string
+          nullable: true
+        promoted_at:
+          type: string
+          nullable: true
+          format: date-time
         created_at:
           type: string
           format: date-time
@@ -14053,6 +14091,31 @@ components:
               type: integer
             limit:
               type: integer
+    PromoteImportResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+          required: [id, status, promoted_rows_count, promoted_at, superseded_revisions_count]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [PROMOTED]
+            promoted_rows_count:
+              type: integer
+            promoted_at:
+              type: string
+              format: date-time
+            superseded_revisions_count:
+              type: integer
+        meta:
+          $ref: '#/components/schemas/Meta'
     DeleteBranchResponse:
       type: object
       required:

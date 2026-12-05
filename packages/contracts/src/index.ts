@@ -838,11 +838,17 @@ export const ImportAuditEvent = {
   IMPORT_UPLOADED: 'IMPORT_UPLOADED',
   IMPORT_VALIDATED: 'IMPORT_VALIDATED',
   IMPORT_PROCESSING_FAILED: 'IMPORT_PROCESSING_FAILED',
+  IMPORT_PROMOTED: 'IMPORT_PROMOTED',
 } as const;
 export type ImportAuditEvent = (typeof ImportAuditEvent)[keyof typeof ImportAuditEvent];
 
 export const ImportErrorCode = {
   IMPORT_NOT_FOUND: 'IMPORT_NOT_FOUND',
+  IMPORT_BLOCKED: 'IMPORT_BLOCKED',
+  IMPORT_ALREADY_PROMOTED: 'IMPORT_ALREADY_PROMOTED',
+  IMPORT_NOT_ELIGIBLE: 'IMPORT_NOT_ELIGIBLE',
+  REVISION_NOT_LATEST: 'REVISION_NOT_LATEST',
+  SCOPE_UNAUTHORIZED: 'SCOPE_UNAUTHORIZED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
   FILE_TOO_LARGE: 'FILE_TOO_LARGE',
   INVALID_FILE_TYPE: 'INVALID_FILE_TYPE',
@@ -867,6 +873,7 @@ export type {
   ImportDetailResponse,
   ListImportsResponse,
   ListImportRowsResponse,
+  PromoteImportResponse,
 } from './imports';
 // --- Export Contracts (FEAT-COM-05) ---
 /**
