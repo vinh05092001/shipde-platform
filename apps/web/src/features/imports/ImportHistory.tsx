@@ -42,16 +42,22 @@ async function loadHistory(token: string): Promise<Loaded> {
 }
 
 /** AC-COM-04-10a: the pre-gate, then the latest branch imports (D-B1b-1 to D-B1b-4). */
-export function ImportHistory({ onOpen }: { onOpen: (id: string) => void }) {
+export function ImportHistory({
+  onOpen,
+  refreshKey = 0,
+}: {
+  onOpen: (id: string) => void;
+  refreshKey?: number;
+}) {
   const { owner, outcome } = useUploadSnapshot();
   const [view, setView] = useState<HistoryView>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
-  // Reloads for a new session, after an upload answer (`outcome`) and on retry (`attempt`).
+  // Reloads for a new session, after an upload answer (`outcome`), promotion (`refreshKey`) and on retry (`attempt`).
   // Only the latest load may update the view; a rerun or an unmount makes the previous one stale.
   useEffect(() => {
     if (!owner) return lockForOwner(null, { kind: 'session' });
-    void [outcome, attempt]; // Reload triggers only.
+    void [outcome, attempt, refreshKey]; // Reload triggers only.
     let live = true;
     void loadHistory(owner.token).then((loaded) => {
       if (!live) return;
@@ -62,7 +68,7 @@ export function ImportHistory({ onOpen }: { onOpen: (id: string) => void }) {
     return () => {
       live = false;
     };
-  }, [owner, outcome, attempt]);
+  }, [owner, outcome, attempt, refreshKey]);
 
   return (
     <section

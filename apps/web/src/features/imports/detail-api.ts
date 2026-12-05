@@ -1,5 +1,13 @@
 import { ImportIssueSeverity, ImportRowStatus } from '@shipde/contracts';
-import { readJson, request, toImportRequestError } from './api';
+import {
+  isCount,
+  isDateTime,
+  isRecord,
+  readJson,
+  request,
+  toImportRequestError,
+  UUID_RE,
+} from './api';
 import { decodeHistoryItem, historyErrorMessage, type ImportHistoryItem } from './history-api';
 import type { ImportRequestError } from './import-state';
 
@@ -8,12 +16,17 @@ export const ROWS_PAGE_SIZE = 50;
 /** Longest issue message rendered (D-B1c-5). */
 export const ISSUE_MESSAGE_MAX = 300;
 
-/** The detail fields this slice renders (D-B1c-3). */
-export type ImportDetailView = ImportHistoryItem & {
+/** One revision entry in the detail DTO, including its optional promoted timestamp (Slice B1d). */
+export type ImportRevisionView = ImportHistoryItem & {
+  readonly promoted_at: string | null;
+};
+
+/** The detail fields this slice renders (D-B1c-3, Slice B1d). */
+export type ImportDetailView = ImportRevisionView & {
   readonly file_hash: string;
   readonly updated_at: string;
   /** Newest first, as the API returns them. */
-  readonly revisions: readonly ImportHistoryItem[];
+  readonly revisions: readonly ImportRevisionView[];
 };
 
 export type RowFilter = 'ALL' | ImportRowStatus;
@@ -40,16 +53,24 @@ export interface RowPage {
   readonly limit: number;
 }
 
-type Json = Record<string, unknown>;
-const isRecord = (value: unknown): value is Json =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number =>
-  Number.isSafeInteger(value) && Number(value) >= 0;
 const ignoreStatus = () => {};
 const ROW_STATUSES: readonly string[] = Object.values(ImportRowStatus);
 const SEVERITIES: readonly string[] = Object.values(ImportIssueSeverity);
 const ISSUE_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function decodeRevisionItem(raw: unknown): ImportRevisionView | null {
+  const item = decodeHistoryItem(raw);
+  if (!item || !isRecord(raw)) return null;
+  const promotedAt = raw.promoted_at;
+  if (promotedAt !== undefined && promotedAt !== null && !isDateTime(promotedAt)) return null;
+  const promotedBy = raw.promoted_by_user_id;
+  if (promotedBy !== undefined && promotedBy !== null && typeof promotedBy !== 'string')
+    return null;
+  return Object.freeze({
+    ...item,
+    promoted_at: typeof promotedAt === 'string' ? promotedAt : null,
+  });
+}
 
 /** ImportDetailResponse, decoded strictly; mapping and preview_rows are never read (D-B1c-3). */
 export function decodeImportDetail(body: unknown): ImportDetailView | null {
@@ -58,11 +79,11 @@ export function decodeImportDetail(body: unknown): ImportDetailView | null {
   const { import: raw, mapping, preview_rows, revisions } = body.data;
   if (!Array.isArray(mapping) || !Array.isArray(preview_rows) || !Array.isArray(revisions))
     return null;
-  const item = decodeHistoryItem(raw);
+  const item = decodeRevisionItem(raw);
   if (!item || !isRecord(raw)) return null;
-  const list: ImportHistoryItem[] = [];
+  const list: ImportRevisionView[] = [];
   for (const revision of revisions) {
-    const decoded = decodeHistoryItem(revision);
+    const decoded = decodeRevisionItem(revision);
     if (!decoded) return null;
     list.push(decoded);
   }
@@ -95,7 +116,7 @@ function decodeIssue(raw: unknown): RowIssueView | null {
 function decodeRow(raw: unknown): RowResultView | null {
   if (!isRecord(raw)) return null;
   const { id, row_number, status, issues = [] } = raw;
-  if (typeof id !== 'string' || !UUID.test(id) || !isCount(row_number) || row_number < 1)
+  if (typeof id !== 'string' || !UUID_RE.test(id) || !isCount(row_number) || row_number < 1)
     return null;
   if (typeof status !== 'string' || !ROW_STATUSES.includes(status)) return null;
   if (!Array.isArray(issues)) return null;
@@ -179,16 +200,33 @@ export function latestOnly() {
   };
 }
 
-/** The status note of an open import (D-B1c-2); never offers a promote action. */
-export function detailNote(detail: Pick<ImportDetailView, 'status' | 'error_rows'>): string {
+/** The status note of an open import (D-B1c-2, Slice B1d). */
+export function detailNote(
+  detail: Pick<ImportDetailView, 'status' | 'error_rows'> &
+    Partial<Pick<ImportDetailView, 'total_rows' | 'revision' | 'revisions'>>
+): string {
   switch (detail.status) {
     case 'UPLOADED':
     case 'VALIDATING':
       return 'Hệ thống đang kiểm tra từng dòng. Bấm "Làm mới" để xem trạng thái mới nhất.';
     case 'BLOCKED':
       return `Có ${detail.error_rows} dòng lỗi chặn áp dụng. Chọn bộ lọc "Lỗi chặn" bên dưới để xem từng dòng, sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
-    case 'STAGED':
-      return 'Tệp hợp lệ. Chức năng áp dụng sẽ có ở bản phát hành sau; chưa có chi nhánh nào thay đổi.';
+    case 'STAGED': {
+      const hasNewer =
+        detail.revision !== undefined &&
+        detail.revisions?.some((rev) => rev.revision > detail.revision!);
+      if (hasNewer) {
+        return 'Phiên bản này không còn là phiên bản mới nhất nên không thể áp dụng; chỉ phiên bản mới nhất mới được phép áp dụng.';
+      }
+      if (detail.total_rows === 0) {
+        return 'Tệp không có dòng dữ liệu chi nhánh để áp dụng; chưa có chi nhánh nào thay đổi.';
+      }
+      return 'Tệp hợp lệ và sẵn sàng áp dụng. Kiểm tra kết quả từng dòng trước khi bấm "Áp dụng phiên bản này"; chưa có chi nhánh nào thay đổi.';
+    }
+    case 'PROMOTED':
+      return 'Phiên bản này đã được áp dụng vào danh sách chi nhánh của cửa hàng.';
+    case 'SUPERSEDED':
+      return 'Phiên bản này trước đây đã được áp dụng và nay đã bị thay thế bởi phiên bản mới hơn.';
     case 'FAILED':
       return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Sửa nội dung tệp rồi tải lên tệp đã sửa.';
     default:

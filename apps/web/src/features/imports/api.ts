@@ -3,24 +3,24 @@ import type { FrozenUploadCommand, ImportRequestError, ImportResult } from './im
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const CORRELATION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const CORRELATION_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMPORT_STATUSES: readonly string[] = Object.values(ImportStatus);
 
 /** Called with the HTTP status as soon as the status line arrives, before any body read. */
 export type StatusListener = (status: number) => void;
 
 type Json = Record<string, unknown>;
-const isRecord = (value: unknown): value is Json =>
+export const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number =>
+export const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0;
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 // Hours 00-23, minutes and seconds 00-59 (no leap second 60), offset Z or +/-hh:mm in range.
 const DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$/i;
 /** RFC 3339 date-time with a real calendar date and no leap second (`format: date-time`). */
-const isDateTime = (value: unknown): boolean => {
+export const isDateTime = (value: unknown): value is string => {
   const m = typeof value === 'string' ? DATE_TIME.exec(value) : null;
   if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -47,7 +47,7 @@ export function toImportRequestError(
     status,
     code: code(error.code),
     fieldCodes: fields.flatMap((f) => (isRecord(f) && code(f.code) ? [f.code as string] : [])),
-    correlationId: typeof corr === 'string' && CORRELATION_ID.test(corr) ? corr : undefined,
+    correlationId: typeof corr === 'string' && CORRELATION_ID_RE.test(corr) ? corr : undefined,
     malformed: malformed || undefined,
   });
 }
@@ -92,9 +92,9 @@ export function decodeImportResult(value: unknown): ImportResult | null {
   const v = value;
   const valid =
     typeof v.id === 'string' &&
-    UUID.test(v.id) &&
+    UUID_RE.test(v.id) &&
     typeof v.merchant_id === 'string' &&
-    UUID.test(v.merchant_id) &&
+    UUID_RE.test(v.merchant_id) &&
     v.template_type === 'branches' &&
     isText(v.file_name) &&
     isCount(v.file_size) &&

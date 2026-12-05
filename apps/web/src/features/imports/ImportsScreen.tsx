@@ -14,6 +14,7 @@ export function ImportsScreen() {
   const { logout } = useAuth();
   // D-B1c-1: the open import is bound to the session that opened it.
   const [open, setOpen] = useState<{ id: string; token: string } | null>(null);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   const openId = open && owner && open.token === owner.token ? open.id : null;
 
   return (
@@ -53,9 +54,20 @@ export function ImportsScreen() {
         )}
         {!lock && <TemplateDownload />}
         <ImportUploadForm />
-        {!lock && <ImportHistory onOpen={(id) => owner && setOpen({ id, token: owner.token })} />}
+        {!lock && (
+          <ImportHistory
+            onOpen={(id) => owner && setOpen({ id, token: owner.token })}
+            refreshKey={historyRefresh}
+          />
+        )}
         {!lock && owner && openId && (
-          <ImportDetail key={openId} id={openId} owner={owner} onClose={() => setOpen(null)} />
+          <ImportDetail
+            key={openId}
+            id={openId}
+            owner={owner}
+            onClose={() => setOpen(null)}
+            onMutated={() => setHistoryRefresh((n) => n + 1)}
+          />
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { ImportSummary } from '@shipde/contracts';
@@ -75,39 +75,50 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
   if (bundleScript !== null && tokenCss !== null) {
     return { bundleScript, tokenCss };
   }
-  const globalsRaw = readFileSync(resolve('src/app/globals.css'), 'utf8');
+  const webRoot = resolve(process.cwd());
+  const globalsRaw = readFileSync(resolve(webRoot, 'src/app/globals.css'), 'utf8');
   const css = globalsRaw.replace(/@import[^;]+;/g, '');
-  const require = createRequire(resolve('package.json'));
-  const { build } = require('esbuild');
-  const bundle = await build({
-    stdin: {
-      contents: `import React from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { AuthProvider } from './src/context/AuthContext';
-        import { ImportsScreen } from './src/features/imports';
-        const screen = <AuthProvider><ImportsScreen /></AuthProvider>;
-        let root = createRoot(document.getElementById('root'));
-        root.render(screen);
-        // Simulates AppShell remounting the page (same module instance, fresh React tree).
-        window.__remountImports = () => {
-          root.unmount();
-          root = createRoot(document.getElementById('root'));
-          root.render(screen);
-        };`,
-      resolveDir: resolve(process.cwd()),
-      loader: 'tsx',
-    },
-    bundle: true,
-    write: false,
-    platform: 'browser',
-    define: {
-      'process.env': '{}',
-      'process.env.NODE_ENV': '"test"',
-      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
-    },
-    tsconfig: resolve('tsconfig.json'),
-  });
-  const script: string = bundle.outputFiles[0].text;
+  const cacheDir = resolve(webRoot, 'node_modules', '.cache');
+  mkdirSync(cacheDir, { recursive: true });
+  const entry = resolve(cacheDir, `imports-entry-${process.pid}-${Date.now()}.tsx`);
+  writeFileSync(
+    entry,
+    `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { AuthProvider } from '../../src/context/AuthContext';
+import { ImportsScreen } from '../../src/features/imports';
+const screen = <AuthProvider><ImportsScreen /></AuthProvider>;
+let root = createRoot(document.getElementById('root')!);
+root.render(screen);
+// Simulates AppShell remounting the page (same module instance, fresh React tree).
+(window as unknown as { __remountImports: () => void }).__remountImports = () => {
+  root.unmount();
+  root = createRoot(document.getElementById('root')!);
+  root.render(screen);
+};
+`,
+    'utf8'
+  );
+  let script: string;
+  try {
+    script = execFileSync(
+      'bun',
+      [
+        'build',
+        entry,
+        '--target=browser',
+        '--define',
+        'process.env={}',
+        '--define',
+        'process.env.NODE_ENV="test"',
+        '--define',
+        `process.env.NEXT_PUBLIC_API_URL=${JSON.stringify(ORIGIN)}`,
+      ],
+      { cwd: webRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+    );
+  } finally {
+    rmSync(entry, { force: true });
+  }
   bundleScript = script;
   tokenCss = css;
   return { bundleScript: script, tokenCss: css };
