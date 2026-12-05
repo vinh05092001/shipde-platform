@@ -35,13 +35,14 @@ export class CodLedgerApiError extends Error {
   }
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
-const oneOf = (list: readonly string[], v: unknown) => typeof v === 'string' && list.includes(v);
-const isVnd = (v: unknown, min = Number.MIN_SAFE_INTEGER): v is number =>
+export const oneOf = (list: readonly string[], v: unknown) =>
+  typeof v === 'string' && list.includes(v);
+export const isVnd = (v: unknown, min = Number.MIN_SAFE_INTEGER): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
+export const isUuid = (v: unknown) => typeof v === 'string' && UUID.test(v);
 const TIMESTAMP =
   /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 /** Strict RFC 3339 on a real calendar day (Date.parse would turn Feb 30 into Mar 2). */
@@ -56,7 +57,7 @@ const ENTRY_KEYS =
   'shipment_id tracking_code order_code carrier_code delivered_at expected_cod_vnd carrier_reported_cod_vnd difference_vnd statement_count statement_reports state'.split(
     ' '
   );
-const closed = (v: Record<string, unknown>, keys: string[]) =>
+export const closed = (v: Record<string, unknown>, keys: string[]) =>
   Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 
 function isReport(v: unknown) {
@@ -127,21 +128,25 @@ export interface LedgerPage {
   correlationId: string;
 }
 
+/** A 200 answer's parsed body (null when unreadable) and its correlation id. */
+export interface SessionAnswer {
+  body: unknown;
+  correlationId: string;
+}
+
 /**
- * One page of the session shop's COD ledger. A failure status rejects as soon as it arrives,
- * before the body: its kind comes from the status alone; `details` later carries the body's id.
+ * GET `path` on the API with the session token; only a 200 resolves. A failure status rejects as
+ * soon as it arrives, before the body: its kind comes from the status alone; `details` later
+ * carries the body's id. Shared by the COD ledger and the FEAT-DASH-04 dashboard.
  */
-export async function fetchCodLedger(
+export async function getSessionJson(
   token: string,
-  carrier: CarrierFilter,
-  page: number,
+  path: string,
   signal: AbortSignal
-): Promise<LedgerPage> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
-  if (carrier) query.set('carrier_code', carrier);
+): Promise<SessionAnswer> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/api/v1/cod-ledger?${query}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       cache: 'no-store',
       signal,
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
@@ -180,8 +185,33 @@ export async function fetchCodLedger(
     );
   }
   const body: unknown = await response.json().catch(() => null);
-  const correlationId = metaId(body) || header || clientRequestId();
+  return { body, correlationId: metaId(body) || header || clientRequestId() };
+}
+
+/** One page of the session shop's COD ledger (statuses as {@link getSessionJson}). */
+export async function fetchCodLedger(
+  token: string,
+  carrier: CarrierFilter,
+  page: number,
+  signal: AbortSignal
+): Promise<LedgerPage> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
+  if (carrier) query.set('carrier_code', carrier);
+  const { body, correlationId } = await getSessionJson(
+    token,
+    `/api/v1/cod-ledger?${query}`,
+    signal
+  );
   const items = decodeLedger(body, page);
   if (!items) throw new CodLedgerApiError('unavailable', correlationId);
   return { items, correlationId };
+}
+
+/**
+ * The initial carrier filter from a drill-down link (`?carrier_code=GHN`, FEAT-DASH-04 D12): only a
+ * canonical carrier code is taken; anything else opens the ledger unfiltered.
+ */
+export function carrierFromSearch(search: string | null): CarrierFilter {
+  const code = search === null ? null : new URLSearchParams(search).get('carrier_code');
+  return oneOf(CARRIERS, code) ? (code as CarrierFilter) : '';
 }
