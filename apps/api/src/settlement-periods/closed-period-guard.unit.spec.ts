@@ -63,7 +63,7 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
         calls.guard.push(values);
         return opts.period === null ? [] : [{ status: opts.period }];
       }
-      if (text.includes('FOR UPDATE OF l')) {
+      if (text.includes('FOR NO KEY UPDATE OF l')) {
         const row = { transaction_id: 'FT1', amount_vnd: 1000n, direction: 'CREDIT' };
         return [{ ...row, status: 'VALID', is_duplicate: false, import_status: 'STAGED' }];
       }
@@ -138,7 +138,7 @@ test('AC-BAT-03-05 a new allocation to a batch of a CLOSED period is 409 PERIOD_
   // D11: the guard is scoped to the shop, account and reference, and locked after the writer's locks.
   assert.deepEqual(closed.calls.guard, [[SHOP, ACC, 'B-7']]);
   const at = (needle: string) => closed.calls.sql.findIndex((s) => s.includes(needle));
-  assert.ok(at('FOR UPDATE OF l') < at('pg_advisory'));
+  assert.ok(at('FOR NO KEY UPDATE OF l') < at('pg_advisory'));
   assert.ok(at('pg_advisory') < at('FOR SHARE OF p'));
   // An OPEN period and a reference never promoted both allocate.
   for (const period of ['OPEN', null]) {

@@ -54,14 +54,14 @@ export class BankAllocationsService {
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
           await assertSession(tx, actor);
-          // D5: the line row lock serializes every allocation from this bank line.
+          // D5: serialize allocations from this line while permitting the reversal's FK key-share lock.
           const [line] = await tx.$queryRaw<LineRow[]>`
             SELECT l.transaction_id, l.amount_vnd, l.direction, l.status, l.is_duplicate,
                    i.status AS import_status
             FROM bank_statement_import_lines l
             JOIN bank_statement_imports i ON i.id = l.import_id AND i.merchant_id = l.merchant_id
             WHERE l.id = ${input.bank_line_id}::uuid AND l.merchant_id = ${merchantId}::uuid
-            FOR UPDATE OF l`;
+            FOR NO KEY UPDATE OF l`;
           if (!line) notFound('bank_line_id');
           if (line.import_status !== 'STAGED') {
             throw new CanonicalApiException(409, 'IMPORT_NOT_STAGED', 'Sao kê bị chặn', false);

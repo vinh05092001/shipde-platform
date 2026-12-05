@@ -31,7 +31,12 @@ const input = (over: Partial<AllocationInput> = {}): AllocationInput => ({
   ...over,
 });
 
-type Calls = { sql: string[]; created: object[]; audits: Array<Record<string, any>> };
+type Calls = {
+  sql: string[];
+  lineLocks: string[];
+  created: object[];
+  audits: Array<Record<string, any>>;
+};
 
 function fakeDb(opts: {
   permissions?: string[];
@@ -43,7 +48,7 @@ function fakeDb(opts: {
   same?: object | null;
   sums?: { line: bigint; batch: bigint };
 }) {
-  const calls: Calls = { sql: [], created: [], audits: [] };
+  const calls: Calls = { sql: [], lineLocks: [], created: [], audits: [] };
   const tx = {
     deviceSession: {
       findFirst: async () =>
@@ -78,7 +83,9 @@ function fakeDb(opts: {
       calls.sql.push(text.replace(/\s+/g, ' ').trim().slice(0, 40));
       // FEAT-BAT-03 A2: the batch was never promoted into a settlement period.
       if (text.includes('FOR SHARE OF p')) return [];
-      if (text.includes('FOR UPDATE OF l')) {
+      const lineLock = text.match(/FOR (?:NO KEY )?UPDATE OF l/);
+      if (lineLock) {
+        calls.lineLocks.push(lineLock[0]);
         return opts.line === null
           ? []
           : [
@@ -145,6 +152,8 @@ test('AC-BNK-03-01 a confirmed link keeps its amount and both sides totals, audi
   const db = fakeDb({ sums: { line: 300_000n, batch: 200_000n } });
   const result = await run(db);
   assert.equal(result.created, true);
+  // Reservation of the line must coexist with the reversal's foreign-key check.
+  assert.deepEqual(db.calls.lineLocks, ['FOR NO KEY UPDATE OF l']);
   assert.deepEqual(db.calls.created, [
     {
       merchant_id: SHOP,
