@@ -6,6 +6,7 @@ import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { bankStatusFor, toVnd } from '../settlement-batches/batch-input';
+import { lockBatchReference } from '../settlement-periods/closed-period-guard';
 import { IMPORT_PERMISSION, type StatementActor } from './carrier-statements.service';
 import { invalid, UUID } from './statement-input';
 import {
@@ -71,12 +72,6 @@ export class StatementPromotionService {
     if (statement.status !== 'STAGED') {
       conflict('IMPORT_NOT_STAGED', 'Bảng kê bị chặn, không thể chuyển thành lô đối soát');
     }
-    const [period] = await tx.$queryRaw<{ carrier_account_id: string; status: string }[]>`
-      SELECT carrier_account_id, status FROM audit_periods
-      WHERE id = ${periodId}::uuid AND merchant_id = ${merchantId}::uuid
-      FOR SHARE`;
-    if (!period || period.carrier_account_id !== statement.carrier_account_id) periodNotFound();
-    if (period.status !== 'OPEN') conflict('PERIOD_CLOSED', 'Kỳ đối soát đã đóng');
     const lines = await tx.carrierStatementImportLine.findMany({
       where: { import_id: statement.id, merchant_id: merchantId },
       orderBy: { row_number: 'asc' },
@@ -89,6 +84,19 @@ export class StatementPromotionService {
         fee_total_vnd: true,
       },
     });
+    // FEAT-BAT-03 D11: every reference this import attaches to the period is locked, in sorted order,
+    // before the period row, so a money writer that found no batch for it has committed first or
+    // waits for this promotion and then sees the batch and its period.
+    const refs = [...new Set(lines.map((l) => l.batch_ref).filter((r): r is string => !!r))].sort();
+    for (const ref of refs) {
+      await lockBatchReference(tx, merchantId, statement.carrier_account_id, ref);
+    }
+    const [period] = await tx.$queryRaw<{ carrier_account_id: string; status: string }[]>`
+      SELECT carrier_account_id, status FROM audit_periods
+      WHERE id = ${periodId}::uuid AND merchant_id = ${merchantId}::uuid
+      FOR SHARE`;
+    if (!period || period.carrier_account_id !== statement.carrier_account_id) periodNotFound();
+    if (period.status !== 'OPEN') conflict('PERIOD_CLOSED', 'Kỳ đối soát đã đóng');
     const groups = groupLines(lines);
     const held = await this.lockHeld(tx, merchantId, statement.carrier_account_id, groups);
     const plans = planBatches(groups, held, statement.revision, periodId);

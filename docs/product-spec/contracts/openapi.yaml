@@ -8786,7 +8786,9 @@ paths:
         batch never exceeds its net transfer (COD minus fees). The same link with the same amount
         returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
         reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
-        found.
+        found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED; a replay of an existing link still returns it.
       requestBody:
         required: true
         content:
@@ -8816,8 +8818,10 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           description: >-
-            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED,
-            BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won.
+            IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch
+            reference has a promoted or manually registered settlement batch in a CLOSED period),
+            LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent
+            write won.
           content:
             application/json:
               schema:
@@ -8839,7 +8843,9 @@ paths:
         the same reason code and note returns the stored reversal with 200; anything else is 409
         ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver
         grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants
-        is not found.
+        is not found. FEAT-BAT-03 A2: a link of a batch reference that has a settlement batch in a
+        CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
+        PERIOD_CLOSED and stays; a replay of a completed reversal still returns it.
       parameters:
         - name: id
           in: path
@@ -8867,7 +8873,10 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          description: ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won.
+          description: >-
+            ALLOCATION_REVERSED, PERIOD_CLOSED (the batch reference has a promoted or manually
+            registered settlement batch in a CLOSED period), or CONFLICT (retryable) when a
+            concurrent write won.
           content:
             application/json:
               schema:
