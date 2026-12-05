@@ -75,7 +75,12 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
     })),
   });
 
-  type Opts = { eventId?: string; signer?: string; ts?: number; headers?: Record<string, string> };
+  type Opts = {
+    eventId?: string;
+    signer?: string;
+    ts?: number | string;
+    headers?: Record<string, string>;
+  };
   /** Builds and sends one request; callers await it straight away. */
   /** Signs and sends the same string: Superagent sends a string as is but JSON-encodes a Buffer. */
   const post = (account: string, body: string, opts: Opts = {}) => {
@@ -105,11 +110,18 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
   // Raw bytes with spacing and number formatting a re-serializer would change.
   const raw = '{ "order_code":"GHN-1",  "status" : "delivering", "x":1.50 }';
   const eventId = `evt-${randomUUID()}`;
+  const timestamp = String(Math.floor(Date.now() / 1000)).padStart(12, '0');
+  const signature = `v1=${sign(vault.webhookSecret(accountA), timestamp, eventId, Buffer.from(raw))}`;
 
   await t.test(
-    'AC-TRK-01-01 a signed delivery is stored once with exact bytes and hash',
+    'AC-TRK-01-01 a signed delivery retains its exact bytes, hash and verification headers',
     async () => {
-      const res = await post(accountA, raw, { eventId });
+      const unrelated = 'synthetic-unrelated-header-value';
+      const res = await post(accountA, raw, {
+        eventId,
+        ts: timestamp,
+        headers: { 'x-test-unrelated': unrelated },
+      });
       assert.equal(res.status, 202, JSON.stringify(res.body));
       assert.equal(res.body.data.status, 'ACCEPTED');
       assert.equal(res.headers['cache-control'], 'private, no-store');
@@ -119,6 +131,13 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
       assert.ok(Buffer.from(row.raw_body).equals(Buffer.from(raw, 'utf8')));
       assert.equal(row.body_sha256, createHash('sha256').update(raw).digest('hex'));
       assert.equal(row.dedupe_key, `event:${eventId}`);
+      assert.equal(row.provider_event_id, eventId);
+      assert.equal(row.timestamp_text, timestamp);
+      assert.ok(row.sender_signature === signature);
+      assert.equal(row.signed_at.getTime(), Number(timestamp) * 1000);
+      assert.ok(!JSON.stringify(row).includes(unrelated));
+      assert.deepEqual(Object.keys(res.body.data).sort(), ['event_id', 'received_at', 'status']);
+      assert.deepEqual(Object.keys(res.body.meta), ['correlation_id']);
     }
   );
 
@@ -126,6 +145,9 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
     const again = await post(accountA, raw, { eventId });
     assert.equal(again.status, 200);
     assert.equal(again.body.data.status, 'DUPLICATE');
+    const [original] = await stored(accountA);
+    assert.equal(original.timestamp_text, timestamp);
+    assert.ok(original.sender_signature === signature);
     const changed = '{"order_code":"GHN-1","status":"returned"}';
     failed(await post(accountA, changed, { eventId }), 409, 'IDEMPOTENCY_CONFLICT');
     const noId = `{"order_code":"${randomUUID()}"}`;

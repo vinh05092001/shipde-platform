@@ -1120,6 +1120,8 @@ model CarrierWebhookEvent {
   body_sha256        String   @db.Char(64)
   raw_body           Bytes
   signed_at          DateTime @db.Timestamptz
+  timestamp_text     String?  @db.VarChar(12)
+  sender_signature   String?  @db.VarChar(67)
   received_at        DateTime @default(now()) @db.Timestamptz
 
   // Tenant comes from the account row; the composite key keeps merchant_id consistent with it.

@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public. A forged or replayed delivery could later move a shipment's state or a COD outcome, and a lost or rewritten delivery removes the evidence a claim needs. |
-| Allowed paths | `apps/api/src/carrier-webhooks/**`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Allowed paths | `apps/api/src/carrier-webhooks/**`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-trk-01-a1` |
 | Pull Request | Pending. Proposed title `[FEAT-TRK-01] Accept signed carrier webhooks once, with the raw payload preserved`. |
@@ -29,7 +29,7 @@ Carrier status updates reach Ship Dễ as webhooks. A delivery is accepted only 
 | [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) | FEAT-TRK-01: signature, dedupe, raw preservation and replay safety. |
 | [UC-TRK-01](../docs/02-business/USE-CASES.md#uc-trk-01-track-a-shipment) and [AC-TRK-01](../docs/08-testing/ACCEPTANCE-AND-E2E.md#ac-trk-01) | Ingest, verify and dedupe come first. Raw events are preserved and duplicates do not duplicate a transition. |
 | [BR-TRK-01, BR-TRK-02](../docs/02-business/BUSINESS-RULES-DECISION-TABLES.md#tracking-and-exceptions) | The raw event ledger is append-only. A duplicate provider event does not create a second domain transition. |
-| [Webhook receiver](../docs/05-api-integrations/OMS-BANK-WEBHOOKS.md#webhook-receiver) | Verify the signature before acceptance. Store the raw body hash, received time and provider event key. Reject replays outside policy. |
+| [Webhook receiver](../docs/05-api-integrations/OMS-BANK-WEBHOOKS.md#webhook-receiver) | Verify the signature before acceptance. Store the raw body hash, headers needed for verification, received time and provider event key. Reject replays outside policy. |
 | [Security controls and threats](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md#security-controls) | Webhook authenticity and replay controls. Credentials come only from the vault. Forged or replayed webhooks are stopped by signature, timestamp and inbox dedupe. No secret in logs. |
 | [Idempotency](../docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md#idempotency) and [error envelope](../docs/05-api-integrations/INTERNAL-API.md#error-envelope) | The same key with a different request is `IDEMPOTENCY_CONFLICT`. Errors use the canonical envelope with `meta.correlation_id`. |
 | [Domain model](../docs/04-data/DOMAIN-MODEL-ERD.md) | Raw event payloads are immutable and stored separately from normalized fields. |
@@ -64,13 +64,13 @@ In scope for A1: the receiver route, raw reader, signature check, the `carrier_w
 
 ## API, event and data impact
 
-`carrier_webhook_events`: `id`, `merchant_id`, `carrier_account_id`, `dedupe_key`, `provider_event_id`, `body_sha256`, `raw_body` (bytea), `signed_at` and `received_at`. A composite foreign key `(merchant_id, carrier_account_id)` references `carrier_accounts`, with cascade delete. It has a unique `(carrier_account_id, dedupe_key)` and an index on `(merchant_id, received_at)`. CHECKs cover the hash format, a body of 1 to 65,536 bytes and the key derivation. `BEFORE UPDATE` raises. The response is `{ data: { event_id, status: ACCEPTED|DUPLICATE, received_at }, meta: { correlation_id } }` with 202 or 200. No event is emitted and no worker runs in A1; FEAT-TRK-03 consumes the ledger.
+`carrier_webhook_events`: `id`, `merchant_id`, `carrier_account_id`, `dedupe_key`, `provider_event_id`, `body_sha256`, `raw_body` (bytea), `signed_at`, `timestamp_text`, `sender_signature` and `received_at`. New deliveries preserve the exact validated timestamp digits and full sender signature alongside the optional signed event ID. The two new columns are nullable for existing rows. Redeliveries retain the first accepted evidence. A composite foreign key `(merchant_id, carrier_account_id)` references `carrier_accounts`, with cascade delete. It has a unique `(carrier_account_id, dedupe_key)` and an index on `(merchant_id, received_at)`. CHECKs cover the hash format, a body of 1 to 65,536 bytes and the key derivation. `BEFORE UPDATE` raises. The response is `{ data: { event_id, status: ACCEPTED|DUPLICATE, received_at }, meta: { correlation_id } }` with 202 or 200. No event is emitted and no worker runs in A1; FEAT-TRK-03 consumes the ledger.
 
 ## Acceptance matrix
 
 | AC/Test ID | Scenario | Expected result | Evidence required |
 |---|---|---|---|
-| AC-TRK-01-01 | A1. A carrier posts a JSON delivery signed with the account's webhook secret, with or without an event id. | 202 ACCEPTED with the event id. One row holds the account's merchant, the exact wire bytes, their SHA-256 and the event key. Changing or dropping the signed event id breaks the signature. | unit, signature; integration, HTTP + PostgreSQL |
+| AC-TRK-01-01 | A1. A carrier posts a JSON delivery signed with the account's webhook secret, with or without an event id. | 202 ACCEPTED with the event id. One row holds the account's merchant, the exact wire bytes, their SHA-256, the event key, the timestamp text including leading zeroes and the full sender signature. Changing or dropping the signed event id breaks the signature. | unit, signature; integration, HTTP + PostgreSQL |
 | AC-TRK-01-02 | A1. The same delivery arrives again, twice concurrently, or with the same event id and different bytes. | A redelivery gets 200 DUPLICATE with the stored event id. Concurrent copies give one 202 and one 200 and one row. Other bytes under the same id get 409 IDEMPOTENCY_CONFLICT and nothing is stored. | unit, service; integration, HTTP + PostgreSQL |
 | AC-TRK-01-03 | A1. A forged signature, account A's signature on account B's URL, an unknown or revoked account, or malformed signature headers. | 401 WEBHOOK_SIGNATURE_INVALID with `meta.correlation_id`. Nothing is stored for B. A forged delivery makes no database read. | unit, signature and service; integration, HTTP + PostgreSQL |
 | AC-TRK-01-04 | A1. A delivery signed more than 300 seconds before or after server time. | 401 WEBHOOK_SIGNATURE_INVALID and no row. Exactly 300 seconds either way still verifies. | unit, signature; integration, HTTP |
@@ -121,10 +121,13 @@ AC-TRK-01-01. RED: with the event id left out of the signed content, the signatu
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-webhooks/webhook-signature.unit.spec.ts src/carrier-webhooks/carrier-webhooks.service.unit.spec.ts
 ```
 
-The Supertest (AC-01 to AC-06) needs an injected test `DATABASE_URL` with this migration applied and fails fast without one. The writer type-checked it but did not run it.
+Verification-header repair from `7f27e312d86ebe0adee104074f1d2c0f4d7020ca`. The operator approved the single forward migration listed in Allowed paths. The original ledger migration retained its SHA-256 of `68be46d7f1207dd00c4bcdc286f1157ba1dcae9b06911dff207f0f94e522c29f`.
+
+RED: the signature unit regression expected the signed text `001790000000` and received `undefined`. GREEN: the command below passed all 9 tests against isolated PostgreSQL 16 with an injected `DATABASE_URL`. The HTTP test checked the padded timestamp, sender signature, receipt fields and first-delivery evidence after redelivery. A synthetic row inserted before the forward migration retained all original values and had NULL in both new columns afterward.
 
 ```sh
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-webhooks/carrier-webhooks.supertest.spec.ts
+cd apps/api
+bun test ./src/carrier-webhooks/webhook-signature.unit.spec.ts ./src/carrier-webhooks/carrier-webhooks.service.unit.spec.ts ./src/carrier-webhooks/carrier-webhooks.supertest.spec.ts --timeout 60000
 ```
 
 ## Verification commands

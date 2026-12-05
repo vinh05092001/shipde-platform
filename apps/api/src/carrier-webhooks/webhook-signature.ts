@@ -17,6 +17,8 @@ type Headers = Record<string, string | string[] | undefined>;
 export interface VerifiedDelivery {
   accountId: string;
   signedAt: Date;
+  timestampText: string;
+  senderSignature: string;
   eventId: string | null;
 }
 
@@ -66,7 +68,8 @@ export function verifyDelivery(
     ]);
   }
   const timestamp = header(headers, TIMESTAMP_HEADER);
-  const provided = SIGNATURE.exec(header(headers, SIGNATURE_HEADER) ?? '')?.[1];
+  const senderSignature = header(headers, SIGNATURE_HEADER) ?? '';
+  const provided = SIGNATURE.exec(senderSignature)?.[1];
   if (!UUID.test(accountId) || !timestamp || !TIMESTAMP.test(timestamp) || !provided) {
     throw signatureRejected();
   }
@@ -77,6 +80,8 @@ export function verifyDelivery(
   return {
     accountId: accountId.toLowerCase(),
     signedAt: new Date(signedAtSeconds * 1000),
+    timestampText: timestamp,
+    senderSignature,
     eventId,
   };
 }

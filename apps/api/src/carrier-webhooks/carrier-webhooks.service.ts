@@ -90,6 +90,8 @@ export class CarrierWebhooksService {
             body_sha256,
             raw_body: new Uint8Array(raw),
             signed_at: delivery.signedAt,
+            timestamp_text: delivery.timestampText,
+            sender_signature: delivery.senderSignature,
           },
           select: SELECT,
         });

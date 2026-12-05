@@ -33,8 +33,14 @@ function rejected(fn: () => unknown, code = 'WEBHOOK_SIGNATURE_INVALID') {
 }
 
 test('AC-TRK-01-01 a delivery signed with the account secret verifies and binds its event id', () => {
-  const plain = verifyDelivery(secretFor, account, headers(), body, now);
-  assert.deepEqual(plain, { accountId: account, signedAt: new Date(now), eventId: null });
+  const paddedTimestamp = ts.padStart(12, '0');
+  const sent = headers({ [TIMESTAMP_HEADER]: paddedTimestamp });
+  const plain = verifyDelivery(secretFor, account, sent, body, now);
+  assert.equal(plain.timestampText, paddedTimestamp);
+  assert.ok(plain.senderSignature === sent[SIGNATURE_HEADER]);
+  assert.equal(plain.accountId, account);
+  assert.deepEqual(plain.signedAt, new Date(now));
+  assert.equal(plain.eventId, null);
   const withId = headers({ [EVENT_ID_HEADER]: 'evt_1.a-b' });
   assert.equal(verifyDelivery(secretFor, account, withId, body, now).eventId, 'evt_1.a-b');
   // The event id is signed: changing or dropping it breaks the signature.
