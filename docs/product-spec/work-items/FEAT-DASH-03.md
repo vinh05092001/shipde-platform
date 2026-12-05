@@ -13,9 +13,9 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A leaked figure exposes another shop's or another warehouse's money at stake; a summed or rounded money level misstates what is suspected against what was actually received. Read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/audit-dashboard/**`, one import and one module line in `apps/api/src/app.module.ts`, one appended permission (`reconciliation:view_audit`) in `apps/api/src/rbac/rbac.constants.ts` (D2), one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1360-audit-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | B1 adds `apps/web/src/app/reconciliation/audit-dashboard/page.tsx`, `apps/web/src/features/audit-dashboard/*`, one shell navigation target, and `apps/web/e2e/audit-dashboard.interactions.spec.ts`. A1 paths: `apps/api/src/audit-dashboard/**`, one import and one module line in `apps/api/src/app.module.ts`, one appended permission (`reconciliation:view_audit`) in `apps/api/src/rbac/rbac.constants.ts` (D2), one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1360-audit-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-03-a1` |
+| Branch | `feat/feat-dash-03-b1-summary` |
 | Implementation checkout | `.worktrees/dash03` from main `aaf28a98`. |
 | Pull Request | Pending. Proposed title `[FEAT-DASH-03] Slice A1: audit dashboard with data quality, statuses, findings and four money levels`. |
 
@@ -89,7 +89,7 @@ New operation `getAuditDashboard` and schemas `AuditDashboard`, `AuditDashboardR
 
 ## UI states
 
-No UI in A1. The SCR-AUD-01 summary (quality, status, findings and money tiles) is Slice B and consumes this operation.
+B1 opens SCR-AUD-01 at `/reconciliation/audit-dashboard`. The navigation admits either existing audit permission. The summary loads the unfiltered A1 snapshot from the session shop. It shows each money level and its count separately, keeps zero counts distinct from unavailable data, and explains the absence of carrier-wide quality figures for scoped readers. Broken responses offer retry, a 403 displays the permission state, and a 401 uses the shared sign-in recovery. The layout stacks the cards and tables on narrow screens.
 
 ## Slice plan and task breakdown
 
@@ -97,7 +97,8 @@ No UI in A1. The SCR-AUD-01 summary (quality, status, findings and money tiles) 
 |---|---|
 | A1 — Aggregate summary (this branch) | Read API, contract, AC-01…07. About 450 production lines. |
 | A2 — Drill-down and filters | Per-finding detail with lineage, period and carrier filters. |
-| B — Screen | SCR-AUD-01 summary and drill-down. |
+| B1 — Summary | SCR-AUD-01 statement quality, shipment states, finding counts and four distinct money levels. |
+| B2 — Drill-down | Period and carrier filters, source evidence and detail routes after A2. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on a unit row.
@@ -111,6 +112,9 @@ No UI in A1. The SCR-AUD-01 summary (quality, status, findings and money tiles) 
 - [x] Money is integer VND, never rounded, and the four levels are never summed; no external calls or writes.
 
 ## Verify & RED
+
+Slice B1 RED: the serial Chromium evidence check found no money panel before the feature was connected. GREEN: five cases exercise the separated totals, scoped quality, fractional VND rejection and retry, 403 and 401. The evidence case checks accessibility with axe. Web lint, typecheck, UI audit and the production build passed. Both production screenshots (1440 and 390 CSS px) were inspected with no page overflow or console errors; the browser supplied contract-shaped synthetic responses.
+
 
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/audit-dashboard/audit-dashboard.unit.spec.ts`.
 
