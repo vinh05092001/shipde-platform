@@ -1,0 +1,3 @@
+# FEAT-COM-06 A4b2 bulk confirmed return evidence deletion
+bun test ./src/attachments/attachment-bulk-delete.unit.spec.ts
+bun test ./src/attachments/attachment-bulk-delete.supertest.spec.ts

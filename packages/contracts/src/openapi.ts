@@ -5000,6 +5000,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/attachments/bulk-delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm sequential bulk deletion of private return attachments */
+    post: operations['bulkDeleteAttachments'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/attachments/{id}/download': {
     parameters: {
       query?: never;
@@ -24656,6 +24673,77 @@ export interface operations {
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       /** @description STORAGE_UNAVAILABLE on object deletion failure or SERVICE_UNAVAILABLE */
+      503: components['responses']['Error'];
+    };
+  };
+  bulkDeleteAttachments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @constant */
+          confirm: true;
+          ids: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Per-item deletion report in input order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @constant */
+            success: true;
+            data: {
+              succeeded_ids: string[];
+              failed_ids: string[];
+              results: (
+                | {
+                    id: string;
+                    /** @constant */
+                    status: 'DELETED';
+                  }
+                | {
+                    id: string;
+                    /** @constant */
+                    status: 'FAILED';
+                    /** @enum {string} */
+                    error_code:
+                      | 'VALIDATION_ERROR'
+                      | 'ATTACHMENT_NOT_FOUND'
+                      | 'SCOPE_FORBIDDEN'
+                      | 'FORBIDDEN'
+                      | 'SESSION_INVALID'
+                      | 'ATTACHMENT_DELETE_PENDING'
+                      | 'STORAGE_UNAVAILABLE'
+                      | 'SERVICE_UNAVAILABLE'
+                      | 'INTERNAL_ERROR';
+                    retryable: boolean;
+                  }
+              )[];
+            };
+            meta: {
+              correlation_id: string;
+            };
+          };
+        };
+      };
+      /** @description CONFIRMATION_REQUIRED or VALIDATION_ERROR */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without return evidence permission or shop session */
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
       503: components['responses']['Error'];
     };
   };
