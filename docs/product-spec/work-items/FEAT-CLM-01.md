@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 119, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged claim policy table and vocabularies (`FEAT-CLP-01` A1 #723, B1 #740), sessions and RBAC (`FEAT-RBAC-01`), the carrier alias normaliser (`FEAT-CAR-01`) and the read-only actor recheck and snapshot helpers (`FEAT-ADR-02`, `FEAT-TRK-04`). Approval of policy versions is `FEAT-CLP-01` A2 (open PR); this item reads its `APPROVED` status value only and imports none of its code. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong deadline makes a shop miss its recovery window or promise recovery after it closed; an unapproved policy must never set one. |
-| Allowed paths | `apps/api/src/claim-deadlines/**`, one import and one module line in `apps/api/src/app.module.ts`, the claim deadline body guard and (A2) record command reader registrations in `apps/api/src/body-parsers.ts`, the export of the write-scope helper in `apps/api/src/claim-submissions/claim-submissions.service.ts` (A2), `apps/api/test-manifest/790-claim-deadline.txt`, `apps/api/test-manifest/795-claim-deadline-record.txt` (A2), one A2 migration under `prisma/migrations/` and the matching `Claim`/`ClaimPolicyVersion` lines in `prisma/schema.prisma`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-clm-01-a2` |
-| Implementation checkout | A1 `.worktrees/clm01` from main `2aaac0b7`; A2 `.worktrees/clm01a2` from main `69a06880` |
-| Pull Request | A1 `feat/feat-clm-01-a1-deadline-calc` #807 (merged `2c608f05`); A2 pending, proposed title `[FEAT-CLM-01] Slice A2: record a claim's deadline from its own shipment, return or statement records` |
+| Allowed paths | Slice B: `apps/web/src/features/claim-deadlines/**`, `apps/web/src/app/claims/deadline/**`, `apps/web/src/tests/claim-deadline.test.ts`, `apps/web/e2e/claim-deadline.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2 (merged): `apps/api/src/claim-deadlines/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/claim-submissions/claim-submissions.service.ts`, `apps/api/test-manifest/790-claim-deadline.txt`, `apps/api/test-manifest/795-claim-deadline-record.txt`, `prisma/migrations/**`, `prisma/schema.prisma`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-clm-01-b-deadline-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261205-clm01b-delivery` from `origin/main` at `99a0c52f0`. A1 `.worktrees/clm01` from main `2aaac0b7`; A2 `.worktrees/clm01a2` from main `69a06880` |
+| Pull Request | A1 #807 (merged), A2 merged. Slice B pending, proposed title `[FEAT-CLM-01] Slice B: claim deadline calculator and claim record UI (SCR-CASE-01)` |
 
 ## Business outcome
 
@@ -89,7 +89,11 @@ Deriving trigger instants from shipments, returns or statements; storing the dea
 
 ## UI states
 
-No UI in A1. Slice B adds the SCR-CASE-01 deadline and policy section.
+SCR-CASE-01 (`/claims/deadline`, Slice B):
+- **Policy calculator form**: carrier (`GHN`/`GHTK`/`VIETTEL_POST`/`JT`), claim category (`LOST`/`DAMAGED`/`FEE`/`COD`), trigger event (`PICKED_UP`/`DELIVERED`/`RETURN_RECEIVED`/`STATEMENT_RECEIVED`), and local VN datetime (`+07:00` RFC 3339 conversion).
+- **DRAFT claim deadline recorder**: UUID input calling bodyless `POST /api/v1/claims/{id}/deadline` (D14) to derive the trigger instant from shipment/return/statement records and store the approved policy deadline on the claim.
+- **Result card**: local trigger date, calendar days, last filing date (`deadline_local_date`), exact `deadline_at` (VN + UTC), approved policy version & effective range, required evidence checklist, and (when recorded) `expired` badge + `trigger_source` + `changed` state.
+- **Error & session states**: `422 RULE_NOT_APPROVED` (with link to `/reconciliation/rates/claims`), `400 TRIGGER_EVENT_MISMATCH`, `409 CLAIM_TRIGGER_NOT_RECORDED`/`INVALID_STATE_TRANSITION`/`CONFLICT`, `404`, `403`, `503` without echoing server text, and `401` login recovery via `SessionScreen`.
 
 ## API, event and data impact
 
@@ -141,21 +145,24 @@ Coverage: a range 2026-12-01…2026-12-31 holds 2026-12-01 and 2026-12-31 but no
 | AC-CLM-01-08 | A2. The recorded deadline is not after the real time read after the locks. | The deadline is still stored and the answer says `expired: true`; the stored `deadline_at` is what FEAT-CLM-03 judges, so the submission is refused `409 CLAIM_DEADLINE_PASSED`. | unit + integration |
 | AC-CLM-01-09 | A2. No approved version for the carrier and category; approved versions whose events are not recorded yet; recorded events no approved range covers; two versions qualify; a claim that is not DRAFT. | 422 RULE_NOT_APPROVED; 409 CLAIM_TRIGGER_NOT_RECORDED; 422 RULE_NOT_APPROVED; 409 CONFLICT; 409 INVALID_STATE_TRANSITION; all non-retryable and nothing written. | unit |
 | AC-CLM-01-10 | A2. Another shop's claim, a shipment or claim outside the actor's warehouse/branch grant, a non-UUID or undecodable id, a request body, no session or no grant. | 404 RESOURCE_NOT_FOUND (never 403, nothing revealed); a body is 400 NOT_ALLOWED after 401/403; 401 UNAUTHENTICATED; 403 FORBIDDEN. | unit + integration, HTTP |
+| AC-CLM-01-11 | Slice B. Finance user calculates a deadline on `/claims/deadline` (`GET /api/v1/claims/deadline`) and records a deadline on a DRAFT claim (`POST /api/v1/claims/{id}/deadline` with no body). | Displays `deadline_local_date`, `deadline_at`, policy version & range, evidence checklist, and recorded `expired` badge + `trigger_source`; passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-CLM-01-12 | Slice B. `422 RULE_NOT_APPROVED`, `400 TRIGGER_EVENT_MISMATCH`, `409` conflicts, `403` missing permission, and `401` expired session. | `422` displays safe warning banner with link to `/reconciliation/rates/claims` and correlation id without raw server text; `403` shows safe warning; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Deadline read (this branch) | `GET /claims/deadline`, contract, AC-01…05. |
-| A2 — Claim deadline record (branch `feat/feat-clm-01-a2`) | `POST /claims/{id}/deadline`: store `deadline_at` with the policy version on a claim, trigger instant derived from shipment/return/statement records, expired flag for the submission decision; AC-06…10. |
-| B — Case screen | SCR-CASE-01 deadline and policy section. |
+| A1 — Deadline read (merged) | `GET /claims/deadline`, contract, AC-01…05. |
+| A2 — Claim deadline record (merged) | `POST /claims/{id}/deadline`: store `deadline_at` with the policy version on a claim, trigger instant derived from shipment/return/statement records, expired flag for the submission decision; AC-06…10. |
+| B — Case screen (this branch) | SCR-CASE-01 `/claims/deadline`: policy deadline calculator, evidence checklist viewer, and DRAFT claim deadline recorder (AC-11…12). |
 
 - [x] T01 — Record D1–D8, the golden table and the A1 matrix.
 - [x] T02 — Write the golden and unit specs and observe RED (modules missing).
 - [x] T03 — Implement the module and contract; golden and unit rows GREEN; causal RED per key rule.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
-- [x] T05 — A2: record D9–D14 and AC-06…10 (this plan commit).
-- [x] T06 — A2: migration, record command, contract, unit specs GREEN; HTTP + PostgreSQL spec written for the gate.
+- [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate (merged in A1).
+- [x] T05 — A2: record D9–D14 and AC-06…10.
+- [x] T06 — A2: migration, record command, contract, unit specs GREEN; HTTP + PostgreSQL spec merged.
+- [x] T07 — Slice B: implement `/claims/deadline` UI (`claim-deadline-api.ts`, `ClaimDeadlinePanel.tsx`, `app/claims/deadline/page.tsx`), unit tests (`claim-deadline.test.ts`), and Playwright Chromium + axe suite (`claim-deadline.interactions.spec.ts`).
 
 ## Author checklist
 
@@ -193,6 +200,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-deadli
 | AC-CLM-01-07…10 | `claim-deadline-record.unit.spec.ts` (`bun test`) | GREEN 6/6. RED with the `APPROVED` filter removed from the record service: the AC-07 test fails (1 fail). |
 | AC-CLM-01-10 | `claim-deadline-record-http.unit.spec.ts` (`bun test`) | GREEN 3/3. |
 | AC-CLM-01-07…10 | `claim-deadline-record.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule); manifest `795-claim-deadline-record.txt`. |
+| AC-CLM-01-11…12 | `apps/web/src/tests/claim-deadline.test.ts`, `apps/web/e2e/claim-deadline.interactions.spec.ts` | Unit tests verify VN RFC 3339 formatting and closed-schema `ClaimDeadline`/`ClaimDeadlineRecord` decoding; Playwright Chromium + axe suite verifies deadline calculation, bodyless claim deadline recording, axe 0 violations, `422 RULE_NOT_APPROVED` policy link without raw server text, `403`, and `401` session end. |
 
 ## Slice A2 — record a claim's deadline
 
