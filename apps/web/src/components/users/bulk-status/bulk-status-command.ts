@@ -10,22 +10,37 @@ export interface BulkTarget {
  * One bulk status request. Body, Idempotency-Key and request id are fixed at submit, so a retry
  * after a lost answer replays the stored batch instead of running it again (BR-COM03 replay).
  */
-export interface BulkStatusCommand {
+export interface UserBulkRequest {
+  readonly body: string;
+  readonly ids: readonly string[];
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+export interface BulkStatusCommand extends UserBulkRequest {
   readonly action: BulkStatusAction;
   readonly targets: readonly BulkTarget[];
   /** Lower-case, de-duplicated, in list order: exactly what the API echoes back. */
   readonly ids: readonly string[];
   /** The normalised suspension reason; null for activation. */
   readonly reason: string | null;
-  readonly body: string;
-  readonly idempotencyKey: string;
-  readonly requestId: string;
 }
 
 /** The API's default BULK_ACTION_MAX_ITEMS; a larger selection is refused before sending. */
 export const BULK_MAX_ITEMS = 100;
 /** bulk.dto.ts checks `reason.length > 500`: UTF-16 code units of the reason as sent. */
 export const REASON_MAX_LENGTH = 500;
+
+export function createUserExportCommand(ids: string[]): UserBulkRequest | null {
+  const canonical = [...new Set(ids.map((id) => id.toLowerCase()))];
+  if (canonical.length === 0 || canonical.length > BULK_MAX_ITEMS) return null;
+  return Object.freeze({
+    ids: Object.freeze(canonical),
+    body: JSON.stringify({ entity_type: 'users', action: 'export_csv', ids: canonical }),
+    idempotencyKey: randomHex(),
+    requestId: `web-${randomHex()}`,
+  });
+}
 
 export type ReasonProblem = 'empty' | 'too_long';
 export function reasonProblem(raw: string): ReasonProblem | null {

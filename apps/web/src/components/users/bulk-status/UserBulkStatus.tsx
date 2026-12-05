@@ -85,6 +85,29 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
       <span ref={anchor} tabIndex={-1} data-testid="bulk-count" className="font-semibold">
         Đã chọn <span className="tabular-nums">{count}</span> người dùng
       </span>
+      {bulk.csvOutcome && (
+        <p role="status" className="basis-full">
+          {bulk.csvOutcome.exported > 0
+            ? `Đã tải CSV cho ${bulk.csvOutcome.exported} người.`
+            : 'Không có người dùng nào được xuất.'}
+          {bulk.csvOutcome.skipped > 0 && ` ${bulk.csvOutcome.skipped} người không được xuất.`}
+        </p>
+      )}
+      {bulk.csvError && (
+        <div className="basis-full space-y-2">
+          <ErrorNote error={bulk.csvError} testId="bulk-export-error" />
+          {bulk.csvCommand && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={bulk.frozen}
+              onClick={bulk.retryExport}
+            >
+              Thử xuất lại
+            </button>
+          )}
+        </div>
+      )}
       {count > BULK_MAX_ITEMS && (
         <span className="text-(--status-risk-text)">Tối đa {BULK_MAX_ITEMS} người mỗi lần.</span>
       )}
@@ -98,6 +121,14 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
             Xem yêu cầu chưa rõ kết quả
           </button>
         )}
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={blocked || !!bulk.csvCommand}
+          onClick={() => bulk.exportUsers(chosen)}
+        >
+          Xuất CSV đã chọn
+        </button>
         {(['activate', 'deactivate'] as const).map((action) => (
           <button
             key={action}
