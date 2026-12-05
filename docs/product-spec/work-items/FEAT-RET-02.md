@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 76, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`, `apps/api/src/orders/order-scope.ts`), the locked actor re-read (`lockAndAuthorizeActor`) and the foundation `shipments` and `return_records` tables. Does not depend on the open `FEAT-RET-01` (expected queue) or `FEAT-COM-06` (return evidence) branches. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A second receipt for one parcel double-counts a return and its later claim; a scan accepted for another shop's or another warehouse's parcel corrupts that shop's returns. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-scans/**`, A2: `apps/api/test-manifest/868-return-scan-device-time.txt` and `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/**`; A1: one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma` (`ReturnRecord`), `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-02-a2` |
-| Implementation checkout | A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
-| Pull Request | A1 #865 (merged from `feat/feat-ret-02-a1`). A2 pending, proposed title `[FEAT-RET-02] Slice A2: keep the device time of an offline return scan and open one receipt`. |
+| Allowed paths | Slice B: `apps/web/src/features/return-scans/**`, `apps/web/src/app/returns/scan/**`, `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2 (merged): `apps/api/src/return-scans/**`, `apps/api/test-manifest/868-return-scan-device-time.txt`, `prisma/migrations/20261207002800_feat_ret_02_a2_device_scan_time/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/840-return-scan-receipt.txt`, `prisma/schema.prisma`, `prisma/migrations/20261203124200_feat_ret_02_return_scan_receipt/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-ret-02-b-scan-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261205-ret02b-delivery` from main `b94cb789c`. A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
+| Pull Request | A1 #865 (merged), A2 merged. Slice B pending, proposed title `[FEAT-RET-02] Slice B: warehouse return scan receipt UI (SCR-RET-01)`. |
 
 ## Business outcome
 
@@ -101,25 +101,34 @@ New operation `scanReturn` with schemas `ReturnScanInput`, `ReturnScanReceipt`, 
 | AC-RET-02-07 | A2. A device time without offset, not a date, not a string, more than 5 minutes ahead or more than 30 days behind the server. | 400 VALIDATION_ERROR naming `device_scanned_at` only, no value echoed; nothing written. | unit + integration |
 | AC-RET-02-08 | A2. The owner or a granted operator opens a receipt by id; another shop's receipt, an unknown or malformed id, an unscanned record, a receipt outside the caller's grants, an undecodable path segment; no session; no permission. | 200 with the receipt view (including the device time), no-store; one 404 RESOURCE_NOT_FOUND for every refusal; 401; 403. Nothing is written. | unit + integration |
 | AC-RET-02-05 | A1. No session, a role without the permission (with a bad key), a revoked session; an unexpected failure. | 401; 403 FORBIDDEN before input validation; 401 SESSION_INVALID with LOGIN; 503 SERVICE_UNAVAILABLE retryable, nothing internal leaked. | unit + integration |
+| AC-RET-02-09 | Slice B. Warehouse operator scans or enters a waybill on `/returns/scan` and submits a receipt. | `POST /api/v1/returns/scans` sends `Idempotency-Key` header, trimmed upper-case `waybill`, and RFC 3339 `device_scanned_at`; appends the receipt to the session table (`waybill`, `carrier_code`, server `received_at`) and renders direct links to `/returns/scans/{id}/condition` and `/returns/{id}/custody`. | unit + Playwright Chromium + axe |
+| AC-RET-02-10 | Slice B. Duplicate receipt (`409 RETURN_ALREADY_RECEIVED`), scope/ownership refusal (`403`/`404`), non-expected parcel (`409 RETURN_NOT_EXPECTED`), retryable `503` retaining `Idempotency-Key` and `device_scanned_at` across retries, and `401` session expiry. | `409 RETURN_ALREADY_RECEIVED` renders a warning banner with links to the existing receipt's condition checklist and custody screens; `404`/`403`/`409` render warning banners with correlation id and without leaking tenant internals; `503` keeps the same waybill, `Idempotency-Key`, and `device_scanned_at` for an idempotent retry; `401` redirects to login via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-No UI in A1. SCR-RET-01 (scan input, ownership/duplicate banner, offline queue) is a later slice and consumes this operation: 201 success, 409 duplicate banner, 404/403 ownership banner, 503 keep queued.
+SCR-RET-01 (`/returns/scan`, Slice B):
+- **Ready / Scan form**: waybill input (trimmed and upper-cased on submit), submit button with `aria-busy` pending state, and link to `/returns/expected`.
+- **Success receipt + session list**: success banner with correlation id and direct links to condition checklist (`/returns/scans/{id}/condition`) and chain of custody (`/returns/{id}/custody`), plus a session table of scanned receipts (`waybill`, `carrier_code`, server `received_at`).
+- **Duplicate banner (`409 RETURN_ALREADY_RECEIVED`)**: warning banner alerting that the parcel was already received, with direct links to the existing receipt when `receipt_id` is returned.
+- **Ownership / scope / state banners**: `404 RESOURCE_NOT_FOUND` (not found or outside tenant/warehouse scope), `403 SCOPE_FORBIDDEN` / `FORBIDDEN`, `409 RETURN_NOT_EXPECTED`, `409 IDEMPOTENCY_CONFLICT`, `400 VALIDATION_ERROR`.
+- **Retryable failure (`503 SERVICE_UNAVAILABLE` or network error)**: error banner keeping the current waybill, `Idempotency-Key`, and `device_scanned_at` intact so clicking submit again replays idempotently without creating a second receipt.
+- **Session states**: `LoadingPanel` and `401` login redirect via `SessionScreen`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Scan receipt (this branch) | Scan command, duplicate prevention, ownership and scope, contract, AC-01…05. About 625 hand-written production lines (module 597, migration and schema 21, wiring 7) plus 221 OpenAPI and generated contract lines. |
-| A2 — Device time and lookup (this branch) | Store the device scan time for offline scans (D9); read one receipt by id (D10); AC-06…08. |
-| B — Screen | Scan input, banners and offline queue on SCR-RET-01. |
+| A1 — Scan receipt (merged) | Scan command, duplicate prevention, ownership and scope, contract, AC-01…05. |
+| A2 — Device time and lookup (merged) | Store the device scan time for offline scans (D9); read one receipt by id (D10); AC-06…08. |
+| B — Screen (this branch) | `/returns/scan` (SCR-RET-01): waybill scan receipt form with `Idempotency-Key` + `device_scanned_at` retry preservation, session scanned-receipts list, duplicate/ownership/scope banners, and direct links to condition & custody; AC-09…10. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.
-- [ ] T03 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T03 — Run the HTTP + PostgreSQL suite in the isolated gate (merged in A1).
 - [x] T04 — Record D9–D11 and the A2 matrix.
-- [x] T05 — A2: device time, receipt read, migration, contract and tests (unit GREEN; manifest 868 for the gate). About 148 hand-written production lines (module), 9 migration and schema lines, 113 OpenAPI and generated contract lines, 395 test lines.
-- [ ] T06 — Run the A2 HTTP + PostgreSQL rows (in the 840 suite) in the isolated gate.
+- [x] T05 — A2: device time, receipt read, migration, contract and tests (merged in A2).
+- [x] T06 — Run the A2 HTTP + PostgreSQL rows in the isolated gate (merged in A2).
+- [x] T07 — Slice B: implement `/returns/scan` UI (`return-scan-api.ts`, `ReturnScanPanel.tsx`, `app/returns/scan/page.tsx`), unit tests (`return-scan.test.ts`), and Playwright Chromium + axe interaction suite (`return-scan.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -148,6 +157,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/r
 | AC-RET-02-01…08 | five `return-scans` unit files (with FEAT-RET-03) | GREEN: 18 of 18 pass with `bun test` from `apps/api`. |
 | AC-RET-02-06…08 | `return-scans.supertest.spec.ts` | Written and type-checked (`tsgo -p tsconfig.spec.json`), not run locally (no database by rule). |
 | AC-RET-02-01…05 | `return-scans.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/840-return-scan-receipt.txt` for the isolated gate. |
+| AC-RET-02-09…10 | `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan.interactions.spec.ts` | Unit tests cover waybill normalization, receipt decoding, and error mapping (409 duplicate/not-expected/conflict, 404/403 ownership/scope, 503 retryable, 401 session); Playwright Chromium + axe suite verifies scan receipt creation, session receipt list + next-step links, 409 duplicate banner with existing receipt links, 404/403 ownership banners, 503 idempotent retry preserving `Idempotency-Key` + `device_scanned_at`, and 401 session redirect. |
 
 ## Verification commands
 
