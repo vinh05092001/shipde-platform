@@ -86,6 +86,7 @@ import { TrackingStatusMappingModule } from './tracking-status-mapping/tracking-
 import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { RecipientModule } from './recipient/recipient.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { CarrierPerformanceModule } from './carrier-performance/carrier-performance.module';
 import { ExpectedFeeModule } from './expected-fees/expected-fee.module';
@@ -177,6 +178,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     WaybillLinkModule,
     ExceptionsModule,
     TrackingModule,
+    RecipientModule,
     FindingCasesModule,
     CarrierPerformanceModule,
     ExpectedFeeModule,

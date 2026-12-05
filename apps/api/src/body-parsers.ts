@@ -58,6 +58,7 @@ import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
 import { registerImportUploadParser } from './imports/import-body-parser';
 import { registerRetentionBodyParser } from './privacy/retention-body-parser';
+import { registerRecipientGuards } from './recipient/recipient-guards';
 import { applyQueryParser } from './query-parser';
 import { registerLabelPrintBodyParser } from './labels/label-print-body-parser';
 import { registerManualMatchBodyParser } from './manual-matching/manual-match-http';
@@ -164,6 +165,7 @@ import {
  * position.
  * FEAT-BNK-02 A2 adds its own route-scoped reader for the bank match suggestion decision in the
  * same position.
+ * FEAT-RECIP-01 adds its own route-scoped reader or guard in the same position.
  * Nest's 100 KB default would answer 413 before the attachment size check (FEAT-COM-06). An unset
  * import limit falls back to the config default. The catalog revision list (FEAT-ADM-01) and the
  * audit log list (FEAT-ADM-03) read none. The outbox requeue/discard reader (FEAT-ADM-02 D9) also
@@ -192,6 +194,7 @@ export function applyBodyParsers(
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   applyQueryParser(app);
   registerTrackingPathGuard(app);
+  registerRecipientGuards(app);
   registerShipmentDraftPathGuard(app);
   registerRecoveryPathGuard(app);
   registerDuplicateDeductionGuard(app);

@@ -6595,6 +6595,79 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /shipments/{id}/recipient-links:
+    post:
+      tags: [Tracking]
+      operationId: createRecipientTrackingLink
+      summary: Issue a protected recipient tracking link for one shipment
+      description: >-
+        FEAT-RECIP-01 A1. Requires shipment:track_exceptions and the same branch/warehouse read scope
+        as getTracking; the session is re-checked and the actor, role and permissions are locked in
+        one RepeatableRead transaction. Foreign, missing, out-of-scope and malformed ids return the
+        same 404. Each call issues a new 256-bit token valid for 14 days; only its SHA-256 is
+        stored and the token is returned once, here. The request takes no body (400
+        VALIDATION_ERROR otherwise). Responses are Cache-Control private, no-store, without ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '201':
+          description: Link issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipientTrackingLinkResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /recipient-tracking/{token}:
+    get:
+      tags: [Tracking]
+      operationId: getRecipientTracking
+      summary: Recipient-safe tracking view behind a protected link
+      security: []
+      description: >-
+        FEAT-RECIP-01 A1, public and read-only: the token is the only grant. A malformed, unknown,
+        expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. Minimum necessary data:
+        carrier, the waybill masked to its last four characters, canonical current status,
+        freshness and at most 50 canonical events newest first; no shipment, order or shop id, no
+        recipient contact, money, raw carrier text or payload. Current status and freshness follow
+        getTracking. Responses are Cache-Control private, no-store, without ETag; success also
+        sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body (GET or
+        HEAD) gets 400 VALIDATION_ERROR. Each read first consumes a per-client-IP limit of 120 per
+        60 seconds, before any token lookup; beyond it, or when the limit store is unavailable, the
+        answer is 429 RATE_LIMITED with Retry-After.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Recipient-safe tracking view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipientTrackingResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /billing/carrier-statements/{id}/billable-events:
     post:
       tags: [Billing]
@@ -23681,6 +23754,84 @@ components:
           properties:
             correlation_id:
               type: string
+    RecipientTrackingLink:
+      type: object
+      additionalProperties: false
+      required: [link_id, shipment_id, token, expires_at]
+      properties:
+        link_id: { type: string, format: uuid }
+        shipment_id: { type: string, format: uuid }
+        token:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Shown once; the path segment of getRecipientTracking.
+        expires_at: { type: string, format: date-time }
+    RecipientTrackingLinkResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RecipientTrackingLink'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
+    RecipientTracking:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          carrier_code,
+          tracking_code_masked,
+          current_status,
+          current_status_at,
+          freshness,
+          events,
+          events_truncated,
+          link_expires_at,
+        ]
+      properties:
+        carrier_code:
+          $ref: '#/components/schemas/CarrierCode'
+        tracking_code_masked:
+          type: string
+          description: The waybill with all but its last four characters as '*'; fully masked up to eight.
+        current_status:
+          $ref: '#/components/schemas/ShipmentStatus'
+        current_status_at:
+          type: [string, 'null']
+          format: date-time
+        freshness: { type: string, enum: [NO_EVENTS, FRESH, STALE, FINAL] }
+        events:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [status, occurred_at]
+            properties:
+              status:
+                $ref: '#/components/schemas/ShipmentStatus'
+              occurred_at: { type: string, format: date-time }
+        events_truncated: { type: boolean }
+        link_expires_at: { type: string, format: date-time }
+    RecipientTrackingResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RecipientTracking'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     BillableEventsRecordResult:
       type: object
       additionalProperties: false

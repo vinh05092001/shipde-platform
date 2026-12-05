@@ -3008,6 +3008,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/recipient-links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issue a protected recipient tracking link for one shipment
+     * @description FEAT-RECIP-01 A1. Requires shipment:track_exceptions and the same branch/warehouse read scope as getTracking; the session is re-checked and the actor, role and permissions are locked in one RepeatableRead transaction. Foreign, missing, out-of-scope and malformed ids return the same 404. Each call issues a new 256-bit token valid for 14 days; only its SHA-256 is stored and the token is returned once, here. The request takes no body (400 VALIDATION_ERROR otherwise). Responses are Cache-Control private, no-store, without ETag.
+     */
+    post: operations['createRecipientTrackingLink'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/recipient-tracking/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recipient-safe tracking view behind a protected link
+     * @description FEAT-RECIP-01 A1, public and read-only: the token is the only grant. A malformed, unknown, expired or revoked token returns the same 404 RESOURCE_NOT_FOUND. Minimum necessary data: carrier, the waybill masked to its last four characters, canonical current status, freshness and at most 50 canonical events newest first; no shipment, order or shop id, no recipient contact, money, raw carrier text or payload. Current status and freshness follow getTracking. Responses are Cache-Control private, no-store, without ETag; success also sends Referrer-Policy no-referrer and X-Robots-Tag noindex. A request with a body (GET or HEAD) gets 400 VALIDATION_ERROR. Each read first consumes a per-client-IP limit of 120 per 60 seconds, before any token lookup; beyond it, or when the limit store is unavailable, the answer is 429 RATE_LIMITED with Retry-After.
+     */
+    get: operations['getRecipientTracking'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/carrier-statements/{id}/billable-events': {
     parameters: {
       query?: never;
@@ -11334,6 +11374,48 @@ export interface components {
         correlation_id: string;
       };
     };
+    RecipientTrackingLink: {
+      /** Format: uuid */
+      link_id: string;
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description Shown once; the path segment of getRecipientTracking. */
+      token: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    RecipientTrackingLinkResponse: {
+      data: components['schemas']['RecipientTrackingLink'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    RecipientTracking: {
+      carrier_code: components['schemas']['CarrierCode'];
+      /** @description The waybill with all but its last four characters as '*'; fully masked up to eight. */
+      tracking_code_masked: string;
+      current_status: components['schemas']['ShipmentStatus'];
+      /** Format: date-time */
+      current_status_at: string | null;
+      /** @enum {string} */
+      freshness: 'NO_EVENTS' | 'FRESH' | 'STALE' | 'FINAL';
+      events: {
+        status: components['schemas']['ShipmentStatus'];
+        /** Format: date-time */
+        occurred_at: string;
+      }[];
+      events_truncated: boolean;
+      /** Format: date-time */
+      link_expires_at: string;
+    };
+    RecipientTrackingResponse: {
+      data: components['schemas']['RecipientTracking'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
     BillableEventsRecordResult: {
       /** Format: uuid */
       statement_id: string;
@@ -18672,6 +18754,61 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createRecipientTrackingLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Link issued */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientTrackingLinkResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRecipientTracking: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recipient-safe tracking view */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecipientTrackingResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      404: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
