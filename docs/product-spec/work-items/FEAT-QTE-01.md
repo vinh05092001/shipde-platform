@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 46, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses `FEAT-CAR-02` A1 account storage and scope helpers present on main (`apps/api/src/carrier-accounts`, imported read-only). No code from the unmerged `FEAT-CAR-06`, `FEAT-CAR-07`, `FEAT-CAR-08` or `FEAT-SRC-01` branches. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Plan + Slice A1); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A quote can leak another tenant's account, one slow carrier can stall the screen, or a timeout can be shown as "route unsupported". |
-| Allowed paths | `apps/api/src/quotes/**`, one import line in `apps/api/src/app.module.ts`, the body-reader registration in `apps/api/src/body-parsers.ts` (D8), test registration in `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Codex, fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-qte-01-a1` |
-| Implementation checkout | `.worktrees/qte01-a1` from main `123bd691`. |
-| Pull Request | Pending. Proposed title `[FEAT-QTE-01] Quote all eligible carrier accounts in parallel within the 8-second budget`. |
+| Allowed paths | Slice B: `apps/web/src/features/live-quotes/**`, `apps/web/src/app/shipping-options/quotes/**`, `apps/web/src/tests/live-quotes.test.ts`, `apps/web/e2e/live-quotes.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/quotes/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-qte-01-b-live-quotes-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `dc4e465ca`. A1: `.worktrees/qte01-a1`. |
+| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-QTE-01] Slice B: parallel live carrier quotes UI (/shipping-options/quotes)`. |
 
 ## Business outcome
 
@@ -97,17 +97,18 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-QTE-01-07 | A1. Tenant B's owner names tenant A's account in account_ids. | 200 with no results and no carrier asked about the foreign account. | integration, HTTP + PostgreSQL |
 | AC-QTE-01-08 | A1. No session; WAREHOUSE and PLATFORM_ADMIN roles; OPS_CSKH with empty and with one-account scope. | 401 and 403 canonical errors with correlation and no data, never 503 QUOTE_BUDGET_EXHAUSTED, however long the guard took. Empty scope gives no results; scoped operator sees only the granted account. | integration, HTTP + PostgreSQL |
 | AC-QTE-01-09 | A1. Owner sends a negative COD amount. | 400 VALIDATION_ERROR listing only cod_amount_vnd, correlation matches header, no carrier asked. | integration, HTTP |
+| AC-QTE-01-10 | B. Operator submits parallel quote on `/shipping-options/quotes` with one AVAILABLE account and one UNKNOWN_ERROR TIMEOUT account, retries only the timed-out account, and handles 503 QUOTE_BUDGET_EXHAUSTED and 401 safely. | Keeps AVAILABLE options usable with integer VND, never labels TIMEOUT as unsupported, per-account retry sends `account_ids: [id]`, AxeBuilder 0 violations, safe 503/401 recovery without raw server text. | `apps/web/src/tests/live-quotes.test.ts` + `apps/web/e2e/live-quotes.interactions.spec.ts` |
 
 ## UI states
 
-Slice B (SCR-QUOTE-01) shows one row per account with its availability and reason, keeps AVAILABLE rows usable while others are UNKNOWN_ERROR, offers retry for UNKNOWN_ERROR without "unsupported" text, and shows "no eligible account" for an empty result. A1 ships no UI.
+Slice B adds `/shipping-options/quotes` (SCR-QUOTE-01) inside `SessionScreen` showing one card per carrier account with availability, reason code and latency, keeping AVAILABLE options usable alongside UNKNOWN_ERROR accounts, offering per-account retry for UNKNOWN_ERROR without "unsupported" wording, empty-eligible-accounts state, truncation notice (>25 accounts), `503 QUOTE_BUDGET_EXHAUSTED`, forbidden (`403`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and completion evidence |
 |---|---|
-| A1 — Parallel fan-out API | Route, eligibility, isolated timeouts, classification, contract. AC-01 through AC-09. Production about 470 lines in `apps/api/src/quotes`. |
-| B — Shipping options screen | Consume A1 on SCR-QUOTE-01 with per-account states and retry. Needs its own matrix. |
+| A1 — Parallel fan-out API (merged) | Route, eligibility, isolated timeouts, classification, contract. AC-01 through AC-09. |
+| B — Shipping options screen (this branch) | Parallel live quotes UI at `/shipping-options/quotes` (SCR-QUOTE-01); AC-QTE-01-10. |
 | Later | Real adapters bind `CARRIER_QUOTE_CLIENT` (CAR-04/06); circuit breaker wraps it (CAR-08); QTE-02 normalizes components; QTE-03 persists the chosen snapshot. |
 
 - [x] T01 — Record D1–D9 and the matrix.
