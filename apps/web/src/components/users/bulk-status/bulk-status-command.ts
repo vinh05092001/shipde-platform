@@ -1,4 +1,7 @@
-export type BulkStatusAction = 'activate' | 'deactivate';
+export type BulkStatusAction = 'activate' | 'deactivate' | 'assign_scopes';
+export type ScopeField = 'store_scopes' | 'warehouse_scopes';
+export type ScopeChanges = Partial<Record<ScopeField, readonly string[]>>;
+export type ScopeGrants = Record<ScopeField, readonly string[]>;
 
 /** A user the admin selected, as shown in the dialog and the result list. */
 export interface BulkTarget {
@@ -24,12 +27,14 @@ export interface BulkStatusCommand extends UserBulkRequest {
   readonly ids: readonly string[];
   /** The normalised suspension reason; null for activation. */
   readonly reason: string | null;
+  readonly scopeChanges?: ScopeChanges;
 }
 
 /** The API's default BULK_ACTION_MAX_ITEMS; a larger selection is refused before sending. */
 export const BULK_MAX_ITEMS = 100;
 /** bulk.dto.ts checks `reason.length > 500`: UTF-16 code units of the reason as sent. */
 export const REASON_MAX_LENGTH = 500;
+export const MAX_SCOPES_PER_FIELD = 50;
 
 export function createUserExportCommand(ids: string[]): UserBulkRequest | null {
   const canonical = [...new Set(ids.map((id) => id.toLowerCase()))];
@@ -59,18 +64,36 @@ function randomHex(): string {
 export function createBulkStatusCommand(
   action: BulkStatusAction,
   targets: readonly BulkTarget[],
-  rawReason: string
+  rawReason: string,
+  scopeChanges: ScopeChanges = {}
 ): BulkStatusCommand | null {
   const ids = [...new Set(targets.map((target) => target.id.toLowerCase()))];
   if (ids.length === 0 || ids.length > BULK_MAX_ITEMS) return null;
   if (action === 'deactivate' && reasonProblem(rawReason)) return null;
   const reason = action === 'deactivate' ? rawReason.normalize('NFC').trim() : null;
-  const payload = reason === null ? {} : { confirm: true, params: { reason } };
+  const scopes = Object.fromEntries(
+    Object.entries(scopeChanges)
+      .filter(([, values]) => values.length > 0)
+      .map(([field, values]) => [field, Object.freeze([...new Set(values)])])
+  ) as ScopeChanges;
+  if (action === 'assign_scopes') {
+    const groups = Object.values(scopes);
+    if (groups.length === 0 || groups.some((values) => values.length > MAX_SCOPES_PER_FIELD)) {
+      return null;
+    }
+  }
+  const payload =
+    action === 'assign_scopes'
+      ? { params: scopes }
+      : reason === null
+        ? {}
+        : { confirm: true, params: { reason } };
   return Object.freeze({
     action,
     targets: Object.freeze(targets.map((target) => Object.freeze({ ...target }))),
     ids: Object.freeze(ids),
     reason,
+    scopeChanges: action === 'assign_scopes' ? Object.freeze(scopes) : undefined,
     body: JSON.stringify({ entity_type: 'users', action, ids, ...payload }),
     idempotencyKey: randomHex(),
     requestId: `web-${randomHex()}`,
