@@ -57,6 +57,35 @@ test('AC-COM-04-10a: an empty history names the next actions', async ({ page }) 
   await expect(page.getByLabel('Chọn tệp CSV chi nhánh')).toBeEnabled();
 });
 
+test('moves between branch import history pages without mixing their rows', async ({ page }) => {
+  const first = Array.from({ length: 20 }, (_, i) =>
+    makeSummary({
+      id: '11111111-1111-4111-8111-' + String(i + 1).padStart(12, '0'),
+      file_name: `branches-page-one-${i + 1}.csv`,
+    })
+  );
+  const offsets: string[] = [];
+  await page.route(/\/api\/v1\/imports\?template_type=branches/, async (route) => {
+    const offset = new URL(route.request().url()).searchParams.get('offset') ?? '';
+    offsets.push(offset);
+    const entries = offset === '0' ? first : [blocked];
+    const body = historyEnvelope(entries);
+    await route.fulfill({ json: { ...body, meta: { ...body.meta, total: 21 } } });
+  });
+  await mountScreen(page);
+  const history = page.getByRole('region', { name: 'Lịch sử nhập chi nhánh' });
+  await expect(history.getByTestId('import-history-row')).toHaveCount(20);
+  await history.getByRole('button', { name: 'Trang sau' }).click();
+  await expect(history.getByText('Trang 2 / 2')).toBeVisible();
+  await expect(history.getByTestId('import-history-row')).toHaveCount(1);
+  await expect(history.getByText('branches-old.csv')).toBeVisible();
+  await expect(history.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+  await history.getByRole('button', { name: 'Trang trước' }).click();
+  await expect(history.getByText('Trang 1 / 2')).toBeVisible();
+  await expect(history.getByTestId('import-history-row')).toHaveCount(20);
+  expect(offsets).toEqual(['0', '20', '0']);
+});
+
 for (const status of [500, 503]) {
   test(`AC-COM-04-10a: a ${status} shows an error with retry and correlation id`, async ({
     page,

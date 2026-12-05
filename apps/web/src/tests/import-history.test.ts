@@ -92,9 +92,10 @@ test('AC-COM-04-10a: loadImportAccess maps 401, 403, 5xx and a missing permissio
 
 test('AC-COM-04-10a: the history list is decoded strictly and keeps only rendered fields', () => {
   const ok = { success: true, data: [SUMMARY], meta: { correlation_id: 'c', total: 1 } };
-  const items = decodeImportList(ok);
-  assert.ok(items);
-  assert.deepEqual(Object.keys(items[0]).sort(), [
+  const page = decodeImportList(ok);
+  assert.ok(page);
+  assert.equal(page.total, 1);
+  assert.deepEqual(Object.keys(page.items[0]).sort(), [
     'created_at',
     'error_rows',
     'file_name',
@@ -105,7 +106,7 @@ test('AC-COM-04-10a: the history list is decoded strictly and keeps only rendere
     'valid_rows',
     'warning_rows',
   ]);
-  assert.deepEqual(decodeImportList({ ...ok, data: [] }), []);
+  assert.deepEqual(decodeImportList({ ...ok, data: [] }), { items: [], total: 1 });
   assert.equal(decodeImportList({ ...ok, success: false }), null);
   assert.equal(decodeImportList({ ...ok, meta: { total: 1 } }), null);
   assert.equal(decodeImportList({ ...ok, meta: { correlation_id: 'c' } }), null);
@@ -117,11 +118,13 @@ test('AC-COM-04-10a: listBranchImports sends the token and projects errors safel
   const seen = stubFetch(() =>
     json(200, { success: true, data: [SUMMARY], meta: { correlation_id: 'c', total: 1 } })
   );
-  assert.equal((await listBranchImports('tok-b')).length, 1);
+  assert.equal((await listBranchImports('tok-b')).items.length, 1);
   assert.match(
     seen[0],
     /\/api\/v1\/imports\?template_type=branches&limit=20&offset=0 Bearer tok-b$/
   );
+  await listBranchImports('tok-b', 20);
+  assert.match(seen[1], /&offset=20 Bearer tok-b$/);
   stubFetch(() => json(500, errorBody('INTERNAL_ERROR', 'c-500')));
   const error = (await listBranchImports('tok-b').catch((e) => e)) as ImportRequestError;
   assert.equal(error.status, 500);

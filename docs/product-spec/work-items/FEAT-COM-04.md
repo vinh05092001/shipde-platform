@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-b1e-history-issues` |
+| Branch | `feat/feat-com-04-b1f-history-pages` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -91,6 +91,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10e | Row results filtered by ERROR, paged, with a slow stale response arriving after a faster one. | Only the latest request's rows are shown; issues show severity, field, code and message; raw data never rendered. | interactions spec + unit | Implemented (Slice B1c) |
 | AC-COM-04-10f | Apply the latest staged branch CSV and handle rejected, conflicting or uncertain replies. | Require explicit confirmation and block duplicate submissions. Show committed counts and refresh revision history on a valid 200. Lock on 401 or permission denial, show rejected row numbers on scope denial, and reconcile an uncertain outcome before retry. | unit + interactions spec + visual inspection | Implemented (Slice B1d) |
 | AC-COM-04-10g | Download the issue CSV for a branch-import revision; retry after an invalid response. | Sends the active session to the selected revision's export and gives a valid CSV to the browser. Invalid responses show a retry. Lost permission locks the screen and a closed detail or ended session cannot save a late file. | interactions spec + visual inspection | Implemented (Slice B1e) |
+| AC-COM-04-10h | Browse more than 20 branch-import revisions. Move to the last page and back. | Uses the server total and offset, keeps pages separate, disables unavailable navigation and resets to the first page for a new session or upload result. | unit + interactions spec + visual inspection | Implemented (Slice B1f) |
 
 ## WHERE (key files)
 
@@ -352,7 +353,7 @@ Recorded on 2026-12-05 under the Operator's standing authorization; local to Sli
 
 - Proven against stubbed HTTP responses validated against `openapi.yaml` through the Playwright interaction harness and compiled production `next start`; no live API/PostgreSQL journey runs in this UI slice.
 - Host ACL on `C:\Users\gumac\AI\shipde-ops\shots` denies write access to lane `agy02` (`Access is denied`), so PNG visual evidence is stored outside the PR under `C:\Users\agy02\shipde-ops\shots\20261205-com04b1d\`.
-- Warehouse CSV templates, XLSX upload, history pagination beyond 20 items, and sidebar navigation remain deferred to subsequent slices. Slice B1e delivers issue CSV export.
+- Warehouse CSV templates, XLSX upload and sidebar navigation remain deferred to subsequent slices. Slice B1e delivers issue CSV export. Slice B1f delivers history pagination.
 
 ## Slice B1e — CSV lỗi và cảnh báo
 
@@ -365,3 +366,17 @@ Recorded on 2026-12-05 under the Operator's standing authorization; local to Sli
 Allowed paths include `ImportDetail.tsx`, `ImportIssuesDownload.tsx`, `detail-api.ts` under `apps/web/src/features/imports/`, the import detail interaction spec, this Work Item, and its exact register and traceability rows.
 
 AC-COM-04-10g was RED when the export button was missing. The serial Chromium detail and promotion suites passed all 16 cases, including a JSON-shaped 200 followed by an actual browser CSV download with the session and a revision-specific filename. UI audit and pre-build web TypeScript passed. Native production screenshots in `shipde-ops/shots/20261205-com04b1e` were visually inspected at 1440 and 390 px. Both had zero page overflow, browser errors and detail-panel axe violations.
+
+## Slice B1f — History pagination
+
+1. Place previous and next controls below the existing history table.
+2. Use the server total and 20-row pages, with existing newest-first ordering.
+3. Bind one visible result to the active owner and requested page.
+4. Announce the current page and preserve accessible loading, empty, error and retry states.
+5. Let the table scroll within the card at 390 px. Keep navigation buttons within the page width.
+
+Allowed paths include `ImportHistory.tsx` and `history-api.ts` in the import feature, existing history unit and Chromium specs, this Work Item, and its exact register and traceability rows.
+
+AC-COM-04-10h was RED when the next-page button was missing. All 17 serial Chromium history and detail cases passed. The five unit tests cover strict history response parsing and authenticated requests at both offsets. UI audit and clean pre-build web TypeScript passed.
+
+Native production screenshots were inspected at 1440 and 390 px in "shipde-ops/shots/20261205-com04b1f". Both had zero document overflow, page errors, and axe violations. The 390 px table keeps the file, status, and detail control visible. The detail view includes the counts, revision, and timestamp.

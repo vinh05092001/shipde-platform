@@ -13,6 +13,10 @@ export const HISTORY_LIMIT = 20;
 
 /** One history entry: the rendered validation fields plus its id and creation time. */
 export type ImportHistoryItem = ImportResult & { readonly id: string; readonly created_at: string };
+export type ImportHistoryPage = {
+  readonly items: readonly ImportHistoryItem[];
+  readonly total: number;
+};
 
 export type ImportAccess =
   | { readonly answer: 'allowed' }
@@ -92,7 +96,7 @@ export function decodeHistoryItem(raw: unknown): ImportHistoryItem | null {
 }
 
 /** ListImportsResponse, decoded strictly (D-B1b-3): any off-contract item fails the answer. */
-export function decodeImportList(body: unknown): ImportHistoryItem[] | null {
+export function decodeImportList(body: unknown): ImportHistoryPage | null {
   if (!isRecord(body) || body.success !== true || !Array.isArray(body.data)) return null;
   const meta = isRecord(body.meta) ? body.meta : null;
   if (!meta || typeof meta.correlation_id !== 'string' || !isCount(meta.total)) return null;
@@ -102,18 +106,19 @@ export function decodeImportList(body: unknown): ImportHistoryItem[] | null {
     if (!item) return null;
     items.push(item);
   }
-  return items;
+  return { items, total: meta.total as number };
 }
 
-/** The latest branch imports, newest first; throws a safe ImportRequestError on any failure. */
-export async function listBranchImports(token: string): Promise<ImportHistoryItem[]> {
-  const query = `template_type=branches&limit=${HISTORY_LIMIT}&offset=0`;
+/** The requested page of branch imports, newest first. */
+export async function listBranchImports(token: string, offset = 0): Promise<ImportHistoryPage> {
+  const query = `template_type=branches&limit=${HISTORY_LIMIT}&offset=${offset}`;
   const res = await request(`/api/v1/imports?${query}`, { method: 'GET' }, token, ignoreStatus);
   const body = await readJson(res);
   if (res.status !== 200) throw toImportRequestError(res.status, body);
-  const items = decodeImportList(body);
-  if (!items) throw toImportRequestError(res.status, body, true);
-  return items;
+  const page = decodeImportList(body);
+  if (!page || page.items.length > HISTORY_LIMIT)
+    throw toImportRequestError(res.status, body, true);
+  return page;
 }
 
 /** The branch CSV template as a Blob, fetched with the bearer token (D-B1b-5). */
