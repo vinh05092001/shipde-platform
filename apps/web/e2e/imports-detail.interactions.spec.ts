@@ -37,6 +37,39 @@ async function openDetail(page: Page, token = 'test-token'): Promise<void> {
   await expect(page.getByTestId('import-detail')).toBeVisible();
 }
 
+test('downloads the selected revision issue CSV with the session, and rejects JSON', async ({
+  page,
+}) => {
+  const blocked = makeSummary({ status: 'BLOCKED', valid_rows: 7, error_rows: 3 });
+  await stubHistory(page, () => ({ status: 200, json: historyEnvelope([blocked]) }));
+  await stubDetail(page, ID, () => detailEnvelope(blocked));
+  await stubRows(page, ID, () => ({ status: 200, json: rowsEnvelope([]) }));
+  const requests: string[] = [];
+  await page.route('**/api/v1/imports/' + ID + '/issues/export', async (route) => {
+    requests.push(route.request().headers().authorization ?? '');
+    if (requests.length === 1) {
+      await route.fulfill({ status: 200, json: { data: 'unexpected response' } });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/csv; charset=utf-8',
+      body: 'Dòng,Mã lỗi\n4,INVALID_CODE\n',
+    });
+  });
+  await openDetail(page, 'issues-token');
+  await page.getByRole('button', { name: 'Tải CSV lỗi và cảnh báo' }).click();
+  const error = page.getByTestId('import-issues-error');
+  await expect(error).toContainText('dữ liệu không hợp lệ');
+  await expect(page.getByText('Đã gửi tệp CSV xuống trình duyệt.')).toHaveCount(0);
+  const downloading = page.waitForEvent('download');
+  await error.getByRole('button', { name: 'Thử lại' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('issues_' + ID + '.csv');
+  expect(requests).toEqual(['Bearer issues-token', 'Bearer issues-token']);
+  await expect(page.getByText('Đã gửi tệp CSV xuống trình duyệt.')).toBeVisible();
+});
+
 test('AC-COM-04-10d: a VALIDATING import refreshed by hand shows BLOCKED with its rows', async ({
   page,
 }) => {

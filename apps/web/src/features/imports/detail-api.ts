@@ -31,6 +31,23 @@ export type ImportDetailView = ImportRevisionView & {
 
 export type RowFilter = 'ALL' | ImportRowStatus;
 
+export async function fetchImportIssues(token: string, id: string, signal: AbortSignal) {
+  if (!UUID_RE.test(id)) throw toImportRequestError(undefined, null, true);
+  const response = await request(
+    `/api/v1/imports/${id}/issues/export`,
+    { method: 'GET', signal, headers: { Accept: 'text/csv' } },
+    token,
+    () => {}
+  );
+  if (response.status !== 200)
+    throw toImportRequestError(response.status, await readJson(response));
+  if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'text/csv')
+    throw toImportRequestError(response.status, null, true);
+  const blob = await response.blob().catch(() => null);
+  if (!blob?.size) throw toImportRequestError(response.status, null, true);
+  return blob;
+}
+
 export interface RowIssueView {
   readonly severity: ImportIssueSeverity;
   readonly field: string | null;

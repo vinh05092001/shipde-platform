@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-b1d-branch-promotion-ui` |
+| Branch | `feat/feat-com-04-b1e-history-issues` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -90,6 +90,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10d | Detail of a VALIDATING import refreshed to BLOCKED; STAGED import. | Status label, counts, hash and revisions shown; manual refresh updates; BLOCKED explains blocking rows; eligible latest STAGED exposes promote action in B1d. | interactions spec | Implemented (Slice B1c, updated B1d) |
 | AC-COM-04-10e | Row results filtered by ERROR, paged, with a slow stale response arriving after a faster one. | Only the latest request's rows are shown; issues show severity, field, code and message; raw data never rendered. | interactions spec + unit | Implemented (Slice B1c) |
 | AC-COM-04-10f | Apply the latest staged branch CSV and handle rejected, conflicting or uncertain replies. | Require explicit confirmation and block duplicate submissions. Show committed counts and refresh revision history on a valid 200. Lock on 401 or permission denial, show rejected row numbers on scope denial, and reconcile an uncertain outcome before retry. | unit + interactions spec + visual inspection | Implemented (Slice B1d) |
+| AC-COM-04-10g | Download the issue CSV for a branch-import revision; retry after an invalid response. | Sends the active session to the selected revision's export and gives a valid CSV to the browser. Invalid responses show a retry. Lost permission locks the screen and a closed detail or ended session cannot save a late file. | interactions spec + visual inspection | Implemented (Slice B1e) |
 
 ## WHERE (key files)
 
@@ -351,4 +352,16 @@ Recorded on 2026-12-05 under the Operator's standing authorization; local to Sli
 
 - Proven against stubbed HTTP responses validated against `openapi.yaml` through the Playwright interaction harness and compiled production `next start`; no live API/PostgreSQL journey runs in this UI slice.
 - Host ACL on `C:\Users\gumac\AI\shipde-ops\shots` denies write access to lane `agy02` (`Access is denied`), so PNG visual evidence is stored outside the PR under `C:\Users\agy02\shipde-ops\shots\20261205-com04b1d\`.
-- Warehouse CSV templates, XLSX upload, issues CSV export, history pagination beyond 20 items, and sidebar navigation remain deferred to subsequent slices.
+- Warehouse CSV templates, XLSX upload, history pagination beyond 20 items, and sidebar navigation remain deferred to subsequent slices. Slice B1e delivers issue CSV export.
+
+## Slice B1e — CSV lỗi và cảnh báo
+
+1. Place the export next to the validation counts and row results for the selected revision.
+2. Offer it when the revision has blocking errors or warnings.
+3. Show the pending, browser handoff and retry states using existing Vietnamese controls.
+4. Bind every request to the active session and selected revision.
+5. Keep the action in the detail column at 390 px and use the existing row-table overflow.
+
+Allowed paths include `ImportDetail.tsx`, `ImportIssuesDownload.tsx`, `detail-api.ts` under `apps/web/src/features/imports/`, the import detail interaction spec, this Work Item, and its exact register and traceability rows.
+
+AC-COM-04-10g was RED when the export button was missing. The serial Chromium detail and promotion suites passed all 16 cases, including a JSON-shaped 200 followed by an actual browser CSV download with the session and a revision-specific filename. UI audit and pre-build web TypeScript passed. Native production screenshots in `shipde-ops/shots/20261205-com04b1e` were visually inspected at 1440 and 390 px. Both had zero page overflow, browser errors and detail-panel axe violations.

@@ -12,6 +12,7 @@ import {
 } from './detail-api';
 import { IMPORT_STATUS_META, type ImportRequestError, type UploadOwner } from './import-state';
 import { FOCUS_RING, Notice } from './ImportFeedback';
+import { ImportIssuesDownload } from './ImportIssuesDownload';
 import { ImportCounts } from './ImportResultSummary';
 import { ImportRows } from './ImportRows';
 import {
@@ -335,6 +336,9 @@ export function ImportDetail({
         />
       )}
       {view.kind === 'ready' && <DetailBody detail={view.detail} />}
+      {view.kind === 'ready' && (view.detail.error_rows > 0 || view.detail.warning_rows > 0) && (
+        <ImportIssuesDownload id={id} owner={owner} />
+      )}
       {view.kind === 'ready' && <ImportRows id={id} owner={owner} refreshKey={attempt} />}
       {confirmOpen && view.kind === 'ready' && (
         <PromoteImportDialog
