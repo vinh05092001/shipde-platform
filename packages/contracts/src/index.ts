@@ -1602,6 +1602,9 @@ export type ClaimEvidenceChecklistResponse =
   components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =
   components['schemas']['ShipmentTrackingEventPageResponse'];
+export type CarrierPerformanceRow = components['schemas']['CarrierPerformanceRow'];
+export type CarrierPerformance = components['schemas']['CarrierPerformance'];
+export type CarrierPerformanceResponse = components['schemas']['CarrierPerformanceResponse'];
 export type UsageStatementLine = components['schemas']['UsageStatementLine'];
 export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];

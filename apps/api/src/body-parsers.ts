@@ -89,6 +89,7 @@ import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
+import { registerCarrierPerformanceBodyGuard } from './carrier-performance/carrier-performance-body-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
 import { registerStatementMatchGuard } from './waybill-matching/statement-match-guard';
 import {
@@ -130,6 +131,7 @@ import {
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-DASH-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * finding case money route (FEAT-CAS-02).
  * The finding case transition reader (FEAT-CAS-03) answers malformed or oversized JSON with its
@@ -243,6 +245,7 @@ export function applyBodyParsers(
   registerFindingCaseGuard(app);
   registerSourceOrderProfileReader(app, importFileBytes);
   registerReturnsBodyGuard(app);
+  registerCarrierPerformanceBodyGuard(app);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
