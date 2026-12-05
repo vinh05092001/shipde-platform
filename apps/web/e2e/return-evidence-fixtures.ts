@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
 
@@ -128,46 +129,56 @@ let script: string;
 /** Registers the stubbed page, transport and problem checks for the calling spec file. */
 export function installHarness() {
   test.beforeAll(async () => {
-    const require = createRequire(resolve('package.json'));
-    const { build } = require('esbuild');
-    const bundle = await build({
-      stdin: {
-        contents: `import React from 'react';
-          import { createRoot } from 'react-dom/client';
-          import { ReturnEvidencePanel } from './src/features/return-evidence/ReturnEvidencePanel';
-          import { AuthProvider, useAuth } from './src/context/AuthContext';
-          function SessionProbe() { window.endSession = useAuth().logout; return null; }
-          // Same gate as the console route (page.tsx): signed out, the panel is not mounted at all.
-          function Harness() {
-            const { isAuthenticated } = useAuth();
-            const [n, setN] = React.useState(0);
-            const [shown, setShown] = React.useState(window.panelShown ?? true);
-            window.remountPanel = () => setN((v) => v + 1);
-            window.showPanel = (value) => setShown((window.panelShown = value));
-            return isAuthenticated && shown ? <ReturnEvidencePanel key={n} /> : null;
-          }
-          let root;
-          // A fresh AuthProvider reads the stored session: used to sign in again after a sign-out.
-          window.signInAgain = () => {
-            root?.unmount();
-            root = createRoot(document.getElementById('root'));
-            root.render(<AuthProvider><SessionProbe /><Harness /></AuthProvider>);
-          };
-          window.signInAgain();`,
-        resolveDir: resolve(process.cwd()),
-        loader: 'tsx',
-      },
-      bundle: true,
-      write: false,
-      platform: 'browser',
-      define: {
-        'process.env': '{}',
-        'process.env.NODE_ENV': '"test"',
-        'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(ORIGIN),
-      },
-      tsconfig: resolve('tsconfig.json'),
-    });
-    script = bundle.outputFiles[0].text;
+    const webRoot = resolve(process.cwd());
+    const cacheDir = resolve(webRoot, 'node_modules', '.cache');
+    mkdirSync(cacheDir, { recursive: true });
+    const entry = resolve(cacheDir, `return-evidence-entry-${process.pid}-${Date.now()}.tsx`);
+    writeFileSync(
+      entry,
+      `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { ReturnEvidencePanel } from '../../src/features/return-evidence/ReturnEvidencePanel';
+import { AuthProvider, useAuth } from '../../src/context/AuthContext';
+const win = window as unknown as Record<string, unknown>;
+function SessionProbe() { win.endSession = useAuth().logout; return null; }
+// Same gate as the console route (page.tsx): signed out, the panel is not mounted at all.
+function Harness() {
+  const { isAuthenticated } = useAuth();
+  const [n, setN] = React.useState(0);
+  const [shown, setShown] = React.useState((win.panelShown as boolean | undefined) ?? true);
+  win.remountPanel = () => setN((v) => v + 1);
+  win.showPanel = (value: boolean) => setShown((win.panelShown = value));
+  return isAuthenticated && shown ? <ReturnEvidencePanel key={n} /> : null;
+}
+let root: ReturnType<typeof createRoot> | undefined;
+// A fresh AuthProvider reads the stored session: used to sign in again after a sign-out.
+win.signInAgain = () => {
+  root?.unmount();
+  root = createRoot(document.getElementById('root')!);
+  root.render(<AuthProvider><SessionProbe /><Harness /></AuthProvider>);
+};
+(win.signInAgain as () => void)();`,
+      'utf8'
+    );
+    try {
+      script = execFileSync(
+        'bun',
+        [
+          'build',
+          entry,
+          '--target=browser',
+          '--define',
+          'process.env={}',
+          '--define',
+          'process.env.NODE_ENV="test"',
+          '--define',
+          `process.env.NEXT_PUBLIC_API_URL=${JSON.stringify(ORIGIN)}`,
+        ],
+        { cwd: webRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+      );
+    } finally {
+      rmSync(entry, { force: true });
+    }
   });
 
   test.beforeEach(async ({ page }) => {
