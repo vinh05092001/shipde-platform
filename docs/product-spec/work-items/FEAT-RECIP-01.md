@@ -16,7 +16,7 @@
 | Allowed paths | `apps/api/src/recipient/**`, one import and one module line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, the `assertLiveSession` export in `apps/api/src/tracking/tracking-actor.ts`, `prisma/schema.prisma` (one model, two back-relations), `prisma/migrations/20261207000000_feat_recip_01_tracking_links/**`, one rate-limit method in `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/780-recipient-tracking-link.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-recip-01-a1` |
-| Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery checkout `.worktrees/recip01-delivery` on `feat/feat-recip-01-a1-delivery` remerged `603f5ea6a23186d148e823907addd131c745e54c` into `4c94d8427be04accd273fca13d896bf8046d46b1`. |
+| Implementation checkout | `.worktrees/recip01` from main `2aaac0b7`. Delivery checkout `.worktrees/recip01-delivery` on `feat/feat-recip-01-a1-delivery` started at `4c94d8427be04accd273fca13d896bf8046d46b1` and incorporated main through `a1a66458c13b2ad145071280e95466f6e6040be8`. |
 | Pull Request | #788. Proposed title `[FEAT-RECIP-01] Slice A1: protected recipient tracking links with a minimum-data public view`. |
 
 ## Business outcome
