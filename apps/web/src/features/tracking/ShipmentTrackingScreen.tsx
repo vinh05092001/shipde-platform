@@ -24,6 +24,7 @@ import {
 import { storedSessionToken, type TrackingError, type TrackingRead } from './tracking-api';
 import { TrackingTimeline } from './TrackingTimeline';
 import { useShipmentTracking } from './useShipmentTracking';
+import { ShareTrackingLinkAction } from '../recipient-tracking/ShareTrackingLinkAction';
 
 function SignIn({
   correlationId,
@@ -206,16 +207,26 @@ function TrackingBody({
   return (
     <>
       {read && !error && (
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={pending}
-          onClick={refresh}
-          data-testid="tracking-refresh"
-        >
-          <RefreshCw aria-hidden="true" className="h-4 w-4" />
-          {pending ? 'Đang làm mới…' : 'Làm mới'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={pending}
+            onClick={refresh}
+            data-testid="tracking-refresh"
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            {pending ? 'Đang làm mới…' : 'Làm mới'}
+          </button>
+          <ShareTrackingLinkAction
+            token={token}
+            shipmentId={read.tracking.shipment_id}
+            carrierCode={read.tracking.carrier_code}
+            trackingCode={read.tracking.tracking_code}
+            onSessionInvalid={onSessionInvalid}
+            disabled={pending}
+          />
+        </div>
       )}
       {body}
     </>
