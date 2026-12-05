@@ -51,6 +51,7 @@ import { registerDraftBodyParser } from './drafts/drafts-body-parser';
 import { registerDetectionGuards } from './exception-detection/detection-guards';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
+import { registerExceptionTaskParsers } from './exception-tasks/exception-task-body';
 import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
 import { registerCaseTransitionBodyParser } from './finding-cases/case-transition-body';
 import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
@@ -114,6 +115,7 @@ import {
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-EXC-01 adds its own route-scoped reader or guard in the same position.
+ * FEAT-EXC-03 D7 guards the exception assignment path and reads its body before the global parser.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * serviceability check FEAT-AVL-01,
@@ -244,6 +246,7 @@ export function applyBodyParsers(
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);
+  registerExceptionTaskParsers(app);
   registerLabelPrintBodyParser(app);
   registerRawImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
   registerRawImportSupersedeReader(app);

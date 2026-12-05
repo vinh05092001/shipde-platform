@@ -22,6 +22,7 @@ const SELECT = {
   exception_type: true,
   status: true,
   assigned_to: true,
+  version: true,
   warehouse_id: true,
   branch_id: true,
   deadline_at: true,
@@ -117,6 +118,7 @@ export class ExceptionsService {
     );
     return {
       items: rows.map((row) => toItem(row, now, counts)),
+      case_versions: Object.fromEntries(rows.map((row) => [row.id, row.version])),
       evaluated_at: now.toISOString(),
     };
   }

@@ -6305,6 +6305,58 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /exceptions/{id}/assignment:
+    post:
+      tags: [Tracking]
+      operationId: assignExceptionCase
+      summary: Assign or acknowledge one delivery exception case
+      description: >-
+        FEAT-EXC-03 A1. Requires shipment:track_exceptions; the actor row, session and permissions are
+        locked and re-read in one repeatable-read snapshot. The caller must be able to read the case
+        (Owner, search:tenant_wide, or every branch or warehouse it names granted) or it is 404, like
+        foreign, missing and malformed ids; changing it needs branch and warehouse grants (tenant-wide
+        search never grants a write; a case naming no place needs every branch and warehouse) or it
+        is 403 SCOPE_FORBIDDEN. The assignee must be an active user of the same shop holding
+        shipment:track_exceptions who can read the case, else 400 ASSIGNEE_NOT_ELIGIBLE. Assigning
+        an OPEN case makes it ASSIGNED; other working states keep their state; RESCUED, RETURNED and
+        UNRESOLVED cases are 409 CASE_CLOSED. A command naming the current owner of a non-OPEN case
+        returns the case unchanged; otherwise `version` must equal the case version or the answer is
+        409 VERSION_CONFLICT with current_version. Each change increments the version and writes one
+        audit row. The body must be JSON without repeated keys and with integer numbers only.
+        Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExceptionAssignmentInput'
+      responses:
+        '200':
+          description: The case after the assignment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionAssignmentResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: CASE_CLOSED, or VERSION_CONFLICT with the case's current_version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExceptionAssignmentConflictError'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /shipments/{id}/exception-detection:
     post:
       tags: [Tracking]
@@ -16275,6 +16327,60 @@ components:
                 draft_id:
                   type: string
                   format: uuid
+    ExceptionAssignmentInput:
+      type: object
+      additionalProperties: false
+      required: [assignee_user_id, version]
+      properties:
+        assignee_user_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    ExceptionAssignment:
+      type: object
+      additionalProperties: false
+      required: [id, status, assigned_to, version, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          # prettier-ignore
+          enum: [OPEN, ASSIGNED, CONTACTING, WAITING_CUSTOMER, REATTEMPT_REQUESTED, WAITING_REATTEMPT, RESCUED, RETURNING, RETURNED, UNRESOLVED]
+        assigned_to:
+          type: [string, 'null']
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+    ExceptionAssignmentResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ExceptionAssignment'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    ExceptionAssignmentConflictError:
+      description: 409 CASE_CLOSED, or VERSION_CONFLICT with the case version read in the same snapshot.
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              properties:
+                current_version:
+                  type: integer
+                  minimum: 1
     ShipmentDraftVersionConflictError:
       description: 409 VERSION_CONFLICT on update, with the draft's current version when it was read.
       allOf:
@@ -22600,6 +22706,14 @@ components:
             evaluated_at:
               type: string
               format: date-time
+            case_versions:
+              type: object
+              description: >-
+                Current producers return one entry per case in data, keyed by its id.
+                Pass this value as version in the assignment command. Earlier responses
+                omit this map and support display only.
+              propertyNames: { format: uuid }
+              additionalProperties: { type: integer, minimum: 1, maximum: 2147483647 }
     OutboxEventSummary:
       type: object
       additionalProperties: false

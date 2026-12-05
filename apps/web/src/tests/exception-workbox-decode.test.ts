@@ -41,6 +41,39 @@ const body = (items: unknown[], meta: Record<string, unknown> = {}, extra = {}) 
 const accepts = (b: unknown) => assert.notEqual(decodeWorkbox(b, 1, NONE), null);
 const rejects = (b: unknown) => assert.equal(decodeWorkbox(b, 1, NONE), null);
 
+test('workbox versions follow case ids and legacy rows remain readable', () => {
+  const first = item();
+  const second = item({ id: '33333333-3333-4333-8333-333333333333', assigned_to: first.id });
+  const page = decodeWorkbox(
+    body([first, second], { case_versions: { [second.id]: 2147483647, [first.id]: 1 } }),
+    1,
+    NONE
+  );
+  assert.deepEqual(page?.items, [
+    { ...first, version: 1 },
+    { ...second, version: 2147483647 },
+  ]);
+  assert.deepEqual(decodeWorkbox(body([first]), 1, NONE)?.items, [first]);
+  accepts(body([], { case_versions: {} }));
+});
+
+test('a version map must cover exactly the returned cases with valid assignment versions', () => {
+  const row = item();
+  for (const version of [null, '2', 0, -1, 1.5, 2147483648]) {
+    rejects(body([row], { case_versions: { [row.id]: version } }));
+  }
+  for (const map of [
+    null,
+    [],
+    {},
+    { [row.shipment_id]: 2 },
+    { [row.id]: 2, [row.shipment_id]: 3 },
+  ]) {
+    rejects(body([row], { case_versions: map }));
+  }
+  rejects(body([row, row], { case_versions: { [row.id]: 2, [row.shipment_id]: 3 } }));
+});
+
 test('plain string fields accept the empty string (no minLength in OpenAPI)', () => {
   accepts(body([item({ warehouse_id: '' })]));
   accepts(body([item({ branch_id: '' })]));
