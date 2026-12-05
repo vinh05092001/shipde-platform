@@ -48,6 +48,11 @@ beforeEach(() => {
   seen = [];
 });
 
+test('SRC-02 A3: an order source file is valid in the existing raw import reader', () => {
+  assert.equal(isRawImport(record(1, { source_type: 'SOURCE_ORDER' })), true);
+  assert.equal(isRawImport(record(2, { source_type: '__proto__' })), false);
+});
+
 test('AC-IMP-01-18: the exact bytes go out as octet-stream; 201 stored, 200 duplicate', async () => {
   const file = new Blob([new Uint8Array([0x61, 0x2c, 0x62, 0x0a])]);
   answer(201, {
