@@ -97,6 +97,22 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'settlement-batches',
+    label: 'Lô đối soát hãng',
+    href: '/reconciliation/settlement-batches',
+    group: 'Đối soát',
+    icon: Banknote,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
+    id: 'missing-statements',
+    label: 'Vận đơn chưa có bảng kê',
+    href: '/reconciliation/missing-statements',
+    group: 'Đối soát',
+    icon: AlertTriangle,
+    permissions: ['reconciliation:run_review_audit', 'reconciliation:view_audit'],
+  },
+  {
     id: 'data-sources',
     label: 'Nguồn dữ liệu đối soát',
     href: '/reconciliation/data-sources',

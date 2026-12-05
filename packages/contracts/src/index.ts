@@ -1193,6 +1193,7 @@ export type OrderValidation = components['schemas']['OrderValidation'];
 export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type PickupRequest = components['schemas']['PickupRequest'];
 export type PickupRequestCreateInput = components['schemas']['PickupRequestCreateInput'];
+export type PickupRequestListEnvelope = components['schemas']['PickupRequestListEnvelope'];
 export type PickupHandover = components['schemas']['PickupHandover'];
 export type PickupHandoverCreateInput = components['schemas']['PickupHandoverCreateInput'];
 export type ShipmentDraftEnvelope = components['schemas']['ShipmentDraftEnvelope'];
@@ -1452,6 +1453,7 @@ export type ClaimDeadlineResponse = components['schemas']['ClaimDeadlineResponse
 export type ClaimSubmission = components['schemas']['ClaimSubmission'];
 export type ClaimSubmissionResponse = components['schemas']['ClaimSubmissionResponse'];
 export type ClaimTracking = components['schemas']['ClaimTracking'];
+export type ClaimTrackingEvent = components['schemas']['ClaimTrackingEvent'];
 export type ClaimTrackingResponse = components['schemas']['ClaimTrackingResponse'];
 export type ClaimAcceptedUnpaid = components['schemas']['ClaimAcceptedUnpaid'];
 export type RateVersion = components['schemas']['RateVersion'];
@@ -1511,6 +1513,9 @@ export type ManualMatchQueueResponse = components['schemas']['ManualMatchQueueRe
 export type CodFinding = components['schemas']['CodFinding'];
 export type CodCheck = components['schemas']['CodCheck'];
 export type CodCheckResponse = components['schemas']['CodCheckResponse'];
+export type CodResultItem = components['schemas']['CodResultItem'];
+export type CodResultPage = components['schemas']['CodResultPage'];
+export type CodResultPageResponse = components['schemas']['CodResultPageResponse'];
 export type LateDeliveryFinding = components['schemas']['LateDeliveryFinding'];
 export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
@@ -1560,6 +1565,12 @@ export type WaybillMatchResponse = components['schemas']['WaybillMatchResponse']
 export type WaybillProcessingStatus = components['schemas']['WaybillProcessingStatus'];
 export type WaybillProcessingStatusResponse =
   components['schemas']['WaybillProcessingStatusResponse'];
+export type StatementWaybillProcessingStatus =
+  components['schemas']['StatementWaybillProcessingStatus'];
+export type StatementWaybillProcessingStatusPage =
+  components['schemas']['StatementWaybillProcessingStatusPage'];
+export type StatementWaybillProcessingStatusResponse =
+  components['schemas']['StatementWaybillProcessingStatusResponse'];
 export type ClaimEvidenceSource = components['schemas']['ClaimEvidenceSource'];
 export type ClaimEvidenceItem = components['schemas']['ClaimEvidenceItem'];
 export type ClaimEvidenceChecklist = components['schemas']['ClaimEvidenceChecklist'];

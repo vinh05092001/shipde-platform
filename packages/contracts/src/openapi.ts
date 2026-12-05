@@ -2267,7 +2267,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List one pickup date's pickup requests (FEAT-PUP-01 A2)
+     * @description Requires shipment:print_handover. Returns the shop's requests for one pickup date in window start and id order, optionally narrowed by warehouse and status, only those whose pickup warehouse and carrier account are in the actor's read scope (tenant-wide search widens; an empty scope returns an empty list). Every parameter may appear at most once; unknown, repeated or malformed parameters are one 400 listing every field, and an unknown parameter is reported as query without its name. The request takes no body (400). Responses are not cacheable.
+     */
+    get: operations['listPickupRequests'];
     put?: never;
     /**
      * Request a pickup for a batch of shipments (FEAT-PUP-01)
@@ -2294,6 +2298,26 @@ export interface paths {
     get: operations['getPickupRequest'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/pickup-requests/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel a pickup request before the courier comes and release its shipments (FEAT-PUP-01 A2)
+     * @description Requires shipment:print_handover, read scope over the request's warehouse and carrier account (else 404) and a warehouse (and branch) grant and carrier-account grant over them (else 403); tenant-wide search does not grant a write. A REQUESTED request becomes CANCELLED and every shipment in it is released, so it can be booked again. Cancelling a CANCELLED request returns it unchanged. A HANDED_OVER request is refused. The request takes no body and no Idempotency-Key (400 for a body). Responses are not cacheable.
+     */
+    post: operations['cancelPickupRequest'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3664,7 +3688,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description FEAT-AUD-02 A2. Every stored COD result of one checked STAGED statement import, in row order, one per line: MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT or UNVERIFIABLE. outcome filters on one of them. The expected COD, difference and suspected amount are present only on a compared outcome (MATCHED, COD_SHORT, COD_OVER) and null otherwise; a stored compared result whose status or arithmetic does not hold is listed as UNVERIFIABLE without amounts and never under a COD filter, so a filtered page can hold fewer items than limit. Requires reconciliation:run_review_audit, the carrier account scope and the order read scope over every stored shipment of the import (403 otherwise, as on the check's replay). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED and an import never checked 409 COD_CHECK_NOT_RUN. Every query parameter may appear at most once; an unknown or repeated parameter is 400. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listCarrierStatementCodFindings'];
     put?: never;
     /** @description FEAT-AUD-02 A1. Compares the COD the carrier reported on every line of a STAGED statement import with the expected source COD of the shipment matched on the import's carrier account and waybill: the shipment COD when DELIVERED, zero when RETURNED or CANCELLED, otherwise UNVERIFIABLE. Each line gets one stored, immutable result; the first request runs the check (201) and later requests return the stored results (200). Requires reconciliation:run_review_audit and the order read scope over every matched shipment (403 otherwise). Foreign, missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import returns 409 IMPORT_NOT_STAGED. The request takes no body (400). Responses are Cache-Control private, no-store and carry no ETag. */
     post: operations['checkCarrierStatementCod'];
@@ -3769,6 +3794,23 @@ export interface paths {
     };
     /** @description FEAT-MAT-03 A2. The manual match queue of one STAGED carrier statement import, in row order. Only VALID and WARNING lines are listed. state=OPEN (default) lists the lines whose automatic waybill result is not MATCHED (NO_MATCH, AMBIGUOUS or not run) and that hold no active manual link; state=LINKED lists the lines holding an active manual link. Each item carries the automatic result and the active link; the linked shipment id is null when the shipment is outside the caller's order read scope. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope. The request takes no body (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no ETag. */
     get: operations['listManualMatchQueue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/imports/{import_id}/waybill-processing-statuses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MAT-04 A2. One processing status per distinct normalized waybill of one carrier statement import, in the order of each waybill's first row, derived only from the statement's stored snapshot: its waybill match results and its active manual links. On a STAGED import a line's shipment is its active manual link, else its MATCHED automatic result; a line still AMBIGUOUS without a link, or lines naming two or more shipments, make the waybill AMBIGUOUS; exactly one shipment is MATCHED; none is CARRIER_ONLY. Every waybill of a BLOCKED import is DATA_INCOMPLETE (lines without a waybill are not listed). SOURCE_ONLY never appears here. A STAGED import whose lines were never matched is 409 WAYBILL_MATCH_NOT_RUN. A MATCHED item names its shipment only when the shipment is inside the caller's order read scope. Malformed, unknown, foreign and out-of-account-scope ids return the same 404. Every query parameter may appear at most once; an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope. The request takes no body (400, answered after 401/403). Responses are Cache-Control private, no-store and carry no ETag. */
+    get: operations['listStatementWaybillProcessingStatuses'];
     put?: never;
     post?: never;
     delete?: never;
@@ -7086,11 +7128,22 @@ export interface components {
       data: components['schemas']['PickupRequest'];
       meta: components['schemas']['Meta'];
     };
+    PickupRequestListEnvelope: {
+      data: components['schemas']['PickupRequest'][];
+      meta: {
+        correlation_id: string;
+        /** @description Pass as cursor for the next page; null on the last page. */
+        next_cursor: string | null;
+      };
+    };
     PickupRequest: {
       /** Format: uuid */
       id: string;
-      /** @enum {string} */
-      status: 'REQUESTED';
+      /**
+       * @description REQUESTED until a handover is recorded (HANDED_OVER) or the request is cancelled (CANCELLED); both are final. shipment_ids keeps every shipment the request held.
+       * @enum {string}
+       */
+      status: 'REQUESTED' | 'HANDED_OVER' | 'CANCELLED';
       /** Format: uuid */
       carrier_account_id: string;
       /** @enum {string} */
@@ -7110,6 +7163,10 @@ export interface components {
       created_by: string;
       /** Format: date-time */
       created_at: string;
+      /** Format: date-time */
+      cancelled_at: string | null;
+      /** Format: uuid */
+      cancelled_by: string | null;
     };
     PickupHandoverCreateInput: {
       /** @description The request's shipments the courier took; an empty list records that none were taken */
@@ -8524,6 +8581,43 @@ export interface components {
     };
     CodCheckResponse: {
       data: components['schemas']['CodCheck'];
+      meta: components['schemas']['Meta'];
+    };
+    CodResultItem: {
+      row_number: number;
+      waybill: string;
+      /**
+       * Format: uuid
+       * @description Null for NO_SHIPMENT.
+       */
+      shipment_id: string | null;
+      /** @description The shipment status when the check ran; null for NO_SHIPMENT. */
+      shipment_status: string | null;
+      /** @enum {string} */
+      outcome: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE';
+      carrier_cod_vnd: number;
+      /** @description Null unless the outcome is MATCHED, COD_SHORT or COD_OVER. */
+      expected_cod_vnd: number | null;
+      /** @description Carrier COD minus expected COD, integer VND; null when not compared. */
+      difference_vnd: number | null;
+      /** @description The absolute difference, a suspected amount only; null when not compared. */
+      suspected_amount_vnd: number | null;
+    };
+    CodResultPage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /**
+       * @description The outcome filter of this listing; null when unfiltered.
+       * @enum {string|null}
+       */
+      outcome: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE' | null;
+      items: components['schemas']['CodResultItem'][];
+      next_cursor: string | null;
+    };
+    CodResultPageResponse: {
+      data: components['schemas']['CodResultPage'];
       meta: components['schemas']['Meta'];
     };
     CarrierStatementIssueGroup: {
@@ -10382,6 +10476,35 @@ export interface components {
       meta: {
         correlation_id: string;
       };
+    };
+    StatementWaybillProcessingStatus: {
+      normalized_waybill: string;
+      /** @enum {string} */
+      status: 'MATCHED' | 'CARRIER_ONLY' | 'AMBIGUOUS' | 'DATA_INCOMPLETE';
+      first_row_number: number;
+      line_count: number;
+      /** @description Set only when status is MATCHED. id is null when the shipment is outside the caller's order read scope. */
+      matched_shipment: null | {
+        /** Format: uuid */
+        id: string | null;
+        in_scope: boolean;
+      };
+    };
+    StatementWaybillProcessingStatusPage: {
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** @enum {string} */
+      import_status: 'STAGED' | 'BLOCKED';
+      /** @enum {integer} */
+      normalization_version: 1;
+      items: components['schemas']['StatementWaybillProcessingStatus'][];
+      next_cursor: string | null;
+    };
+    StatementWaybillProcessingStatusResponse: {
+      data: components['schemas']['StatementWaybillProcessingStatusPage'];
+      meta: components['schemas']['Meta'];
     };
     ClaimEvidenceSource: {
       /** @enum {string} */
@@ -16449,6 +16572,38 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listPickupRequests: {
+    parameters: {
+      query: {
+        pickup_date: string;
+        warehouse_id?: string;
+        status?: 'REQUESTED' | 'HANDED_OVER' | 'CANCELLED';
+        limit?: number;
+        /** @description next_cursor of the previous page; any other value is 400. */
+        cursor?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of pickup requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestListEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   createPickupRequest: {
     parameters: {
       query?: never;
@@ -16515,6 +16670,43 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  cancelPickupRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The cancelled pickup request */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupRequestEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description PICKUP_CANCEL_NOT_ALLOWED when the request was already handed over */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
@@ -19527,6 +19719,40 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listCarrierStatementCodFindings: {
+    parameters: {
+      query?: {
+        outcome?: 'MATCHED' | 'COD_SHORT' | 'COD_OVER' | 'NO_SHIPMENT' | 'UNVERIFIABLE';
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import and outcome filter; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of the stored COD results */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CodResultPageResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   checkCarrierStatementCod: {
     parameters: {
       query?: never;
@@ -19793,6 +20019,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ManualMatchQueueResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listStatementWaybillProcessingStatuses: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description next_cursor of the previous page of the same import; any other value is 400 INVALID_CURSOR. */
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of waybill processing statuses */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StatementWaybillProcessingStatusResponse'];
         };
       };
       400: components['responses']['Error'];

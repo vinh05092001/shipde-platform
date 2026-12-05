@@ -29,6 +29,8 @@ const request = (extra: object = {}) => ({
   shipment_ids: [S1, S2],
   created_by: USER,
   created_at: '2026-12-03T10:00:00.000Z',
+  cancelled_at: null,
+  cancelled_by: null,
   ...extra,
 });
 const handover = (extra: object = {}) => ({
@@ -70,6 +72,12 @@ test('accepts the closed request and handover answers for the request asked abou
     ],
   });
   assert.equal(decodeHandover(envelope(complete), REQUEST)?.data.status, 'COMPLETE');
+  // FEAT-PUP-01 A2: handed-over and cancelled requests still decode.
+  const handed = request({ status: 'HANDED_OVER' });
+  assert.equal(decodeRequest(envelope(handed), REQUEST)?.data.status, 'HANDED_OVER');
+  const cancelled = request({ status: 'CANCELLED', cancelled_at: '2026-12-03T11:00:00.000Z' });
+  const decodedCancel = decodeRequest(envelope({ ...cancelled, cancelled_by: USER }), REQUEST);
+  assert.equal(decodedCancel?.data.status, 'CANCELLED');
 });
 
 test('rejects off-contract answers, so expected against handed over is never guessed', () => {
@@ -80,6 +88,8 @@ test('rejects off-contract answers, so expected against handed over is never gue
     envelope(request({ shipment_ids: [] })),
     envelope(request({ shipment_ids: [S1, S1] })),
     envelope(request({ extra: 1 })),
+    envelope(request({ status: 'CANCELLED' })),
+    envelope(request({ cancelled_at: '2026-12-03T11:00:00.000Z', cancelled_by: USER })),
     envelope(request(), { correlation_id: 'a b' }),
   ];
   for (const body of badRequests) assert.equal(decodeRequest(body, REQUEST), null);
@@ -114,6 +124,7 @@ test('maps each error answer to its state; only an unknown outcome keeps the key
   assert.equal(failureOf(409, conflict('HANDOVER_ALREADY_RECORDED')), 'handover_already_recorded');
   assert.equal(failureOf(409, conflict('HANDOVER_NOT_ALLOWED')), 'handover_not_allowed');
   assert.equal(failureOf(409, conflict('IDEMPOTENCY_CONFLICT')), 'idempotency_conflict');
+  assert.equal(failureOf(409, conflict('PICKUP_NOT_OPEN')), 'pickup_not_open');
   assert.equal(failureOf(409, conflict('SOMETHING_NEW')), 'unavailable');
   assert.equal(failureOf(503, null), 'unavailable');
   assert.equal(keepsKey('unavailable'), true);

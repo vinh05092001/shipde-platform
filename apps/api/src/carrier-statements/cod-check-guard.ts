@@ -37,16 +37,20 @@ function hasBody(headers: IncomingMessage['headers']) {
   return !/^\d+$/.test(length) || Number(length) !== 0;
 }
 
+/** The methods the route answers (POST check, GET/HEAD list); none of them takes a body. */
+const METHODS = new Set(['POST', 'GET', 'HEAD']);
+
 /**
- * FEAT-AUD-02 D8: registered in `applyBodyParsers` before the global JSON parser. It rewrites an
- * undecodable import id (the raw value is never kept), and answers a COD check request that carries
- * a body with the canonical 400 without reading it (so no parser error page, 413 or 415).
+ * FEAT-AUD-02 D8/D12: registered in `applyBodyParsers` before the global JSON parser. It rewrites
+ * an undecodable import id (the raw value is never kept), and answers a COD check or list request
+ * that carries a body with the canonical 400 without reading it (no parser error page, 413 or 415).
  */
 export function registerCodCheckGuard(app: { use: (...args: any[]) => unknown }): void {
   app.use(function codCheckGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
     if (req.url) req.url = rewriteCodCheckPath(req.url);
     const pathname = (req.url ?? '').replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/)[0];
-    if (req.method !== 'POST' || !PATH.test(pathname) || !hasBody(req.headers)) return next();
+    if (!METHODS.has(req.method ?? '') || !PATH.test(pathname) || !hasBody(req.headers))
+      return next();
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);

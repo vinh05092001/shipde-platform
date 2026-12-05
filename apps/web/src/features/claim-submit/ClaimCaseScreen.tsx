@@ -1,24 +1,49 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
+import { ClaimTrackingPanel } from '../claim-tracking/ClaimTrackingPanel';
 import { ClaimSubmitPanel } from './ClaimSubmitPanel';
+import {
+  discardOtherSessionCode,
+  handOffSessionCode,
+  peekSessionCode,
+  takeSessionCode,
+} from './session-handoff';
+
+/** Sign-in with the ended session's 401 lookup code, taken once across AppShell's remount (D12). */
+export function SignedOutClaim({ claimId }: { claimId: string }) {
+  // Peek during render (StrictMode may repeat it); take the code once mounted.
+  const [correlationId] = useState(() => peekSessionCode(claimId));
+  useEffect(() => {
+    takeSessionCode(claimId);
+  }, [claimId]);
+  return (
+    <div className="space-y-2" data-testid="signed-out">
+      <SignInPanel />
+      <CorrelationId value={correlationId} />
+    </div>
+  );
+}
 
 /**
- * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9). Only the submission section exists until a
- * claim read API publishes amounts, deadline, evidence and timeline.
+ * SCR-CASE-01 for one claim (FEAT-CLM-03 Slice B, D9): the submission section and the carrier
+ * tracking section (FEAT-CLM-04 Slice B1, D14). Deadline and evidence wait for their read APIs.
  */
 export function ClaimCaseScreen({ claimId }: { claimId: string }) {
   const { token, isHydrating, logout } = useAuth();
-  // The panel unmounts once logout drops the token, so the 401 lookup code lives here (D13).
-  const [sessionCorrelation, setSessionCorrelation] = useState<string | null>(null);
+  useEffect(() => {
+    if (token) discardOtherSessionCode(token);
+  }, [token]);
+  // Logout makes AppShell remount this whole screen, so the 401 lookup code crosses in the
+  // session handoff (module memory) rather than in this component's state (D12).
   const onSessionInvalid = useCallback(
     (correlationId: string) => {
-      setSessionCorrelation(correlationId);
+      if (token) handOffSessionCode(claimId, token, correlationId);
       logout();
     },
-    [logout]
+    [claimId, token, logout]
   );
   if (isHydrating) return null;
   return (
@@ -28,17 +53,22 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
         <p className="mt-1 font-mono text-sm break-all text-(--text-secondary)">{claimId}</p>
       </header>
       {token ? (
-        <ClaimSubmitPanel
-          key={`${token}:${claimId}`}
-          token={token}
-          claimId={claimId}
-          onSessionInvalid={onSessionInvalid}
-        />
+        <>
+          <ClaimSubmitPanel
+            key={`${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimTrackingPanel
+            key={`tracking:${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+        </>
       ) : (
-        <div className="space-y-2" data-testid="signed-out">
-          <SignInPanel />
-          <CorrelationId value={sessionCorrelation} />
-        </div>
+        <SignedOutClaim claimId={claimId} />
       )}
     </main>
   );
