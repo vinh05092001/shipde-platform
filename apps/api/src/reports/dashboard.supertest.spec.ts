@@ -200,6 +200,9 @@ test('AC-DASH-01-01 the owner counts every order of the shop created today and t
     time_zone: 'Asia/Ho_Chi_Minh',
     scope: 'SHOP',
     orders: { created_today: 4, created_last_7_days: 5 },
+    // A2 (D7): the Owner holds both section reads; this shop has no case or return.
+    exceptions: { open: 0, overdue: 0, due_soon: 0, opened_today: 0 },
+    returns: { expected: 0, received_today: 0 },
   });
 });
 

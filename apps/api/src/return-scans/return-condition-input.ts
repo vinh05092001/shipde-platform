@@ -31,9 +31,12 @@ type CheckRow = Pick<
   | 'checked_by'
 >;
 
-const BODY_KEYS = new Set([...Object.keys(CHECKLIST), 'received_quantity']);
+export const BODY_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(CHECKLIST),
+  'received_quantity',
+]);
 
-function invalid(fields: CanonicalFieldError[]): never {
+export function invalid(fields: CanonicalFieldError[]): never {
   throw new CanonicalApiException(
     400,
     'VALIDATION_ERROR',
@@ -55,15 +58,33 @@ const oneOf = (list: readonly string[], value: unknown): value is string =>
  * guards, never by the reader.
  */
 export function conditionInput(body: unknown, nonInteger: string | null = null): ConditionInput {
+  const raw = bodyObject(body, nonInteger);
+  const { fields, input } = conditionFields(raw, BODY_KEYS);
+  if (fields.length) invalid(fields);
+  return input;
+}
+
+/** The JSON object of a checklist body; a noted non-integer literal is NOT_INTEGER first (D2). */
+export function bodyObject(body: unknown, nonInteger: string | null): Record<string, unknown> {
   if (nonInteger !== null)
     return invalid([
       { field: nonInteger, code: 'NOT_INTEGER', message: 'Số chỉ được là số nguyên' },
     ]);
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return invalid([{ field: 'body', code: 'INVALID', message: 'Phải là một đối tượng JSON' }]);
-  const raw = body as Record<string, unknown>;
+  return body as Record<string, unknown>;
+}
+
+/**
+ * The five answers of `raw` and every field error: keys outside `allowed`, answers outside their
+ * lists, a bad count and the empty/zero rule. The input is meaningful only when no error is listed.
+ */
+export function conditionFields(
+  raw: Record<string, unknown>,
+  allowed: ReadonlySet<string>
+): { fields: CanonicalFieldError[]; input: ConditionInput } {
   const fields: CanonicalFieldError[] = Object.keys(raw)
-    .filter((key) => !BODY_KEYS.has(key))
+    .filter((key) => !allowed.has(key))
     .map((field) => ({ field, code: 'UNKNOWN_FIELD', message: 'Trường không được hỗ trợ' }));
   for (const [field, list] of Object.entries(CHECKLIST))
     if (!oneOf(list, raw[field]))
@@ -82,14 +103,14 @@ export function conditionInput(body: unknown, nonInteger: string | null = null):
       code: 'INCONSISTENT',
       message: 'Bưu kiện rỗng phải có số lượng 0, và số lượng 0 nghĩa là bưu kiện rỗng',
     });
-  if (fields.length) invalid(fields);
-  return {
+  const input: ConditionInput = {
     package: raw.package as Answers['package'],
     seal: raw.seal as Answers['seal'],
     item: raw.item as Answers['item'],
     damage: raw.damage as Answers['damage'],
     received_quantity: count,
   };
+  return { fields, input };
 }
 
 /**

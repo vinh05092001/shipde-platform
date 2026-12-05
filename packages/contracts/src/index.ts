@@ -1015,6 +1015,8 @@ export type FormDraft = components['schemas']['FormDraft'];
 export type FormDraftSave = components['schemas']['FormDraftSave'];
 export type FormDraftResponse = components['schemas']['FormDraftResponse'];
 export type FormDraftConflict = components['schemas']['FormDraftConflict'];
+export type CarrierWebhookReceipt = components['schemas']['CarrierWebhookReceipt'];
+export type CarrierWebhookReceiptResponse = components['schemas']['CarrierWebhookReceiptResponse'];
 
 // --- Shared Bulk Actions Framework (FEAT-COM-03) ---
 export const BulkEntityType = {
@@ -1190,6 +1192,8 @@ export type SourceOrderSummary = components['schemas']['SourceOrderSummary'];
 export type SourceOrderListResponse = components['schemas']['SourceOrderListResponse'];
 export type OrderValidationIssue = components['schemas']['OrderValidationIssue'];
 export type OrderValidation = components['schemas']['OrderValidation'];
+export type ExceptionAssignment = components['schemas']['ExceptionAssignment'];
+export type ExceptionAssignmentInput = components['schemas']['ExceptionAssignmentInput'];
 export type ShipmentDraft = components['schemas']['ShipmentDraft'];
 export type PickupRequest = components['schemas']['PickupRequest'];
 export type PickupRequestCreateInput = components['schemas']['PickupRequestCreateInput'];
@@ -1243,6 +1247,11 @@ export type ReturnConditionChecklist = components['schemas']['ReturnConditionChe
 export type ReturnConditionChecklistEnvelope =
   components['schemas']['ReturnConditionChecklistEnvelope'];
 export type ReturnConditionConflictError = components['schemas']['ReturnConditionConflictError'];
+export type ReturnConditionCorrectionInput =
+  components['schemas']['ReturnConditionCorrectionInput'];
+export type ReturnConditionCorrection = components['schemas']['ReturnConditionCorrection'];
+export type ReturnConditionRecord = components['schemas']['ReturnConditionRecord'];
+export type ReturnConditionRecordEnvelope = components['schemas']['ReturnConditionRecordEnvelope'];
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
@@ -1291,6 +1300,9 @@ export type TrackingStatusMappingVersionPublished =
   components['schemas']['TrackingStatusMappingVersionPublished'];
 export type TrackingStatusMappingVersionPublishResponse =
   components['schemas']['TrackingStatusMappingVersionPublishResponse'];
+export type TrackingUnmappedStatus = components['schemas']['TrackingUnmappedStatus'];
+export type TrackingUnmappedStatusListResponse =
+  components['schemas']['TrackingUnmappedStatusListResponse'];
 
 export const BRANCH_CODE_REGEX = /^[A-Za-z0-9_-]{2,64}$/;
 export const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[35789][0-9]{8}$/;
@@ -1489,6 +1501,10 @@ export type CarrierStatementImportResponse =
 export type CarrierStatementValidation = components['schemas']['CarrierStatementValidation'];
 export type CarrierStatementValidationResponse =
   components['schemas']['CarrierStatementValidationResponse'];
+export type CarrierStatementValidationIssueLine =
+  components['schemas']['CarrierStatementValidationIssueLine'];
+export type CarrierStatementValidationIssueListResponse =
+  components['schemas']['CarrierStatementValidationIssueListResponse'];
 export type CarrierStatementImportSummary = components['schemas']['CarrierStatementImportSummary'];
 export type CarrierStatementImportListResponse =
   components['schemas']['CarrierStatementImportListResponse'];
@@ -1506,6 +1522,10 @@ export type WeightCheck = components['schemas']['WeightCheck'];
 export type WeightCheckResponse = components['schemas']['WeightCheckResponse'];
 export type StatementWaybillMatch = components['schemas']['StatementWaybillMatch'];
 export type StatementWaybillMatchResponse = components['schemas']['StatementWaybillMatchResponse'];
+export type StatementWaybillMatchLine = components['schemas']['StatementWaybillMatchLine'];
+export type StatementWaybillMatchLinePage = components['schemas']['StatementWaybillMatchLinePage'];
+export type StatementWaybillMatchLineResponse =
+  components['schemas']['StatementWaybillMatchLineResponse'];
 export type CarrierStatementLineLinkInput = components['schemas']['CarrierStatementLineLinkInput'];
 export type CarrierStatementLineUnlinkInput =
   components['schemas']['CarrierStatementLineUnlinkInput'];
@@ -1526,6 +1546,14 @@ export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type CarrierStatementDeductionEntry =
+  components['schemas']['CarrierStatementDeductionEntry'];
+export type CarrierStatementDeductionFinding =
+  components['schemas']['CarrierStatementDeductionFinding'];
+export type CarrierStatementDuplicateDeductions =
+  components['schemas']['CarrierStatementDuplicateDeductions'];
+export type CarrierStatementDuplicateDeductionsResponse =
+  components['schemas']['CarrierStatementDuplicateDeductionsResponse'];
 export type AuditPeriodInput = components['schemas']['AuditPeriodInput'];
 export type SettlementPeriod = components['schemas']['SettlementPeriod'];
 export type SettlementPeriodResponse = components['schemas']['SettlementPeriodResponse'];
@@ -1542,6 +1570,10 @@ export type SettlementBatchWaybillListResponse =
 export type AuditPeriodReopenInput = components['schemas']['AuditPeriodReopenInput'];
 export type ShipmentTracking = components['schemas']['ShipmentTracking'];
 export type ShipmentTrackingResponse = components['schemas']['ShipmentTrackingResponse'];
+export type RetentionPolicy = components['schemas']['RetentionPolicy'];
+export type RetentionPolicyInput = components['schemas']['RetentionPolicyInput'];
+export type RetentionPolicyResponse = components['schemas']['RetentionPolicyResponse'];
+export type RetentionPolicyListResponse = components['schemas']['RetentionPolicyListResponse'];
 export type ExpectedReturn = components['schemas']['ExpectedReturn'];
 export type ExpectedReturnListResponse = components['schemas']['ExpectedReturnListResponse'];
 // FEAT-EXC-04 A1: confirmed redelivery request of a delivery exception.
@@ -1549,6 +1581,8 @@ export type ExceptionRedelivery = components['schemas']['ExceptionRedelivery'];
 export type ExceptionRedeliveryInput = components['schemas']['ExceptionRedeliveryInput'];
 export type RoleDashboard = components['schemas']['RoleDashboard'];
 export type RoleDashboardResponse = components['schemas']['RoleDashboardResponse'];
+export type RoleDashboardExceptions = components['schemas']['RoleDashboardExceptions'];
+export type RoleDashboardReturns = components['schemas']['RoleDashboardReturns'];
 export type ShipmentExpectedFee = components['schemas']['ShipmentExpectedFee'];
 export type ShipmentExpectedFeeResponse = components['schemas']['ShipmentExpectedFeeResponse'];
 export type FeeDiscrepancyReport = components['schemas']['FeeDiscrepancyReport'];
@@ -1584,12 +1618,20 @@ export type ClaimEvidenceChecklistResponse =
   components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =
   components['schemas']['ShipmentTrackingEventPageResponse'];
+export type CarrierPerformanceRow = components['schemas']['CarrierPerformanceRow'];
+export type CarrierPerformance = components['schemas']['CarrierPerformance'];
+export type CarrierPerformanceResponse = components['schemas']['CarrierPerformanceResponse'];
 export type UsageStatementLine = components['schemas']['UsageStatementLine'];
 export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];
 export type BillingAdjustmentRequest = components['schemas']['BillingAdjustmentRequest'];
 export type BillingAdjustment = components['schemas']['BillingAdjustment'];
 export type BillingAdjustmentResponse = components['schemas']['BillingAdjustmentResponse'];
+export type ExceptionOutcomeCounts = components['schemas']['ExceptionOutcomeCounts'];
+export type ExceptionOutcomeMetrics = components['schemas']['ExceptionOutcomeMetrics'];
+export type ExceptionOutcomesResponse = components['schemas']['ExceptionOutcomesResponse'];
+export type ExceptionDetection = components['schemas']['ExceptionDetection'];
+export type ExceptionDetectionResponse = components['schemas']['ExceptionDetectionResponse'];
 export type ShipmentLabel = components['schemas']['ShipmentLabel'];
 export type ShipmentLabelResponse = components['schemas']['ShipmentLabelResponse'];
 export type ShipmentLabelPrintRequest = components['schemas']['ShipmentLabelPrintRequest'];
@@ -1621,6 +1663,12 @@ export type CodDrillDownEvidence = components['schemas']['CodDrillDownEvidence']
 export type CodDrillDownSourceRow = components['schemas']['CodDrillDownSourceRow'];
 export type CodDrillDown = components['schemas']['CodDrillDown'];
 export type CodDrillDownResponse = components['schemas']['CodDrillDownResponse'];
+export type SettlementLineDrillDownRule = components['schemas']['SettlementLineDrillDownRule'];
+export type SettlementLineDrillDownSource = components['schemas']['SettlementLineDrillDownSource'];
+export type SettlementLineDrillDownFile = components['schemas']['SettlementLineDrillDownFile'];
+export type SettlementLineDrillDown = components['schemas']['SettlementLineDrillDown'];
+export type SettlementLineDrillDownResponse =
+  components['schemas']['SettlementLineDrillDownResponse'];
 export type ReturnCustodyEvent = components['schemas']['ReturnCustodyEvent'];
 export type ReturnCustody = components['schemas']['ReturnCustody'];
 export type ReturnCustodyResponse = components['schemas']['ReturnCustodyResponse'];
@@ -1637,6 +1685,10 @@ export type CodDashboardBatch = components['schemas']['CodDashboardBatch'];
 export type CodDashboard = components['schemas']['CodDashboard'];
 export type CodDashboardResponse = components['schemas']['CodDashboardResponse'];
 export type FindingCaseTransitionRequest = components['schemas']['FindingCaseTransitionRequest'];
+export type FindingCaseRecoveryRequest = components['schemas']['FindingCaseRecoveryRequest'];
+export type FindingCaseRecovery = components['schemas']['FindingCaseRecovery'];
+export type FindingCaseRecoveries = components['schemas']['FindingCaseRecoveries'];
+export type FindingCaseRecoveriesResponse = components['schemas']['FindingCaseRecoveriesResponse'];
 export type AuditDashboard = components['schemas']['AuditDashboard'];
 export type AuditDashboardResponse = components['schemas']['AuditDashboardResponse'];
 export type AuditDiscrepancyType = components['schemas']['AuditDiscrepancyType'];
@@ -1645,6 +1697,20 @@ export type AuditFindingMetric = components['schemas']['AuditFindingMetric'];
 export type AuditFinding = components['schemas']['AuditFinding'];
 export type ShipmentFindings = components['schemas']['ShipmentFindings'];
 export type ShipmentFindingsResponse = components['schemas']['ShipmentFindingsResponse'];
+
+// FEAT-RECIP-01: protected recipient tracking link and view.
+export type RecipientTrackingLinkResponse = components['schemas']['RecipientTrackingLinkResponse'];
+export type RecipientTracking = components['schemas']['RecipientTracking'];
+export type RecipientTrackingResponse = components['schemas']['RecipientTrackingResponse'];
+
+// FEAT-RECIP-02: recipient actions behind a protected link.
+export type RecipientActionRescheduleRequest =
+  components['schemas']['RecipientActionRescheduleRequest'];
+export type RecipientActionDeliveryInstructionsRequest =
+  components['schemas']['RecipientActionDeliveryInstructionsRequest'];
+export type RecipientActionRequest = components['schemas']['RecipientActionRequest'];
+export type RecipientAction = components['schemas']['RecipientAction'];
+export type RecipientActionResponse = components['schemas']['RecipientActionResponse'];
 
 // FEAT-ADR-02: carrier address mapping resolution.
 export type CarrierAddressLevelMapping = components['schemas']['CarrierAddressLevelMapping'];

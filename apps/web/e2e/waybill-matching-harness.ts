@@ -58,6 +58,24 @@ export interface Harness {
   answers: Answer[];
   posts: number;
   problems: string[];
+  /** Slice C1: answers the per-line GETs in order (the last repeats); the query of each GET. */
+  lines?: Answer[];
+  gets?: string[];
+}
+
+export const LINES_OPERATION = 'listCarrierStatementWaybillMatches';
+
+async function answer(route: Route, list: Answer[], operation: string) {
+  const next = list.length > 1 ? list.shift()! : list[0];
+  if (next === 'drop') return route.abort('connectionreset');
+  if (typeof next === 'function') return next(route);
+  if (!next.offContract)
+    expect(contractErrors(operation, next.status, next.json), operation).toEqual([]);
+  return route.fulfill({
+    status: next.status,
+    contentType: 'application/json',
+    body: JSON.stringify(next.json),
+  });
 }
 
 export async function buildBundle(): Promise<string> {
@@ -102,7 +120,13 @@ export async function openPage(page: Page, script: string, h: Harness) {
   );
   await page.route(`${ORIGIN}/api/v1/**`, async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path === PATH && request.method() === 'GET' && h.lines) {
+      h.gets?.push(url.search);
+      expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
+      return answer(route, h.lines, LINES_OPERATION);
+    }
     if (path !== PATH || request.method() !== 'POST') {
       h.problems.push(`no fixture: ${request.method()} ${path}`);
       return route.fulfill({ status: 404, body: '{}' });
@@ -110,16 +134,7 @@ export async function openPage(page: Page, script: string, h: Harness) {
     h.posts++;
     expect(request.headers().authorization).toBe(`Bearer ${TOKEN}`);
     expect(request.postData()).toBeNull();
-    const answer = h.answers.length > 1 ? h.answers.shift()! : h.answers[0];
-    if (answer === 'drop') return route.abort('connectionreset');
-    if (typeof answer === 'function') return answer(route);
-    if (!answer.offContract)
-      expect(contractErrors(OPERATION, answer.status, answer.json), OPERATION).toEqual([]);
-    return route.fulfill({
-      status: answer.status,
-      contentType: 'application/json',
-      body: JSON.stringify(answer.json),
-    });
+    return answer(route, h.answers, OPERATION);
   });
   await page.goto(`${ORIGIN}/`);
   await page.evaluate((token) => {
