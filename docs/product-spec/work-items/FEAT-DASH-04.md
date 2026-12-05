@@ -8,16 +8,16 @@
 | Feature ID | `FEAT-DASH-04` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 126, S11, Reporting, billing and administration |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged FEAT-COD-01 A1 ledger (`apps/api/src/cod-ledger/**`: ledger state rule, non-locking actor re-read, shipment scope, canonical filter, GET body drain) and the merged `shipments`, `carrier_statements` and `statement_rows` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A2 builds on the merged FEAT-COD-01 A2 bank leg (#946: `apps/api/src/cod-ledger/cod-bank-leg.ts`, FEAT-COD-01 D15–D17) over the merged FEAT-BNK-03 settlement batches and bank allocations. Builds on the merged FEAT-COD-01 A1 ledger (`apps/api/src/cod-ledger/**`: ledger state rule, non-locking actor re-read, shipment scope, canonical filter, GET body drain) and the merged `shipments`, `carrier_statements` and `statement_rows` tables. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong total hides missing cash or invents a shortfall; a total over another shop's or another branch's shipments leaks COD amounts; a carrier report shown as received money breaks DEC-009. |
-| Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/cod-ledger/cod-bank-grants.ts` (the FEAT-COD-01 carrier account grant check moved out of `cod-ledger.service.ts` so both modules share it, behaviour unchanged) and `apps/api/test-manifest/1381-cod-dashboard-a2.txt`; no migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-04-a1` |
-| Implementation checkout | `.worktrees/dash04` from main `138796bc`. |
-| Pull Request | Pending. Proposed title `[FEAT-DASH-04] Slice A1: Batch/COD dashboard of expected against carrier-reported COD with the bank leg kept separate`. |
+| Branch | `feat/feat-dash-04-a2` |
+| Implementation checkout | A2: `.worktrees/dash04a2` from main `6b335c6e`. A1 was `.worktrees/dash04` from main `138796bc`. |
+| Pull Request | A1: #814 (merged). A2: pending, proposed title `[FEAT-DASH-04] Slice A2: the COD dashboard shows what the bank actually received, in total and per statement batch`. |
 
 ## Business outcome
 
@@ -51,11 +51,21 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 7. **D7 — Bounded reads.** Shipments are read in id-ordered chunks of 5 000 inside the snapshot, each chunk's statement amounts grouped in the database; the transaction timeout is 20 s. Money is integer VND; a sum outside the safe-integer range fails the request (500) instead of being rounded.
 8. **D8 — Errors and caching.** The FEAT-COD-01 catch-all filter applies (canonical pass-through, 503 for 5xx, 500 with one class-name log). Responses are `Cache-Control: private, no-store`, written with `res.end` (no ETag, never 304).
 
+### Slice A2 decisions (Claude, 2026-12-04, Operator's standing authorization)
+
+9. **D9 — One bank leg per shipment, from FEAT-COD-01.** Every dashboard shipment gets the FEAT-COD-01 A2 bank leg (FEAT-COD-01 D15–D17, `bankLeg` and `batchHits` reused, not copied): its FEAT-BNK-03 settlement batch on its own carrier account, judged by live confirmed allocations against the batch net. A shipment has a bank-received amount only when its status is `RECEIVED` (the batch's whole net is evidenced); it is then the COD the batch's lines report for it. Nothing is prorated from a partly paid batch and nothing comes from a carrier report (DEC-009, BR-BNK-04). The bank leg is independent of the carrier ledger state (BR-BAT-01), so a MULTIPLE_STATEMENTS or AWAITING_CARRIER_REPORT shipment can still be RECEIVED. Legs are computed per 5 000-shipment chunk inside the same RepeatableRead snapshot (D7).
+10. **D10 — Carrier account grants.** As FEAT-COD-01 D16: a shipment whose carrier account lies outside the caller's carrier account grants is `RESTRICTED`, contributes no bank figure and is never counted as received. The grant check moves unchanged from `cod-ledger.service.ts` into `cod-ledger/cod-bank-grants.ts` so the ledger and the dashboard share one rule.
+11. **D11 — Evidence status of a set of shipments.** `CodBankStatus` gains two values: for a set of shipments (the whole window, or one statement batch's dashboard shipments) it is `NO_EVIDENCE` when none is RECEIVED, `PARTLY_EVIDENCED` when some but not all are, and `EVIDENCED` when every one is. A shipment that is NO_TRANSFER_DUE, RESTRICTED, NOT_IN_BATCH, MULTIPLE_BATCHES, AWAITING_BANK or PARTIALLY_RECEIVED is not evidenced. The amount next to the status (`bank.received_cod_vnd`, each batch's `bank_received_vnd`) is the sum of the RECEIVED shipments' amounts and stays null under NO_EVIDENCE, as in A1, so zero is never shown as received money.
+12. **D12 — Additive contract.** The `bank` block gains `received_count` and `statuses` (one `CodDashboardBankStatusCount` per `CodLedgerBankStatus`, in enum order, zero counts included, each with `shipment_count` and `expected_cod_vnd`); each batch gains `bank_received_count`. A shipment reported on two statements (MULTIPLE_STATEMENTS) appears in both batch rows, exactly as its carrier figures do, but is counted once in the `bank` block. Per-carrier bank figures are not added (later slice if the screen needs them).
+
+
 ## Author boundary and scope
 
 In scope: the aggregate endpoint, its OpenAPI operation and schemas, generated contract types, unit and HTTP + PostgreSQL tests.
 
-Out of scope: the bank leg's amounts and statuses beyond NO_EVIDENCE (A2, after FEAT-BNK-01), carrier transfer status per batch (FEAT-BAT-02), exports, the dashboard screen (Slice B), any write.
+Slice A2 scope: the bank leg of the totals and of each batch (D9–D12), additive contract fields, unit and HTTP + PostgreSQL tests. No migration, write, event or job.
+
+Out of scope: carrier transfer status per batch (FEAT-BAT-02), exports, the dashboard screen (Slice B), any write.
 
 ## Business rules and edge cases
 
@@ -65,7 +75,7 @@ Out of scope: the bank leg's amounts and statuses beyond NO_EVIDENCE (A2, after 
 
 ## API, event and data impact
 
-New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmounts`, `CodDashboardCarrier`, `CodDashboardStateCount`, `CodDashboardBatch`, `CodDashboard`, `CodDashboardResponse`, exported from `@shipde/contracts`. No migration, outbox event, job or change to an existing operation's contract.
+New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmounts`, `CodDashboardCarrier`, `CodDashboardStateCount`, `CodDashboardBatch`, `CodDashboard`, `CodDashboardResponse`, exported from `@shipde/contracts`. No migration, outbox event, job or change to an existing operation's contract. A2: `CodBankStatus` gains `PARTLY_EVIDENCED` and `EVIDENCED`; the `bank` block gains `received_count` and `statuses` (new schema `CodDashboardBankStatusCount`); `CodDashboardBatch` gains `bank_received_count`. No migration.
 
 ## WHERE (key files)
 
@@ -74,6 +84,9 @@ New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmount
 - `apps/api/src/cod-dashboard/cod-dashboard-view.ts:56` — pure aggregate (totals, states, carriers, batches, bank leg).
 - `apps/api/src/cod-dashboard/cod-dashboard-input.ts:67` — strict window and carrier filter.
 - `apps/api/src/cod-ledger/cod-ledger-body-drain.ts:7` — drain pattern covers the dashboard.
+- `apps/api/src/cod-dashboard/cod-dashboard-bank.ts:30` — A2: evidence status of a set of shipments (D11) and the window's bank block (D12).
+- `apps/api/src/cod-dashboard/cod-dashboard.service.ts:55` — A2: per-chunk FEAT-COD-01 bank legs inside the snapshot, granted accounts only (D9, D10).
+- `apps/api/src/cod-ledger/cod-bank-grants.ts:12` — A2: the carrier account grant check shared by the ledger and the dashboard (D10).
 
 ## Acceptance matrix
 
@@ -85,6 +98,9 @@ New operation `getCodDashboard` and schemas `CodBankStatus`, `CodDashboardAmount
 | AC-DASH-04-04 | A1. More shipments than one chunk. | Read in id chunks inside the snapshot; none lost or repeated. | unit |
 | AC-DASH-04-05 | A1. A reader scoped to one warehouse; a GET with a malformed body. | Only that warehouse's shipments and their batch amounts; body drained, 200. | unit + integration |
 | AC-DASH-04-06 | A1. A revoked session. | 401 SESSION_INVALID with LOGIN; `private, no-store`, no ETag. | integration |
+| AC-DASH-04-07 | A2. Window shipments in a fully allocated batch, a partly allocated batch, an unallocated batch, no batch, and a twice-reported (MULTIPLE_STATEMENTS) shipment whose batch is paid. | `bank` counts every FEAT-COD-01 bank status once; received sums only RECEIVED amounts (never prorated, never a carrier report); status PARTLY_EVIDENCED; all RECEIVED gives EVIDENCED; none gives NO_EVIDENCE with null amount. | unit + integration, HTTP + PostgreSQL |
+| AC-DASH-04-08 | A2. Statement batches whose shipments are all, some or none RECEIVED. | Each batch's `bank_status`, `bank_received_count` and `bank_received_vnd` cover only its own dashboard shipments. | unit + integration |
+| AC-DASH-04-09 | A2. A caller whose carrier account grants exclude an account; another shop allocates to a batch with the same reference; more than one chunk. | Those shipments are RESTRICTED and never received; the foreign allocation changes nothing; legs are computed per chunk in the same snapshot. | unit + integration |
 
 ## UI states
 
@@ -94,14 +110,15 @@ No UI in A1. The dashboard screen (window picker, carrier and batch tables, sepa
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Carrier leg aggregate (this branch) | Read API, contract, AC-01…06. About 330 production lines plus the contract. |
-| A2 — Bank leg | Bank-evidenced amounts and statuses per batch and in totals, after FEAT-BNK-01. |
+| A1 — Carrier leg aggregate (merged, #814) | Read API, contract, AC-01…06. About 330 production lines plus the contract. |
+| A2 — Bank leg (this branch) | Bank-evidenced amounts and statuses per batch and in totals from the FEAT-COD-01 A2 bank leg (D9–D12). AC-07…09. |
 | B — Screen | Dashboard view with drill-down to the COD ledger. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module and contract; unit rows GREEN.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — A2: record D9–D12 and AC-07…09; unit rows GREEN; HTTP + PostgreSQL rows written for the isolated gate.
 
 ## Constitution check
 
@@ -121,6 +138,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-DASH-04-03 (round 1 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (years 0000–0099 round-trip) | RED with `Date.UTC`: `from=0099-06-01&to=0099-06-02` gave 400 INVALID_DATE on both fields. GREEN with `setUTCFullYear`: 6/6 pass. |
 | AC-DASH-04-03 (round 2 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (default window clamped at 0000-01-01) | RED with the unclamped default and `toISOString().slice(0, 10)`: `to=0000-01-01` without `from` gave `from: "-000001-12"`. GREEN with the clamp and `isoDay`: 7/7 pass. |
 | AC-DASH-04-03 (round 3 fix) | `apps/api/src/cod-dashboard/cod-dashboard.unit.spec.ts` (Prisma `delivered_at` filter for `to=0000-01-01` and `to=9999-12-31`) | RED with the unclamped instants: the `findMany` where-filter carried `gte: -000001-12-31T17:00:00.000Z`, which Prisma rejects. GREEN with the clamp to 0000-01-01T00:00Z–9999-12-31T23:59:59.999Z: 8/8 pass. |
+| AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-a2.unit.spec.ts` (`bun test` from `apps/api`) | GREEN: 3 pass; the A1 unit file (with bank legs on its fixtures) 8 pass and the FEAT-COD-01 unit files unchanged and passing after the grant check moved to `cod-bank-grants.ts`. |
+| AC-DASH-04-07…09 | `apps/api/src/cod-dashboard/cod-dashboard-bank.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1381-cod-dashboard-a2.txt` in the isolated gate. |
 | AC-DASH-04-01…06 | `apps/api/src/cod-dashboard/cod-dashboard.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1380-cod-dashboard.txt` in the isolated gate. |
 
 ## Verification commands
@@ -151,4 +170,4 @@ Review record:
 
 ## Residual limitations
 
-The bank leg is always NO_EVIDENCE until bank allocations exist (A2), so the dashboard shows what carriers report and what is missing, never what was received. Batch rows carry the statement's stored processing status, not a carrier transfer status (FEAT-BAT-02). The HTTP + PostgreSQL suite was not executed locally.
+Since A2 the bank leg shows what confirmed allocations prove; a shipment in a partly paid batch shows no received amount until the batch is fully evidenced, and per-carrier bank figures are not given. Batch rows carry the statement's stored processing status, not a carrier transfer status (FEAT-BAT-02). The HTTP + PostgreSQL suite was not executed locally.

@@ -73,6 +73,12 @@ export async function createHarness(t: TestContext, load?: Extra) {
   const { ShipmentDraftsModule } = await import('../shipment-drafts/shipment-drafts.module');
   const { ShipmentCreateModule } = await import('./shipment-create.module');
   const { CARRIER_CREATE_GATEWAY } = await import('./carrier-create-gateway');
+  const { CARRIER_ADDRESS_READER } = await import(
+    '../carrier-address-mapping/carrier-address-gate'
+  );
+  const { everyCodeMapped } = await import(
+    '../carrier-address-mapping/carrier-address-gate.unit-support'
+  );
   const { ShipmentCreateReconciler } = await import('./shipment-create-reconciler');
   const { applyBodyParsers } = await import('../body-parsers');
 
@@ -86,7 +92,10 @@ export async function createHarness(t: TestContext, load?: Extra) {
     .overrideProvider(PrismaService)
     .useValue(db)
     .overrideProvider(CARRIER_CREATE_GATEWAY)
-    .useValue(carrier);
+    .useValue(carrier)
+    // FEAT-ADR-02 D10: every code maps unless a spec passes the real reader as an extra override.
+    .overrideProvider(CARRIER_ADDRESS_READER)
+    .useValue(everyCodeMapped);
   for (const [token, value] of extra.overrides)
     builder = builder.overrideProvider(token).useValue(value);
   const module = await builder.compile();
@@ -107,6 +116,7 @@ export async function createHarness(t: TestContext, load?: Extra) {
       await db.shipmentUpdateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentCreateCommand.deleteMany({ where: { merchant_id } });
       await db.shipmentBulkCreateBatch.deleteMany({ where: { merchant_id } });
+      await db.shipmentBulkCreateJob.deleteMany({ where: { merchant_id } });
       await db.shipmentDraft.deleteMany({ where: { merchant_id } });
       await db.carrierAccount.deleteMany({ where: { merchant_id } });
       await db.order.deleteMany({ where: { merchant_id } });
@@ -178,6 +188,11 @@ export async function createHarness(t: TestContext, load?: Extra) {
         recipient_province: 'Fixture',
         recipient_address: 'Fixture',
         fee_payer: 'RECIPIENT',
+        // FEAT-ADR-01 A2 confirmed codes (synthetic); FEAT-ADR-02 D10 resolves them before a create.
+        recipient_address_reference: 'fixture',
+        recipient_province_code: '79',
+        recipient_district_code: '760',
+        recipient_ward_code: '26734',
       },
     });
     return row.id;
@@ -253,6 +268,14 @@ export async function createHarness(t: TestContext, load?: Extra) {
           .type('application/json');
         return (k ? req.set('Idempotency-Key', k) : req).send(body);
       },
+      // FEAT-SHP-03 A2 background job: start it, then read its progress and report.
+      bulkJob: (body: object, k: string) =>
+        http()
+          .post(`${route}/bulk-create-jobs`)
+          .set('Authorization', auth)
+          .set('Idempotency-Key', k)
+          .send(body),
+      job: (id: string) => http().get(`${route}/bulk-create-jobs/${id}`).set('Authorization', auth),
     };
   }
 

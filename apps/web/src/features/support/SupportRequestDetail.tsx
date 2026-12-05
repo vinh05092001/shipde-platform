@@ -2,49 +2,32 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSupportRequest, SupportRequestError, type SupportTicket } from './support-api';
+import { CONTEXT, STATUS, when } from './support-labels';
 import { SupportProblem } from './SupportProblem';
 
-const STATUS: Record<SupportTicket['status'], { label: string; badge: string }> = {
-  OPEN: { label: 'Mới tiếp nhận', badge: 'badge-info' },
-  IN_PROGRESS: { label: 'Đang xử lý', badge: 'badge-warn' },
-  WAITING_FOR_SHOP: { label: 'Chờ shop phản hồi', badge: 'badge-warn' },
-  RESOLVED: { label: 'Đã giải quyết', badge: 'badge-ok' },
-};
+type Load = { key: string; base: string } & (
+  | { ticket: SupportTicket; error?: undefined }
+  | { error: SupportRequestError; ticket?: undefined }
+);
 
-const CONTEXT: Record<SupportTicket['context_type'], string> = {
-  NONE: 'Không gắn với đơn hay chứng từ',
-  ORDER: 'Đơn hàng',
-  SHIPMENT: 'Vận đơn',
-  STATEMENT: 'Bảng đối soát',
-  CLAIM: 'Hồ sơ bồi thường',
-  DISCREPANCY: 'Chênh lệch đối soát',
-};
-
-const when = new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-type Load =
-  | { key: string; ticket: SupportTicket; error?: undefined }
-  | { key: string; error: SupportRequestError; ticket?: undefined };
-
-/** SCR-SUP-03 header: one ticket of the signed-in shop, read back from the API. */
+/**
+ * SCR-SUP-03 header: one ticket of the signed-in shop, read back from the API. A new `revision`
+ * reads it again while the previous header (and `children`) stay on screen.
+ */
 export function SupportRequestDetail({
   id,
   token,
   onSignedOut,
   focusHeading = false,
+  revision = 0,
+  children,
 }: {
   id: string;
   token: string;
   onSignedOut: () => void;
   focusHeading?: boolean;
+  revision?: number;
+  children?: (ticket: SupportTicket) => React.ReactNode;
 }) {
   const [load, setLoad] = useState<Load | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -53,14 +36,15 @@ export function SupportRequestDetail({
   useEffect(() => {
     signOut.current = onSignedOut;
   }, [onSignedOut]);
-  const key = `${token}|${id}|${attempt}`;
+  const base = `${token}|${id}`;
+  const key = `${base}|${attempt}|${revision}`;
 
   useEffect(() => {
     const requestId = `web-${attempt}-${Date.now().toString(36)}`;
     const controller = new AbortController();
     fetchSupportRequest(token, id, controller.signal, requestId).then(
       (ticket) => {
-        if (!controller.signal.aborted) setLoad({ key, ticket });
+        if (!controller.signal.aborted) setLoad({ key, base, ticket });
       },
       (caught: unknown) => {
         if (controller.signal.aborted) return;
@@ -68,14 +52,14 @@ export function SupportRequestDetail({
           caught instanceof SupportRequestError
             ? caught
             : new SupportRequestError('unavailable', requestId);
-        setLoad({ key, error });
+        setLoad({ key, base, error });
         if (error.kind === 'unauthenticated') signOut.current();
       }
     );
     return () => controller.abort();
-  }, [key, token, id, attempt]);
+  }, [key, base, token, id, attempt]);
 
-  const current = load?.key === key ? load : null;
+  const current = load?.key === key || (load?.base === base && load.ticket) ? load : null;
   const ticket = current?.ticket;
   useEffect(() => {
     if (ticket && focusHeading) heading.current?.focus();
@@ -121,7 +105,7 @@ export function SupportRequestDetail({
         </div>
         <div className="flex flex-col sm:flex-row sm:gap-6">
           <dt className="shrink-0 text-[var(--text-muted)] sm:w-28">Tạo lúc</dt>
-          <dd className="tabular-nums">{when.format(new Date(current.ticket.created_at))}</dd>
+          <dd className="tabular-nums">{when(current.ticket.created_at)}</dd>
         </div>
       </dl>
       <section aria-labelledby="support-description" className="space-y-1">
@@ -132,6 +116,7 @@ export function SupportRequestDetail({
           {current.ticket.description}
         </p>
       </section>
+      {children?.(current.ticket)}
     </article>
   );
 }

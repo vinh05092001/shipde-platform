@@ -1,5 +1,6 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
+import { type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
 
 export { isTimestamp };
@@ -9,9 +10,14 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:300
 export const PERMISSION = 'shipment:track_exceptions';
 export const PAGE_SIZE = 50;
 
-export interface WorkboxFilters {
+/** Type and status (Slice B) plus the D12 filters the screen offers (Slice B2, D16). */
+export interface WorkboxFilters extends Partial<Record<RangeKey, number>> {
   type: '' | ExceptionWorkItem['exception_type'];
   status: '' | ExceptionWorkItem['status'];
+  carrier_code?: ExceptionWorkItem['carrier_code'];
+  due_state?: ExceptionWorkItem['due_state'];
+  /** `UNASSIGNED` or the signed-in user's id (D16). */
+  assigned_to?: string;
 }
 
 export type FailureKind = 'session' | 'forbidden' | 'validation' | 'unavailable';
@@ -81,16 +87,19 @@ const isNullableString = (v: unknown) => v === null || typeof v === 'string';
 
 const ITEM_KEYS = (
   'id shipment_id tracking_code carrier_code shipment_status exception_type status cod_amount ' +
-  'assigned_to warehouse_id branch_id priority_score deadline_at due_state created_at'
+  'assigned_to warehouse_id branch_id priority_score deadline_at due_state failed_attempts ' +
+  'created_at'
 ).split(' ');
 
 /**
  * ExceptionWorkItem exactly as OpenAPI publishes it (D11): closed (`additionalProperties: false`),
- * every key required; uuid and date-time formats, enums and `cod_amount` minimum 0 are enforced;
+ * every key required; uuid and date-time formats, enums, and `cod_amount` and `failed_attempts`
+ * (Slice A2, D15) minimum 0 are enforced;
  * plain strings (`tracking_code`, `warehouse_id`, `branch_id`) have no length or pattern rule, so
  * '' is valid. `cod_amount` must also be a safe integer: a larger JSON integer cannot be read back
  * exactly, and money is never shown rounded. The filter checks only test that the answer belongs
- * to the query that was sent (the API leaves finished cases out of the unfiltered list, D3).
+ * to the query that was sent (the API leaves finished cases out of the unfiltered list, D3) and
+ * matches the applied B2 filters (D19).
  */
 export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionWorkItem {
   if (!hasExactly(v, ITEM_KEYS)) return false;
@@ -114,7 +123,10 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     Number.isInteger(v.priority_score) &&
     isTimestamp(v.deadline_at) &&
     oneOf(DUE_STATES, v.due_state) &&
-    isTimestamp(v.created_at)
+    Number.isSafeInteger(v.failed_attempts) &&
+    (v.failed_attempts as number) >= 0 &&
+    isTimestamp(v.created_at) &&
+    matchesFilters(v as unknown as ExceptionWorkItem, filters)
   );
 }
 
@@ -212,9 +224,7 @@ export async function fetchWorkbox(
   onStatus: OnStatus,
   fallback: string = clientRequestId()
 ): Promise<WorkboxPage> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
-  if (filters.type) query.set('type', filters.type);
-  if (filters.status) query.set('status', filters.status);
+  const query = workboxParams(filters, page, PAGE_SIZE);
   let response: Response;
   try {
     response = await fetchStatusFirst(

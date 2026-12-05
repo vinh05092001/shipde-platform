@@ -80,7 +80,7 @@ export async function buildSupportBundle(): Promise<string> {
     stdin: {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
-        import { NewSupportRequest, SupportRequestPage } from './src/features/support';
+        import { NewSupportRequest, SupportList, SupportRequestPage } from './src/features/support';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
         function SessionProbe() { window.endSession = useAuth().logout; return null; }
@@ -90,7 +90,8 @@ export async function buildSupportBundle(): Promise<string> {
           root.render(<AuthProvider><SessionProbe /><AppShell defaultOpen>{page}</AppShell></AuthProvider>);
         };
         window.renderNew = () => show('/support/new', <NewSupportRequest />);
-        window.renderDetail = (id) => show('/support/' + id, <SupportRequestPage id={id} />);`,
+        window.renderDetail = (id) => show('/support/' + id, <SupportRequestPage id={id} />);
+        window.renderList = () => show('/support', <SupportList />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -123,10 +124,16 @@ export async function buildSupportBundle(): Promise<string> {
 }
 
 export type Handler = (route: Route) => Promise<void>;
-/** Per-test transport: swap `create`/`detail` to answer; `problems` must stay empty. */
+/** Per-test transport: swap a handler to answer; `problems` must stay empty. */
 export interface SupportHarness {
   create: Handler;
   detail: Handler;
+  /** Slice B2: the list, the thread read and the reply send. */
+  list: Handler;
+  thread: Handler;
+  post: Handler;
+  replies: { key: string; body: unknown }[];
+  lists: URLSearchParams[];
   sent: { key: string; body: unknown }[];
   reads: string[];
   allowed: number[];
@@ -138,6 +145,12 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
   const h: SupportHarness = {
     create: (route) => created(route),
     detail: (route) => reply(route, 200, ticket()),
+    list: (route) => reply(route, 200, { data: [] }),
+    thread: (route) =>
+      reply(route, 200, { data: [], meta: { correlation_id: 'c', limit: 100, offset: 0 } }),
+    post: (route) => reply(route, 500, failure('NONE')),
+    replies: [],
+    lists: [],
     sent: [],
     reads: [],
     allowed: [],
@@ -169,6 +182,15 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
       h.sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
       return h.create(route);
     }
+    if (path === CREATE && request.method() === 'GET') {
+      h.lists.push(new URL(request.url()).searchParams);
+      return h.list(route);
+    }
+    if (path.endsWith('/replies') && request.method() === 'POST') {
+      h.replies.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+      return h.post(route);
+    }
+    if (path.endsWith('/replies') && request.method() === 'GET') return h.thread(route);
     if (path.startsWith(`${CREATE}/`) && request.method() === 'GET') {
       h.reads.push(path.slice(CREATE.length + 1));
       return h.detail(route);

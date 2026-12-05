@@ -95,10 +95,6 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           consumed_at: null,
           ...args.data,
         }),
-        update: async (args: any) => ({
-          id: args.where.id,
-          ...args.data,
-        }),
         updateMany: async () => ({ count: 1 }),
         deleteMany: async () => ({ count: 1 }),
         update: async (args: any) => ({ id: args?.where?.id, ...args?.data }),
@@ -218,7 +214,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       assert.strictEqual(createdAuditData.user_id, OWNER_USER_ID);
       assert.strictEqual(typeof createdAuditData.new_value.invitation_id, 'string');
       assert.strictEqual(
-        JSON.stringify(createdAuditData).includes(res.data.token),
+        JSON.stringify(createdAuditData).includes((res.data as any).token),
         false,
         'Audit log must never contain raw plaintext token'
       );
@@ -2021,7 +2017,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         recordInvitationDispatchAttempt: async () => {},
       };
 
-      const limitedService = new InvitationsService(mockPrisma, undefined, mockRateLimit as any);
+      const limitedService = new InvitationsService(
+        mockPrisma,
+        undefined as never,
+        mockRateLimit as any
+      );
 
       await assert.rejects(
         async () => {
@@ -2121,7 +2121,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         recordInvitationAcceptAttempt: async () => {},
       };
 
-      const limitedService = new InvitationsService(mockPrisma, undefined, mockRateLimit as any);
+      const limitedService = new InvitationsService(
+        mockPrisma,
+        undefined as never,
+        mockRateLimit as any
+      );
 
       await assert.rejects(
         async () => {
@@ -2985,7 +2989,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           ),
         (err: any) => {
           assert.ok(err instanceof CanonicalApiException);
-          assert.strictEqual(err.status, 400);
+          assert.strictEqual(err.getStatus(), 400);
           assert.strictEqual(err.code, 'INVITATION_ALREADY_PENDING');
           return true;
         }
@@ -3254,7 +3258,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       const ctrl = new InvitationsController(dummyService);
       const res = await ctrl.verifyInvitation({ token: 'secret-tok-123' }, { headers: {} });
       assert.strictEqual(passedToken, 'secret-tok-123');
-      assert.strictEqual(res.valid, true);
+      assert.strictEqual((res as unknown as { valid: boolean }).valid, true);
 
       // Undefined or non-string body falls back to empty token
       await ctrl.verifyInvitation(undefined, { headers: {} });
@@ -3732,7 +3736,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
         store_scopes: [],
         warehouse_scopes: [],
         status: InvitationStatusEnum.PENDING,
-        token_hash: service.hashToken('valid_accept_token'),
+        token_hash: (service as any).hashToken('valid_accept_token'),
         expires_at: new Date(Date.now() + 100000),
         consumed_at: null,
       });
@@ -4064,7 +4068,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
         auditWritten = args.data;
         return { id: 'audit-accept-hostile', ...args.data };
       };
-      const expectedTokenHash = service.hashToken('hostile_raw_token_xyz');
+      const expectedTokenHash = (service as any).hashToken('hostile_raw_token_xyz');
       mockPrisma.invitation.findFirst = async () => ({
         id: 'hostile-inv-id',
         merchant_id: MERCHANT_ID,

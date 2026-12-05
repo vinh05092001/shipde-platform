@@ -140,7 +140,7 @@ const isRole = (v: unknown): v is RoleConfiguration =>
   Array.isArray(v.permissions) &&
   v.permissions.every((p: unknown) => isRecord(p) && typeof p.code === 'string');
 
-function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
+function accessOf(me: SessionAnswer, roles: SessionAnswer, permission: string): AccessAnswer {
   if (me.status !== 200 || roles.status !== 200) return { access: 'unknown' };
   const profile = isRecord(me.body) ? me.body.data : null;
   const data = isRecord(roles.body) ? roles.body.data : null;
@@ -148,9 +148,7 @@ function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
   if (!isProfile(profile) || !Array.isArray(list) || !list.every(isRole))
     return { access: 'unknown' };
   return {
-    access: resolveRolePermissions(profile, list).includes(AUTHOR_PERMISSION)
-      ? 'allowed'
-      : 'denied',
+    access: resolveRolePermissions(profile, list).includes(permission) ? 'allowed' : 'denied',
   };
 }
 
@@ -165,10 +163,12 @@ function accessOf(me: SessionAnswer, roles: SessionAnswer): AccessAnswer {
  * for it. `replaced` never waits: once the token is no longer stored, a pending 401 can only end
  * as `replaced` too (sessionRequest's table), so it is decided at once. Only when both requests
  * have settled with nothing decisive is the answer `unknown` or the resolved role.
+ * `permission` is the code checked; the settlement policy tab (FEAT-SET-01 D16) passes its own.
  */
 export function loadAuthorAccess(
   owner: SessionOwner | null,
-  signal: AbortSignal
+  signal: AbortSignal,
+  permission: string = AUTHOR_PERMISSION
 ): Promise<AccessAnswer> {
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   // Aborted once the answer is decided, so the request that lost does not linger.
@@ -232,7 +232,7 @@ export function loadAuthorAccess(
     void Promise.allSettled([request('/api/v1/me'), request('/api/v1/roles')]).then(
       ([me, roles]) => {
         if (me.status === 'fulfilled' && roles.status === 'fulfilled')
-          finish(accessOf(me.value, roles.value));
+          finish(accessOf(me.value, roles.value, permission));
         else finish({ access: 'unknown' });
       }
     );
