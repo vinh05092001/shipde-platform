@@ -198,7 +198,7 @@ export function registerLedgerHarness(app = LEDGER_APP) {
 export async function serve(
   page: Page,
   answer: (url: URL, route: Route) => unknown,
-  options: { list?: string; at?: string } = {}
+  options: { list?: string; at?: string; match?: RegExp } = {}
 ) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
@@ -220,7 +220,7 @@ export async function serve(
       },
     })
   );
-  await page.route(`${ORIGIN}${options.list ?? LIST}*`, async (route) => {
+  await page.route(options.match ?? `${ORIGIN}${options.list ?? LIST}*`, async (route) => {
     const url = new URL(route.request().url());
     seen.push(url);
     expect(route.request().headers().authorization).toBe('Bearer session-token');

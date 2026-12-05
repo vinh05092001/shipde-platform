@@ -94,7 +94,7 @@ function isEvidence(v: unknown) {
   );
 }
 
-function isFinding(v: unknown): v is AuditFinding {
+export function isFinding(v: unknown): v is AuditFinding {
   if (!isRecord(v)) return false;
   const keys = ['finding_id', 'rule', 'status', 'amount_vnd', 'created_at', 'resolved_at'];
   if (!hasKeys(v, [...keys, 'evidence'])) return false;

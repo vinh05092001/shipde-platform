@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import type { AuditDashboard } from '@shipde/contracts';
+import type { AuditDashboard, AuditDashboardFindingItem } from '@shipde/contracts';
 import { RULE_CODES } from '../src/features/audit-findings/findings-api';
 import { SHIPMENT_STATUS_LABEL } from '../src/features/exceptions/labels';
 import { allow, failure, registerLedgerHarness, serve } from './cod-ledger-harness';
@@ -39,6 +39,107 @@ function dashboard(): AuditDashboard {
 }
 const reply = (data: AuditDashboard) => ({
   json: { data, meta: { correlation_id: 'audit-summary' } },
+});
+
+test('keeps distinct findings on one waybill and opens the selected finding evidence', async ({
+  page,
+}) => {
+  const item: AuditDashboardFindingItem = {
+    finding: {
+      finding_id: 'ba4b0666-d94f-4f98-ae52-6379dace9ac6',
+      rule: { code: 'D2_FREIGHT', title: 'Lệch cước phí', description: 'Chênh lệch cước hãng' },
+      status: 'OPEN',
+      amount_vnd: 7500,
+      created_at: '2026-11-12T01:00:00Z',
+      resolved_at: null,
+      evidence: {
+        metric: 'FEE_VND',
+        expected: 25000,
+        observed: 32500,
+        observed_source: 'SHIPMENT',
+        statement_row: null,
+      },
+    },
+    shipment: {
+      shipment_id: 'f6ccea68-4e89-4b7f-a20f-38f76bf17512',
+      tracking_code: 'VD-SYN-0821',
+      order_code: 'DH-SYN-017',
+      carrier_code: 'GHN',
+      current_status: 'DELIVERED',
+      branch_id: null,
+      warehouse_id: null,
+      created_at: '2026-11-12T01:00:00Z',
+      delivered_at: '2026-11-12T09:00:00Z',
+    },
+    lineage: { statement_row: null },
+    case: null,
+    claims: [],
+  };
+  const sibling = {
+    ...item,
+    finding: {
+      ...item.finding,
+      finding_id: 'caba0983-db96-429b-940c-86d344412791',
+      rule: { ...item.finding.rule, code: 'D3_SURCHARGE' as const, title: 'Lệch phụ phí' },
+    },
+  };
+  const requests = await serve(
+    page,
+    (url) => {
+      if (url.pathname === options.list) return reply(dashboard());
+      const data = url.pathname.endsWith('/findings')
+        ? {
+            filters: {
+              from: null,
+              to: null,
+              carrier_code: null,
+              type: null,
+              status: url.searchParams.get('status'),
+            },
+            page: 1,
+            page_size: 50,
+            total: url.searchParams.has('status') ? 0 : 2,
+            has_more: false,
+            items: url.searchParams.has('status') ? [] : [item, sibling],
+          }
+        : {
+            ...item,
+            sibling_finding_count: 1,
+            sibling_findings_truncated: false,
+            sibling_findings: [sibling.finding],
+          };
+      return { json: { data, meta: { correlation_id: 'audit-findings' } } };
+    },
+    { ...options, match: /\/api\/v1\/audit-dashboard(?:[/?]|$)/ }
+  );
+  const showFindings = page.getByRole('button', { name: 'Xem danh sách sai lệch' });
+  await expect(showFindings).toBeVisible();
+  await showFindings.click();
+  const list = page.getByRole('region', { name: 'Danh sách sai lệch' });
+  await expect(list.getByText('VD-SYN-0821', { exact: true })).toHaveCount(2);
+  const openDetail = list.getByRole('button', { name: 'Chi tiết: Lệch cước phí, VD-SYN-0821' });
+  await openDetail.click();
+  const detail = page.getByRole('region', { name: 'Chi tiết sai lệch' });
+  await expect(detail.getByRole('heading', { name: 'Chi tiết sai lệch' })).toBeFocused();
+  const evidence = detail.getByRole('list', { name: 'Quy tắc và số liệu sai lệch' });
+  await expect(evidence.getByText('32.500 ₫', { exact: true })).toBeVisible();
+  await expect(evidence.getByText('25.000 ₫', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Lệch phụ phí')).toBeVisible();
+  expect(
+    (await new AxeBuilder({ page }).include('#audit-findings-list').analyze()).violations
+  ).toEqual([]);
+  await list.getByRole('button', { name: 'Đóng chi tiết' }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(openDetail).toBeFocused();
+  await list.getByLabel('Trạng thái sai lệch').selectOption('RESOLVED');
+  await expect(list.getByText('Không có sai lệch phù hợp.')).toBeVisible();
+  expect(requests.map((url) => url.pathname)).toEqual([
+    options.list,
+    options.list + '/findings',
+    options.list + '/findings/' + item.finding.finding_id,
+    options.list + '/findings',
+  ]);
+  expect(requests.at(-1)?.searchParams.get('status')).toBe('RESOLVED');
 });
 
 test('applies Vietnam date and carrier filters, then resets the period', async ({ page }) => {
