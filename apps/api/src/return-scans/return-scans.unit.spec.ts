@@ -113,6 +113,7 @@ describe('FEAT-RET-02 return scan receipt', () => {
         status: 'SCANNED',
         received_at: 'string',
         received_by: USER,
+        device_scanned_at: null,
       }
     );
     assert.equal(s.records[0].receipt_idempotency_key, KEY);

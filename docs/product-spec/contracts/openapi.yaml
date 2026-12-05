@@ -4456,8 +4456,11 @@ paths:
         canonical status is RETURNING or RETURNED. One parcel has at most one receipt: a later scan
         returns 409 RETURN_ALREADY_RECEIVED with the receipt_id. The Idempotency-Key is the offline
         queue's scan id: the same key and waybill return the same receipt (201), the key with another
-        waybill returns 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable waybills return the
-        same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that
+        waybill returns 409 IDEMPOTENCY_CONFLICT. An offline scan may send device_scanned_at, the
+        device's own scan time with an offset, within 30 days before and 5 minutes after the server
+        time; it is stored beside the server received_at and joins the request hash, so the key with
+        another device time is also 409 IDEMPOTENCY_CONFLICT. Foreign, unknown and unreadable
+        waybills return the same 404. A malformed or duplicate-key JSON body is 400, a body over 4 KiB 413 and a body that
         is not uncompressed UTF-8 JSON 415. Unexpected failures return 503 SERVICE_UNAVAILABLE
         (retryable). Responses are not cacheable.
       parameters:
@@ -4493,6 +4496,36 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}:
+    get:
+      tags: [Tracking]
+      operationId: getReturnScanReceipt
+      summary: Read one return scan receipt (FEAT-RET-02)
+      description: >-
+        Requires shipment:receive_return. The receipt must be a scanned return record of the session
+        shop whose shipment the caller can read (tenant-wide search may read); foreign, unknown,
+        unscanned, out-of-scope or malformed ids return the same 404. Nothing is written. Unexpected
+        failures return 503 SERVICE_UNAVAILABLE (retryable). Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+      responses:
+        '200':
+          description: The receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnScanReceiptEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -16465,11 +16498,26 @@ components:
           type: string
           description: Waybill as scanned; visible ASCII without spaces, matched upper-case.
           pattern: '^[\x21-\x7E]{1,128}$'
+        device_scanned_at:
+          type: string
+          format: date-time
+          description: >-
+            When the device read the label (offline queue), RFC 3339 with an offset; within 30 days
+            before and 5 minutes after the server time.
     ReturnScanReceipt:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, shipment_id, order_id, waybill, carrier_code, status, received_at, received_by]
+      required:
+        - id
+        - shipment_id
+        - order_id
+        - waybill
+        - carrier_code
+        - status
+        - received_at
+        - received_by
+        - device_scanned_at
       properties:
         id:
           type: string
@@ -16496,6 +16544,10 @@ components:
           type: string
           format: uuid
           description: User who scanned the parcel.
+        device_scanned_at:
+          type: [string, 'null']
+          format: date-time
+          description: The device's own scan time in UTC as the offline queue reported it, or null.
     ReturnScanReceiptEnvelope:
       type: object
       additionalProperties: false

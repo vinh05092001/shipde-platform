@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
   Inject,
+  Param,
   Post,
   Req,
   Res,
@@ -27,7 +29,10 @@ type ShopRequest = IncomingMessage & {
   actorContext?: ActorContext;
 };
 
-/** FEAT-RET-02 A1: scanReturn. A shop session and shipment:receive_return are required (D4). */
+/**
+ * FEAT-RET-02: scanReturn (A1) and getReturnScanReceipt (A2). A shop session and
+ * shipment:receive_return are required (D4, D10).
+ */
 @Controller('api/v1/returns')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(ReturnScanErrorFilter)
@@ -37,15 +42,8 @@ export class ReturnScansController {
     @Inject(ReturnScansService) private readonly scans: ReturnScansService
   ) {}
 
-  @Post('scans')
-  @RequirePermissions(RETURN_SCAN_PERMISSION)
-  async scan(
-    @Req() req: ShopRequest,
-    @Res() res: ServerResponse,
-    @Body() body: unknown,
-    @Headers('idempotency-key') key: unknown
-  ) {
-    // A session without its own shop is refused before the key or the body is looked at.
+  /** A session without its own shop is refused before the key, the path or the body is looked at. */
+  private async shopActor(req: ShopRequest): Promise<ActorContext> {
     const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
     if (
       !req.merchantId ||
@@ -54,9 +52,34 @@ export class ReturnScansController {
       actor.role === 'PLATFORM_ADMIN'
     )
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    return actor;
+  }
+
+  @Post('scans')
+  @RequirePermissions(RETURN_SCAN_PERMISSION)
+  async scan(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: unknown
+  ) {
+    const actor = await this.shopActor(req);
     // Only now, after the guards and the shop check, is a malformed body answered (D4, D6).
     throwScanBodyProblem(req);
     const cid = correlationOf(req, res);
     sendJson(res, 201, await this.scans.scan(actor, body, key, cid));
+  }
+
+  /** D10: one receipt by id; 200, not cacheable, nothing written. */
+  @Get('scans/:receiptId')
+  @RequirePermissions(RETURN_SCAN_PERMISSION)
+  async receipt(
+    @Req() req: ShopRequest,
+    @Res() res: ServerResponse,
+    @Param('receiptId') receiptId: string
+  ) {
+    const actor = await this.shopActor(req);
+    const cid = correlationOf(req, res);
+    sendJson(res, 200, await this.scans.read(actor, receiptId, cid));
   }
 }
