@@ -15,6 +15,20 @@ export const PNG = Buffer.concat([
   Buffer.from('IHDR-fixture-bytes'),
 ]);
 export const SHA = createHash('sha256').update(PNG).digest('hex');
+export const JPEG = Buffer.concat([
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+  Buffer.from('JFIF\0', 'latin1'),
+  Buffer.from([0xff, 0xd9]),
+]);
+export const JPEG_SHA = createHash('sha256').update(JPEG).digest('hex');
+export function makeWebp(chunk = 'VP8L', payload = Buffer.from([0x2f, 0, 0, 0, 0])) {
+  const rest = Buffer.concat([Buffer.from(`WEBP${chunk}`, 'latin1'), Buffer.alloc(4), payload]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(rest.length);
+  return Buffer.concat([Buffer.from('RIFF', 'latin1'), size, rest]);
+}
+export const WEBP = makeWebp('VP8L');
+export const WEBP_SHA = createHash('sha256').update(WEBP).digest('hex');
 export const ATTACHMENT_ID = '7f1d0a52-3b9e-4c11-9a0e-2f5b8c6d4e10';
 
 const attachment = (over: Record<string, unknown> = {}) => ({
@@ -117,11 +131,15 @@ export const hold = () => {
   stub.upload = async (route) => (await answer)(route);
   return (respond: (route: Route) => Promise<void>) => release(respond);
 };
-export async function fill(page: Page, ref = '  GHN123456  ', name = 'hop-rach.png', bytes = PNG) {
+export async function fill(
+  page: Page,
+  ref = '  GHN123456  ',
+  name = 'hop-rach.png',
+  bytes: Buffer = PNG,
+  mimeType = 'image/png'
+) {
   await page.getByTestId('evidence-ref').fill(ref);
-  await page
-    .getByTestId('evidence-file')
-    .setInputFiles({ name, mimeType: 'image/png', buffer: bytes });
+  await page.getByTestId('evidence-file').setInputFiles({ name, mimeType, buffer: bytes });
 }
 export const submit = (page: Page) => page.getByTestId('evidence-submit').click();
 

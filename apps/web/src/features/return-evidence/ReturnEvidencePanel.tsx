@@ -15,14 +15,19 @@ import {
   type RejectCode,
   type UploadAccess,
 } from './evidence-api';
-import { createEvidenceCommand, type EvidenceProblem } from './evidence-command';
+import {
+  createEvidenceCommand,
+  EVIDENCE_FILE_ACCEPT,
+  type EvidenceUploadProblem,
+} from './evidence-command';
 import { useReturnEvidence } from './useReturnEvidence';
 
-const PROBLEM_TEXT: Record<EvidenceProblem, string> = {
+const PROBLEM_TEXT: Record<EvidenceUploadProblem, string> = {
   ref_empty: 'Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.',
   ref_invalid: 'Mã tối đa 255 ký tự và không chứa ký tự điều khiển.',
-  file_missing: 'Chọn một ảnh PNG.',
-  not_png: 'Chỉ nhận ảnh PNG: tên tệp đuôi .png và nội dung là ảnh PNG.',
+  file_missing: 'Chọn một ảnh PNG, JPEG hoặc WebP.',
+  unsupported_format:
+    'Chỉ nhận ảnh PNG, JPEG hoặc WebP: tên tệp đuôi .png, .jpg, .jpeg hoặc .webp và nội dung khớp với định dạng ảnh.',
   file_empty: 'Tệp rỗng (0 byte).',
   too_large: 'Ảnh vượt quá 10 MB.',
 };
@@ -43,7 +48,8 @@ const FAILURE_TEXT: Record<EvidenceFailure, string> = {
 const REJECT_TEXT: Record<RejectCode, string> = {
   EMPTY_FILE: 'Máy chủ nhận được tệp rỗng. Chưa lưu ảnh nào.',
   FILE_TOO_LARGE: 'Ảnh vượt giới hạn dung lượng của máy chủ. Chưa lưu ảnh nào.',
-  INVALID_FILE_TYPE: 'Máy chủ không chấp nhận tệp này là ảnh PNG an toàn. Chưa lưu ảnh nào.',
+  INVALID_FILE_TYPE:
+    'Máy chủ không chấp nhận tệp này là ảnh PNG, JPEG hoặc WebP an toàn. Chưa lưu ảnh nào.',
   CHECKSUM_MISMATCH: 'Mã kiểm tra SHA-256 không khớp: ảnh bị thay đổi khi gửi. Chưa lưu ảnh nào.',
 };
 
@@ -80,7 +86,7 @@ export function ReturnEvidencePanel() {
   const [check, setCheck] = useState(0);
   const [returnRef, setReturnRef] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  const [problem, setProblem] = useState<EvidenceProblem | null>(null);
+  const [problem, setProblem] = useState<EvidenceUploadProblem | null>(null);
   const [preparing, setPreparing] = useState(false);
   const preparingNow = useRef(false);
 
@@ -149,8 +155,8 @@ export function ReturnEvidencePanel() {
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
       <h2 className="text-base font-semibold">Ảnh bằng chứng hàng hoàn</h2>
       <p className="text-(--text-secondary)">
-        Gắn ảnh PNG tình trạng hàng hoàn (tối đa 10 MB) vào hồ sơ theo mã vận đơn hoặc mã hồ sơ. Ảnh
-        được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
+        Gắn ảnh PNG, JPEG hoặc WebP tình trạng hàng hoàn (tối đa 10 MB) vào hồ sơ theo mã vận đơn
+        hoặc mã hồ sơ. Ảnh được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
       </p>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
@@ -164,10 +170,10 @@ export function ReturnEvidencePanel() {
             />
           </label>
           <label className="block space-y-1">
-            <span className="font-semibold">Ảnh PNG</span>
+            <span className="font-semibold">Ảnh bằng chứng (PNG, JPEG, WebP)</span>
             <input
               type="file"
-              accept="image/png,.png"
+              accept={EVIDENCE_FILE_ACCEPT}
               className="modern-input w-full"
               data-testid="evidence-file"
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
