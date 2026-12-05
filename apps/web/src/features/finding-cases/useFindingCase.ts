@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { screenOwner } from '../claim-policies/session-request';
+import { subscribeCaseOutcome } from './case-updates';
 import { LOADING, afterOpen, afterRead, type PanelState } from './case-panel-state';
+import { requestMoney, type MoneyLevels, type MoneyOutcome } from './case-money';
 import { requestCase, type CaseOutcome } from './finding-case-api';
 
 // Findings with an open in flight in this tab. Checked and set synchronously, so a second press
@@ -32,6 +34,12 @@ export function useFindingCase(
     if (outcome.kind === 'session') ended.current(outcome.correlationId);
     if (mounted.current) setState(next);
   }, []);
+
+  // A section's own request (FEAT-CAS-03 D11) settles the panel like a read.
+  useEffect(
+    () => subscribeCaseOutcome(findingId, (o) => settle(o, () => afterRead(o))),
+    [findingId, settle]
+  );
 
   /** Starts a read; the previous one is aborted. The state is already LOADING or set by `read`. */
   const start = useCallback(() => {
@@ -72,5 +80,22 @@ export function useFindingCase(
       .finally(() => opening.delete(findingId));
   }, [token, findingId, settle]);
 
-  return { state, read, open };
+  /**
+   * Records money levels (FEAT-CAS-02 Slice B, D10). A case replaces the panel's case; a 401 for
+   * the stored session or a replaced session settle the panel as a read would; every other answer
+   * is returned for the section's own notice and leaves the panel as it is.
+   */
+  const recordMoney = useCallback(
+    async (levels: MoneyLevels): Promise<MoneyOutcome> => {
+      const outcome = await requestMoney(screenOwner(token), findingId, levels);
+      if (outcome.kind === 'case' || outcome.kind === 'session' || outcome.kind === 'replaced') {
+        const settled = outcome as CaseOutcome;
+        settle(settled, () => afterRead(settled));
+      }
+      return outcome;
+    },
+    [token, findingId, settle]
+  );
+
+  return { state, read, open, recordMoney };
 }

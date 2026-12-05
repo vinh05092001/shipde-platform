@@ -1,4 +1,4 @@
-import type { CodCheck, CodFinding as CodFindingView } from '@shipde/contracts';
+import type { CodCheck, CodFinding as CodFindingView, CodResultItem } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 
 /** D3: the closed outcome vocabulary, one per statement line. */
@@ -118,7 +118,7 @@ function isCompared(f: StoredFinding): f is ComparedFinding {
 }
 
 /** The outcome a stored row is reported under: a compared outcome only when it is consistent. */
-function reportedOutcome(f: StoredFinding): string {
+export function reportedOutcome(f: StoredFinding): string {
   return Object.hasOwn(SIGN, f.outcome) && !isCompared(f) ? 'UNVERIFIABLE' : f.outcome;
 }
 
@@ -133,6 +133,29 @@ function findingView(f: ComparedFinding): CodFindingView {
     expected_cod_vnd: vnd(f.expected_cod_vnd),
     difference_vnd: vnd(f.difference_vnd, true),
     suspected_amount_vnd: vnd(f.suspected_amount_vnd),
+  };
+}
+
+/**
+ * D9/D11 (A2): one stored result as a list item, under its reported outcome. Amounts beyond the
+ * carrier COD are shown only for a consistent compared row; any other row shows none.
+ */
+export function resultItem(f: StoredFinding): CodResultItem {
+  const outcome = reportedOutcome(f);
+  if (!COD_OUTCOMES.includes(outcome)) {
+    throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Kết quả kiểm tra COD hỏng', false);
+  }
+  const compared = isCompared(f);
+  return {
+    row_number: f.row_number,
+    waybill: f.waybill,
+    shipment_id: f.shipment_id,
+    shipment_status: f.shipment_status,
+    outcome: outcome as CodResultItem['outcome'],
+    carrier_cod_vnd: vnd(f.carrier_cod_vnd),
+    expected_cod_vnd: compared ? vnd(f.expected_cod_vnd) : null,
+    difference_vnd: compared ? vnd(f.difference_vnd, true) : null,
+    suspected_amount_vnd: compared ? vnd(f.suspected_amount_vnd) : null,
   };
 }
 

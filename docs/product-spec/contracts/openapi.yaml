@@ -4290,6 +4290,36 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /returns/scans/{receipt_id}/condition:
+    get:
+      tags: [Tracking]
+      operationId: getReturnCondition
+      summary: Read a scanned return's condition checklist with its corrections (FEAT-RET-03 A2)
+      description: >-
+        Requires shipment:receive_return. The receipt must be a scanned return record of the session
+        shop that the caller can see (tenant-wide search may read); foreign, unknown, unscanned or
+        malformed ids return the same 404 RESOURCE_NOT_FOUND. A receipt without a checklist returns
+        404 CONDITION_NOT_RECORDED. Returns the current answers, the revision and every correction,
+        oldest first. Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+      responses:
+        '200':
+          description: The checklist with its revision and corrections
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionRecordEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Tracking]
       operationId: recordReturnCondition
@@ -4337,6 +4367,63 @@ paths:
           description: >-
             CONDITION_ALREADY_RECORDED (with check_id) when the receipt already has a checklist;
             IDEMPOTENCY_CONFLICT for a reused key with other answers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /returns/scans/{receipt_id}/condition/corrections:
+    post:
+      tags: [Tracking]
+      operationId: correctReturnCondition
+      summary: Correct a return's condition checklist as a second person (FEAT-RET-03 A2)
+      description: >-
+        Requires shipment:receive_return and a warehouse (and branch) grant over the receipt's
+        shipment; tenant-wide search does not grant it (403 SCOPE_FORBIDDEN). The user who last wrote
+        the checklist (its checker or last corrector) gets 403 SECOND_PERSON_REQUIRED. revision must
+        be the checklist's current revision, otherwise 409 CONDITION_REVISION_STALE with check_id.
+        The answers follow recordReturnCondition; answers equal to the current ones are 400 NO_CHANGE.
+        The expected quantity stays the one stored at checking and the outcome is re-derived. Each
+        correction keeps the replaced answers in the checklist's history. The same Idempotency-Key
+        and body return 200 with the current checklist; the key with another body or receipt returns
+        409 IDEMPOTENCY_CONFLICT. Foreign, unknown, unscanned or malformed ids return 404
+        RESOURCE_NOT_FOUND, a receipt without a checklist 404 CONDITION_NOT_RECORDED. Body errors
+        and 413/415/503 follow recordReturnCondition. Responses are not cacheable.
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema: { type: string }
+          description: The receipt id (return record) from scanReturn.
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnConditionCorrectionInput'
+      responses:
+        '200':
+          description: Checklist corrected, or the current checklist for a replayed key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReturnConditionRecordEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >-
+            CONDITION_REVISION_STALE (with check_id) when revision is not the current one;
+            IDEMPOTENCY_CONFLICT for a reused key with another body
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReturnConditionConflictError' }
@@ -5270,8 +5357,8 @@ paths:
         '409':
           description: >-
             VERSION_CONFLICT (with current_version) for a stale version; IDEMPOTENCY_CONFLICT for a
-            reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED;
-            SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome;
+            reused key with another body; SHIPMENT_NOT_UPDATABLE when the shipment is not CREATED or
+            (A2) its parcel is past pickup; SHIPMENT_UPDATE_IN_PROGRESS while another update has no settled outcome;
             REQUOTE_REQUIRED (with price_affecting_fields) for an unconfirmed price-affecting change
           content:
             application/json:
@@ -5718,7 +5805,7 @@ paths:
     get:
       tags: [Reports]
       operationId: getRoleDashboard
-      summary: Read today's source-order counts for the caller's role dashboard
+      summary: Read today's order, exception and return counts for the caller's role dashboard
       description: >-
         FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse
         grants are re-read in one snapshot. Counts the session shop's source orders whose created_at
@@ -5727,8 +5814,12 @@ paths:
         than meta.evaluated_at is never counted. Only orders the caller may read
         are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
         otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
-        naming neither is counted for tenant-wide readers only. Responses are Cache-Control private,
-        no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+        naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions
+        section is filled only when the same live permission set holds shipment:track_exceptions,
+        and the returns section only with shipment:receive_return; otherwise it is null and not
+        read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch
+        and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request
+        with a body gets 400 VALIDATION_ERROR.
       responses:
         '200':
           description: Today's counts inside the caller's scope
@@ -7280,6 +7371,59 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /audit-periods/{id}/settlement-batches/{batchId}/waybills/{lineId}/drill-down:
+    get:
+      tags: [Reconciliation]
+      operationId: getSettlementLineDrillDown
+      description: >-
+        FEAT-REP-01 A2. One member line of a settlement batch with the source it came from: the
+        summary exactly as listSettlementBatchWaybills shows it, the net rule FEAT-BAT-01/D16 with
+        the fee components the carrier reported, the staged statement row (row number, status,
+        batch reference, row SHA-256) and the imported file revision with its promotion and held
+        raw file. The raw carrier payload, row issues, storage path and file name are never
+        returned. A period outside the actor's carrier-account or warehouse grants, another
+        shop's period, batch or line, a batch of another period or a line of another batch is
+        404. Any query parameter is 400 on query. Requires reconciliation:run_review_audit.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Settlement period id; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: batchId
+          in: path
+          required: true
+          description: Settlement batch id in that period; a malformed or foreign id is 404.
+          schema:
+            type: string
+        - name: lineId
+          in: path
+          required: true
+          description: Settlement line id in that batch; a malformed or foreign id is 404.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The line with its rule, source row and file evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementLineDrillDownResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods/{id}/close:
     post:
       tags: [Reconciliation]
@@ -7409,6 +7553,60 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /bank-statements/imports/{import_id}/match-suggestions/decisions:
+    post:
+      tags: [Reconciliation]
+      operationId: decideBankMatchSuggestion
+      description: >-
+        FEAT-BNK-02 A2. A person confirms one suggested carrier batch for one inbound transaction of a
+        STAGED bank statement import, which creates a link of kind SUGGESTED, or rejects it with a
+        reason, which hides that candidate from the suggestion read. Only a current suggestion (A1
+        rules, recomputed under the shop lock) can be decided; 409 SUGGESTION_NOT_AVAILABLE otherwise.
+        The same decision again is answered 200 with replayed true and writes nothing; a line linked
+        otherwise is 409 LINE_ALREADY_LINKED, a rejected candidate confirmed or rejected with another
+        reason is 409 SUGGESTION_REJECTED. An account outside the caller's grants is the same 404 as an
+        unknown one. Requires reconciliation:allocate_bank_receipt and a shop session.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankMatchSuggestionDecisionRequest'
+      responses:
+        '200':
+          description: The decision recorded now, or the stored decision of the same request
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankMatchSuggestionDecisionResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -8674,6 +8872,68 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/cod-findings:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementCodFindings
+      description: >-
+        FEAT-AUD-02 A2. Every stored COD result of one checked STAGED statement import, in row
+        order, one per line: MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT or UNVERIFIABLE. outcome
+        filters on one of them. The expected COD, difference and suspected amount are present only
+        on a compared outcome (MATCHED, COD_SHORT, COD_OVER) and null otherwise; a stored compared
+        result whose status or arithmetic does not hold is listed as UNVERIFIABLE without amounts
+        and never under a COD filter, so a filtered page can hold fewer items than limit. Requires
+        reconciliation:run_review_audit, the carrier account scope and the order read scope over
+        every stored shipment of the import (403 otherwise, as on the check's replay). Foreign,
+        missing, malformed and out-of-account-scope ids return the same 404; a BLOCKED import
+        returns 409 IMPORT_NOT_STAGED and an import never checked 409 COD_CHECK_NOT_RUN. Every query
+        parameter may appear at most once; an unknown or repeated parameter is 400. The request
+        takes no body (400). Responses are Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: outcome
+          in: query
+          schema:
+            type: string
+            enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import and outcome filter; any other value
+            is 400 INVALID_CURSOR.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of the stored COD results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CodResultPageResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: checkCarrierStatementCod
@@ -9072,6 +9332,67 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{import_id}/waybill-processing-statuses:
+    get:
+      tags: [Reconciliation]
+      operationId: listStatementWaybillProcessingStatuses
+      description: >-
+        FEAT-MAT-04 A2. One processing status per distinct normalized waybill of one carrier
+        statement import, in the order of each waybill's first row, derived only from the
+        statement's stored snapshot: its waybill match results and its active manual links. On a
+        STAGED import a line's shipment is its active manual link, else its MATCHED automatic
+        result; a line still AMBIGUOUS without a link, or lines naming two or more shipments, make
+        the waybill AMBIGUOUS; exactly one shipment is MATCHED; none is CARRIER_ONLY. Every waybill
+        of a BLOCKED import is DATA_INCOMPLETE (lines without a waybill are not listed).
+        SOURCE_ONLY never appears here. A STAGED import whose lines were never matched is 409
+        WAYBILL_MATCH_NOT_RUN. A MATCHED item names its shipment only when the shipment is inside
+        the caller's order read scope. Malformed, unknown, foreign and out-of-account-scope ids
+        return the same 404. Every query parameter may appear at most once; an unknown or repeated
+        parameter is 400. Requires reconciliation:run_review_audit and the carrier account scope.
+        The request takes no body (400, answered after 401/403). Responses are Cache-Control
+        private, no-store and carry no ETag.
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of waybill processing statuses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillProcessingStatusResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/validation:
     get:
       tags: [Reconciliation]
@@ -9095,6 +9416,97 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CarrierStatementValidationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-statements/imports/{id}/validation/issues:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementValidationIssues
+      summary: Page the issue lines of one carrier statement import's validation report
+      description: >-
+        FEAT-IMP-02 A2, read-only. The stored lines that carry at least one issue, in row order,
+        each with its row number, status and only the issues that match every given filter
+        (severity, field and code combine with AND on the same issue). No stored value or raw cell
+        is returned. Every query parameter may appear at most once; an unknown or repeated
+        parameter or a value outside its set is 400. Requires reconciliation:import_settlement_bank;
+        the session, grant and carrier account scope are re-read in one snapshot. Foreign, missing,
+        out-of-scope and malformed ids return the same 404. A line on the page whose stored issues
+        are not what the import writes is 500, never a partial page. Responses are Cache-Control
+        private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [BLOCKING, WARNING]
+        - name: field
+          in: query
+          description: A field the import validation reports issues on.
+          schema:
+            type: string
+            enum:
+              - row_structure
+              - waybill
+              - source_order_id
+              - batch_ref
+              - reported_on
+              - cod_vnd
+              - fee_base_vnd
+              - fee_surcharge_vnd
+              - fee_cod_vnd
+              - fee_insurance_vnd
+              - fee_return_vnd
+              - fee_vat_vnd
+              - charged_weight_g
+              - batch_total_cod_vnd
+              - batch_total_fee_vnd
+        - name: code
+          in: query
+          schema:
+            type: string
+            enum:
+              - REQUIRED
+              - INVALID_FORMAT
+              - INVALID_DATE
+              - INVALID_AMOUNT
+              - INVALID_WEIGHT
+              - EXTRA_COLUMNS
+              - BATCH_TOTAL_INCONSISTENT
+              - DATA_INCOMPLETE
+              - DUPLICATE_WAYBILL
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same listing (same import and filters); any
+            other value is 400 INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of issue lines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueListResponse'
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -9216,6 +9628,62 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /carrier-statements/imports/{id}/waybill-matches:
+    get:
+      tags: [Reconciliation]
+      operationId: listCarrierStatementWaybillMatches
+      description: >-
+        FEAT-MAT-01 C1. The stored waybill match results (matchCarrierStatementWaybills) of one
+        STAGED statement import, one per line in row order, one page at a time. Each item carries the
+        normalized waybill, the rule, the status, the reason and the matched shipment id; the
+        shipment id is null with shipment_in_scope false when the matched shipment is outside the
+        caller's order read scope. An import not matched yet is an empty page. Nothing is decided or
+        written. A BLOCKED import is 409 IMPORT_NOT_STAGED. Malformed, unknown, foreign and
+        out-of-account-scope ids return the same 404. Every query parameter may appear at most once;
+        an unknown or repeated parameter is 400. Requires reconciliation:run_review_audit and the
+        carrier account scope. The request takes no body (400, answered after 401/403). Responses are
+        Cache-Control private, no-store and carry no ETag.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: >-
+            next_cursor of the previous page of the same import; any other value is 400
+            INVALID_CURSOR.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,512}$'
+      responses:
+        '200':
+          description: One page of the stored per-line results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatementWaybillMatchLineResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: matchCarrierStatementWaybills
@@ -15006,8 +15474,115 @@ components:
           $ref: '#/components/schemas/ReturnConditionChecklist'
         meta:
           $ref: '#/components/schemas/Meta'
+    ReturnConditionCorrectionInput:
+      type: object
+      additionalProperties: false
+      required: [package, seal, item, received_quantity, damage, reason, revision]
+      properties:
+        package:
+          type: string
+          enum: [INTACT, DAMAGED]
+        seal:
+          type: string
+          enum: [INTACT, BROKEN, NONE]
+        item:
+          type: string
+          enum: [MATCHES, WRONG_ITEM, EMPTY]
+        received_quantity:
+          type: integer
+          minimum: 0
+          maximum: 99999
+        damage:
+          type: string
+          enum: [NONE, MINOR, MAJOR]
+        reason:
+          type: string
+          enum: [MISCOUNTED, MISREAD, FOUND_LATER]
+          description: Why the checklist is corrected; no free text.
+        revision:
+          type: integer
+          minimum: 1
+          description: The current revision of the checklist being corrected.
+    ReturnConditionCorrection:
+      type: object
+      additionalProperties: false
+      required: [revision, reason, previous, corrected_at, corrected_by]
+      properties:
+        revision:
+          type: integer
+          minimum: 2
+          description: The revision this correction produced.
+        reason:
+          type: string
+          enum: [MISCOUNTED, MISREAD, FOUND_LATER]
+        previous:
+          type: object
+          additionalProperties: false
+          required: [package, seal, item, received_quantity, damage, outcome]
+          description: The answers and outcome this correction replaced.
+          properties:
+            package:
+              type: string
+              enum: [INTACT, DAMAGED]
+            seal:
+              type: string
+              enum: [INTACT, BROKEN, NONE]
+            item:
+              type: string
+              enum: [MATCHES, WRONG_ITEM, EMPTY]
+            received_quantity:
+              type: integer
+              minimum: 0
+              maximum: 99999
+            damage:
+              type: string
+              enum: [NONE, MINOR, MAJOR]
+            outcome:
+              type: string
+              enum: [OK, ISSUE]
+        corrected_at:
+          type: string
+          format: date-time
+        corrected_by:
+          type: string
+          format: uuid
+    ReturnConditionRecord:
+      type: object
+      additionalProperties: false
+      required: [checklist, revision, corrected_at, corrected_by, corrections]
+      properties:
+        checklist:
+          $ref: '#/components/schemas/ReturnConditionChecklist'
+        revision:
+          type: integer
+          minimum: 1
+          description: 1 until the first correction.
+        corrected_at:
+          type: [string, 'null']
+          format: date-time
+          description: Server time of the last correction; null when never corrected.
+        corrected_by:
+          type: [string, 'null']
+          format: uuid
+          description: User who last corrected the checklist; null when never corrected.
+        corrections:
+          type: array
+          description: Every correction, oldest first.
+          items:
+            $ref: '#/components/schemas/ReturnConditionCorrection'
+    ReturnConditionRecordEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/ReturnConditionRecord'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ReturnConditionConflictError:
-      description: 409 on recordReturnCondition. CONDITION_ALREADY_RECORDED carries the check_id.
+      description: >-
+        409 on recordReturnCondition and correctReturnCondition. CONDITION_ALREADY_RECORDED and
+        CONDITION_REVISION_STALE carry the check_id.
       allOf:
         - $ref: '#/components/schemas/ErrorResponse'
         - type: object
@@ -15484,13 +16059,18 @@ components:
           description: The carrier's recomputed total fee in integer VND, when requote_status is REQUOTED.
         failure_code:
           type: [string, 'null']
-          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, null]
+          description: >-
+            UPDATE_NOT_APPLIED (A2) when the background lookup found the carrier still showing the old
+            values after the reconcile window.
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, UPDATE_NOT_APPLIED, null]
         next_action:
           type: [string, 'null']
           description: >-
-            WAIT_FOR_RESULT while the call runs; MANUAL_RECONCILIATION when the outcome is unknown
-            (or the call was abandoned); REQUOTE when the applied update needs a new quote; else null.
-          enum: [WAIT_FOR_RESULT, MANUAL_RECONCILIATION, REQUOTE, null]
+            WAIT_FOR_RESULT while the call runs; REMOTE_RECONCILIATION when the outcome is unknown (or
+            the call was abandoned) and the background lookup will settle it from the carrier's state;
+            MANUAL_RECONCILIATION when only a person can settle it; REQUOTE when the applied update
+            needs a new quote; else null.
+          enum: [WAIT_FOR_RESULT, REMOTE_RECONCILIATION, MANUAL_RECONCILIATION, REQUOTE, null]
         created_at:
           type: string
           format: date-time
@@ -16630,6 +17210,53 @@ components:
           $ref: '#/components/schemas/BankMatchSuggestionList'
         meta:
           $ref: '#/components/schemas/Meta'
+    BankMatchSuggestionDecisionRequest:
+      type: object
+      additionalProperties: false
+      description: reason_code is required for REJECT and must be absent for CONFIRM.
+      required: [transaction_id, carrier_account_id, batch_ref, decision]
+      properties:
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        batch_ref: { type: string, minLength: 1, maxLength: 64 }
+        decision: { type: string, enum: [CONFIRM, REJECT] }
+        reason_code: { type: string, enum: [WRONG_BATCH, WRONG_PAYER, NOT_A_SETTLEMENT, OTHER] }
+    BankMatchSuggestionDecision:
+      type: object
+      additionalProperties: false
+      required: [decision, replayed, bank_line_id, transaction_id, carrier_account_id, carrier_statement_import_id, batch_ref, match_id, rejection_id, reason_code, decided_by, decided_at]
+      properties:
+        decision: { type: string, enum: [CONFIRM, REJECT] }
+        replayed:
+          type: boolean
+          description: True when the same decision was already stored and nothing was written.
+        bank_line_id: { type: string, format: uuid }
+        transaction_id: { type: string, minLength: 1, maxLength: 128 }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_statement_import_id: { type: string, format: uuid }
+        batch_ref: { type: string, minLength: 1, maxLength: 64 }
+        match_id:
+          description: The SUGGESTED link for CONFIRM, null for REJECT.
+          type: [string, 'null']
+          format: uuid
+        rejection_id:
+          description: The stored rejection for REJECT, null for CONFIRM.
+          type: [string, 'null']
+          format: uuid
+        reason_code:
+          type: [string, 'null']
+          enum: [WRONG_BATCH, WRONG_PAYER, NOT_A_SETTLEMENT, OTHER, null]
+        decided_by: { type: string, format: uuid }
+        decided_at: { type: string, format: date-time }
+    BankMatchSuggestionDecisionResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/BankMatchSuggestionDecision'
+        meta:
+          $ref: '#/components/schemas/Meta'
     BankStatementImportInput:
       type: object
       additionalProperties: false
@@ -17306,7 +17933,7 @@ components:
         carrier_account_id: { type: string, format: uuid }
         carrier_statement_import_id: { type: string, format: uuid }
         batch_ref: { type: string }
-        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        match_kind: { type: string, enum: [EXACT_REFERENCE, SUGGESTED] }
         matched_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
     BankReferenceMatchList:
@@ -17355,7 +17982,7 @@ components:
         carrier_account_id: { type: string, format: uuid }
         carrier_statement_import_id: { type: string, format: uuid }
         batch_ref: { type: string }
-        match_kind: { type: string, enum: [EXACT_REFERENCE] }
+        match_kind: { type: string, enum: [EXACT_REFERENCE, SUGGESTED] }
         matched_by: { type: string, format: uuid }
         matched_at: { type: string, format: date-time }
         unlinked_by: { type: string, format: uuid }
@@ -18426,6 +19053,72 @@ components:
           $ref: '#/components/schemas/CodCheck'
         meta:
           $ref: '#/components/schemas/Meta'
+    CodResultItem:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, shipment_id, shipment_status, outcome, carrier_cod_vnd, expected_cod_vnd, difference_vnd, suspected_amount_vnd]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null for NO_SHIPMENT.
+        shipment_status:
+          type: [string, 'null']
+          description: The shipment status when the check ran; null for NO_SHIPMENT.
+        outcome:
+          type: string
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE]
+        carrier_cod_vnd:
+          type: integer
+          minimum: 0
+        expected_cod_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: Null unless the outcome is MATCHED, COD_SHORT or COD_OVER.
+        difference_vnd:
+          type: [integer, 'null']
+          description: Carrier COD minus expected COD, integer VND; null when not compared.
+        suspected_amount_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: The absolute difference, a suspected amount only; null when not compared.
+    CodResultPage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, outcome, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        outcome:
+          type: [string, 'null']
+          enum: [MATCHED, COD_SHORT, COD_OVER, NO_SHIPMENT, UNVERIFIABLE, null]
+          description: The outcome filter of this listing; null when unfiltered.
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CodResultItem'
+        next_cursor:
+          type: [string, 'null']
+    CodResultPageResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/CodResultPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
     CarrierStatementIssueGroup:
       type: object
       additionalProperties: false
@@ -18552,6 +19245,45 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CarrierStatementValidation'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CarrierStatementValidationIssueLine:
+      type: object
+      additionalProperties: false
+      required: [row_number, status, issues]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [WARNING, ERROR]
+        issues:
+          type: array
+          description: The line's issues that match every filter, in stored order.
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CarrierStatementLineIssue'
+    CarrierStatementValidationIssueListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [import_id, items, next_cursor]
+          properties:
+            import_id:
+              type: string
+              format: uuid
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CarrierStatementValidationIssueLine'
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
         meta:
           $ref: '#/components/schemas/Meta'
     WeightFinding:
@@ -18751,6 +19483,64 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/StatementWaybillMatch'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    StatementWaybillMatchLine:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [row_number, waybill, rule, status, reason, shipment_id, shipment_in_scope]
+      properties:
+        row_number:
+          type: integer
+          minimum: 1
+        waybill:
+          type: string
+          description: The normalized waybill of the line (normalization version of the run).
+        rule:
+          type: string
+          enum: [PRIMARY_EXACT, SECONDARY_EXACT]
+        status:
+          type: string
+          enum: [MATCHED, NO_MATCH, AMBIGUOUS]
+        reason:
+          type: [string, 'null']
+          enum: [NO_CANDIDATE, NO_SOURCE_ORDER_ID, AMBIGUOUS_CANDIDATES, null]
+          description: Null when MATCHED.
+        shipment_id:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            The matched shipment; null when the line is not MATCHED or the shipment is outside the
+            caller's order read scope.
+        shipment_in_scope:
+          type: boolean
+          description: False only when a matched shipment is withheld as outside the caller's scope.
+    StatementWaybillMatchLinePage:
+      type: object
+      additionalProperties: false
+      required: [import_id, carrier_account_id, items, next_cursor]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StatementWaybillMatchLine'
+        next_cursor:
+          type: [string, 'null']
+    StatementWaybillMatchLineResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillMatchLinePage'
         meta:
           $ref: '#/components/schemas/Meta'
     ClaimPolicy:
@@ -19538,6 +20328,138 @@ components:
           $ref: '#/components/schemas/CodDrillDown'
         meta:
           type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    SettlementLineDrillDownRule:
+      type: object
+      additionalProperties: false
+      required: [rule_id, fee_components]
+      properties:
+        rule_id:
+          type: string
+          const: FEAT-BAT-01/D16
+          description: The line net rule, net_vnd = cod_vnd - fee_total_vnd (FEAT-BAT-01 D16).
+        fee_components:
+          type: object
+          additionalProperties: false
+          description: >-
+            Fees the carrier reported on the source row, integer VND as reported (not re-added);
+            null when the carrier left a component out.
+          # prettier-ignore
+          required: [base_vnd, surcharge_vnd, cod_fee_vnd, insurance_vnd, return_vnd, vat_vnd, total_vnd]
+          properties:
+            base_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            surcharge_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            cod_fee_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            insurance_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            return_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            vat_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+            total_vnd:
+              type: [integer, 'null']
+              minimum: -9007199254740991
+              maximum: 9007199254740991
+    SettlementLineDrillDownSource:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_line_id, row_number, line_status, waybill, source_order_id, batch_ref, reported_on, row_sha256]
+      properties:
+        import_line_id:
+          type: string
+          format: uuid
+        row_number:
+          type: integer
+          minimum: 1
+          description: Row of the staged statement import the line was promoted from.
+        line_status:
+          type: string
+          description: Staged validation status of the row.
+        waybill:
+          type: [string, 'null']
+        source_order_id:
+          type: [string, 'null']
+        batch_ref:
+          type: [string, 'null']
+        reported_on:
+          type: [string, 'null']
+          format: date
+        row_sha256:
+          type: string
+          description: SHA-256 of the raw row as imported.
+    SettlementLineDrillDownFile:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, revision, import_status, file_sha256, mapping_version, normalization_version, imported_at, promoted_at, raw_source_file_id]
+      properties:
+        import_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+        import_status:
+          type: string
+        file_sha256:
+          type: string
+          description: SHA-256 of the imported statement file.
+        mapping_version:
+          type: integer
+        normalization_version:
+          type: integer
+        imported_at:
+          type: string
+          format: date-time
+        promoted_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the import was promoted into batches; null when no promotion is recorded.
+        raw_source_file_id:
+          type: [string, 'null']
+          format: uuid
+          description: The held raw source file (FEAT-IMP-01) of the same checksum; null when none is held.
+    SettlementLineDrillDown:
+      type: object
+      additionalProperties: false
+      required: [summary, rule, source_line, file]
+      properties:
+        summary:
+          $ref: '#/components/schemas/SettlementBatchWaybill'
+        rule:
+          $ref: '#/components/schemas/SettlementLineDrillDownRule'
+        source_line:
+          $ref: '#/components/schemas/SettlementLineDrillDownSource'
+        file:
+          $ref: '#/components/schemas/SettlementLineDrillDownFile'
+    SettlementLineDrillDownResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SettlementLineDrillDown'
+        meta:
+          type: object
+          additionalProperties: false
           required: [correlation_id]
           properties:
             correlation_id:
@@ -21112,7 +22034,7 @@ components:
     RoleDashboard:
       type: object
       additionalProperties: false
-      required: [business_date, time_zone, scope, orders]
+      required: [business_date, time_zone, scope, orders, exceptions, returns]
       properties:
         business_date:
           type: string
@@ -21133,6 +22055,52 @@ components:
               type: integer
               minimum: 0
               description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+        exceptions:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardExceptions'
+            - type: 'null'
+          description: Null without shipment:track_exceptions.
+        returns:
+          oneOf:
+            - $ref: '#/components/schemas/RoleDashboardReturns'
+            - type: 'null'
+          description: Null without shipment:receive_return.
+    RoleDashboardExceptions:
+      type: object
+      additionalProperties: false
+      description: The shop's exception cases inside the caller's scope, as the exception workbox lists them.
+      required: [open, overdue, due_soon, opened_today]
+      properties:
+        open:
+          type: integer
+          minimum: 0
+          description: Cases not RESCUED, RETURNED or UNRESOLVED.
+        overdue:
+          type: integer
+          minimum: 0
+          description: Open cases whose deadline_at is at or before meta.evaluated_at.
+        due_soon:
+          type: integer
+          minimum: 0
+          description: Open cases due after meta.evaluated_at and at most 4 hours later.
+        opened_today:
+          type: integer
+          minimum: 0
+          description: Cases of any status created from 00:00 of business_date up to meta.evaluated_at.
+    RoleDashboardReturns:
+      type: object
+      additionalProperties: false
+      description: Returns inside the caller's scope.
+      required: [expected, received_today]
+      properties:
+        expected:
+          type: integer
+          minimum: 0
+          description: The expected-returns queue total (RETURNING or RETURNED, not yet received).
+        received_today:
+          type: integer
+          minimum: 0
+          description: Return records received from 00:00 of business_date up to meta.evaluated_at.
     RoleDashboardResponse:
       type: object
       additionalProperties: false
@@ -21761,6 +22729,57 @@ components:
           required: [correlation_id]
           properties:
             correlation_id: { type: string }
+    StatementWaybillProcessingStatus:
+      type: object
+      additionalProperties: false
+      required: [normalized_waybill, status, first_row_number, line_count, matched_shipment]
+      properties:
+        normalized_waybill: { type: string }
+        status:
+          type: string
+          enum: [MATCHED, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE]
+        first_row_number: { type: integer, minimum: 1 }
+        line_count: { type: integer, minimum: 1 }
+        matched_shipment:
+          description: >-
+            Set only when status is MATCHED. id is null when the shipment is outside the caller's
+            order read scope.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [id, in_scope]
+              properties:
+                id: { type: [string, 'null'], format: uuid }
+                in_scope: { type: boolean }
+    StatementWaybillProcessingStatusPage:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [import_id, carrier_account_id, import_status, normalization_version, items, next_cursor]
+      properties:
+        import_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        import_status:
+          type: string
+          enum: [STAGED, BLOCKED]
+        normalization_version: { type: integer, enum: [1] }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/StatementWaybillProcessingStatus'
+        next_cursor:
+          type: [string, 'null']
+    StatementWaybillProcessingStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/StatementWaybillProcessingStatusPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
     ClaimEvidenceSource:
       type: object
       additionalProperties: false

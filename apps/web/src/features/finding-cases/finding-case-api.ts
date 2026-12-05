@@ -136,7 +136,7 @@ export function correlationOf(answer: SessionAnswer, fallback: string): string {
 }
 
 /** Only `error.code` is read from an error body; `error.message` never is (D12). */
-function codeOf(body: unknown): string {
+export function codeOf(body: unknown): string {
   const error = isRecord(body) && isRecord(body.error) ? body.error : null;
   return typeof error?.code === 'string' ? error.code : '';
 }

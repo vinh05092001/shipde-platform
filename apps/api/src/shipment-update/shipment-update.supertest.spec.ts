@@ -20,6 +20,15 @@ const updater = {
     if (typeof answer === 'function') throw new Error('carrier timeout');
     return answer;
   },
+  // A2: the carrier's current parcel content, read back by the background reconciler.
+  lookups: [] as unknown[],
+  lookupSupported: false,
+  supportsLookup() {
+    return this.lookupSupported;
+  },
+  async lookup() {
+    return this.lookups.shift();
+  },
 };
 
 test('FEAT-SHP-05 update a created shipment over HTTP + PostgreSQL', async (t) => {
@@ -31,6 +40,10 @@ test('FEAT-SHP-05 update a created shipment over HTTP + PostgreSQL', async (t) =
       return { imports: [ShipmentUpdateModule], overrides: [[CARRIER_UPDATE_GATEWAY, updater]] };
     }
   );
+  // Stop the timer so queued lookups are consumed only by explicit sweeps (FEAT-SHP-02 D13).
+  const { ShipmentUpdateReconciler } = await import('./shipment-update-reconciler');
+  const reconciler = app.get(ShipmentUpdateReconciler);
+  reconciler.onModuleDestroy();
   const update = (who: typeof ownerA, id: string, body: object | string, k?: string) =>
     who.create(id, body, k, 'update');
   async function shipped(w = A.w1, acct = ghn) {
@@ -197,5 +210,59 @@ test('FEAT-SHP-05 update a created shipment over HTTP + PostgreSQL', async (t) =
     const denied = await update(ungranted, draft, body, key()).expect(400);
     assert.equal(denied.body.error.fields[0].code, 'ACCOUNT_NOT_USABLE');
     assert.equal(await commands(draft), 0);
+  });
+
+  await t.test('AC-SHP-05-09: an unknown update is settled from the carrier state', async () => {
+    const draft = await shipped();
+    updater.lookupSupported = true;
+    try {
+      updater.answers.push(() => undefined);
+      const k = key();
+      const body = { version: 1, weight_gram: 900, confirm_requote: true };
+      const lost = (await update(ownerA, draft, body, k).expect(200)).body.data;
+      assert.deepEqual(
+        [lost.status, lost.next_action],
+        ['UPDATE_OUTCOME_UNKNOWN', 'REMOTE_RECONCILIATION']
+      );
+      const calls = updater.calls;
+      updater.lookups.push({ kind: 'FOUND', content: { weight_gram: 900 }, fee_vnd: 41000 });
+      const run = await reconciler.sweep({ merchants: [A.merchantId] });
+      assert.deepEqual([run.settled, run.failed], [1, 0]);
+      const settled = (await update(ownerA, draft, body, k).expect(200)).body.data;
+      assert.deepEqual(
+        [settled.status, settled.requote_status, settled.fee_vnd],
+        ['UPDATED', 'REQUOTED', 41000]
+      );
+      assert.equal(updater.calls, calls);
+      const read = (await ownerA.read(draft).expect(200)).body.data;
+      assert.deepEqual([read.version, read.weight_gram], [2, 900]);
+    } finally {
+      updater.lookupSupported = false;
+    }
+  });
+
+  await t.test('AC-SHP-05-09: READY_TO_PICK can be updated, later states cannot', async () => {
+    const draft = await shipped();
+    const { shipment_id } = await db.shipmentCreateCommand.findFirstOrThrow({
+      where: { draft_id: draft, merchant_id: A.merchantId },
+    });
+    assert.ok(shipment_id);
+    const move = (current_status: 'PICKING' | 'IN_TRANSIT') =>
+      db.shipment.updateMany({
+        where: { id: shipment_id, merchant_id: A.merchantId },
+        data: { current_status },
+      });
+    await move('PICKING');
+    updater.answers.push({ kind: 'SUCCEEDED' });
+    const ok = (await update(ownerA, draft, { version: 1, note: 'p' }, key()).expect(200)).body;
+    assert.equal(ok.data.status, 'UPDATED');
+    await move('IN_TRANSIT');
+    const calls = updater.calls;
+    const late = await update(ownerA, draft, { version: 2, note: 'q' }, key()).expect(409);
+    assert.deepEqual(
+      [late.body.error.code, late.body.error.next_action],
+      ['SHIPMENT_NOT_UPDATABLE', 'CONTACT_CARRIER']
+    );
+    assert.deepEqual([updater.calls, await commands(draft)], [calls, 1]);
   });
 });
