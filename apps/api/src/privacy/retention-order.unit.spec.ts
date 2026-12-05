@@ -6,7 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { enableWebCors } from '../cors';
 import type { RbacService } from '../rbac/rbac.service';
-import { registerRetentionBodyParser } from './retention-body-parser';
+import { type RetentionBodyRequest, registerRetentionBodyParser } from './retention-body-parser';
 import { RetentionController } from './retention.controller';
 import { RetentionService } from './retention.service';
 
@@ -18,7 +18,8 @@ function readBody(method: string, contentType: string | undefined, chunks: strin
   let middleware: Middleware | undefined;
   registerRetentionBodyParser({ use: (fn: Middleware) => void (middleware = fn) });
   const length = chunks.reduce((n, c) => n + Buffer.byteLength(c), 0);
-  const req = Object.assign(new EventEmitter(), {
+  type CapturedBody = Pick<RetentionBodyRequest, 'retentionBodyProblem' | 'retentionRaw'>;
+  const req: EventEmitter & CapturedBody = Object.assign(new EventEmitter(), {
     method,
     path: PATH,
     url: PATH,
@@ -27,8 +28,8 @@ function readBody(method: string, contentType: string | undefined, chunks: strin
       ...(length && { 'content-length': String(length) }),
     },
     resume() {},
-  }) as EventEmitter & Record<string, unknown>;
-  return new Promise<{ req: Record<string, unknown>; answered?: number }>((resolve) => {
+  });
+  return new Promise<{ req: CapturedBody; answered?: number }>((resolve) => {
     const res = {
       writeHead: (status: number) => resolve({ req, answered: status }),
       end() {},
