@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 134, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions (`FEAT-AUTH-06`), RBAC (`FEAT-RBAC-01`) and the shop audit log. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Support access is a deliberate hole in tenant isolation; consent that cannot be withdrawn, never ends or leaves no trace would let Ship Dễ staff read a shop's data without its knowledge. |
-| Allowed paths | `apps/api/src/support-access/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-sec-02-a1` |
-| Implementation checkout | `.worktrees/sec02-a1` from main `2c1042bb`. |
-| Pull Request | Pending. Proposed title `[FEAT-SEC-02] Slice A1: shops grant and withdraw time-bound support access`. |
+| Allowed paths | Slice B: `apps/web/src/features/support-access/**`, `apps/web/src/app/settings/support-access/**`, `apps/web/src/tests/support-access.test.ts`, `apps/web/e2e/support-access.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1 (merged): `apps/api/src/support-access/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma`, `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-sec-02-b-support-access-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261205-sec02b-delivery` from `origin/main` at `566469706`. A1: `.worktrees/sec02-a1` from main `2c1042bb`. |
+| Pull Request | A1 #766 (merged). Slice B pending, proposed title `[FEAT-SEC-02] Slice B: shop support access grant and revocation UI`. |
 
 ## Business outcome
 
@@ -85,24 +85,31 @@ New table `support_access_grants` (additive migration, index `(merchant_id, gran
 | AC-SEC-02-04 | A1. Another shop's owner withdraws and grants. | 409 (nothing active in its shop) and this shop's grant stays active; its own grant is stored in its own shop only. | integration, HTTP + PostgreSQL |
 | AC-SEC-02-05 | A1. A grant's window has passed. | It reads as EXPIRED, cannot be withdrawn (409) and does not block a new grant. | unit + integration |
 | AC-SEC-02-06 | A1. A non-HTTP error, a 5xx HttpException, a SESSION_INVALID without next_action. | 500 INTERNAL_ERROR without detail and one structured log with the class name and no non-UUID client correlation id; 503; LOGIN added. | unit, exception filter |
+| AC-SEC-02-07 | Slice B. Shop owner opens `/settings/support-access`, chooses a valid purpose and integer duration (1–72 hours), grants access, sees the ACTIVE grant with server timestamps, and revokes it immediately (sending no request body per D7). | `POST /api/v1/support/access-grants` sends `{ purpose, duration_hours }` and displays the ACTIVE grant; `POST /api/v1/support/access-grants/revoke-active` sends an empty body and updates the session history row to REVOKED; passes axe 0 violations. | unit + Playwright Chromium + axe |
+| AC-SEC-02-08 | Slice B. Conflict (`409` active grant already exists or none active on revoke), non-owner role (`403`), invalid duration input (`0`/`73`/decimal), and expired session (`401`). | Invalid duration disables submission with inline alert; `409` and `403` render Vietnamese warning banners with correlation ID without leaking raw server strings; `401` ends the session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
 
 ## UI states
 
-No UI in A1. The shop settings support access panel (current grant, grant with purpose and hours, withdraw, history) is Slice B and consumes these operations plus the A2 list.
+Shop settings support access screen (`/settings/support-access`, Slice B):
+- **Grant form**: closed purpose selector (`SUPPORT_REQUEST`, `ONBOARDING`, `DATA_CORRECTION`, `CARRIER_CONNECTION`) with Vietnamese descriptions, whole-hour input (`1..72`) plus quick presets (`4`, `12`, `24`, `48`, `72` hours), client-side integer validation, and submit button with `aria-busy`.
+- **Immediate revoke card**: single button triggering `POST /api/v1/support/access-grants/revoke-active` with strictly no request body (D7), able to withdraw any active grant even if created in an earlier session.
+- **Session history table**: shows grants created or revoked during the current session (status badge, purpose, `granted_at`, `expires_at`, `revoked_at`); full historical listing awaits Slice A2 (`GET /support/access-grants`).
+- **Feedback & session states**: success/warn/error banners with `CorrelationId` without echoing server error messages (`409` conflict, `403` non-owner, `503` unavailable), and `401` login recovery via `SessionScreen`.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Consent (this branch) | Table, grant and withdraw API with audit, contract, AC-01…06. |
+| A1 — Consent (merged) | Table, grant and withdraw API with audit, contract, AC-01…06. |
 | A2 — Visibility | `GET /support/access-grants` (paged history with derived status) for `iam:shop_view`. |
 | A3 — Enforcement | Operator-side guard: Ship Dễ support actions on a shop require an active grant for the purpose; each use is audited in the shop's log; unlocks the deferred FEAT-AUTH-05 and FEAT-COM-09 support cases. |
-| B — Screen | Shop settings support access panel. |
+| B — Screen (this branch) | Shop settings support access consent & immediate revocation UI on `/settings/support-access` (AC-07…08). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate (merged in A1).
+- [x] T05 — Slice B: implement `/settings/support-access` UI (`support-access-api.ts`, `SupportAccessPanel.tsx`, `app/settings/support-access/page.tsx`), unit tests (`support-access.test.ts`), and Playwright Chromium + axe suite (`support-access.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -120,6 +127,7 @@ Unit rows, from `apps/api`: `bun test ./src/support-access/support-access.unit.s
 | AC-SEC-02-02 | `apps/api/src/support-access/support-access.unit.spec.ts` (create body test) | RED with the duplicate-key check removed and non-integer literals passed through as numbers: `expected a validation error`. GREEN: pass. |
 | AC-SEC-02-06 | `apps/api/src/support-access/support-access.unit.spec.ts` (filter test) | RED with the client correlation id logged verbatim: the log line matched `0901234567`. GREEN: pass. |
 | AC-SEC-02-01…05 | `apps/api/src/support-access/support-access.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/680-support-access.txt` for the isolated gate. |
+| AC-SEC-02-07…08 | `apps/web/src/tests/support-access.test.ts`, `apps/web/e2e/support-access.interactions.spec.ts` | Unit tests verify 1..72 whole-hour duration parsing and closed-schema `SupportAccessGrant` decoding (ACTIVE/REVOKED pair invariants); Playwright Chromium + axe suite verifies grant submission, bodyless immediate revoke, axe 0 violations, safe `409`/`403` banners, and `401` session end. |
 
 ## Verification commands
 
