@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { AppConfig } from '@shipde/config';
+import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { APP_CONFIG } from '../config.token';
@@ -10,12 +11,76 @@ import { RbacService } from '../rbac/rbac.service';
 import { StorageService } from '../storage/storage.service';
 import { assertLiveSession } from '../tracking/tracking-actor';
 import { attachmentNotFound, ownsObject } from './attachment-read.service';
-import { requireDeleteConfirmation } from './delete-confirmation';
+import { requireBulkDeleteRequest, requireDeleteConfirmation } from './delete-confirmation';
 import { attachmentId } from './read-query';
 import { claimConfirmed, markPurged } from './retention-claims';
 import { returnScopes, rowInScope } from './return-scope';
 import { writeAttachmentAudit } from './upload-audit';
 import { storageUnavailable } from './upload-request.store';
+
+export type BulkDeleteErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'ATTACHMENT_NOT_FOUND'
+  | 'SCOPE_FORBIDDEN'
+  | 'FORBIDDEN'
+  | 'SESSION_INVALID'
+  | 'ATTACHMENT_DELETE_PENDING'
+  | 'STORAGE_UNAVAILABLE'
+  | 'SERVICE_UNAVAILABLE'
+  | 'INTERNAL_ERROR';
+
+export type BulkDeleteItemResult =
+  | { id: string; status: 'DELETED' }
+  | { id: string; status: 'FAILED'; error_code: BulkDeleteErrorCode; retryable: boolean };
+
+export type BulkDeleteReport = {
+  succeeded_ids: string[];
+  failed_ids: string[];
+  results: BulkDeleteItemResult[];
+};
+
+const BULK_DELETE_ERRORS: ReadonlyMap<
+  string,
+  { error_code: BulkDeleteErrorCode; retryable: boolean }
+> = new Map([
+  ['VALIDATION_ERROR', { error_code: 'VALIDATION_ERROR', retryable: false }],
+  ['ATTACHMENT_NOT_FOUND', { error_code: 'ATTACHMENT_NOT_FOUND', retryable: false }],
+  ['SCOPE_FORBIDDEN', { error_code: 'SCOPE_FORBIDDEN', retryable: false }],
+  ['FORBIDDEN', { error_code: 'FORBIDDEN', retryable: false }],
+  ['SESSION_INVALID', { error_code: 'SESSION_INVALID', retryable: false }],
+  ['ATTACHMENT_DELETE_PENDING', { error_code: 'ATTACHMENT_DELETE_PENDING', retryable: true }],
+  ['STORAGE_UNAVAILABLE', { error_code: 'STORAGE_UNAVAILABLE', retryable: true }],
+  ['SERVICE_UNAVAILABLE', { error_code: 'SERVICE_UNAVAILABLE', retryable: true }],
+]);
+
+const UUID_LOG_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const logCorrelation = (id: string) => (UUID_LOG_RE.test(id) ? id : `withheld:${randomUUID()}`);
+
+/** Allowlisted canonical error mapping for per-item bulk results; never echoes backend messages. */
+export function classifyBulkDeleteError(error: unknown): {
+  error_code: BulkDeleteErrorCode;
+  retryable: boolean;
+  unexpected: boolean;
+} {
+  if (error instanceof CanonicalApiException) {
+    const mapped = BULK_DELETE_ERRORS.get(error.code);
+    if (mapped) return { ...mapped, unexpected: false };
+  }
+  return { error_code: 'INTERNAL_ERROR', retryable: true, unexpected: true };
+}
+
+function logUnexpectedBulkItemError(error: unknown, correlationId: string): void {
+  const name = error instanceof Error ? error.constructor.name || 'Error' : typeof error;
+  console.error(
+    formatStructuredLog({
+      level: 'error',
+      service: 'api',
+      message: 'Attachment bulk delete item failed',
+      correlationId: logCorrelation(correlationId),
+      metadata: { error: name },
+    })
+  );
+}
 
 const pending = () =>
   new CanonicalApiException(409, 'ATTACHMENT_DELETE_PENDING', 'Tệp đính kèm đang được xóa.', true);
@@ -34,6 +99,48 @@ export class AttachmentDeleteService {
     @Inject(StorageService) private readonly storage: StorageService,
     @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'S3_BUCKET'>
   ) {}
+
+  async authorizeBulk(actor: ActorContext): Promise<void> {
+    if (!actor.merchantId || !actor.userId)
+      throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng.');
+    await this.db.$transaction(
+      async (tx) => {
+        await assertLiveSession(tx, actor);
+        await returnScopes(tx, this.rbac, actor, {
+          readSnapshot: true,
+          denial: 'Bạn không có quyền xóa bằng chứng hàng hoàn.',
+        });
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  async bulkRemove(
+    actor: ActorContext,
+    body: unknown,
+    ip: string,
+    correlationId: string,
+    options: { authorized?: boolean } = {}
+  ): Promise<BulkDeleteReport> {
+    if (!options.authorized) await this.authorizeBulk(actor);
+    const ids = requireBulkDeleteRequest(body);
+    const succeeded_ids: string[] = [];
+    const failed_ids: string[] = [];
+    const results: BulkDeleteItemResult[] = [];
+    for (const rawId of ids) {
+      try {
+        await this.remove(actor, rawId, { confirm: true }, ip, correlationId);
+        succeeded_ids.push(rawId);
+        results.push({ id: rawId, status: 'DELETED' });
+      } catch (error) {
+        const { error_code, retryable, unexpected } = classifyBulkDeleteError(error);
+        if (unexpected) logUnexpectedBulkItemError(error, correlationId);
+        failed_ids.push(rawId);
+        results.push({ id: rawId, status: 'FAILED', error_code, retryable });
+      }
+    }
+    return { succeeded_ids, failed_ids, results };
+  }
 
   async remove(
     actor: ActorContext,

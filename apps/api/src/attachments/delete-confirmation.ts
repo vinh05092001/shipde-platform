@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { CanonicalApiException } from '../auth/auth.service';
+import { isUuid } from '../branches/branches.service';
 import {
   BankBodyError,
   type BankBodyRequest,
@@ -8,18 +9,30 @@ import {
   setBankBodyAside,
 } from '../bank-statements/bank-statement-body-parser';
 
+export const MAX_BULK_DELETE_IDS = 100;
+
+const SINGLE_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/[^/]+\/?$/i;
+const BULK_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/bulk-delete\/?$/i;
+const SINGLE_DELETE_LIMIT = 4096;
+const BULK_DELETE_LIMIT = 16 * 1024;
+
 export function registerAttachmentDeleteParser(app: Pick<NestExpressApplication, 'use'>): void {
   app.use((req: BankBodyRequest, _res: unknown, next: () => void) => {
-    const path = req.path ?? '';
-    if (req.method !== 'DELETE' || !/^(?:\/api\/v1)?\/attachments\/[^/]+\/?$/i.test(path))
+    const path = req.path ?? (req.url ?? '').split('?')[0];
+    if (req.method === 'DELETE' && SINGLE_DELETE_PATH.test(path)) {
+      // Express decodes :id before the guards. Route an undecodable segment through our UUID check.
+      try {
+        decodeURIComponent(path);
+      } catch {
+        req.url = '/api/v1/attachments/invalid';
+      }
+      setBankBodyAside(req, SINGLE_DELETE_LIMIT);
       return next();
-    // Express decodes :id before the guards. Route an undecodable segment through our UUID check.
-    try {
-      decodeURIComponent(path);
-    } catch {
-      req.url = '/api/v1/attachments/invalid';
     }
-    setBankBodyAside(req, 4096);
+    if (req.method === 'POST' && BULK_DELETE_PATH.test(path)) {
+      setBankBodyAside(req, BULK_DELETE_LIMIT);
+      return next();
+    }
     next();
   });
 }
@@ -44,6 +57,7 @@ export function requireDeleteConfirmation(body: unknown): void {
   if (
     !body ||
     typeof body !== 'object' ||
+    Array.isArray(body) ||
     !Object.hasOwn(body, 'confirm') ||
     (body as { confirm?: unknown }).confirm !== true
   )
@@ -58,4 +72,52 @@ export function requireDeleteConfirmation(body: unknown): void {
       'VALIDATION_ERROR',
       'Yêu cầu xóa chỉ chấp nhận trường confirm.'
     );
+}
+
+export function requireBulkDeleteRequest(body: unknown): string[] {
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    !Object.hasOwn(body, 'confirm') ||
+    (body as { confirm?: unknown }).confirm !== true
+  )
+    throw new CanonicalApiException(
+      400,
+      'CONFIRMATION_REQUIRED',
+      'Vui lòng xác nhận xóa tệp đính kèm.'
+    );
+  if (Object.keys(body).some((key) => key !== 'confirm' && key !== 'ids'))
+    throw new CanonicalApiException(
+      400,
+      'VALIDATION_ERROR',
+      'Yêu cầu xóa hàng loạt chỉ chấp nhận trường confirm và ids.'
+    );
+  const rawIds = Object.hasOwn(body, 'ids') ? (body as { ids?: unknown }).ids : undefined;
+  if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > MAX_BULK_DELETE_IDS)
+    throw new CanonicalApiException(
+      400,
+      'VALIDATION_ERROR',
+      `Danh sách ids phải chứa từ 1 đến ${MAX_BULK_DELETE_IDS} mã tệp đính kèm.`
+    );
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const item of rawIds) {
+    if (typeof item !== 'string')
+      throw new CanonicalApiException(
+        400,
+        'VALIDATION_ERROR',
+        'Mỗi phần tử trong ids phải là chuỗi.'
+      );
+    const canonical = item === item.trim() && isUuid(item) ? item.toLowerCase() : item;
+    if (seen.has(canonical))
+      throw new CanonicalApiException(
+        400,
+        'VALIDATION_ERROR',
+        'Danh sách ids không được chứa mã tệp đính kèm trùng lặp.'
+      );
+    seen.add(canonical);
+    ids.push(item);
+  }
+  return ids;
 }

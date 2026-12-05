@@ -124,6 +124,26 @@ export class AttachmentsController {
       .json({ success: true, data, meta: { correlation_id: correlationId } });
   }
 
+  @Post('bulk-delete')
+  async bulkDeleteAttachments(@Req() req: UploadRequest, @Res() res: Response): Promise<Response> {
+    const { actor, correlationId } = await this.context(req);
+    await this.deletes.authorizeBulk(actor);
+    const data = await this.deletes.bulkRemove(
+      actor,
+      await readDeleteConfirmation(req),
+      extractClientIp(req),
+      correlationId,
+      { authorized: true }
+    );
+    const result: operations['bulkDeleteAttachments']['responses'][200]['content']['application/json'] =
+      { success: true, data, meta: { correlation_id: correlationId } };
+    return res
+      .status(HttpStatus.OK)
+      .set('Cache-Control', 'private, no-store')
+      .type('application/json')
+      .end(JSON.stringify(result));
+  }
+
   @Delete(':id')
   async deleteAttachment(
     @Req() req: UploadRequest,
