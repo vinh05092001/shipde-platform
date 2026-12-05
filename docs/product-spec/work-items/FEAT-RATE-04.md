@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 84, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-RATE-02` A1 (rate versions, branch `feat/feat-rate-02-a1`, PASSed, unmerged). Works with `FEAT-RATE-03` A1 (approval, unmerged) in either merge order (D6). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03); `MIMI` (Slice B effective rate lookup UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Two approved versions covering one day, or a draft treated as effective, would make an audit call a correct carrier charge wrong (BR-RATE-01); a wrong time zone moves a shipment handed over near midnight onto the wrong contract. |
-| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261206130000_feat_rate_04_approved_coverage/`, the PGlite extension registration in `packages/testkit/src/database.ts` (round-3 review), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/rate-effective*.ts`, the effective route and provider lines in `apps/api/src/rate-versions/rate-versions.{controller,module}.ts`, the `accountFilter` export in `rate-versions.service.ts`, `apps/api/test-manifest/1350-rate-effective-version.txt`, `prisma/migrations/20261206130000_feat_rate_04_approved_coverage/`, the PGlite extension registration in `packages/testkit/src/database.ts` (round-3 review), `apps/web/src/features/effective-rate/**`, `apps/web/src/app/reconciliation/rates/effective/page.tsx`, `apps/web/src/tests/effective-rate.test.ts`, `apps/web/e2e/effective-rate.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-04-a1` |
-| Pull Request | pending, proposed title `[FEAT-RATE-04] Plan + Slice A1: select the approved rate version effective on a date, with non-overlapping approved coverage` |
+| Branch | `feat/feat-rate-04-b-effective-rate-ui` |
+| Pull Request | pending, proposed title `[FEAT-RATE-04] Slice B: effective approved rate version lookup UI (/reconciliation/rates/effective)` |
 
 ## Business outcome
 
@@ -59,7 +59,7 @@ Claude authors API, data and contract within the allowed paths. No consequential
 |---|---|
 | A1 — Effective selection (this branch) | Exclusion constraint, effective read, contract, AC-01…05. |
 | A2 — Approval conflict answer | Map an overlapping approval (23P01) in FEAT-RATE-03's approve to 409 `COVERAGE_OVERLAP` naming no other version, once both are merged. |
-| B1 — Effective badge on SCR-RATE-01 | Show which version is effective today and coverage gaps. |
+| B1 — Effective lookup on SCR-RATE-01 (`/reconciliation/rates/effective`, this branch) | Query `GET /rates/versions/effective` by `carrier_account_id`, `service_code`, and either `date` (`YYYY-MM-DD`) or `at` (RFC 3339 instant evaluated in UTC+07:00), render `COVERED` version metadata or `UNCOVERED` gap status, strict client-side validation + response decoding, and 401/403/404/400/500 state panels (`AC-RATE-04-06`). |
 
 ## In scope
 
@@ -87,7 +87,12 @@ Approval routes, the rate calculation, zone resolution, a coverage timeline or g
 
 ## UI states
 
-No UI in A1 (Slice B1).
+Slice B (`/reconciliation/rates/effective`) renders:
+- Session check via `SessionScreen` (redirects/signs out on 401 `SESSION_INVALID`).
+- Query form for `carrier_account_id`, `service_code`, basis switcher (`date` vs `at` instant in UTC+07:00), and validation feedback before hitting the API.
+- `COVERED` result card with version number, version UUID, effective range (`effective_from`–`effective_to` or open-ended), basis (`DATE` / `INSTANT_VN`), resolved Vietnam date, and correlation ID.
+- `UNCOVERED` coverage-gap state (data-incomplete per BR-RATE-02, not an error) showing the resolved Vietnam date and basis.
+- Explicit error states: 400 validation details, 403 `ForbiddenPanel`, 404 account-not-found alert, and 500/network `ErrorPanel` with retry.
 
 ## API, event and data impact
 
@@ -102,6 +107,7 @@ New operation `getEffectiveRateVersion` and schemas `RateEffectiveVersion*`. Mig
 | AC-RATE-04-03 | Unknown, missing, repeated or conflicting query keys. | 400 VALIDATION_ERROR on the documented field and code without echoing values or key names. | unit table |
 | AC-RATE-04-04 | Approving a version whose range overlaps an approved one; two covering rows read. | The database refuses the approval and the version stays DRAFT; a double read fails closed 500 non-retryable. | unit + integration, PostgreSQL |
 | AC-RATE-04-05 | No session; no view grant with a bad query; another shop; an account outside the caller's grant; unknown account; a GET body. | 401; 403 before query validation; the same 404; the granted account reads 200; the body is drained. | unit (order) + integration, HTTP |
+| AC-RATE-04-06 | Slice B UI on `/reconciliation/rates/effective`: look up by `date` (`COVERED` & `UNCOVERED`) and `at` (`INSTANT_VN`), reject invalid/unknown-key responses, handle 400/403/404/401/500 states, and pass axe WCAG 2.1 AA checks. | Strict API decoder + interactive lookup form render covered version details, uncovered gap notice, and error/session states cleanly with zero axe violations. | unit (`effective-rate.test.ts`) + Playwright Chromium & AxeBuilder (`effective-rate.interactions.spec.ts`) |
 
 ## Task breakdown
 
