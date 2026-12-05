@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
@@ -18,6 +18,7 @@ import {
   inPool,
   rowError,
   rowKey,
+  rowsHash,
   summarize,
   type BulkRowInput,
 } from './shipment-bulk-create-policy';
@@ -42,7 +43,7 @@ export class ShipmentBulkCreateService {
   async create(actor: ActorContext, body: unknown, key: unknown, cid: string) {
     const idempotency_key = draftKey(key);
     const rows = bulkCreateInput(body);
-    const request_hash = createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+    const request_hash = rowsHash(rows);
     let batch_id: string | undefined;
     for (let attempt = 1; !batch_id; attempt++) {
       try {
@@ -56,7 +57,7 @@ export class ShipmentBulkCreateService {
     }
     const id = batch_id;
     const results = await inPool(rows, BULK_CREATE_CONCURRENCY, (row, i) =>
-      this.row(actor, id, row, i, cid)
+      this.row(actor, rowKey(id, i), row, i, cid)
     );
     return {
       data: { batch_id: id, summary: summarize(results), rows: results },
@@ -116,16 +117,12 @@ export class ShipmentBulkCreateService {
     return batch.id;
   }
 
-  /** One row: its command's state, its refusal, or "not confirmed" when anything else went wrong. */
-  private async row(
-    actor: ActorContext,
-    batch_id: string,
-    row: BulkRowInput,
-    i: number,
-    cid: string
-  ) {
+  /**
+   * One row under its command key: its command's state, its refusal, or "not confirmed" when anything
+   * else went wrong. The A2 background job runs its rows through this too (D9).
+   */
+  async row(actor: ActorContext, key: string, row: BulkRowInput, i: number, cid: string) {
     const { draft_id, version, carrier_account_id } = row;
-    const key = rowKey(batch_id, i);
     try {
       const body = { version, carrier_account_id };
       const result = await this.commands.create(actor, draft_id, body, key, cid);
@@ -156,13 +153,13 @@ export class ShipmentBulkCreateService {
   }
 
   /** Only the exception class is logged; a correlation id that is not a UUID is withheld. */
-  private log(error: unknown, cid: string) {
+  log(error: unknown, cid: string, message = 'Shipment bulk create row not confirmed') {
     const name = (error as { constructor?: { name?: unknown } } | null)?.constructor?.name;
     console.error(
       formatStructuredLog({
         level: 'error',
         service: 'api',
-        message: 'Shipment bulk create row not confirmed',
+        message,
         correlationId: isUuid(cid) ? cid : `withheld:${randomUUID()}`,
         metadata: { error: typeof name === 'string' ? name : typeof error },
       })

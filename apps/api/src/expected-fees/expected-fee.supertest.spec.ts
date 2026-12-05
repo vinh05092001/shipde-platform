@@ -250,7 +250,9 @@ test('AC-AUD-01-02 AC-AUD-01-03 carrier weight and the same province pick the st
     declared_g: 1200,
     volumetric_g: null,
   });
-  assert.equal(view.components[0].tier.steps, 2);
+  const [base] = view.components;
+  assert.ok('tier' in base, 'a rate card result prices a tier');
+  assert.equal(base.tier.steps, 2);
   assert.equal(view.expected_total, 23_000);
 });
 

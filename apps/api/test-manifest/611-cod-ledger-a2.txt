@@ -1,0 +1,3 @@
+# FEAT-COD-01 Slice A2: bank leg, period filter and per-state summary
+bun test ./src/cod-ledger/cod-ledger-a2.unit.spec.ts
+bun test ./src/cod-ledger/cod-ledger-bank.supertest.spec.ts

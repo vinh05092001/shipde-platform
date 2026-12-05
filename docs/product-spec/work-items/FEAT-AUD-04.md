@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 101, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04` (with `charged_weight_g`), sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`, `orders/order-scope.ts`), the carrier account scope of `FEAT-CAR-01` and the foundation `shipments` table (`declared_weight_g`). It does not need `FEAT-AUD-01` (expected fee) or `FEAT-AUD-03` (fee discrepancy): the weight finding carries no money (D5). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-04, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, merged in #811; Slice B, 2026-12-04, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and weights; a wrong outcome could make Finance dispute a weight the carrier charged correctly. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/weight-check*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261204190000_feat_aud_04_weight_findings/**`, `apps/api/test-manifest/1290-weight-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | Slice B: `apps/web/src/features/weight-findings/**`, `apps/web/src/app/reconciliation/imports/[id]/weight-findings/page.tsx`, `apps/web/src/tests/weight-findings*.test.ts*`, the `correlationOf` export in `apps/web/src/features/waybill-matching/api.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A1 (merged): `apps/api/src/carrier-statements/weight-check*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261204190000_feat_aud_04_weight_findings/**`, `apps/api/test-manifest/1290-weight-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-04-a1` |
-| Implementation checkout | `.worktrees/aud04` from main `7f5cedcd`. |
-| Pull Request | Pending. Proposed title `[FEAT-AUD-04] Slice A1: find lines where the carrier charged more weight than the shop declared, kept apart from fee findings`. |
+| Branch | `feat/feat-aud-04-b` |
+| Implementation checkout | Slice B: `.worktrees/aud04b` from main `61b5d187`. Slice A1: `.worktrees/aud04` from main `7f5cedcd`. |
+| Pull Request | Slice A1: #811 (merged). Slice B: pending, proposed title `[FEAT-AUD-04] Slice B: Finance sees the lines a carrier charged heavier than declared on the weight findings screen`. |
 
 ## Business outcome
 
@@ -51,11 +51,19 @@ All decisions were taken by the author (Claude) on 2026-12-04 under the Operator
 8. **D8 — Response and audit.** Counts per outcome and the first 100 `WEIGHT_SUSPECTED` findings in row order (`findings_truncated`). One audit row per run with counts only (no waybill, shipment or weight) and the correlation id only when it is a UUID.
 9. **D9 — HTTP.** The request takes no body: a route guard registered before the global JSON parser answers any body with the canonical 400 unread, and rewrites an undecodable import id (`%FF`) to a fixed unknown id so it reaches the canonical 404. Responses use `res.end` with `Cache-Control: private, no-store` (no ETag); errors go through the FEAT-IMP-04 canonical filter. The route follows the FEAT-AUD-02 COD check shape so both checks behave the same.
 
+Slice B decisions (author Claude, 2026-12-04):
+
+10. **D10 — Route and run.** `/reconciliation/imports/{id}/weight-findings` (SCR-AUD-01, weight part). The screen never posts on load: one click on "Kiểm tra cân nặng" sends one body-free `POST …/weight-findings`; a second click while pending is ignored. Because A1 stores the result once (D7), a retry or a later visit resends the same POST and shows the stored result (200) without recomputing; the screen says which (201 "vừa kiểm tra" vs 200 "kết quả đã lưu").
+11. **D11 — Strict decoding.** Only a closed `WeightCheckResponse` for exactly the import that was sent is shown: exact keys, UUIDs, safe non-negative integer counts that add up to `line_count` (≥ 1), at most 100 findings, all `WEIGHT_SUSPECTED`, in strictly ascending row order, each with `excess_weight_g = carrier_weight_g − declared_weight_g ≥ 1`, and `findings_truncated` true exactly when the suspected count exceeds the listed findings (the list must hold every suspected line when not truncated, and 100 when truncated). Anything else is outcome unknown, never a partial table.
+12. **D12 — Failures.** The statuses and codes match the FEAT-MAT-01 waybill match (both follow the FEAT-IMP-04 canonical filter), so the screen reuses its `failureOf`/`MatchError` mapping and correlation id reader: 401 signs out only the session that was answered, 403 is the dedicated forbidden panel (nothing was stored, D1), 404 the same text for foreign, unknown and out-of-scope imports, 409 `IMPORT_NOT_STAGED` asks for a fixed re-import, 409 `CONFLICT` and every unknown outcome offer Thử lại. Server text is never shown; the lookup code is.
+13. **D13 — No money, kept apart from fees.** The screen shows grams only (declared, carrier, excess) and counts per outcome; it shows no amount and says that the fee at carrier weight is a separate fee finding (D5). It labels every row a suspicion, never a verified claim.
+14. **D14 — Display.** Count tiles for all four outcomes with a hint each (NO_SHIPMENT and UNVERIFIABLE are lines that could not be checked, not findings); a table of the listed findings (row, waybill, declared, carrier, excess); an empty state when no line is above the declared weight; a notice when only the first 100 are listed. Grams are shown with Vietnamese digit grouping and the unit `g`.
+
 ## Author boundary and scope
 
-In scope: `POST /api/v1/carrier-statements/imports/{id}/weight-findings`; the `weight_findings` table and migration; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
+In scope (Slice B): the SCR-AUD-01 weight findings screen at `/reconciliation/imports/{id}/weight-findings` with its client, strict decoder and unit tests (D10–D14). In scope (Slice A1, merged): `POST /api/v1/carrier-statements/imports/{id}/weight-findings`; the `weight_findings` table and migration; OpenAPI and generated contract types; unit and HTTP + PostgreSQL tests.
 
-Out of scope: the fee at carrier weight (FEAT-AUD-03), expected fees (FEAT-AUD-01), audit runs and reruns (FEAT-AUD-08), tolerance and volumetric policy (D4), case creation, a paged findings list and the SCR-AUD-01 screen.
+Out of scope: the fee at carrier weight (FEAT-AUD-03), expected fees (FEAT-AUD-01), audit runs and reruns (FEAT-AUD-08), tolerance and volumetric policy (D4), case creation and a paged findings list. Slice B leaves out: the fee findings next to the weight findings (FEAT-AUD-03 is not on main; the generic per-waybill findings panel is FEAT-AUD-07 Slice B), a link from the statement card and navigation, and tolerance policy (A2, blocked on a policy source).
 
 ## Business rules and edge cases
 
@@ -75,6 +83,9 @@ New operation `checkCarrierStatementWeight` with schemas `WeightCheck`, `WeightC
 - `apps/api/src/carrier-statements/weight-check-rules.ts:34` — outcome and excess weight (D2–D5).
 - `apps/api/src/carrier-statements/weight-check-rules.ts:101` — counts and findings response (D8).
 - `apps/api/src/carrier-statements/weight-check-guard.ts:45` — body-free route and path rewrite (D9).
+- `apps/web/src/features/weight-findings/api.ts:86` — strict decoder (D11); `:113` body-free POST and failure mapping (D10, D12).
+- `apps/web/src/features/weight-findings/WeightFindingsPanel.tsx:17` — run, retry and forbidden states (D10, D12).
+- `apps/web/src/features/weight-findings/WeightCheckResult.tsx:19` — counts, findings table, empty and truncated notices, no money (D13, D14).
 
 ## Acceptance matrix
 
@@ -85,23 +96,29 @@ New operation `checkCarrierStatementWeight` with schemas `WeightCheck`, `WeightC
 | AC-AUD-04-03 | A1. An accountant checks a staged import. | 201, one stored result per line, matched on the import's carrier account; masked audit row; no-store, no ETag. | unit + integration, HTTP + PostgreSQL |
 | AC-AUD-04-04 | A1. A second request; a BLOCKED import; another shop's, unknown and malformed ids. | 200 with the stored results unchanged; 409 IMPORT_NOT_STAGED; the same 404. | unit + integration |
 | AC-AUD-04-05 | A1. A shipment outside the actor's warehouse grant; a role without the permission; no session; a body; `%FF`. | 403 with nothing stored (also on replay); 403; 401; 400 VALIDATION_ERROR; 404; all with meta.correlation_id. | unit + integration |
+| AC-AUD-04-06 | B. Finance runs the check on the screen. | One body-free POST per click; 201 shows "vừa kiểm tra", 200 shows the stored result; counts for all four outcomes; findings table with declared, carrier and excess grams; no money. | web unit |
+| AC-AUD-04-07 | B. An off-contract answer: another import id, counts not adding up, a finding whose excess is wrong, unsorted rows, a non-suspected finding, truncation that does not match the counts, an extra key. | Outcome unknown with Thử lại; nothing partial shown. | web unit |
+| AC-AUD-04-08 | B. 401, 403, 404, 409 IMPORT_NOT_STAGED, 409 CONFLICT, 5xx, network error. | Sign-out only of the answered session; dedicated forbidden panel; fixed texts; Thử lại only where a resend helps; lookup code shown. | web unit |
+| AC-AUD-04-09 | B. No suspected line; more than 100 suspected lines. | Empty state that says no line was charged above the declared weight; a notice that only the first 100 are listed. | web unit |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 shows the results in a later slice (loading, not staged, out of scope, empty and error states).
+Slice B (SCR-AUD-01, weight part): signed out (sign-in panel), ready (explanation and run button), pending (status line, button disabled), success fresh or stored (counts, table, empty and truncated notices), forbidden (dedicated panel), not found, not staged, busy and unknown (fixed text, lookup code, Thử lại where a resend helps).
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Weight check (this branch) | Stored per-line weight results for a staged import, contract, AC-01…05. |
-| A2 — Policy | Per-carrier tolerance and volumetric weight once a policy source exists (D4). |
-| B — Screen | Weight findings in SCR-AUD-01 next to fee findings. |
+| A1 — Weight check (merged, #811) | Stored per-line weight results for a staged import, contract, AC-01…05. |
+| A2 — Policy | Per-carrier tolerance and volumetric weight once a policy source exists (D4). Blocked: no policy source yet. |
+| B — Screen (this branch) | Weight findings screen of SCR-AUD-01 (D10–D14), AC-06…09. Fee findings beside it once FEAT-AUD-03 lands. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN; causal RED recorded.
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Record D10–D14 and the Slice B matrix.
+- [x] T06 — Build the weight findings screen with unit tests for AC-06…09; web unit rows GREEN; causal RED recorded.
 
 ## Constitution check
 
@@ -120,6 +137,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-04-05 | same | RED with the shipment scope check of the first run removed: a WH-B shipment was stored for a WH-A accountant. GREEN: 403, nothing stored. |
 | AC-AUD-04-03 | same | RED with the carrier account filter removed from the shipment match: the match query assertion failed. GREEN: pass. |
 | AC-AUD-04-01…05 | same | GREEN: 8 of 8 pass (outcomes, unverifiable lines, view and fail-closed rows, migration outcome CHECK pinned to `WEIGHT_OUTCOMES`, body/path guard, first run, replay and refusals, scope). |
+| AC-AUD-04-07 | `apps/web/src/tests/weight-findings.test.tsx` | RED with the excess arithmetic check removed from the decoder: a finding whose excess was not carrier minus declared decoded (1 test failed). RED with the truncation flag check removed: a full list flagged truncated decoded (1 test failed). GREEN: pass. |
+| AC-AUD-04-06…09 | same | GREEN: 7 of 7 pass with `bun test ./src/tests/weight-findings.test.tsx` from `apps/web` (decoder, POST without body, 201/200, failure kinds, counts and grams, no money, empty and truncated states, no post on load). |
 | AC-AUD-04-03…05 | `apps/api/src/carrier-statements/weight-check.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1290-weight-findings.txt` for the isolated gate. |
 
 ## Verification commands
@@ -132,6 +151,7 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/carrier-statements/weight-check.unit.spec.ts src/carrier-statements/weight-check.supertest.spec.ts
+bun test ./apps/web/src/tests/weight-findings.test.tsx
 pnpm ai:check
 git diff --check
 ```

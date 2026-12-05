@@ -278,7 +278,7 @@ test('AC-IMP-04-12 a fractional JSONB amount or a year past 9999 is a non-retrya
     denied(await get(`${BASE}/${uploaded[1].id}/lines?limit=1`), 500, 'INTERNAL_ERROR');
   } finally {
     await db.$executeRaw`UPDATE carrier_statement_imports
-      SET batches = ${JSON.stringify(uploaded[0].body.batches)}::jsonb WHERE id = ${id}::uuid`;
+      SET batches = ${JSON.stringify((uploaded[0].body as { batches: unknown }).batches)}::jsonb WHERE id = ${id}::uuid`;
     await db.$executeRaw`UPDATE carrier_statement_import_lines SET reported_on = DATE '2026-11-30'
       WHERE import_id = ${uploaded[1].id}::uuid AND row_number = 1`;
   }

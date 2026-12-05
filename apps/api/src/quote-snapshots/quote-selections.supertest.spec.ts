@@ -156,7 +156,7 @@ const selection = (account: string) => ({
   cod_amount_vnd: 250000,
 });
 
-function choose(token: string | null, order: string, payload: unknown, key = randomUUID()) {
+function choose(token: string | null, order: string, payload: unknown, key: string = randomUUID()) {
   const req = request(app.getHttpServer()).post(`/api/v1/orders/${order}/quote-snapshots`);
   if (token) req.set('Authorization', `Bearer ${token}`);
   return req.set('Idempotency-Key', key).send(payload as object);

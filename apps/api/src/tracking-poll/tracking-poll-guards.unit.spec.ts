@@ -9,7 +9,7 @@ import { at, fakeDb, MIN, poller, shipment, source } from './tracking-poll.suppo
 /** FEAT-TRK-02 review round 1: lease, ownership, unmapped re-check, tick overlap and fixed bounds. */
 const scan = (raw: string): PollResult => ({
   kind: 'EVENTS',
-  events: [{ raw_status: raw, status: 'IN_TRANSIT', occurred_at: at(5) }],
+  events: [{ raw_status: raw, occurred_at: at(5) }],
 });
 
 test('AC-TRK-02-06 a run whose lease was taken over writes no event and no schedule', async () => {
@@ -35,7 +35,7 @@ test('AC-TRK-02-07 a shipment pointing at another shop account is never dispatch
   assert.match(pollFilter(['GHN'], undefined, []).sql, /a\.merchant_id = s\.merchant_id/);
 });
 
-test('AC-TRK-02-05 a shipment recorded final keeps polling while an unmapped scan waits', async () => {
+test('AC-TRK-02-05 a shipment recorded final is skipped even with unmapped scans; the count stays (A3 D22)', async () => {
   const waiting = {
     ...shipment(randomUUID(), 'WAIT'),
     current_status: 'DELIVERED' as const,
@@ -45,10 +45,15 @@ test('AC-TRK-02-05 a shipment recorded final keeps polling while an unmapped sca
   const src = source(() => Promise.resolve({ kind: 'UNAVAILABLE' }));
   const fake = fakeDb([waiting, done]);
   const out = await poller(src, fake.db).poller.run();
-  assert.deepEqual(src.calls, ['WAIT'], 'polled despite the final record; DONE skipped');
-  assert.deepEqual(out.outcomes, { UNAVAILABLE: 1, SKIPPED: 1 });
-  const failed = fake.schedules.find((v) => v.includes('UNAVAILABLE'))!;
-  assert.ok(failed.includes(3), 'a failed poll keeps the unmapped count');
+  assert.deepEqual(src.calls, [], 'no later version can map old scans, so no call');
+  assert.deepEqual(out.outcomes, { SKIPPED: 2 });
+  assert.ok(fake.schedules[0].includes(3), 'a skip keeps the unmapped count');
+  // A failed poll of a moving shipment also keeps its count (D6).
+  const moving = { ...shipment(randomUUID(), 'MOVING'), unmapped: 2 };
+  const failed = fakeDb([moving]);
+  assert.deepEqual((await poller(src, failed.db).poller.run()).outcomes, { UNAVAILABLE: 1 });
+  assert.ok(failed.schedules[0].includes(2));
+  assert.equal(failed.queued.length, 0, 'a failed poll queues nothing');
 });
 
 test('AC-TRK-02-03 a tick during a slow account run polls other accounts at once', async () => {

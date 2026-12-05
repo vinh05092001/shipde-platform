@@ -1,0 +1,2 @@
+# FEAT-IMP-05 A3 Bank statement promotion
+bun test ./src/bank-statements/bank-promotion.unit.spec.ts && bun test ./src/bank-statements/bank-promotion.supertest.spec.ts

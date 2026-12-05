@@ -86,12 +86,8 @@ export class AuditLogService {
   }
 }
 
-export async function readPage(
-  tx: Prisma.TransactionClient,
-  shop: string,
-  query: AuditLogQuery
-): Promise<AuditLogPage> {
-  const after = decodeCursor(shop, query);
+/** The shop and filter conditions shared by the page and the export count (FEAT-COM-05 A4b). */
+function filterClause(shop: string, query: AuditLogQuery) {
   const entityType =
     query.entityType === null ? Prisma.empty : Prisma.sql`AND entity_type = ${query.entityType}`;
   const action = query.action === null ? Prisma.empty : Prisma.sql`AND action = ${query.action}`;
@@ -99,17 +95,33 @@ export async function readPage(
     query.from === null ? Prisma.empty : Prisma.sql`AND created_at >= ${utcInstant(query.from)}`;
   const to =
     query.to === null ? Prisma.empty : Prisma.sql`AND created_at < ${utcInstant(query.to)}`;
+  return Prisma.sql`merchant_id = ${shop}::uuid ${entityType} ${action} ${from} ${to}`;
+}
+
+/** Rows of the shop matching the filters, ignoring limit and cursor. */
+export async function countRows(
+  tx: Prisma.TransactionClient,
+  shop: string,
+  query: AuditLogQuery
+): Promise<number> {
+  const [row] = await tx.$queryRaw<{ count: bigint }[]>`
+    SELECT count(*) AS count FROM audit_logs WHERE ${filterClause(shop, query)}`;
+  return Number(row?.count ?? 0);
+}
+
+export async function readPage(
+  tx: Prisma.TransactionClient,
+  shop: string,
+  query: AuditLogQuery
+): Promise<AuditLogPage> {
+  const after = decodeCursor(shop, query);
   // Platform rows (null merchant) never match. timestamptz keeps microseconds, so the cursor carries
   // them: a millisecond boundary could skip a row. (merchant_id, created_at) serves the order (D4).
   const rows = await tx.$queryRaw<RecordedAuditRow[]>`
     SELECT id::text AS id, action, entity_type, entity_id, user_id, old_value, new_value,
            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
       FROM audit_logs
-     WHERE merchant_id = ${shop}::uuid
-       ${entityType}
-       ${action}
-       ${from}
-       ${to}
+     WHERE ${filterClause(shop, query)}
        ${boundaryClause(after)}
      ORDER BY created_at DESC, id DESC
      LIMIT ${query.limit + 1}`;

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { ExceptionWorkItem } from '@shipde/contracts';
 import {
@@ -9,14 +9,14 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
-import { PAGE_SIZE, WorkboxError, type WorkboxFilters } from './exceptions-api';
+import { PAGE_SIZE, WorkboxError } from './exceptions-api';
+import { FilterControls } from './FilterControls';
+import { isFiltered } from './filter-query';
 import {
   CARRIER_LABEL,
   DUE_BADGE,
   SHIPMENT_STATUS_LABEL,
-  STATUSES,
   STATUS_LABEL,
-  TYPES,
   TYPE_LABEL,
   formatAge,
   formatCod,
@@ -55,6 +55,7 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
       </td>
       <td className="tabular-nums">{formatAge(item.created_at, evaluatedAt)}</td>
       <td className="text-right tabular-nums">{formatCod(item.cod_amount)}</td>
+      <td className="text-right tabular-nums">{item.failed_attempts}</td>
       <td>
         {item.assigned_to ? (
           <span className="font-mono text-xs break-all">{item.assigned_to}</span>
@@ -63,33 +64,6 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
         )}
       </td>
     </tr>
-  );
-}
-
-function Select<T extends string>(props: {
-  label: string;
-  all: string;
-  value: '' | T;
-  options: readonly T[];
-  names: Record<T, string>;
-  onChange: (value: '' | T) => void;
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm font-semibold">
-      {props.label}
-      <select
-        className="modern-input"
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value as '' | T)}
-      >
-        <option value="">{props.all}</option>
-        {props.options.map((code) => (
-          <option key={code} value={code}>
-            {props.names[code]}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -113,7 +87,10 @@ export function ExceptionWorkbox({
     loading,
     data,
     error,
+    userId,
   } = useExceptionWorkbox(token, onSessionInvalid);
+  // Changed by every clear, so the filter inputs restart empty (FilterControls).
+  const [formKey, setFormKey] = useState(0);
 
   if (locked || access === 'forbidden') {
     // A missing permission on two good answers is not an error and has no lookup code.
@@ -129,9 +106,12 @@ export function ExceptionWorkbox({
   // The page swaps to the sign-in panel once the session is dropped.
   if (access === 'session' || error?.kind === 'session') return null;
 
-  const filtered = filters.type !== '' || filters.status !== '';
+  const filtered = isFiltered(filters);
   const items = data?.items ?? [];
-  const clearFilters = () => setFilters(NO_FILTERS);
+  const clearFilters = () => {
+    setFilters(NO_FILTERS);
+    setFormKey((n) => n + 1);
+  };
   let emptyTitle = 'Không có ngoại lệ nào đang mở';
   if (page > 1) emptyTitle = 'Trang này không còn ngoại lệ nào';
   else if (filtered) emptyTitle = 'Không có ngoại lệ nào khớp bộ lọc';
@@ -149,33 +129,13 @@ export function ExceptionWorkbox({
 
   return (
     <div className="space-y-4">
-      <form
-        className="flex flex-wrap items-end gap-3"
-        aria-label="Lọc hộp việc ngoại lệ"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <Select
-          label="Loại ngoại lệ"
-          all="Tất cả loại"
-          value={filters.type}
-          options={TYPES}
-          names={TYPE_LABEL}
-          onChange={(type) => setFilters({ ...filters, type } as WorkboxFilters)}
-        />
-        <Select
-          label="Trạng thái xử lý"
-          all="Đang xử lý (mặc định)"
-          value={filters.status}
-          options={STATUSES}
-          names={STATUS_LABEL}
-          onChange={(status) => setFilters({ ...filters, status } as WorkboxFilters)}
-        />
-        {filtered && (
-          <button type="button" className="btn-secondary" onClick={clearFilters}>
-            Xoá bộ lọc
-          </button>
-        )}
-      </form>
+      <FilterControls
+        key={formKey}
+        filters={filters}
+        userId={userId}
+        onChange={setFilters}
+        onClear={clearFilters}
+      />
 
       {loading ? (
         <LoadingPanel label="Đang tải hộp việc ngoại lệ" />
@@ -235,6 +195,9 @@ export function ExceptionWorkbox({
                 <th scope="col">Tuổi</th>
                 <th scope="col" className="text-right">
                   COD
+                </th>
+                <th scope="col" className="text-right">
+                  Giao thất bại
                 </th>
                 <th scope="col">Người xử lý</th>
               </tr>

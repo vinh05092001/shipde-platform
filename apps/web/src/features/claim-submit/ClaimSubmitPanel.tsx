@@ -1,0 +1,138 @@
+'use client';
+
+import React, { useState } from 'react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { Sheet } from '@/components/ui/sheet';
+import { formatVietnamTime } from '../exceptions/timestamp';
+import type { SubmitOutcome } from './submit-claim-api';
+import { submitView } from './submit-view';
+import { useClaimSubmit } from './useClaimSubmit';
+
+const TITLE = 'Xác nhận gửi khiếu nại';
+const CLOSED = Symbol('closed');
+const TONE = {
+  ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
+  warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
+  risk: 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)',
+};
+
+/** SCR-CASE-01 submission section: the confirm dialog and every outcome (FEAT-CLM-03 Slice B). */
+export function ClaimSubmitPanel({
+  token,
+  claimId,
+  onSessionInvalid,
+}: {
+  token: string;
+  claimId: string;
+  onSessionInvalid: (correlationId: string) => void;
+}) {
+  const submit = useClaimSubmit(token, claimId, onSessionInvalid);
+  const view = submitView(submit);
+  // The outcome shown when the dialog opened, or CLOSED. Any later answer is a new outcome, so the
+  // dialog closes by itself and the answer shows in the section.
+  const [openedWith, setOpenedWith] = useState<SubmitOutcome | null | typeof CLOSED>(CLOSED);
+  const [attested, setAttested] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const { outcome, sending } = submit;
+  const open = openedWith !== CLOSED && (sending || (openedWith === outcome && view.canConfirm));
+
+  const close = () => {
+    setOpenedWith(CLOSED);
+    setMissing(false);
+  };
+  const onConfirm = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!view.canConfirm) return;
+    if (!attested) {
+      setMissing(true);
+      return;
+    }
+    submit.confirm();
+  };
+
+  return (
+    <section aria-labelledby="claim-submit-title" className="modern-card space-y-3 p-5 text-sm">
+      <h2 id="claim-submit-title" className="text-lg font-semibold">
+        Gửi khiếu nại
+      </h2>
+      <p className="text-(--text-secondary)">
+        Khi xác nhận, ShipDe ghi nhận khiếu nại là đã gửi đúng một lần. Chưa có kết nối gửi khiếu
+        nại tự động, nên bạn vẫn cần nộp khiếu nại cho hãng vận chuyển theo cách thủ công.
+      </p>
+      {sending && (
+        <p role="status" data-testid="claim-submit-pending" className="text-(--status-warn-text)">
+          Đang gửi khiếu nại… Không đóng trang cho đến khi có kết quả.
+        </p>
+      )}
+      {outcome && view.title && (
+        <div
+          role={outcome.kind === 'submitted' ? 'status' : 'alert'}
+          data-testid={`claim-submit-${outcome.kind}`}
+          className={`space-y-1 rounded-lg border p-3 ${view.tone ? TONE[view.tone] : ''}`}
+        >
+          <p className="font-semibold">{view.title}</p>
+          {outcome.submission && (
+            <p>Thời điểm ghi nhận: {formatVietnamTime(outcome.submission.submitted_at)}</p>
+          )}
+          {outcome.replayed && <p>Khiếu nại đã được ghi nhận từ lần gửi trước; không gửi lại.</p>}
+          <p>{view.detail}</p>
+          <CorrelationId value={outcome.correlationId} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {view.canConfirm && (
+          <button type="button" className="btn-primary" onClick={() => setOpenedWith(outcome)}>
+            Gửi khiếu nại
+          </button>
+        )}
+        {view.canRetry && (
+          <button type="button" className="btn-primary" onClick={submit.retry}>
+            Thử lại
+          </button>
+        )}
+      </div>
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+        title={TITLE}
+        variant="command"
+      >
+        <form onSubmit={onConfirm} className="space-y-4 p-4 text-sm" noValidate>
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+            <dt className="text-(--text-secondary)">Mã khiếu nại</dt>
+            <dd className="font-mono break-all">{claimId}</dd>
+          </dl>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Khiếu nại chuyển sang trạng thái đã gửi và không thể gửi lại.</li>
+            <li>ShipDe không gửi gì cho hãng vận chuyển; bạn nộp khiếu nại cho hãng thủ công.</li>
+          </ul>
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 shrink-0"
+              checked={attested}
+              disabled={sending}
+              onChange={(event) => setAttested(event.target.checked)}
+            />
+            Tôi đã kiểm tra bằng chứng và chính sách khiếu nại của hãng cho khiếu nại này.
+          </label>
+          {missing && !attested && (
+            <p role="alert" className="text-(--status-risk-text)">
+              Hãy xác nhận bạn đã kiểm tra bằng chứng và chính sách trước khi gửi.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={close}>
+              Huỷ
+            </button>
+            <button type="submit" className="btn-primary" aria-disabled={sending || !attested}>
+              {sending ? 'Đang gửi…' : 'Xác nhận gửi'}
+            </button>
+          </div>
+        </form>
+      </Sheet>
+    </section>
+  );
+}
