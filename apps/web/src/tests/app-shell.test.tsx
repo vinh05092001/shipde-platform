@@ -51,6 +51,18 @@ assert.equal(
   'Trang hiện tại'
 );
 assert(renderToStaticMarkup(<ShellBreadcrumbs crumbs={crumbs} />).includes('aria-current="page"'));
+const importsHref = '/settings/imports';
+const importsLabel = 'Nhập dữ liệu chi nhánh';
+const importTargets = getNavigation(['iam:shop_config']);
+assert(
+  importTargets.some(({ href }) => href === importsHref),
+  'settings grants import navigation'
+);
+assert(!getNavigation(['iam:shop_view']).some(({ href }) => href === importsHref));
+assert.deepEqual(
+  deriveBreadcrumbs(importsHref, '', importTargets).map(({ label }) => label),
+  ['Ship Dễ', 'Cấu hình', importsLabel]
+);
 const palette = renderToStaticMarkup(
   <CommandTargets targets={targets} query="hoàn" onSelect={() => {}} />
 );
