@@ -21,6 +21,7 @@ import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
 import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ReturnScanTab } from '@/components/ReturnScanTab';
 import { ReturnEvidencePanel } from '@/features/return-evidence/ReturnEvidencePanel';
+import { ReturnEvidenceListPanel } from '@/features/return-evidence/ReturnEvidenceListPanel';
 import { ReturnIssuePanel } from '@/features/return-issues/ReturnIssuePanel';
 import { ClaimCasesTab } from '@/components/ClaimCasesTab';
 import { AdminSystemTab } from '@/components/AdminSystemTab';
@@ -539,11 +540,10 @@ export default function ShipDeConsoleApp() {
           {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
 
           {activeTab === 'returns' && (
-            <div className="mb-4">
+            <div className="mb-4 space-y-4">
               <ReturnEvidencePanel />
-              <div className="mt-4">
-                <ReturnIssuePanel />
-              </div>
+              <ReturnEvidenceListPanel />
+              <ReturnIssuePanel />
             </div>
           )}
           {activeTab === 'returns' && <ReturnScanTab />}
