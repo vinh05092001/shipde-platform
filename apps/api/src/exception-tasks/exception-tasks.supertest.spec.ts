@@ -48,10 +48,13 @@ test('FEAT-EXC-03 exception assignment over HTTP + PostgreSQL', async (t) => {
   const { PrismaService } = await import('../prisma/prisma.service');
   const { RbacService } = await import('../rbac/rbac.service');
   const { ExceptionTasksModule } = await import('./exception-tasks.module');
+  const { ExceptionsModule } = await import('../exceptions/exceptions.module');
   const { applyBodyParsers } = await import('../body-parsers');
 
   const db = new PrismaService({ datasourceUrl: url });
-  const module = await Test.createTestingModule({ imports: [ExceptionTasksModule] })
+  const module = await Test.createTestingModule({
+    imports: [ExceptionTasksModule, ExceptionsModule],
+  })
     .overrideProvider(APP_CONFIG)
     .useValue({})
     .overrideProvider(PrismaService)
@@ -188,6 +191,7 @@ test('FEAT-EXC-03 exception assignment over HTTP + PostgreSQL', async (t) => {
     return {
       userId,
       sessionId,
+      workbox: () => request(app.getHttpServer()).get(route).set('Authorization', auth),
       // A string body is sent as raw JSON text, so malformed bodies reach the reader.
       assign: (id: string, body: object | string) =>
         request(app.getHttpServer())
@@ -204,6 +208,29 @@ test('FEAT-EXC-03 exception assignment over HTTP + PostgreSQL', async (t) => {
   const agentA = await member(A.merchantId, 'OPS_CSKH', [A.w1]);
   const accountantA = await member(A.merchantId, 'ACCOUNTANT');
   const ownerB = await member(B.merchantId);
+
+  await t.test('D3: the scoped workbox supplies the seen version for reassignment', async () => {
+    const id = await exceptionCase(A, A.w1);
+    await exceptionCase(A, A.w2);
+    await exceptionCase(B, B.w1);
+    await ownerA.assign(id, cmd(ownerA.userId)).expect(200);
+
+    const listed = await agentA.workbox().expect(200);
+    assert.deepEqual(
+      listed.body.data.map((row: { id: string }) => row.id),
+      [id]
+    );
+    assert.equal(listed.body.data[0].assigned_to, ownerA.userId);
+    assert.equal(Object.hasOwn(listed.body.data[0], 'version'), false);
+    assert.deepEqual(listed.body.meta.case_versions, { [id]: 2 });
+    const seen = listed.body.meta.case_versions[id];
+    await agentA.assign(id, cmd(agentA.userId, seen)).expect(200);
+    const stale = await ownerA.assign(id, cmd(ownerA.userId, seen)).expect(409);
+    assert.equal(stale.body.error.code, 'VERSION_CONFLICT');
+    const refreshed = await agentA.workbox().expect(200);
+    assert.equal(refreshed.body.data[0].assigned_to, agentA.userId);
+    assert.deepEqual(refreshed.body.meta.case_versions, { [id]: 3 });
+  });
 
   await t.test('AC-EXC-03-01: the owner assigns an open case to a scoped agent', async () => {
     const id = await exceptionCase(A, A.w1);

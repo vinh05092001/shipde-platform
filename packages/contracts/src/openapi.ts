@@ -10355,6 +10355,10 @@ export interface components {
         page_size: number;
         /** Format: date-time */
         evaluated_at: string;
+        /** @description Current producers return one entry per case in data, keyed by its id. Pass this value as version in the assignment command. Earlier responses omit this map and support display only. */
+        case_versions?: {
+          [key: string]: number;
+        };
       };
     };
     OutboxEventSummary: {

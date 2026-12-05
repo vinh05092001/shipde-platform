@@ -8,12 +8,12 @@
 | Feature ID | `FEAT-EXC-03` |
 | Status | `IN_PROGRESS` |
 | Delivery order | 72, S05, Tracking, recipient and exceptions |
-| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`) and the foundation `exception_cases`, `shipments` and `audit_logs` tables. No unmerged feature is needed: FEAT-EXC-01 (detection) and FEAT-EXC-02 (workbox list) are in flight and only add producers and readers of the same rows. |
+| Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`) and the foundation `exception_cases`, `shipments` and `audit_logs` tables. D3 uses the [workbox list and decoder](FEAT-EXC-02.md) already present in the #820 integration base. |
 | Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong scope lets a user take or hand over another warehouse's or shop's case; a lost update silently replaces an owner. Database write only: no carrier call, no money. |
-| Allowed paths | `apps/api/src/exception-tasks/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/930-exception-task-workflow.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/exception-tasks/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/930-exception-task-workflow.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Operator-approved #820 extension for the D3 read path: `apps/api/src/exceptions/exceptions.service.ts`, `apps/api/src/exceptions/exceptions.controller.ts`, `apps/web/src/features/exceptions/exceptions-api.ts`, `apps/web/src/tests/exception-workbox-decode.test.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-exc-03-a1-assign` |
 | Implementation checkout | `.worktrees/exc03-delivery` for the PR #820 remerge. |
@@ -52,7 +52,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 
 ## Author boundary and scope
 
-In scope: the assignment command, its OpenAPI operation and generated types, unit and HTTP + PostgreSQL tests.
+In scope: the assignment command, the current case version on the workbox read path, their OpenAPI contract and generated types, and focused decoder and HTTP + PostgreSQL tests.
 
 Out of scope: snooze, notes, resolve, reopen, unassign, notifications to the assignee, the SCR-EXC-01 drawer, and any carrier action (FEAT-EXC-04).
 
@@ -65,6 +65,8 @@ Out of scope: snooze, notes, resolve, reopen, unassign, notifications to the ass
 ## API, event and data impact
 
 New operation `assignExceptionCase` and schemas `ExceptionAssignmentInput`, `ExceptionAssignment`, `ExceptionAssignmentResponse`, `ExceptionAssignmentConflictError`; types `ExceptionAssignment` and `ExceptionAssignmentInput` exported from `@shipde/contracts`. Writes `exception_cases.status`, `assigned_to`, `version` and one `audit_logs` row. No table, migration or event.
+
+For D3, `GET /api/v1/exceptions` selects `exception_cases.version` alongside `assigned_to` in the existing scoped, paginated query. The response carries `meta.case_versions` keyed by case ID. The existing workbox accepts extra metadata and requires an exact set of fields on each wire row. The web decoder attaches the matching `version` to each item for the assignment body `{ assignee_user_id, version }`. A response from an older API can still be displayed. Its items have no observed version to submit.
 
 ## WHERE (key files)
 
@@ -85,6 +87,7 @@ New operation `assignExceptionCase` and schemas `ExceptionAssignmentInput`, `Exc
 | AC-EXC-03-03 | A1. Stale version, finished case, assignee out of scope, without permission or from another shop. | 409 VERSION_CONFLICT with current_version; 409 CASE_CLOSED; 400 ASSIGNEE_NOT_ELIGIBLE; nothing changes. | unit + integration |
 | AC-EXC-03-04 | A1. Another shop's owner, a user who cannot read the case, a case naming no place for a scoped user, malformed ids. | 404 RESOURCE_NOT_FOUND, case unchanged; tenant-wide reading never grants the write. | unit + integration |
 | AC-EXC-03-05 | A1. No session, no permission, repeated keys, `1.0`, malformed or oversized JSON, unknown key, revoked session. | 401, 403, 400 naming body or field without echo, 413, 401 SESSION_INVALID; all canonical with meta.correlation_id. | unit + integration |
+| AC-EXC-03-01, AC-EXC-03-03 | Read the scoped workbox after assignment, reassign using the observed case version, then submit a stale handover. | Only listed cases have versions. Reassignment advances the version with the owner. The stale handover gets 409 VERSION_CONFLICT. | Assignment HTTP + PostgreSQL regression and web decoder tests |
 
 ## UI states
 
@@ -124,6 +127,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-03-01…05 | `apps/api/src/exception-tasks/exception-tasks.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/930-exception-task-workflow.txt` for the isolated gate. |
 
 On the PR #820 remerge with main at `338cafcd2`, Bun 1.4.5 passed all eight assignment unit tests and the HTTP acceptance suite against a dedicated PostgreSQL 16 instance with all repository migrations applied. From `apps/api`, the focused commands were `bun test ./src/exception-tasks/exception-tasks.unit.spec.ts` and `bun test ./src/exception-tasks/exception-tasks.supertest.spec.ts`.
+
+For the #820 D3 extension, the two new cases in `apps/web/src/tests/exception-workbox-decode.test.ts` failed against `e0ee28e75`: the decoder discarded valid versions and accepted malformed maps. After the change, all 128 exception web tests passed, including legacy responses and versions at both assignment bounds. The assignment HTTP suite on a migrated disposable PostgreSQL 16 database read version 2 with the first owner, reassigned using that value, rejected a stale handover and read version 3 with the second owner. A foreign case and a case in an ungranted warehouse appeared in neither the page nor its version map.
 
 ## Verification commands
 

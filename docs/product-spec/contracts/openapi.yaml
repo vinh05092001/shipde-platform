@@ -21949,6 +21949,14 @@ components:
             evaluated_at:
               type: string
               format: date-time
+            case_versions:
+              type: object
+              description: >-
+                Current producers return one entry per case in data, keyed by its id.
+                Pass this value as version in the assignment command. Earlier responses
+                omit this map and support display only.
+              propertyNames: { format: uuid }
+              additionalProperties: { type: integer, minimum: 1, maximum: 2147483647 }
     OutboxEventSummary:
       type: object
       additionalProperties: false

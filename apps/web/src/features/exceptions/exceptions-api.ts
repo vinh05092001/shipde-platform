@@ -1,4 +1,4 @@
-import type { ExceptionWorkItem } from '@shipde/contracts';
+import type { ExceptionAssignmentInput, ExceptionWorkItem } from '@shipde/contracts';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
 import { type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
@@ -49,7 +49,7 @@ export class WorkboxError extends Error {
 }
 
 export interface WorkboxPage {
-  items: ExceptionWorkItem[];
+  items: (ExceptionWorkItem & { version?: ExceptionAssignmentInput['version'] })[];
   page: number;
   evaluatedAt: string;
   correlationId: string;
@@ -147,8 +147,28 @@ export function decodeWorkbox(
   if (meta.page !== page || meta.page_size !== PAGE_SIZE || !isTimestamp(meta.evaluated_at))
     return null;
   if (data.length > PAGE_SIZE || !data.every((item) => isWorkItem(item, filters))) return null;
+  let items: WorkboxPage['items'] = data;
+  if (Object.hasOwn(meta, 'case_versions')) {
+    const versions = meta.case_versions;
+    if (!isRecord(versions)) return null;
+    const remaining = new Set(Object.keys(versions));
+    if (remaining.size !== data.length) return null;
+    items = [];
+    for (const row of data) {
+      const version = versions[row.id];
+      if (
+        !remaining.delete(row.id) ||
+        typeof version !== 'number' ||
+        !Number.isInteger(version) ||
+        version < 1 ||
+        version > 2147483647
+      )
+        return null;
+      items.push({ ...row, version });
+    }
+  }
   return {
-    items: data as ExceptionWorkItem[],
+    items,
     evaluatedAt: meta.evaluated_at,
     correlationId: meta.correlation_id,
   };
