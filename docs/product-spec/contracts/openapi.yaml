@@ -6712,6 +6712,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/tracking-status-mappings/unmapped-statuses:
+    get:
+      tags: [Admin]
+      operationId: listTrackingUnmappedStatuses
+      summary: List the carrier raw statuses no mapping version has read (FEAT-TRK-03 A3)
+      description: >-
+        Only an active PLATFORM_ADMIN user without a shop; the session and role are re-read in the same
+        snapshot as the queue, and the query is validated only after authorization. One row per carrier and
+        raw status that ingestion met unmapped (BR-TRK-03), newest last_seen_at first, then id. Each row
+        carries `current`, its reading at the request time through the carrier's version in force then, so a
+        status a later version maps shows MAPPED with that version. Platform data only: no shop, shipment or
+        payload. Read-only; any request body is refused before authentication. Responses are Cache-Control
+        private, no-store and carry no ETag.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: carrier_code, in: query, required: false, description: Canonical code or boundary alias VTP or JT_EXPRESS; omitted lists every carrier., schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS] } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: One page of the queue with today's reading of every row
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrackingUnmappedStatusListResponse' }
+        '400':
+          description: >-
+            VALIDATION_ERROR; fields carry INVALID_TYPE (repeated), INVALID_FORMAT or UNKNOWN_FIELD (one query
+            entry, no names), or body/NOT_ALLOWED before authentication when a request body is sent.
+            Submitted values are never echoed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          description: FORBIDDEN unless the user is an active PLATFORM_ADMIN without a shop
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Retryable SERVICE_UNAVAILABLE on any unexpected failure, without detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /billing/usage-statement:
     get:
       tags: [Billing]
@@ -13811,6 +13857,37 @@ components:
       properties:
         data: { $ref: '#/components/schemas/TrackingStatusMappingVersionPublished' }
         meta: { $ref: '#/components/schemas/Meta' }
+    TrackingUnmappedStatus:
+      type: object
+      additionalProperties: false
+      required: [carrier_code, raw_status, first_seen_at, last_seen_at, seen_count, last_reason, current]
+      properties:
+        carrier_code: { $ref: '#/components/schemas/CarrierCode' }
+        raw_status: { type: string, description: The raw status exactly as the carrier sent it. }
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        seen_count: { type: integer, minimum: 1, description: Ingestion answers that held this raw status unmapped. }
+        last_reason: { type: string, enum: [NO_EFFECTIVE_VERSION, RAW_STATUS_NOT_MAPPED], description: Reason recorded the last time it was seen. }
+        current: { $ref: '#/components/schemas/TrackingStatusResolution' }
+    TrackingUnmappedStatusListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/TrackingUnmappedStatus' }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, carrier_code, page, page_size, total]
+          properties:
+            correlation_id: { type: string }
+            carrier_code:
+              description: The canonical carrier filter applied, or null for every carrier.
+              oneOf: [{ $ref: '#/components/schemas/CarrierCode' }, { type: 'null' }]
+            page: { type: integer, minimum: 1 }
+            page_size: { type: integer, minimum: 1, maximum: 200 }
+            total: { type: integer, minimum: 0, description: Queue rows matching the filter. }
     CarrierAddressLevelMapping:
       type: object
       additionalProperties: false
