@@ -186,6 +186,7 @@ model Merchant {
   routing_policy_versions        RoutingPolicyVersion[]
   audit_periods     AuditPeriod[]
   claim_tracking_events ClaimTrackingEvent[]
+  retention_policies RetentionPolicy[]
   claim_unpaid_alerts   ClaimUnpaidAlert[]
   audit_logs        AuditLog[]
   audit_runs        AuditRun[]
@@ -2301,6 +2302,7 @@ model FindingCase {
 
   discrepancy          Discrepancy @relation(fields: [discrepancy_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   periods              FindingCasePeriod[]
+  recoveries           FindingCaseRecovery[]
 
   @@unique([discrepancy_id])
   // FEAT-CAS-04: target of the tenant-pinned finding_case_periods foreign key.
@@ -2324,6 +2326,26 @@ model FindingCasePeriod {
   @@unique([case_id, period])
   @@index([merchant_id, period])
   @@map("finding_case_periods")
+}
+
+// FEAT-CAS-03 A2: one recovery installment of an accepted case, proven by an inbound bank line of
+// the same shop (BR-BNK-04). The line's posted time is the installment's received time (D15).
+model FindingCaseRecovery {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  merchant_id  String   @db.Uuid
+  case_id      String   @db.Uuid
+  bank_line_id String   @db.Uuid
+  amount_vnd   BigInt
+  received_at  DateTime @db.Timestamptz
+  recorded_by  String   @db.Uuid
+  recorded_at  DateTime @default(now()) @db.Timestamptz
+
+  finding_case FindingCase             @relation(fields: [case_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+  bank_line    BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Restrict)
+
+  @@unique([case_id, bank_line_id])
+  @@index([merchant_id, bank_line_id])
+  @@map("finding_case_recoveries")
 }
 
 // ----------------------------------------------------------------------------
@@ -2643,6 +2665,21 @@ model SettlementThresholdVersion {
   @@map("settlement_threshold_versions")
 }
 
+// FEAT-SEC-01 A1: one retention period per shop and data class; null = no automatic deletion.
+model RetentionPolicy {
+  id             String   @id @default(uuid()) @db.Uuid
+  merchant_id    String   @db.Uuid
+  data_class     String   @db.VarChar(32)
+  retention_days Int?
+  updated_by     String   @db.Uuid
+  updated_at     DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@unique([merchant_id, data_class])
+  @@map("retention_policies")
+}
+
 // ----------------------------------------------------------------------------
 // 7b. Attachments & Evidence Management (FEAT-COM-06, ADR-005, ADR-007)
 // ----------------------------------------------------------------------------
@@ -2867,6 +2904,7 @@ model BankStatementImportLine {
   reference_unlinks BankReferenceUnlink[]
   suggestion_rejections BankMatchSuggestionRejection[]
   bank_transaction BankTransaction?
+  case_recoveries  FindingCaseRecovery[]
 
   @@unique([id, merchant_id])
   @@unique([import_id, row_number])

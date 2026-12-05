@@ -2880,6 +2880,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/shipments/{id}/exception-detection': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Evaluate one shipment and open its delivery exception case when a rule fires
+     * @description FEAT-EXC-01 A1. Requires shipment:track_exceptions; the actor, role and permissions are locked and re-read with the session (ACTIVE, not revoked, absolute expiry, inactivity limit) before the id is used. The shipment must be the session shop's and, unless the caller holds every branch and warehouse, its own branch and warehouse must be granted (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return the same 404. The basis is the event that occurred last (occurred_at, then received_at, then id); without an event nothing is detected. PICKING for at least 24 hours since occurred_at opens PICKUP_DELAY with deadline occurred_at + 30 hours; IN_TRANSIT for at least 48 hours opens STUCK_IN_TRANSIT with deadline occurred_at + 96 hours; time is the database clock (meta.evaluated_at). One case exists per shipment and type: when it already exists, whatever its status, it is returned unchanged with opened false, unless the branch or warehouse stored on that case is outside the caller's grants, which returns the same 404 (audited). The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['detectShipmentExceptions'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/shipments/{id}/tracking/events': {
     parameters: {
       query?: never;
@@ -2955,7 +2975,7 @@ export interface paths {
     put?: never;
     /**
      * Move the case of a finding along one decided edge of the discrepancy-case machine
-     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED. Any other pair returns 409 TRANSITION_NOT_ALLOWED (the recovery edges follow recorded installments in a later slice). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-CAS-03 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and branch/warehouse grants are re-read in one RepeatableRead snapshot after the actor rows are locked, and the finding must be in the caller's write scope (search:tenant_wide does not widen it). The body names the state the caller saw (from) and the decided state (to). Accepted edges are SUSPECTED to NEEDS_DATA, INTERNALLY_VERIFIED or DISMISSED; NEEDS_DATA to SUSPECTED; INTERNALLY_VERIFIED to READY_TO_SUBMIT; READY_TO_SUBMIT to SUBMITTED; SUBMITTED to CARRIER_ACCEPTED_FULL, CARRIER_ACCEPTED_PARTIAL or CARRIER_REJECTED; CARRIER_ACCEPTED_FULL to ACCEPTED_UNPAID; CARRIER_ACCEPTED_PARTIAL to SUPPLEMENTING or ACCEPTED_UNPAID; CARRIER_REJECTED to SUPPLEMENTING or CLOSED_UNRECOVERED; SUPPLEMENTING to SUBMITTED; and (FEAT-CAS-03 A2) RECOVERED_FULL to CLOSED_RECOVERED, only while received_vnd equals accepted_vnd. Any other pair returns 409 TRANSITION_NOT_ALLOWED: the edges into PARTIALLY_RECOVERED and RECOVERED_FULL follow recorded recovery installments (recordFindingCaseRecovery). A case already in the decided state returns 200 and writes nothing; a case no longer in from returns 409 CASE_STATE_CHANGED (non-retryable: read the case again). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case 404 CASE_NOT_OPENED. Bodies over 1 KiB return 413; a body that is not uncompressed application/json returns 415; malformed JSON, a repeated key, a missing or unknown field or an unknown state returns 400 VALIDATION_ERROR. Responses are Cache-Control private, no-store and carry no ETag.
      */
     post: operations['transitionFindingCase'];
     delete?: never;
@@ -2979,9 +2999,33 @@ export interface paths {
     head?: never;
     /**
      * Record the verified or accepted amount of a case
-     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
+     * @description FEAT-CAS-02 A1. Requires reconciliation:run_review_audit and claim:verify_submit; the session, user, permissions and grants are re-read in one RepeatableRead snapshot after the actor rows are locked. The four money levels stay separate (BR-CAS-02): each level named in the body is set to its own amount and no level is derived from another; suspected_vnd is not writable. received_vnd needs bank/payment evidence (BR-BNK-04), so it is not writable here: naming it is 400 VALIDATION_ERROR with field received_vnd, code EVIDENCE_REQUIRED. The finding must be in the caller's branch and warehouse scope (search:tenant_wide does not widen this write). Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED; a DISMISSED or CLOSED case returns 409 CASE_CLOSED; changing accepted_vnd once a recovery installment is recorded returns 409 RECOVERY_STARTED (FEAT-CAS-03 A2). The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys, and every amount an integer literal; otherwise 400 VALIDATION_ERROR (413 PAYLOAD_TOO_LARGE when larger). An unchanged request writes nothing. Responses are Cache-Control private, no-store and carry no ETag.
      */
     patch: operations['updateFindingCaseMoney'];
+    trace?: never;
+  };
+  '/findings/{id}/case/recoveries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the recovery installments of a finding case
+     * @description FEAT-CAS-03 A2, read-only. Requires reconciliation:run_review_audit; the session, user, permission and grants are re-read with ordinary reads in one RepeatableRead snapshot, and the finding must be visible under the order read rule. Returns the case and every recovery installment, oldest received first. Foreign, missing, out-of-scope and malformed ids return 404 RESOURCE_NOT_FOUND; a visible finding without a case returns 404 CASE_NOT_OPENED. The request takes no body (400 VALIDATION_ERROR). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listFindingCaseRecoveries'];
+    put?: never;
+    /**
+     * Record one recovery installment of an accepted case from an inbound bank line
+     * @description FEAT-CAS-03 A2. Requires reconciliation:run_review_audit, claim:verify_submit and reconciliation:allocate_bank_receipt, re-read live after the actor rows are locked; the finding must be in the caller's branch and warehouse write scope (search:tenant_wide does not widen it). The installment is proven by a bank statement line of the session shop (BR-BNK-04): a line of a STAGED import, CREDIT, not ERROR and not a duplicate (else 409 LINE_NOT_ELIGIBLE); a foreign or missing line returns 404 RESOURCE_NOT_FOUND with field bank_line_id. The line's allocations plus every installment on it may not exceed its amount (409 LINE_AMOUNT_EXCEEDED). The case must be ACCEPTED_UNPAID or PARTIALLY_RECOVERED (409 CASE_NOT_RECOVERABLE) with accepted_vnd above zero (409 ACCEPTED_AMOUNT_MISSING), and the installments may not total more than accepted_vnd (409 RECOVERY_EXCEEDS_ACCEPTED). The case becomes PARTIALLY_RECOVERED below the accepted amount and RECOVERED_FULL at it, and received_vnd becomes the total; the installment's received_at is the line's posted time. The first record returns 201; the same line and amount again returns 200 and writes nothing; the same line with another amount returns 409 RECOVERY_EXISTS. Foreign, missing, out-of-scope and malformed finding ids return 404 RESOURCE_NOT_FOUND; a finding without a case returns 404 CASE_NOT_OPENED. The body must be application/json (UTF-8) of at most 1024 bytes without repeated keys and with integer literals (else 400 VALIDATION_ERROR, 413 when larger). Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    post: operations['recordFindingCaseRecovery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/billing/carrier-statements/{id}/billable-events': {
@@ -3118,6 +3162,26 @@ export interface paths {
      * @description FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
      */
     post: operations['adjustBillableEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reports/carrier-performance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compare carriers by volume, delivery outcome, exceptions, returns and cost
+     * @description FEAT-DASH-02 A1, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot before the parameters are checked. Counts the session shop's non-draft shipments created between 00:00 of `from` and 24:00 of `to` (Asia/Ho_Chi_Minh calendar dates, inclusive; `to` defaults to today, `from` to 29 days before `to` but not before 1970-01-01; at most 92 days; `from` not after today; dates before 1970-01-01 are refused). Only shipments the caller may read count: every shipment for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); one naming neither counts for tenant-wide readers only. One row per carrier with at least one counted shipment, in the order GHN, GHTK, VIETTEL_POST, JT. Each shipment counts in one outcome by its current status; settled = delivered + returned + lost_or_damaged; rates are basis points rounded half up, null when their base is zero. Money is integer VND. Responses are Cache-Control private, no-store and carry no ETag. A request with a body, an unknown or repeated parameter, an invalid date or a date before 1970-01-01 gets 400 VALIDATION_ERROR.
+     */
+    get: operations['getCarrierPerformance'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3636,6 +3700,24 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations['transitionCase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/privacy/retention-policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEC-01. The session shop's retention period for every data class, in a fixed order; a class never set has retention_days null (no automatic deletion). Requires iam:shop_view. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['listRetentionPolicies'];
+    /** @description FEAT-SEC-01. Sets one data class's retention period for the session shop and writes an audit row when the value changes; an unchanged value (a class never set counts as null) writes nothing. Configuration only: nothing is deleted by this call. Requires iam:shop_config. A malformed or oversized body is reported (400/413) only after the 401 and 403 checks. */
+    put: operations['setRetentionPolicy'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -8481,6 +8563,29 @@ export interface components {
         replayed: boolean;
       };
     };
+    /** @enum {string} */
+    RetentionDataClass: 'SOURCE_ORDER_PII' | 'IMPORT_RAW_FILES' | 'EXPORT_FILES' | 'EVIDENCE_MEDIA';
+    RetentionPolicyInput: {
+      data_class: components['schemas']['RetentionDataClass'];
+      /** @description Whole days written as an integer literal; null turns automatic deletion off. */
+      retention_days: number | null;
+    };
+    RetentionPolicy: {
+      data_class: components['schemas']['RetentionDataClass'];
+      retention_days: number | null;
+      /** Format: uuid */
+      updated_by: string | null;
+      /** Format: date-time */
+      updated_at: string | null;
+    };
+    RetentionPolicyResponse: {
+      data: components['schemas']['RetentionPolicy'];
+      meta: components['schemas']['Meta'];
+    };
+    RetentionPolicyListResponse: {
+      data: components['schemas']['RetentionPolicy'][];
+      meta: components['schemas']['Meta'];
+    };
     ClaimAcceptedUnpaid: {
       /** Format: date-time */
       accepted_at: string | null;
@@ -10995,6 +11100,51 @@ export interface components {
         evaluated_at: string;
       };
     };
+    ExceptionDetectionCase: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      exception_type: 'PICKUP_DELAY' | 'STUCK_IN_TRANSIT' | 'DELIVERY_FAIL' | 'STATUS_MISMATCH';
+      /** @enum {string} */
+      status:
+        | 'OPEN'
+        | 'ASSIGNED'
+        | 'CONTACTING'
+        | 'WAITING_CUSTOMER'
+        | 'REATTEMPT_REQUESTED'
+        | 'WAITING_REATTEMPT'
+        | 'RESCUED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'UNRESOLVED';
+      /**
+       * Format: date-time
+       * @description Computed from the carrier occurred_at of the basis event, never from detection time.
+       */
+      deadline_at: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ExceptionDetection: {
+      /** Format: uuid */
+      shipment_id: string;
+      /** @description Canonical status of the event that occurred last; null without events. */
+      basis_status: components['schemas']['ShipmentStatus'] | null;
+      /** Format: date-time */
+      basis_occurred_at: string | null;
+      /** @description The case of the detected type (new or existing); null when no rule fires. */
+      case: components['schemas']['ExceptionDetectionCase'] | null;
+      /** @description True only when this request created the case. */
+      opened: boolean;
+    };
+    ExceptionDetectionResponse: {
+      data: components['schemas']['ExceptionDetection'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
     ShipmentTrackingEventPage: {
       /** Format: uuid */
       shipment_id: string;
@@ -11113,6 +11263,41 @@ export interface components {
     FindingCaseMoneyUpdate: {
       verified_vnd?: number;
       accepted_vnd?: number;
+    };
+    FindingCaseRecoveryRequest: {
+      /**
+       * Format: uuid
+       * @description The inbound bank statement line that proves the installment.
+       */
+      bank_line_id: string;
+      amount_vnd: number;
+    };
+    FindingCaseRecovery: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      bank_line_id: string;
+      amount_vnd: number;
+      /**
+       * Format: date-time
+       * @description The bank line's posted time.
+       */
+      received_at: string;
+      /** Format: uuid */
+      recorded_by: string;
+      /** Format: date-time */
+      recorded_at: string;
+    };
+    FindingCaseRecoveries: {
+      case: components['schemas']['FindingCase'];
+      /** @description Every recovery installment of the case, oldest received first. */
+      recoveries: components['schemas']['FindingCaseRecovery'][];
+    };
+    FindingCaseRecoveriesResponse: {
+      data: components['schemas']['FindingCaseRecoveries'];
+      meta: {
+        correlation_id: string;
+      };
     };
     FindingCaseResponse: {
       data: components['schemas']['FindingCase'];
@@ -11284,6 +11469,57 @@ export interface components {
       data: components['schemas']['BillingAdjustment'];
       meta: {
         correlation_id: string;
+      };
+    };
+    CarrierPerformanceRow: {
+      carrier_code: components['schemas']['CarrierCode'];
+      shipments: number;
+      /** @description By current status: PICKING, IN_TRANSIT and OUT_FOR_DELIVERY are in_progress; RETURNING and RETURNED are returned; LOST and DAMAGED are lost_or_damaged. */
+      outcomes: {
+        in_progress: number;
+        delivered: number;
+        returned: number;
+        cancelled: number;
+        lost_or_damaged: number;
+      };
+      settled: number;
+      /** @description delivered / settled in basis points. */
+      delivery_success_bps: number | null;
+      /** @description returned / settled in basis points. */
+      return_bps: number | null;
+      /** @description Shipments with at least one exception case. */
+      with_exception: number;
+      /** @description with_exception / shipments in basis points. */
+      exception_bps: number | null;
+      cost: {
+        /** @description Shipments with a carrier-charged fee. */
+        charged_shipments: number;
+        charged_fee_total: number;
+        /** @description charged_fee_total / charged_shipments, rounded down; null without charges. */
+        average_charged_fee: number | null;
+        /** @description Quoted fees of the same charged shipments. */
+        quoted_fee_of_charged: number;
+        /** @description charged_fee_total minus quoted_fee_of_charged (negative when charged less). */
+        fee_variance_total: number;
+      };
+    };
+    CarrierPerformance: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** @enum {string} */
+      time_zone: 'Asia/Ho_Chi_Minh';
+      /** @enum {string} */
+      scope: 'SHOP' | 'GRANTED';
+      carriers: components['schemas']['CarrierPerformanceRow'][];
+    };
+    CarrierPerformanceResponse: {
+      data: components['schemas']['CarrierPerformance'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
       };
     };
     ShipmentCancelInput: {
@@ -18174,6 +18410,34 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  detectShipmentExceptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Detection outcome for the shipment */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionDetectionResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listTrackingEvents: {
     parameters: {
       query?: {
@@ -18358,6 +18622,77 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FindingCaseResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listFindingCaseRecoveries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The case and its recovery installments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordFindingCaseRecovery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FindingCaseRecoveryRequest'];
+      };
+    };
+    responses: {
+      /** @description The installment was already recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
+        };
+      };
+      /** @description The installment was recorded */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FindingCaseRecoveriesResponse'];
         };
       };
       400: components['responses']['Error'];
@@ -18670,6 +19005,36 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierPerformance: {
+    parameters: {
+      query?: {
+        /** @description First Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later. */
+        from?: string;
+        /** @description Last Vietnam (UTC+7) creation date, inclusive; 1970-01-01 or later. */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Per-carrier performance inside the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierPerformanceResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -19833,6 +20198,65 @@ export interface operations {
         content?: never;
       };
       409: components['responses']['Error'];
+    };
+  };
+  listRetentionPolicies: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One entry per data class */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setRetentionPolicy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RetentionPolicyInput'];
+      };
+    };
+    responses: {
+      /** @description The stored setting */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RetentionPolicyResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCodLedger: {
