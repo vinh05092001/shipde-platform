@@ -1,8 +1,19 @@
 import { validateHeaderValue } from 'node:http';
 import type { CanonicalFieldError } from '../auth/auth.service';
 import { ATTACHMENT_DISALLOWED_EXTENSIONS } from '@shipde/config';
+import { isUuid } from '../branches/branches.service';
 import { scanPolyglotMalware } from './png-content';
 import { checkEvidenceContent, evidenceMimeType, extensionMatches } from './evidence-formats';
+
+export type UploadAttachmentEntityType = 'RETURN' | 'CLAIM';
+
+/** Supported upload entity types (A1/A2a: RETURN; A2c1: CLAIM). */
+export function normalizeUploadEntityType(raw: unknown): UploadAttachmentEntityType | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const upper = raw.trim().toUpperCase();
+  return upper === 'RETURN' || upper === 'CLAIM' ? upper : undefined;
+}
+
 export interface UploadAttachmentDto {
   file_name: string;
   mime_type: string;
@@ -225,22 +236,29 @@ export function validateUploadAttachmentDto(
     }
   }
 
-  if (typeof body.entity_type !== 'string' || body.entity_type.trim().toUpperCase() !== 'RETURN') {
+  const entityType = normalizeUploadEntityType(body.entity_type);
+  if (!entityType) {
     fields.push({
       field: 'entity_type',
       code: 'INVALID_ENTITY_TYPE',
-      message: 'Chỉ chấp nhận bằng chứng hàng hoàn.',
+      message: 'Chỉ chấp nhận bằng chứng hàng hoàn hoặc khiếu nại.',
     });
   }
-  if (
-    typeof body.entity_id !== 'string' ||
-    !body.entity_id.trim() ||
-    body.entity_id.trim().length > 255
-  ) {
+  const entityId = typeof body.entity_id === 'string' ? body.entity_id.trim() : '';
+  if (!entityId || entityId.length > 255) {
     fields.push({
       field: 'entity_id',
       code: 'INVALID_ENTITY_ID',
-      message: 'Cần mã hồ sơ hàng hoàn hợp lệ.',
+      message:
+        entityType === 'CLAIM'
+          ? 'Cần mã hồ sơ khiếu nại hợp lệ (UUID).'
+          : 'Cần mã hồ sơ hàng hoàn hợp lệ.',
+    });
+  } else if (entityType === 'CLAIM' && !isUuid(entityId)) {
+    fields.push({
+      field: 'entity_id',
+      code: 'INVALID_ENTITY_ID',
+      message: 'Cần mã hồ sơ khiếu nại hợp lệ (UUID).',
     });
   }
   for (const field of ['warehouse_id', 'branch_id']) {

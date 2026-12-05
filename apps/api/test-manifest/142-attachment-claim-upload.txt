@@ -1,0 +1,4 @@
+# FEAT-COM-06 Slice A2c1: CLAIM image attachment upload
+bun test ./src/attachments/claim-upload.unit.spec.ts
+bun test ./src/attachments/claim-upload.http.unit.spec.ts
+bun test ./src/attachments/claim-upload.supertest.spec.ts
