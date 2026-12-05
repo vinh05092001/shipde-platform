@@ -20,25 +20,21 @@ const LOGS = path.join(APPS, 'web/test-results/live-logs');
 const secret = randomBytes(32).toString('hex');
 
 /**
- * The tests write to these services and start a worker that takes every pending job, so the shared
- * development ones are refused. The run that created the stores marks both with LIVE_E2E_RUN_ID
- * (see the run script), and startStack checks the marks before anything starts.
+ * Both stacks write fixtures to a run-marked PostgreSQL database. The notification worker
+ * also consumes pending jobs, so the full stack verifies a private Redis before launching it.
  */
 function privateServices() {
   const databaseUrl = process.env.LIVE_E2E_DATABASE_URL;
   const redisPort = process.env.LIVE_E2E_REDIS_PORT;
   const runId = process.env.LIVE_E2E_RUN_ID;
-  if (!databaseUrl || !redisPort || !runId || !/^[\w-]{16,}$/.test(runId)) {
-    throw new Error(
-      '[FAIL_CLOSED] Set LIVE_E2E_DATABASE_URL, LIVE_E2E_REDIS_PORT and LIVE_E2E_RUN_ID'
-    );
+  if (!databaseUrl || !runId || !/^[\w-]{16,}$/.test(runId)) {
+    throw new Error('[FAIL_CLOSED] Set LIVE_E2E_DATABASE_URL and LIVE_E2E_RUN_ID');
   }
   const db = new URL(databaseUrl);
   if (
     db.hostname !== '127.0.0.1' ||
     ['', '5432', '5433'].includes(db.port) ||
-    !/^\d+$/.test(redisPort) ||
-    Number(redisPort) === 6379
+    (redisPort !== undefined && (!/^\d+$/.test(redisPort) || Number(redisPort) === 6379))
   ) {
     throw new Error('[FAIL_CLOSED] The live E2E needs its own local PostgreSQL and Redis');
   }
@@ -54,7 +50,6 @@ const env: NodeJS.ProcessEnv = {
   WORKER_HEALTH_PORT: '3002',
   DATABASE_URL: services.databaseUrl,
   REDIS_HOST: '127.0.0.1',
-  REDIS_PORT: services.redisPort,
   REDIS_PASSWORD: '',
   AUTH_TOKEN_SECRET: secret,
   FRONTEND_URL: WEB,
@@ -90,16 +85,12 @@ function redisGet(port: number, key: string): Promise<string | null> {
   });
 }
 
-/** Both stores must carry this run's mark, which shared or reused stores do not have. */
-async function assertOwnedStores() {
+async function assertOwnedDatabase() {
   const mark = OWNER_MARK(services.runId);
   const [row] = await prisma.$queryRaw<{ mark: string | null }[]>`
     SELECT shobj_description(oid, 'pg_database') AS mark
     FROM pg_database WHERE datname = current_database()`;
   if (row?.mark !== mark) throw new Error('[FAIL_CLOSED] PostgreSQL is not marked for this run');
-  if ((await redisGet(Number(services.redisPort), 'shipde:live-e2e:owner')) !== mark) {
-    throw new Error('[FAIL_CLOSED] Redis is not marked for this run');
-  }
 }
 
 const answers = (url: string) =>
@@ -113,7 +104,8 @@ async function start(
   app: string,
   args: string[],
   url: string,
-  nodeEnv: 'development' | 'production'
+  nodeEnv: 'development' | 'production',
+  redisPort = services.redisPort
 ): Promise<ChildProcess> {
   if (await answers(url)) throw new Error(`[FAIL_CLOSED] ${url} is already in use`);
   fs.mkdirSync(LOGS, { recursive: true });
@@ -121,7 +113,7 @@ async function start(
   const log = fs.openSync(logFile, 'a');
   const child = spawn(process.execPath, args, {
     cwd: path.join(APPS, app),
-    env: { ...env, NODE_ENV: nodeEnv },
+    env: { ...env, NODE_ENV: nodeEnv, REDIS_PORT: redisPort },
     stdio: ['ignore', log, log],
   });
   fs.closeSync(log);
@@ -147,6 +139,14 @@ let api: ChildProcess | undefined;
 let worker: ChildProcess | undefined;
 
 async function startBackend() {
+  await assertOwnedDatabase();
+  if (
+    !services.redisPort ||
+    (await redisGet(Number(services.redisPort), 'shipde:live-e2e:owner')) !==
+      OWNER_MARK(services.runId)
+  ) {
+    throw new Error('[FAIL_CLOSED] Redis is not marked for this run');
+  }
   api = await start('api', ['dist/main.js'], API, 'development');
   worker = await start('worker', ['dist/main.js'], WORKER, 'development');
 }
@@ -160,11 +160,21 @@ export async function restartBackend() {
   return { before, after: [api?.pid, worker?.pid] };
 }
 
-export async function startStack() {
-  await assertOwnedStores();
-  await startBackend();
+async function startWeb() {
   const next = require.resolve('next/dist/bin/next', { paths: [path.join(APPS, 'web')] });
   web = await start('web', [next, 'start', '-p', '3000'], WEB, 'production');
+}
+
+/** Read-only list journeys need the web, API and marked database only. */
+export async function startListStack() {
+  await assertOwnedDatabase();
+  api = await start('api', ['dist/main.js'], API, 'development', '9');
+  await startWeb();
+}
+
+export async function startStack() {
+  await startBackend();
+  await startWeb();
 }
 
 export async function stopStack() {
