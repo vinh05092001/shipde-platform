@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 87, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`) and carrier accounts with their grant filter (`FEAT-CAR-02`). Does not import FEAT-SET-01 (open, separate table and module). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A threshold tested per waybill instead of per account flags held COD as missing (false alerts) or hides a real missing transfer; a leaked threshold exposes negotiated contract terms of another shop. |
-| Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line; A2: two approval columns), `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, A2: `prisma/migrations/20261205130000_feat_set_02_threshold_approval/`, `apps/api/test-manifest/881-settlement-threshold-approval.txt` and one path-guard registration in `apps/api/src/body-parsers.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-set-02-a2` |
-| Implementation checkout | `.worktrees/set02a2` from main `69a06880`. |
-| Pull Request | A1: #800 (merged on `feat/feat-set-02-a1`). A2: #907, proposed title `[FEAT-SET-02] Slice A2: a different user approves a remittance threshold and each account has one effective threshold per date`. |
+| Allowed paths | Slice B: `apps/web/src/features/settlement-thresholds/**`, `apps/web/src/app/reconciliation/settlement-thresholds/**`, `apps/web/src/tests/settlement-thresholds.test.ts`, `apps/web/e2e/settlement-thresholds.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/settlement-thresholds/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `apps/api/test-manifest/881-settlement-threshold-approval.txt`, `prisma/schema.prisma`, `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, `prisma/migrations/20261205130000_feat_set_02_threshold_approval/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-set-02-b-thresholds-ui` |
+| Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `df4f481e1`. A2: `.worktrees/set02a2`. |
+| Pull Request | A1 #800 (merged), A2 #907 (merged). Slice B pending, proposed title `[FEAT-SET-02] Slice B: settlement remittance threshold policy UI (/reconciliation/settlement-thresholds)`. |
 
 ## Business outcome
 
@@ -106,19 +106,20 @@ New table `settlement_threshold_versions` (additive migration; unique `(merchant
 | AC-SET-02-10 | A2. A second version of the same account with the start date of an approved one is approved; one with a later date is approved. | 409 EFFECTIVE_DATE_TAKEN and the version stays DRAFT; the later one is 200. | unit + integration, HTTP + PostgreSQL |
 | AC-SET-02-11 | A2. The effective threshold is read before the first approved start date, on and after each start date, with only drafts, for another shop's account and with an invalid query. | null, then the approved version with the greatest start date on or before the date; drafts never; foreign account null; invalid query 400. | unit + integration, HTTP + PostgreSQL |
 | AC-SET-02-12 | A2. Approve with an unknown, foreign, non-UUID or undecodable id, without a session, and with a body. | 401 without a session; then the same 404 NOT_FOUND for every bad id; a body is 400; nothing is written. | unit + integration, HTTP |
+| AC-SET-02-13 | B. Finance lists threshold versions, authors a DRAFT, approves a DRAFT via body-free POST, queries effective threshold by account and date, and handles `403 SELF_REVIEW_FORBIDDEN` and `401` safely. | Renders BR-MIS-01 account-level notice, integer VND amounts, DRAFT-to-APPROVED transition, effective version lookup, 0 AxeBuilder violations, safe DEC-013 self-review warning without raw server text, and clean 401 session end. | `apps/web/src/tests/settlement-thresholds.test.ts` + `apps/web/e2e/settlement-thresholds.interactions.spec.ts` |
 
 ## UI states
 
-No UI in A1 or A2. The SCR-RATE-01 threshold tab (versions per account, create draft) is Slice B and consumes these operations.
+Slice B adds `/reconciliation/settlement-thresholds` (SCR-RATE-01) inside `SessionScreen` with loading, version list + carrier-account filter, DRAFT creation form with integer VND and calendar-date validation, body-free approval action with `SELF_REVIEW_FORBIDDEN` / `EFFECTIVE_DATE_TAKEN` feedback, effective-on-date lookup, forbidden (`403`), error (`400`/`404`/`503`), and signed-out (`401`) recovery states.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Draft thresholds and rule (this branch) | Table, create/list API, contract, pure account-level rule, AC-01…07. |
-| A2 — Approval and effective version (`feat/feat-set-02-a2`) | Approve by a different user (DEC-013), one effective version per account and date, AC-08…12. |
+| A1 — Draft thresholds and rule (merged #800) | Table, create/list API, contract, pure account-level rule, AC-01…07. |
+| A2 — Approval and effective version (merged #907) | Approve by a different user (DEC-013), one effective version per account and date, AC-08…12. |
 | A3 — Carry balances and exclusion | Persist closing carry per account and batch; the missing-statement check classifies held COD as VALID_EXCLUSION using the effective threshold. |
-| B — Screen | SCR-RATE-01 threshold tab with version history. |
+| B — Screen (this branch) | SCR-RATE-01 threshold management UI at `/reconciliation/settlement-thresholds`; AC-SET-02-13. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
