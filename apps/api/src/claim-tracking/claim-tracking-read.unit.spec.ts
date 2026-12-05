@@ -79,11 +79,14 @@ function world(opts: { claim?: Row | null; steps?: Row[]; permissions?: string[]
       return claim && values.includes(claim.id) && values.includes(SHOP) ? [{ ...claim }] : [];
     },
     deviceSession: {
-      findFirst: async () => ({
-        status: 'ACTIVE',
-        expires_at: at(-24),
-        last_active_at: new Date(),
-      }),
+      findFirst: async () => {
+        const lastActiveAt = new Date();
+        return {
+          status: 'ACTIVE',
+          expires_at: new Date(lastActiveAt.getTime() + 24 * 60 * 60 * 1000),
+          last_active_at: lastActiveAt,
+        };
+      },
     },
     user: {
       findUnique: async () => ({ status: 'ACTIVE', merchant_id: SHOP }),
