@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 91, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), the `order:view_create` permission and `OrderErrorFilter` of `FEAT-SRC-01`, and the shared CSV reader of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or on `FEAT-SRC-02` A3. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B source-order CSV profiling and staging UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. The file holds the expected COD a shop will later reconcile against carrier statements; a rounded amount or a silently dropped row would distort that, and the file carries recipient data that must not leak back into responses or logs. A1 stores nothing; A2 stores the file, every row and an audit row per shop. |
-| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. |
+| Allowed paths | `apps/api/src/source-order-imports/**`, one import line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, opt-in `parseCsv` options in `apps/api/src/imports/imports.parser.ts` (rounds 3–5, defaults unchanged), `apps/api/test-manifest/810-source-order-import.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A2 adds: one migration `prisma/migrations/20261206170000_feat_imp_03_source_order_imports/`, the two models and the `Merchant` back-relations in `prisma/schema.prisma`, and `apps/api/test-manifest/811-source-order-staging.txt`. Slice B adds `apps/web/src/features/source-order-imports/**`, `apps/web/src/app/orders/source-imports/page.tsx`, `apps/web/src/tests/source-order-imports.test.ts`, and `apps/web/e2e/source-order-imports.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-03-a2` |
-| Implementation checkout | `.worktrees/imp03a2` from main `489e49c0` |
-| Pull Request | A1 #864 merged from `feat/feat-imp-03-a1`; A2 pending, proposed title `[FEAT-IMP-03] Slice A2: stage a source-order file as a revision with every row and its lineage` |
+| Branch | `feat/feat-imp-03-b-source-order-imports-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `acd992120` |
+| Pull Request | A1 #864 merged (`feat/feat-imp-03-a1`); A2 merged (`feat/feat-imp-03-a2`); B pending, proposed title `[FEAT-IMP-03] Slice B: source-order CSV profiling and staging UI (/orders/source-imports)` |
 
 ## Business outcome
 
@@ -73,7 +73,7 @@ Claude authors the plan, Slice A1 and Slice A2. Codex reviews independently. No 
 | A1 — Profile (merged, #864) | Stateless profile endpoint, template v1, contract, AC-01…04. About 400 production lines including the OpenAPI schemas. |
 | A2 — Stage with lineage (this branch) | Store the profiled file as a STAGED/BLOCKED revision with its rows, raw hash, mapping and normalization versions (D9–D14); same-hash replay; audit row. AC-05. Reading a stored revision and its rows, and the link to a FEAT-IMP-01 raw file (D11), move to A3. |
 | A3 — Promote and supersede | Promote a STAGED revision into the source-order snapshot used by reconciliation; a newer revision supersedes; scope per warehouse. AC-06. |
-| B — SCR-IMPORT-01 source-order card | Upload, mapping preview, completeness, issues and revision history. AC-07. |
+| B — SCR-IMPORT-01 source-order screen (`/orders/source-imports`, this branch) | Upload/paste `text/csv`, run stateless profiling (`POST /imports/source-orders/profile`) and revision staging (`POST /imports/source-orders?file_name=...`), show field completeness, expected COD total in whole VND, issues, and 401/403/413/415/500 states (`AC-IMP-03-07`). |
 
 ## In scope
 
@@ -103,7 +103,7 @@ After A2: reading a stored revision or its rows, promotion and supersede (A3), O
 
 ## UI states
 
-No UI in A1. Slice B covers upload, profiling, blocked with issues, not blocked with warnings, file refused, forbidden, session expired and retryable errors.
+Slice B (`/orders/source-imports`) implements CSV file picker/paste, stateless profiling (`200`), revision staging (`201` new / `200` same-SHA replay), STAGED vs BLOCKED badges, per-field completeness table, integer VND expected COD total, capped issue list (`issues_truncated`), `ForbiddenPanel` (403), `SessionScreen` (401), and retryable `ErrorPanel`.
 
 ## API, event and data impact
 
@@ -119,7 +119,7 @@ New operation `profileSourceOrderImport` and schemas `SourceOrderImportField`, `
 | AC-IMP-03-04 | A1. No session; an accountant without `order:view_create`; a warehouse user with it. | 401 and 403 with correlation ID; the warehouse user gets 200. | integration, HTTP + PostgreSQL |
 | AC-IMP-03-05 | A2. A profiled file is uploaded for staging, then again. | STAGED or BLOCKED revision with rows and lineage; the same bytes replay. | integration, HTTP + PostgreSQL |
 | AC-IMP-03-06 | A3. A STAGED revision is promoted, then superseded. | Snapshot rows with actor and time; the newer revision replaces future use. | integration, HTTP + PostgreSQL |
-| AC-IMP-03-07 | B. An operator profiles a file on SCR-IMPORT-01. | The card shows completeness, counts and issues. | e2e, browser + live API |
+| AC-IMP-03-07 | B. Operator profiles and stages a source-order CSV file on `/orders/source-imports`, handles 401/403/413/415 safely, and passes WCAG 2.1 AA axe checks. | Strict decoder rejects inconsistent blocked/status flags; UI sends `text/csv`, renders completeness table, integer VND COD total, issues, and revision summary with zero axe violations. | unit (`source-order-imports.test.ts`) + Playwright Chromium & AxeBuilder (`source-order-imports.interactions.spec.ts`) |
 
 Cross-tenant negative test: not applicable to A1, the endpoint reads and writes no shop data (D1, D2). A2: a second shop staging the same bytes gets its own revision 1 (201), never the first shop's revision (D12), in the HTTP + PostgreSQL test.
 
