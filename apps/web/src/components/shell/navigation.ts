@@ -99,6 +99,14 @@ const targets: NavTarget[] = [
     permissions: ['shipment:receive_return'],
   },
   {
+    id: 'expected-returns',
+    label: 'Hàng hoàn chờ nhập kho',
+    href: '/returns/expected',
+    group: 'Vận hành giao hàng',
+    icon: RotateCcw,
+    permissions: ['shipment:receive_return'],
+  },
+  {
     id: 'reconciliation',
     label: 'Đối Soát COD & Cước',
     href: '/?view=reconciliation',
