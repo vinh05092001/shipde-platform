@@ -35,7 +35,7 @@ export const pageFor = (q: Query, total: number, status = 'ACTIVE', canEdit = tr
 };
 
 /** Bundles the real branches page with esbuild, so the suite needs no app server. */
-export async function buildPageScript(): Promise<string> {
+export async function buildPageScript(origin = ORIGIN): Promise<string> {
   const require = createRequire(resolve('package.json'));
   const { build } = require('esbuild');
   const bundle = await build({
@@ -55,7 +55,7 @@ export async function buildPageScript(): Promise<string> {
     define: {
       'process.env': '{}',
       'process.env.NODE_ENV': '"test"',
-      'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(ORIGIN),
+      'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(origin),
     },
     tsconfig: resolve('tsconfig.json'),
   });

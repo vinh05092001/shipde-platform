@@ -100,6 +100,14 @@ Slice A4 round 1 repair RED (2026-12-03, reviewed `2f40224c`): the new `bulk-sho
 - **UI Components & Pages**: Multi-select table headers and row checkboxes, `BulkActionBar`, `BulkConfirmModal`, `BulkAssignScopesModal`, `BulkResultsModal`, and integration into `UserManagementTab` across users, branches, and warehouses lists.
 - **UI States & Scenarios**: Selection counts, progress spinners, granular outcome badges, partial-failure retry workflow (retrying only failed IDs), dynamic API permission checking without hardcoded role strings, and axe-core accessibility compliance (`verify-a11y.ts`).
 
+#### B2 — Bulk activation and suspension for branches and warehouses
+
+B2 uses the existing branch and warehouse lists and the A4 `POST /api/v1/bulk-actions` command. Selection applies to the current page. The branch list respects the server's edit capability and the warehouse screen obtains `iam:shop_config` from the live role lookup. Both render no controls before permission is known or after the command refuses access. The API continues to enforce tenant, target and default-location constraints.
+
+Suspension shows the selected names and requires confirmation. The UI reports progress, validates that every selected ID has exactly one server outcome, retries only the failed IDs with a new key and uses the original body and key when an outcome is uncertain. Changed sessions discard late results. Scope assignment and the full bulk CSV workflow remain separate work.
+
+B2 may touch the branch and warehouse settings entry points, their list panels and management views, the shared warehouse export permission hook, `apps/web/src/features/shop-bulk-status/**`, the corresponding browser fixtures and tests, and this work item. AC-COM-03-15 through 22 are exercised for status changes on both location types by `apps/web/e2e/shop-bulk-status.interactions.spec.ts`. The test uses explicit API fixtures. The production build screenshots cover both confirmation dialogs at 1440×900 and 390×844.
+
 ## WHERE (key files)
 
 - `apps/api/src/bulk/bulk.service.ts:33` — request checks, tenant lock, caller re-check under it and per-item savepoints.
