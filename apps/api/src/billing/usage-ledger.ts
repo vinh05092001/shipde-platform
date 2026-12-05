@@ -1,5 +1,6 @@
 import type { UsageStatementLine } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { linePrice, type PriceColumns } from './usage-price';
 
 /** D2: a billing period is one calendar month in Vietnam time (UTC+07:00, no daylight saving). */
 export const USAGE_TIMEZONE = 'Asia/Ho_Chi_Minh';
@@ -78,8 +79,8 @@ export function usageQuery(query: Record<string, unknown>): UsageQuery {
   };
 }
 
-/** One ledger row as the union query returns it (D4). */
-export type LedgerRow = {
+/** One ledger row as the union query returns it (D4), with its charge's price version (D17). */
+export type LedgerRow = PriceColumns & {
   kind: string;
   id: string;
   occurred_at: Date;
@@ -123,6 +124,7 @@ export function ledgerLine(row: LedgerRow, lineNumbers: ReadonlyMap<string, numb
       shipment_id: row.shipment_id,
       billed_at: row.billed_at.toISOString(),
     },
+    ...linePrice(row, units),
   };
   return line;
 }
