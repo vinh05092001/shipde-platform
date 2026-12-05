@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 41, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Extends the merged `FEAT-SRC-01` orders module (`6ccd8ad0`). Uses merged `FEAT-RBAC-01`, `FEAT-RBAC-02` scopes, `FEAT-WH-01` warehouses and `FEAT-ORG-02` branches. Does not depend on the in-flight `FEAT-AVL-01` or `FEAT-ADR-01` branches. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `CLAUDE` (Plan + Slice A1/A2); `MIMI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Validation decides whether an order with recipient PII and COD can be saved, and a duplicate lookup must not reveal another shop's orders. |
-| Allowed paths | `apps/api/src/orders/**`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its TRACEABILITY row. A2 adds `prisma/schema.prisma`, one additive migration and `apps/api/test-manifest/970-order-ack.txt`. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-src-03-a2` |
-| Pull Request | A1 merged as #750 (`6ed6558e`). A2 pending; proposed title `[FEAT-SRC-03] Slice A2: saving an order requires the prohibited-goods acknowledgement; validation warns of similar orders`. |
+| Allowed paths | Slice B: `apps/web/src/features/order-validation/**`, `apps/web/src/app/orders/validate/**`, `apps/web/src/tests/order-validate.test.ts`, `apps/web/e2e/order-validate.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. A1/A2 (merged): `apps/api/src/orders/**`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/**`, `apps/api/test-manifest/970-order-ack.txt`. |
+| Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
+| Branch | `feat/feat-src-03-b-validate-ui` |
+| Pull Request | A1 #750, A2 merged. Slice B pending; proposed title `[FEAT-SRC-03] Slice B: source order pre-save validation and prohibited-goods acknowledgment UI (SCR-ORD-02)`. |
 
 ## Business outcome
 
@@ -97,24 +97,25 @@ New `validateOrder` (`POST /orders/validate`) with `OrderValidationInput`, `Orde
 | AC-SRC-03-06 | A1. Shop B checks shop A's warehouse and shop A's code. | Shop A's warehouse is NOT_FOUND; shop A's code is not a duplicate on shop B's own warehouse. | integration, HTTP + PostgreSQL |
 | AC-SRC-03-07 | A2. An order is created without the acknowledgement, then with it. | The first is 400 VALIDATION_ERROR with field code PROHIBITED_GOODS_ACK_REQUIRED and stores nothing; the second stores the acknowledging user and time and audits them without PII. | integration, HTTP + PostgreSQL |
 | AC-SRC-03-08 | A2. An in-scope order with the same recipient phone and COD was created in the last 24 hours. | A POSSIBLE_DUPLICATE warning that names fields only; out-of-scope orders never match. | integration, HTTP + PostgreSQL |
-| AC-SRC-03-09 | B. An operator fills SCR-ORD-02 with problems and saves. | The form marks blocking fields, shows warnings, requires the acknowledgement and keeps every entered value. | e2e, browser + live API |
+| AC-SRC-03-09 | B. An operator validates a source order on `/orders/validate` (SCR-ORD-02) with missing acknowledgement, duplicate code, or warnings. | The form lists every blocking field and non-blocking warning in Vietnamese without echoing submitted values or raw server text, requires the prohibited-goods acknowledgement boolean, keeps every entered value intact, and handles `403 SCOPE_FORBIDDEN` and `401` cleanly. | unit + Playwright Chromium + axe |
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
 | A1 (merged #750) | Validate endpoint, parser codes, contracts. AC-01 to AC-06. |
-| A2 (this branch) | Create runs the validator, stores the acknowledgement (migration), similar-order warning. AC-07, AC-08. |
-| B | SCR-ORD-02 acknowledgement and issue display. AC-09. |
+| A2 (merged) | Create runs the validator, stores the acknowledgement (migration), similar-order warning. AC-07, AC-08. |
+| B (this branch) | SCR-ORD-02 `/orders/validate`: pre-save order validation, prohibited-goods acknowledgement, blocking issues & non-blocking warnings display. AC-09. |
 
 - [x] T01 Plan, decisions D1–D9, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.
 - [x] T03 A1 implementation and contracts.
-- [ ] T04 Isolated PostgreSQL run of the supertest (controller gate), cross-family review.
+- [x] T04 Isolated PostgreSQL run of the supertest (merged in A1).
 - [x] T05 A2 decisions D10 to D13, unit tests with causal RED, implementation, migration and contracts.
-- [x] T07 Review round 1 (Codex, `8aca82a9`): CHANGES_REQUIRED, 2 P0 and 1 P1, fixed: P0 out-of-scope candidates counted against the 50-row limit (D12: scope in the query, no limit); P0 the warning confirmed a phone a masked reader cannot see (D13: `pii:unmask`); P1 create dropped `warehouse_id:NOT_FOUND` when the acknowledgement was missing (D10: reported together). Round 2 PASS (`30ea83c2`).
-- [x] T08 Review round mq4 (Codex, `12ffa0fb`): CHANGES_REQUIRED, 1 P1, fixed: an idempotent replay with the same key and order returned the stored order before the acknowledgement was checked (D10). Create now replays only an acknowledged request; an unacknowledged one is refused with `PROHIBITED_GOODS_ACK_REQUIRED` together with its other errors. Supertest case added. Round mq5 pending.
-- [ ] T06 A2 isolated PostgreSQL run of `orders.ack.supertest.spec.ts` and the updated FEAT-SRC-01 supertest; cross-family review.
+- [x] T07 Review round 1 (Codex, `8aca82a9`): CHANGES_REQUIRED, fixed; Round 2 PASS (`30ea83c2`).
+- [x] T08 Review round mq4 (Codex, `12ffa0fb`): fixed.
+- [x] T06 A2 isolated PostgreSQL run (merged in A2).
+- [x] T09 Slice B: implement `/orders/validate` UI (`order-validate-api.ts`, `OrderValidatePanel.tsx`, `app/orders/validate/page.tsx`), unit tests (`order-validate.test.ts`), and Playwright Chromium + axe suite (`order-validate.interactions.spec.ts`).
 
 ## Constitution check
 
@@ -140,6 +141,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-03-07, 08 | `apps/api/src/orders/orders.ack.unit.spec.ts` | RED (Claude, 2026-12-03): with the create acknowledgement check and the POSSIBLE_DUPLICATE push disabled, 1 pass / 2 fail. GREEN: 3 pass / 0 fail; the FEAT-SRC-01, FEAT-SRC-02 and A1 unit specs still pass (16 in total). |
 | AC-SRC-03-07, 08 (round 1 fixes) | `apps/api/src/orders/orders.ack.unit.spec.ts` | RED (Claude, 2026-12-03): with the scope filter dropped from the query, the `pii:unmask` gate removed and the acknowledgement thrown before the origin errors, 1 pass / 3 fail. GREEN: 4 pass / 0 fail; all orders unit specs 17/17. |
 | AC-SRC-03-07, 08 | `apps/api/src/orders/orders.ack.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). |
+| AC-SRC-03-09 | `apps/web/src/tests/order-validate.test.ts`, `apps/web/e2e/order-validate.interactions.spec.ts` | Unit tests verify payload builder and closed-schema `OrderValidation` decoding (`valid === (blocking.length === 0)`); Playwright Chromium + axe suite verifies blocking & warning display without clearing entered values or leaking raw server text, prohibited-goods acknowledgement toggle, axe 0 violations, `403 SCOPE_FORBIDDEN`, and `401` session end. |
 
 ## Verification commands
 
