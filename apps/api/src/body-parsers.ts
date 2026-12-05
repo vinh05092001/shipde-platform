@@ -47,6 +47,7 @@ import { registerCodDrillDownGuard } from './cod-drill-down/cod-drill-down-path-
 import { registerCodLedgerBodyDrain } from './cod-ledger/cod-ledger-body-drain';
 import { registerReturnCustodyHttp } from './return-custody/custody-http';
 import { registerDraftBodyParser } from './drafts/drafts-body-parser';
+import { registerDetectionGuards } from './exception-detection/detection-guards';
 import { registerRedeliveryParsers } from './exception-redelivery/redelivery-body';
 import { registerExceptionsBodyGuard } from './exceptions/exceptions-body-guard';
 import { registerCasePeriodGuard } from './finding-cases/case-period-guard';
@@ -89,6 +90,7 @@ import { registerSupportReplyBodyParser } from './support/support-body-parser';
 import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
+import { registerCarrierPerformanceBodyGuard } from './carrier-performance/carrier-performance-body-guard';
 import { registerWaybillMatchBodyGuard } from './waybill-matching/waybill-match-body-guard';
 import { registerStatementMatchGuard } from './waybill-matching/statement-match-guard';
 import {
@@ -107,6 +109,7 @@ import {
  * (FEAT-SET-01, an undecodable policy id gets the canonical 404) and the claim submit path guard and
  * reader (FEAT-CLM-03 D7), then every route-scoped reader
  * FEAT-IMP-02 adds its own route-scoped reader or guard in the same position.
+ * FEAT-EXC-01 adds its own route-scoped reader or guard in the same position.
  * FEAT-SHP-07 adds its own route-scoped reader or guard in the same position.
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * serviceability check FEAT-AVL-01,
@@ -129,6 +132,7 @@ import {
  * FEAT-AUD-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * body-free fee-discrepancy read (FEAT-AUD-03).
  * FEAT-DASH-03 adds its own route-scoped reader or guard in the same position.
+ * FEAT-DASH-02 adds its own route-scoped reader or guard in the same position.
  * FEAT-CAS-01 adds its own route-scoped reader or guard in the same position; it also covers the
  * finding case money route (FEAT-CAS-02).
  * The finding case transition reader (FEAT-CAS-03) answers malformed or oversized JSON with its
@@ -243,6 +247,7 @@ export function applyBodyParsers(
   registerFindingCaseGuard(app);
   registerSourceOrderProfileReader(app, importFileBytes);
   registerReturnsBodyGuard(app);
+  registerCarrierPerformanceBodyGuard(app);
   registerExpectedFeeBodyGuard(app);
   registerReturnEvidenceBodyParser(app, maxAttachmentBytes);
   registerWaybillMatchBodyGuard(app);
@@ -250,6 +255,7 @@ export function applyBodyParsers(
   registerPeriodBodyParser(app);
   registerReturnScanBodyParser(app);
   registerClaimEvidenceBodyGuard(app);
+  registerDetectionGuards(app);
   registerClaimDeadlineBodyGuard(app);
   // FEAT-SET-02 D8: settlement threshold create and list.
   registerSettlementThresholdBodyParser(app);
