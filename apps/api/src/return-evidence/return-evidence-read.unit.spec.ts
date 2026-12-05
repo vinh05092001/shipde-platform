@@ -32,8 +32,19 @@ function matches(row: Record<string, unknown>, where: Record<string, any>): bool
   });
 }
 
-function setup(opts: { perms?: string[]; warehouseScopes?: string[]; auditFails?: boolean } = {}) {
-  const actor = { merchantId: randomUUID(), userId: randomUUID() } as ActorContext;
+function setup(
+  opts: {
+    perms?: string[];
+    warehouseScopes?: string[];
+    auditFails?: boolean;
+    sessionEndsAfterGuard?: boolean;
+  } = {}
+) {
+  const actor = {
+    merchantId: randomUUID(),
+    userId: randomUUID(),
+    sessionId: randomUUID(),
+  } as ActorContext;
   const returnId = randomUUID();
   const attachments = new Map<string, Attachment>();
   const evidence: any[] = [];
@@ -72,6 +83,9 @@ function setup(opts: { perms?: string[]; warehouseScopes?: string[]; auditFails?
     return row;
   };
   const prisma: any = {
+    deviceSession: {
+      findFirst: async () => (opts.sessionEndsAfterGuard ? null : { id: actor.sessionId }),
+    },
     user: {
       findFirst: async () => ({
         status: 'active',
@@ -113,6 +127,7 @@ function setup(opts: { perms?: string[]; warehouseScopes?: string[]; auditFails?
       },
     },
   };
+  prisma.extended = { $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(prisma) };
   const rbac = { getActorPermissions: async () => opts.perms ?? ['shipment:receive_return'] };
   const service = new ReturnEvidenceReadService(prisma, rbac as never);
   const list = (id: string = returnId, corr = CORRELATION, who: ActorContext = actor) =>
@@ -172,7 +187,11 @@ test('AC-RET-04-10 permission 403 before 404; one 404 for bad ids; scope 403; no
   const s = setup();
   for (const id of ['invalid', ` ${s.returnId}`, `${s.returnId} `, randomUUID()])
     await assert.rejects(s.list(id), rejects(404, 'RETURN_NOT_FOUND'));
-  const other = { merchantId: randomUUID(), userId: s.actor.userId } as ActorContext;
+  const other = {
+    merchantId: randomUUID(),
+    userId: s.actor.userId,
+    sessionId: randomUUID(),
+  } as ActorContext;
   await assert.rejects(s.list(s.returnId, CORRELATION, other), rejects(404, 'RETURN_NOT_FOUND'));
   const scoped = setup({ warehouseScopes: ['wh-2'] });
   scoped.addEvidence();
@@ -217,4 +236,12 @@ test('AC-RET-04-12 a non-UUID correlation id is stored as null with a fixed reas
   assert.equal(audit.new_value.correlation_id, null);
   assert.equal(audit.reason, 'Viewed return direct evidence');
   assert.ok(!JSON.stringify(audit).includes('0912345678'));
+});
+
+test('AC-RET-04-10 a session that ends before the read is denied before evidence or audit', async () => {
+  const s = setup({ sessionEndsAfterGuard: true });
+  s.addEvidence();
+  await assert.rejects(s.list(), rejects(401, 'SESSION_INVALID'));
+  assert.equal(s.queries.length, 0);
+  assert.equal(s.audits.length, 0);
 });

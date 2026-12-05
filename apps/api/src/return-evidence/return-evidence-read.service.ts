@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ReturnDirectEvidence } from '@shipde/contracts';
 import { auditCorrelationId, auditCorrelationReason } from '../audit/audit-correlation';
+import { inScopeSnapshot } from '../orders/order-scope';
+import { assertLiveSession } from '../tracking/tracking-actor';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -26,45 +28,54 @@ export class ReturnEvidenceReadService {
     returnId: string,
     correlationId: string
   ): Promise<ReturnDirectEvidence[]> {
-    const merchantId = actor.merchantId;
-    const access = await authorizeReturn(this.prisma, this.rbac, actor, returnId);
-    const scope = await evidenceScopeWhere(
+    return inScopeSnapshot(
       this.prisma,
-      merchantId,
-      access.scopes.warehouseScopes,
-      access.scopes.storeScopes
-    );
-    // Evidence rows carry no file name or storage key; the attachment is only a filter here.
-    const rows = await this.prisma.returnDirectEvidence.findMany({
-      where: {
-        merchant_id: merchantId,
-        return_record_id: access.returnId,
-        attachment: { is: { merchant_id: merchantId, status: { not: 'DELETED' }, AND: scope } },
-      },
-      orderBy: [{ server_captured_at: 'asc' }, { id: 'asc' }],
-    });
-    const items = rows.map(formatEvidence);
-    try {
-      await this.prisma.auditLog.create({
-        data: {
-          merchant_id: merchantId,
-          user_id: actor.userId,
-          actor: actor.userId,
-          action: 'RETURN_EVIDENCE_VIEWED',
-          entity_type: 'RETURN',
-          entity_id: access.returnId,
-          new_value: {
-            evidence_ids: items.map((item) => item.id),
-            count: items.length,
-            correlation_id: auditCorrelationId(correlationId),
+      async (tx) => {
+        const merchantId = actor.merchantId;
+        await assertLiveSession(tx, actor);
+        const access = await authorizeReturn(tx, this.rbac, actor, returnId, {
+          readSnapshot: true,
+        });
+        const scope = await evidenceScopeWhere(
+          tx,
+          merchantId,
+          access.scopes.warehouseScopes,
+          access.scopes.storeScopes
+        );
+        // Evidence rows carry no file name or storage key; the attachment is only a filter here.
+        const rows = await tx.returnDirectEvidence.findMany({
+          where: {
+            merchant_id: merchantId,
+            return_record_id: access.returnId,
+            attachment: { is: { merchant_id: merchantId, status: { not: 'DELETED' }, AND: scope } },
           },
-          reason: auditCorrelationReason(correlationId) ?? 'Viewed return direct evidence',
-        },
-      });
-    } catch {
-      // Restricted evidence: nothing leaves unless its access audit row was written (D10).
-      throw auditUnavailable();
-    }
-    return items;
+          orderBy: [{ server_captured_at: 'asc' }, { id: 'asc' }],
+        });
+        const items = rows.map(formatEvidence);
+        try {
+          await tx.auditLog.create({
+            data: {
+              merchant_id: merchantId,
+              user_id: actor.userId,
+              actor: actor.userId,
+              action: 'RETURN_EVIDENCE_VIEWED',
+              entity_type: 'RETURN',
+              entity_id: access.returnId,
+              new_value: {
+                evidence_ids: items.map((item) => item.id),
+                count: items.length,
+                correlation_id: auditCorrelationId(correlationId),
+              },
+              reason: auditCorrelationReason(correlationId) ?? 'Viewed return direct evidence',
+            },
+          });
+        } catch {
+          // Restricted evidence: nothing leaves unless its access audit row was written (D10).
+          throw auditUnavailable();
+        }
+        return items;
+      },
+      auditUnavailable
+    );
   }
 }

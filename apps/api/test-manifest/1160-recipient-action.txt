@@ -1,0 +1,4 @@
+# Recipient actions behind a protected link (FEAT-RECIP-02)
+bun test ./src/recipient/recipient-action.unit.spec.ts
+bun test ./src/recipient/recipient-action-controller.unit.spec.ts
+bun test ./src/recipient/recipient-action.supertest.spec.ts
