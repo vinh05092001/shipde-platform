@@ -49,6 +49,10 @@ function createMockPrismaService() {
 
   const onboardingStates: any[] = [];
   const auditLogs: any[] = [];
+  // FEAT-CAR-02 D22: shops holding a passed connection test of a current credential, checked at
+  // VERIFIED_AT; a reset epoch after it (the `since` fragment) makes that evidence stale.
+  const verifiedShops = new Set<string>(['m-tenant-1']);
+  const VERIFIED_AT = new Date('2026-01-01T00:00:00Z');
   const warehouses: any[] = [];
   const warehouseScopes = ['*'];
   const warehouse = {
@@ -102,10 +106,24 @@ function createMockPrismaService() {
   };
 
   const mockTx = {
-    $queryRaw: async () => [],
+    // FEAT-ADR-01 A2: a warehouse update locks its row and reads the pickup text (lockPickup).
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      if (sql.join('?').includes('FROM carrier_test_requests')) {
+        const since = (values[1] as { values?: unknown[] })?.values?.[0] as Date | undefined;
+        const fresh = !since || VERIFIED_AT > since;
+        return verifiedShops.has(values[0] as string) && fresh ? [{ '?column?': 1 }] : [];
+      }
+      return sql.join('?').includes('FROM warehouses')
+        ? warehouses
+            .filter((w) => w.id === values[0] && w.merchant_id === values[1])
+            .map(({ city, district, ward }) => ({ city, district, ward }))
+        : [];
+    },
     merchant,
     warehouse,
     user: { findFirst: async () => ({ warehouse_scopes: warehouseScopes }) },
+    // FEAT-ADR-01 A2: no imported reference version, so the address matcher uses the A1 seed.
+    addressReferenceVersion: { findFirst: async () => null },
     onboardingState: {
       findUnique: async ({ where }: any) => {
         return (
@@ -143,6 +161,7 @@ function createMockPrismaService() {
     merchants,
     onboardingStates,
     auditLogs,
+    verifiedShops,
     merchant,
     warehouses,
     warehouseScopes,
@@ -196,7 +215,6 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
     userId: 'u-1',
     merchantId: 'm-tenant-2',
     role: 'OWNER',
-    permissions: ['iam:shop_config'],
   };
 
   describe('Step Data Validation (validateStepData)', () => {
@@ -679,7 +697,8 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
         'c2',
         '127.0.0.1'
       );
-      // Step 4: CARRIER_ACCOUNT
+      // Step 4: CARRIER_ACCOUNT, after a passed connection test (FEAT-CAR-02 D22)
+      mockPrisma.verifiedShops.add('m-tenant-2');
       await service.completeStep(
         'm-tenant-2',
         OnboardingStepId.CARRIER_ACCOUNT,
@@ -733,6 +752,7 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
         'c2',
         '127.0.0.1'
       );
+      mockPrisma.verifiedShops.add('m-tenant-2');
       await service.completeStep(
         'm-tenant-2',
         OnboardingStepId.CARRIER_ACCOUNT,

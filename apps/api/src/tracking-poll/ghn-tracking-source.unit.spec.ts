@@ -109,7 +109,7 @@ async function trackWith(response: Response) {
   return call(new AbortController().signal);
 }
 
-test('AC-TRK-02-08 GHN detail log becomes scans; unknown raw statuses stay unmapped', async () => {
+test('AC-TRK-02-08 GHN detail log becomes raw scans; the adapter maps nothing (A3 D18)', async () => {
   const log = [
     { status: 'ready_to_pick', updated_date: '2026-12-01T01:00:00Z' },
     { status: 'picked', updated_date: '2026-12-01T03:00:00.250+07:00' },
@@ -123,17 +123,9 @@ test('AC-TRK-02-08 GHN detail log becomes scans; unknown raw statuses stay unmap
   assert.deepEqual(result, {
     kind: 'EVENTS',
     events: [
-      {
-        raw_status: 'ready_to_pick',
-        status: 'PICKING',
-        occurred_at: new Date(log[0].updated_date),
-      },
-      { raw_status: 'picked', status: null, occurred_at: new Date('2026-11-30T20:00:00.250Z') },
-      {
-        raw_status: 'delivering',
-        status: 'OUT_FOR_DELIVERY',
-        occurred_at: new Date(log[2].updated_date),
-      },
+      { raw_status: 'ready_to_pick', occurred_at: new Date(log[0].updated_date) },
+      { raw_status: 'picked', occurred_at: new Date('2026-11-30T20:00:00.250Z') },
+      { raw_status: 'delivering', occurred_at: new Date(log[2].updated_date) },
     ],
   });
   assert.equal(sent.length, 1);

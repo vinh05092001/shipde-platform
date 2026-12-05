@@ -1,7 +1,8 @@
 import { validateHeaderValue } from 'node:http';
 import type { CanonicalFieldError } from '../auth/auth.service';
 import { ATTACHMENT_DISALLOWED_EXTENSIONS } from '@shipde/config';
-import { hasPngSignature, scanPolyglotMalware } from './png-content';
+import { scanPolyglotMalware } from './png-content';
+import { checkEvidenceContent, evidenceMimeType, extensionMatches } from './evidence-formats';
 export interface UploadAttachmentDto {
   file_name: string;
   mime_type: string;
@@ -82,6 +83,8 @@ export function validateUploadAttachmentDto(
   fields?: CanonicalFieldError[];
 } {
   const fields: CanonicalFieldError[] = [];
+  let extension = '';
+  let mime: string | undefined;
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return rejected(
@@ -103,6 +106,7 @@ export function validateUploadAttachmentDto(
     });
   } else {
     const ext = getFileExtension(body.file_name);
+    extension = ext;
     if (ATTACHMENT_DISALLOWED_EXTENSIONS.has(ext)) {
       return rejected(
         'INVALID_FILE_TYPE',
@@ -121,15 +125,23 @@ export function validateUploadAttachmentDto(
       message: 'MIME type không được để trống.',
     });
   } else {
-    const mime = body.mime_type.trim().toLowerCase();
-    const isAllowed = mime === 'image/png';
-    if (!isAllowed) {
+    mime = evidenceMimeType(body.mime_type);
+    if (!mime) {
       return rejected(
         'INVALID_FILE_TYPE',
-        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG.`,
+        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.`,
         'mime_type',
         'INVALID_MIME_TYPE',
         `MIME type '${body.mime_type}' is not allowed.`
+      );
+    }
+    if (!extensionMatches(mime, extension)) {
+      return rejected(
+        'INVALID_FILE_TYPE',
+        `Phần mở rộng ${extension} không khớp với loại tệp '${mime}'.`,
+        'file_name',
+        'EXTENSION_MISMATCH',
+        `Extension ${extension} does not match '${mime}'.`
       );
     }
   }
@@ -188,13 +200,15 @@ export function validateUploadAttachmentDto(
     );
   }
 
-  if (!hasPngSignature(buffer)) {
+  // A missing media type was recorded above; only a known type has a content gate.
+  const contentError = mime ? checkEvidenceContent(mime, buffer) : undefined;
+  if (contentError) {
     return rejected(
       'INVALID_FILE_TYPE',
-      `Nội dung tệp không hợp lệ đối với định dạng '${body.mime_type}'.`,
+      `Nội dung tệp không hợp lệ đối với định dạng '${mime}'.`,
       'content_base64',
-      'CORRUPTED_OR_INVALID_CONTENT',
-      `File content does not conform to valid '${body.mime_type}' binary format.`
+      contentError,
+      `File content failed the '${mime}' content gate.`
     );
   }
 

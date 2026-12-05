@@ -10,6 +10,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import type { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
+import { assertLiveSession } from '../tracking/tracking-actor';
 import { contentDisposition } from './attachments.dto';
 import { returnScopes, rowInScope, scopeFilter, type ReturnScopes } from './return-scope';
 import { attachmentId, type AttachmentListQuery } from './read-query';
@@ -52,8 +53,14 @@ export class AttachmentReadService {
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
+        if (!actor.merchantId || !actor.userId)
+          throw fail(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng.');
+        await assertLiveSession(tx, actor);
         const denial = 'Bạn không có quyền xem bằng chứng hàng hoàn.';
-        return read(tx, await returnScopes(tx, this.rbacService, actor, denial));
+        return read(
+          tx,
+          await returnScopes(tx, this.rbacService, actor, { readSnapshot: true, denial })
+        );
       },
       { isolationLevel: 'RepeatableRead' }
     );
@@ -172,6 +179,7 @@ export class AttachmentReadService {
     const record = await tx.returnRecord.findFirst({
       where: {
         merchant_id: actor.merchantId,
+        shipment: { merchant_id: actor.merchantId },
         OR: [...(isUuid(ref) ? [{ id: ref }] : []), { tracking_code: ref }],
       },
       select: { id: true, tracking_code: true },

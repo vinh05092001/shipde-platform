@@ -1,19 +1,17 @@
 import { HttpStatus } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import { CanonicalPermissionCode as Permission } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { isUuid } from '../branches/branches.service';
 
-/** `db` may be a RepeatableRead client, so user scopes and permissions share one snapshot. */
 export async function returnScopes(
-  prisma: PrismaService | Prisma.TransactionClient,
+  prisma: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  denial = 'Bạn không có quyền tải lên bằng chứng hàng hoàn.'
+  options: { readSnapshot?: boolean; denial?: string } = {}
 ) {
   const user = await prisma.user.findFirst({
     where: { merchant_id: actor.merchantId, id: actor.userId },
@@ -21,14 +19,20 @@ export async function returnScopes(
   });
   const permissions = new Set(
     actor.userId && user && isUserActiveStatus(user.status)
-      ? await rbac.getActorPermissions(actor, prisma)
+      ? options.readSnapshot
+        ? await rbac.getActorPermissions(actor, prisma, { tenantPinned: true })
+        : await rbac.getActorPermissions(actor)
       : []
   );
   if (
     !permissions.has(Permission.SHIPMENT_RECEIVE_RETURN) &&
     !permissions.has(Permission.IAM_SHOP_CONFIG)
   )
-    throw new CanonicalApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', denial);
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      options.denial ?? 'Bạn không có quyền tải lên bằng chứng hàng hoàn.'
+    );
   return {
     permissions,
     warehouseScopes: user?.warehouse_scopes ?? [],
@@ -71,7 +75,7 @@ function derivedScope(
 }
 
 export async function resolveReturnScope(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   actor: ActorContext,
   dto: UploadAttachmentDto,
   scopes: Awaited<ReturnType<typeof returnScopes>>,

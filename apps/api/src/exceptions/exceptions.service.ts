@@ -6,8 +6,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readWorkboxActor } from './exceptions-actor';
+import { attemptsWhere, failedAttemptCounts, shipmentsWithAttempts } from './exceptions-attempts';
+import { filterWhere } from './exceptions-filters';
 import { CLOSED, type WorkboxQuery } from './exceptions-input';
-import { caseScopeWhere, codVnd, dueState } from './exceptions-scope';
+import { caseScopeWhere, codVnd, dueState, grantedRefs } from './exceptions-scope';
 import { workboxFailure } from './exceptions.filter';
 
 /** RBAC matrix "Track/view exceptions"; no new permission (D5). */
@@ -20,6 +22,7 @@ const SELECT = {
   exception_type: true,
   status: true,
   assigned_to: true,
+  version: true,
   warehouse_id: true,
   branch_id: true,
   deadline_at: true,
@@ -30,7 +33,7 @@ const SELECT = {
 
 type CaseRow = Prisma.ExceptionCaseGetPayload<{ select: typeof SELECT }>;
 
-function toItem(row: CaseRow, now: Date): ExceptionWorkItem {
+function toItem(row: CaseRow, now: Date, attempts: Map<string, number>): ExceptionWorkItem {
   return {
     id: row.id,
     shipment_id: row.shipment_id,
@@ -46,11 +49,12 @@ function toItem(row: CaseRow, now: Date): ExceptionWorkItem {
     priority_score: row.priority_score,
     deadline_at: row.deadline_at.toISOString(),
     due_state: dueState(row.deadline_at, now),
+    failed_attempts: attempts.get(row.shipment_id) ?? 0,
     created_at: row.created_at.toISOString(),
   };
 }
 
-/** FEAT-EXC-02 A1: the prioritized exception workbox (SCR-EXC-01 list), read-only. */
+/** FEAT-EXC-02 A1 + A2: the prioritized exception workbox (SCR-EXC-01 list), read-only. */
 @Injectable()
 export class ExceptionsService {
   constructor(
@@ -77,6 +81,13 @@ export class ExceptionsService {
     const merchant_id = actor.merchantId;
     const scope = await caseScopeWhere(tx, merchant_id, await orderScopes(tx, actor, permissions));
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    // D12: the warehouse filter resolves like a one-row grant (row id, or its unshadowed code).
+    const warehouse = q.warehouse_id
+      ? await grantedRefs(tx, 'warehouse', merchant_id, { all: false, ids: [q.warehouse_id] })
+      : null;
+    const attempts = await attemptsWhere(q.min_attempts, q.max_attempts, (n) =>
+      shipmentsWithAttempts(tx, merchant_id, n)
+    );
     const rows = await tx.exceptionCase.findMany({
       where: {
         AND: [
@@ -85,6 +96,8 @@ export class ExceptionsService {
           scope,
           q.status ? { status: q.status } : { status: { notIn: [...CLOSED] } },
           q.type ? { exception_type: q.type } : {},
+          ...filterWhere(q, now, warehouse),
+          ...attempts,
         ],
       },
       // D2: earliest deadline first (overdue at the top), then higher COD, then older cases.
@@ -98,6 +111,15 @@ export class ExceptionsService {
       take: q.page_size,
       select: SELECT,
     });
-    return { items: rows.map((row) => toItem(row, now)), evaluated_at: now.toISOString() };
+    const counts = await failedAttemptCounts(
+      tx,
+      merchant_id,
+      rows.map((row) => row.shipment_id)
+    );
+    return {
+      items: rows.map((row) => toItem(row, now, counts)),
+      case_versions: Object.fromEntries(rows.map((row) => [row.id, row.version])),
+      evaluated_at: now.toISOString(),
+    };
   }
 }

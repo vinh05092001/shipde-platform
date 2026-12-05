@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request from 'supertest';
 import { withUpload, checksum } from './upload.supertest-support';
+import { jpeg, webp } from './format.unit-support';
 
 type Server = Parameters<typeof request>[0];
 const get = (server: Server, path: string, token: string) =>
@@ -84,6 +85,10 @@ test('AC-COM-06-11/12/14/23 denies other tenants, other warehouses and malformed
     process.env.DATABASE_URL,
     async ({ upload, server, token, secondToken, db, merchant, user }) => {
       const row = (await upload().expect(201)).body.data;
+      for (const path of ['', '/' + row.id, '/' + row.id + '/download'])
+        await request(server)
+          .get('/api/v1/attachments' + path)
+          .expect(401);
       for (const path of [`/${row.id}`, `/${row.id}/download`])
         assert.equal(
           (await get(server, path, secondToken).expect(404)).body.error.code,
@@ -108,6 +113,33 @@ test('AC-COM-06-11/12/14/23 denies other tenants, other warehouses and malformed
       assert.equal(await db.auditLog.count({ where }), 0);
     }
   );
+});
+
+test('AC-COM-06-13 downloads the JPEG and WebP formats accepted by return uploads', async () => {
+  await withUpload(process.env.DATABASE_URL, async ({ upload, server, token, db, merchant }) => {
+    for (const [mime, name, bytes] of [
+      ['image/jpeg', 'return.jpg', jpeg],
+      ['image/webp', 'return.webp', webp()],
+    ] as const) {
+      const { body } = await upload({
+        file_name: name,
+        mime_type: mime,
+        content_base64: bytes.toString('base64'),
+      }).expect(201);
+      const file = await get(server, '/' + body.data.id + '/download', token)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      assert.equal(file.headers['content-type'], mime);
+      assert.deepEqual(file.body, bytes);
+      assert.equal(
+        await db.auditLog.count({
+          where: { merchant_id: merchant, entity_id: body.data.id, action: 'ATTACHMENT_ACCESSED' },
+        }),
+        1
+      );
+    }
+  });
 });
 
 test('AC-COM-06-24 a storage read failure returns 503 without bytes or an access audit', async (t) => {

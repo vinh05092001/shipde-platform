@@ -22,7 +22,11 @@ export function matches(row: Row, where: Row): boolean {
 }
 
 export function readFixture() {
-  const actor = { merchantId: randomUUID(), userId: randomUUID() } as ActorContext;
+  const actor = {
+    merchantId: randomUUID(),
+    userId: randomUUID(),
+    sessionId: randomUUID(),
+  } as ActorContext;
   const scopes = { warehouse_scopes: ['*'], store_scopes: ['*'] };
   const rows: Row[] = [];
   const audits: Row[] = [];
@@ -64,6 +68,14 @@ export function readFixture() {
   };
   // Reads exist only on the RepeatableRead client: a read outside the snapshot fails the test.
   const tx = {
+    deviceSession: {
+      findFirst: async ({ where }: Row) =>
+        where.id === actor.sessionId &&
+        where.user_id === actor.userId &&
+        where.merchant_id === actor.merchantId
+          ? { id: actor.sessionId }
+          : null,
+    },
     user: { findFirst: async () => ({ status: 'active', ...scopes }) },
     returnRecord: {
       findFirst: async ({ where }: Row) =>

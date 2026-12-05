@@ -125,3 +125,29 @@ test('AC-COM-06-24 storage, integrity and clearance failures release nothing and
   });
   assert.equal(f.audits.length, 0);
 });
+
+test('AC-COM-06-11/14 rejects an ended session or a different storage owner before reading bytes', async () => {
+  const f = readFixture();
+  const row = f.add();
+  let reads = 0;
+  f.storage.readPrivateObject = async () => {
+    reads++;
+    return png;
+  };
+  const ended = { ...f.actor, sessionId: randomUUID() };
+  await assert.rejects(
+    f.service.download(ended, row.id, '', ''),
+    rejectsWith(401, 'SESSION_INVALID')
+  );
+  for (const invalid of [
+    f.add({ storage_bucket: 'another-bucket' }),
+    f.add({ storage_key: row.storage_key }),
+  ]) {
+    await assert.rejects(
+      f.service.download(f.actor, invalid.id, '', ''),
+      rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+    );
+  }
+  assert.equal(reads, 0);
+  assert.equal(f.audits.length, 0);
+});
