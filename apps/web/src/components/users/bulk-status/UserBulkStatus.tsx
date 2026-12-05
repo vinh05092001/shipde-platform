@@ -6,7 +6,8 @@ import { Sheet } from '@/components/ui/sheet';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { isDisplayableCode, type BulkStatusError, type BulkStatusFailure } from './bulk-status-api';
 import { BULK_MAX_ITEMS, REASON_MAX_LENGTH, reasonProblem } from './bulk-status-command';
-import type { BulkTarget } from './bulk-status-command';
+import type { BulkTarget, ScopeChanges } from './bulk-status-command';
+import { BulkScopePicker } from './BulkScopePicker';
 import type { UserBulkStatus } from './useUserBulkStatus';
 
 /** Our own copy per failure kind and per item code; server messages are never shown. */
@@ -18,6 +19,8 @@ const FAILURE_TEXT: Record<BulkStatusFailure, string> = {
   unavailable: 'Chưa nhận được kết quả từ máy chủ.',
 };
 const ITEM_TEXT: Record<string, string> = {
+  UNCHANGED: 'Đã có đúng phạm vi đã chọn.',
+  PRIVILEGE_ESCALATION_DENIED: 'Phạm vi cấp mới vượt quá quyền của bạn.',
   ALREADY_ACTIVE: 'Đã hoạt động từ trước, không thay đổi.',
   ITEM_NOT_FOUND: 'Không tìm thấy người dùng trong cửa hàng.',
   SCOPE_FORBIDDEN: 'Người dùng nằm ngoài phạm vi chi nhánh hoặc kho của bạn.',
@@ -29,7 +32,11 @@ const ITEM_TEXT: Record<string, string> = {
 /** Own keys only: a code such as `__proto__` must not reach an inherited value. */
 const itemText = (code: string) =>
   Object.hasOwn(ITEM_TEXT, code) ? ITEM_TEXT[code] : 'Không xử lý được người dùng này.';
-const ACTION_LABEL = { activate: 'Kích hoạt lại', deactivate: 'Tạm dừng' } as const;
+const ACTION_LABEL = {
+  activate: 'Kích hoạt lại',
+  deactivate: 'Tạm dừng',
+  assign_scopes: 'Gán phạm vi',
+} as const;
 const note = 'space-y-1 rounded-lg border p-3';
 const risk = `${note} border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)`;
 const warn = `${note} border-(--status-warn-border) bg-(--status-warn-bg)`;
@@ -129,12 +136,16 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
         >
           Xuất CSV đã chọn
         </button>
-        {(['activate', 'deactivate'] as const).map((action) => (
+        {(['assign_scopes', 'activate', 'deactivate'] as const).map((action) => (
           <button
             key={action}
             type="button"
             className={action === 'deactivate' ? 'btn-danger' : 'btn-secondary'}
-            disabled={blocked}
+            disabled={
+              blocked ||
+              (action === 'assign_scopes' &&
+                !Object.values(bulk.scopeGrants).some((scopes) => scopes.length > 0))
+            }
             data-testid={`bulk-${action}`}
             onClick={() => bulk.open(action, chosen)}
           >
@@ -149,7 +160,15 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
   );
 }
 
-function ResultView({ bulk, names }: { bulk: UserBulkStatus; names: Map<string, BulkTarget> }) {
+function ResultView({
+  bulk,
+  names,
+  onRetry,
+}: {
+  bulk: UserBulkStatus;
+  names: Map<string, BulkTarget>;
+  onRetry: (targets: BulkTarget[]) => void;
+}) {
   const result = bulk.result!;
   const ok = result.items.length - result.failedIds.length;
   const failed = result.failedIds.length;
@@ -184,11 +203,7 @@ function ResultView({ bulk, names }: { bulk: UserBulkStatus; names: Map<string, 
       </ul>
       <div className="flex flex-wrap justify-end gap-2">
         {failed > 0 && !bulk.locked && (
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => bulk.retryFailed(failedTargets)}
-          >
+          <button type="button" className="btn-primary" onClick={() => onRetry(failedTargets)}>
             Thử lại {failed} mục lỗi
           </button>
         )}
@@ -203,6 +218,7 @@ function ResultView({ bulk, names }: { bulk: UserBulkStatus; names: Map<string, 
 /** Confirmation, progress and per-item result (AC-COM-03-17 to 20). */
 export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
   const [reason, setReason] = useState('');
+  const [changes, setChanges] = useState<ScopeChanges>({});
   const [problem, setProblem] = useState<string | null>(null);
   const frozen = bulk.command;
   const draft = frozen ? { action: frozen.action, targets: frozen.targets } : bulk.draft;
@@ -211,6 +227,9 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
     [...(bulk.draft?.targets ?? []), ...draft.targets].map((t) => [t.id.toLowerCase(), t])
   );
   const suspending = draft.action === 'deactivate';
+  const assigning = draft.action === 'assign_scopes';
+  const scopeChanges = frozen?.scopeChanges ?? changes;
+  const hasScopes = Object.values(scopeChanges).some((scopes) => scopes.length > 0);
   const uncertain = !!frozen && !bulk.sending;
   const editable = !frozen && !bulk.sending && !bulk.locked;
 
@@ -228,7 +247,8 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
       return;
     }
     setProblem(null);
-    bulk.submit(reason);
+    if (assigning && !hasScopes) return;
+    bulk.submit(reason, scopeChanges);
   };
 
   return (
@@ -239,7 +259,14 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
       variant="command"
     >
       {bulk.result ? (
-        <ResultView bulk={bulk} names={names} />
+        <ResultView
+          bulk={bulk}
+          names={names}
+          onRetry={(targets) => {
+            setChanges(bulk.lastScopeChanges ?? {});
+            bulk.retryFailed(targets);
+          }}
+        />
       ) : (
         <form onSubmit={submit} className="space-y-4 p-4 text-sm" noValidate>
           <p>
@@ -272,6 +299,25 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
                 />
               </label>
             </>
+          ) : assigning && bulk.token ? (
+            <div className="space-y-3">
+              <p>
+                Phạm vi đã chọn sẽ thay thế phạm vi hiện có của từng người. Mục để trống được giữ
+                nguyên.
+              </p>
+              {(['store_scopes', 'warehouse_scopes'] as const).map((field) => (
+                <BulkScopePicker
+                  key={field}
+                  field={field}
+                  token={bulk.token!}
+                  grants={bulk.scopeGrants[field]}
+                  value={scopeChanges[field] ?? []}
+                  disabled={!editable}
+                  onChange={(value) => setChanges((current) => ({ ...current, [field]: value }))}
+                  onSignedOut={bulk.signOut}
+                />
+              ))}
+            </div>
           ) : (
             <p className="text-(--text-secondary)">
               Chỉ người đang tạm dừng mới được kích hoạt lại.
@@ -314,7 +360,7 @@ export function UserBulkStatusDialog({ bulk }: { bulk: UserBulkStatus }) {
               type="submit"
               className={suspending ? 'btn-danger' : 'btn-primary'}
               data-testid="bulk-submit"
-              disabled={!!bulk.locked}
+              disabled={!!bulk.locked || (assigning && !frozen && !hasScopes)}
               aria-disabled={bulk.sending}
             >
               {bulk.sending
