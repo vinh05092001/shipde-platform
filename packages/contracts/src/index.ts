@@ -1744,6 +1744,12 @@ export type CarrierAddressResolution = components['schemas']['CarrierAddressReso
 export type CarrierAddressResolutionResponse =
   components['schemas']['CarrierAddressResolutionResponse'];
 
+// FEAT-QTE-03 A2: chosen-quote snapshot capture and read.
+export type QuoteSnapshotCaptureRequest = components['schemas']['QuoteSnapshotCaptureRequest'];
+export type QuoteSnapshotBody = components['schemas']['QuoteSnapshotBody'];
+export type QuoteSnapshot = components['schemas']['QuoteSnapshot'];
+export type QuoteSnapshotEnvelope = components['schemas']['QuoteSnapshotEnvelope'];
+
 // --- Notification Center Contracts (FEAT-COM-09) ---
 /**
  * FEAT-COM-09 — Notification Center, 14 Event Contracts & Recovery DTOs (D1–D6)

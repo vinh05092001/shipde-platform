@@ -60,6 +60,7 @@ import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
 import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
+import { QuoteSnapshotsModule } from './quote-snapshots/quote-snapshots.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
 import { ClaimTrackingModule } from './claim-tracking/claim-tracking.module';
@@ -150,6 +151,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     CarrierIsolationModule,
     RateContractsModule,
     QuotesModule,
+    QuoteSnapshotsModule,
     CarrierCapabilitiesModule,
     RedeliveryModule,
     ClaimPoliciesModule,

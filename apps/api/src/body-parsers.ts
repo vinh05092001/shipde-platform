@@ -70,6 +70,7 @@ import { registerManualMatchBodyParser } from './manual-matching/manual-match-ht
 import { registerManualQueueGuard } from './manual-matching/manual-queue-guard';
 import { registerWeightsBodyParser } from './recommendation-weights/weights-body-parser';
 import { registerQuoteBodyParser } from './quotes/quote-body-parser';
+import { registerQuoteSelectionHttp } from './quote-snapshots/quote-selection-http';
 import { registerRateVersionBodyParser } from './rate-versions/rate-version-body-parser';
 import { registerConditionPathGuard } from './return-scans/return-condition-path-guard';
 import { registerReturnScanBodyParser } from './return-scans/return-scan-body-parser';
@@ -187,6 +188,7 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
  * The carrier credential rotate/revoke reader (FEAT-CAR-05) answers malformed or oversized JSON
  * with its canonical envelope too.
  * The tracking reconciliation command (FEAT-TRK-02 A2b D14) reads no body and rewrites an undecodable shop id.
+ * FEAT-QTE-03 adds its own route-scoped reader or guard in the same position.
  * FEAT-ADM-01 adds its own route-scoped reader or guard in the same position.
  * api-query-parser-no-key-cap adds its own route-scoped reader or guard in the same position.
  * FEAT-BIL-02 adds its own route-scoped reader or guard in the same position.
@@ -256,6 +258,7 @@ export function applyBodyParsers(
   registerSupportAccessBodyParser(app);
   registerWeightsBodyParser(app);
   registerQuoteBodyParser(app);
+  registerQuoteSelectionHttp(app);
   registerSettlementPolicyBodyParser(app);
   registerShipmentCancelBodyParser(app);
   registerExceptionsBodyGuard(app);

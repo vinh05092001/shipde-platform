@@ -4899,6 +4899,99 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /orders/{id}/quote-snapshots:
+    post:
+      tags: [Shipping]
+      operationId: captureQuoteSnapshot
+      summary: Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch
+        and warehouse grants (tenant-wide search does not grant this write) and the account an
+        ACTIVE connected account of the shop inside the caller's carrier-account scope. The server
+        asks the carrier itself for that one account and service and stores the exact request and
+        response bodies with SHA-256 digests, the normalized price and who chose it when; no price
+        is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
+        replays with 200 when its order, account and service match, otherwise 409
+        IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or
+        account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked.
+        No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that
+        does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the
+        evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired
+        price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a
+        caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or
+        compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[\x21-\x7E]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteSnapshotCaptureRequest'
+      responses:
+        '200':
+          description: Replay of the snapshot already stored under this Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '201':
+          description: Snapshot recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '502':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /quote-snapshots/{id}:
+    get:
+      tags: [Shipping]
+      operationId: getQuoteSnapshot
+      summary: Read one chosen-quote snapshot with its integrity check (FEAT-QTE-03 Slice A2)
+      description: >-
+        Requires order:view and the snapshot's order inside the caller's read scope. Both stored
+        bodies are re-hashed on every read and integrity is VERIFIED or MISMATCH. Bodies are
+        returned only to a caller holding pii:unmask, otherwise null; digests are always returned.
+        A foreign, missing, malformed or out-of-scope id is the same 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotEnvelope' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
   /shipping-options/routing-decision:
     post:
       tags: [Shipping]
@@ -15920,6 +16013,75 @@ components:
                 reason_code: { type: string, enum: [PERFORMANCE_SOURCE_UNAVAILABLE] }
         meta:
           $ref: '#/components/schemas/Meta'
+    QuoteSnapshotCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
+      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service.
+      properties:
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        origin: { $ref: '#/components/schemas/AdministrativeCodes' }
+        destination: { $ref: '#/components/schemas/AdministrativeCodes' }
+        parcel:
+          type: object
+          additionalProperties: false
+          required: [weight_gram, declared_value_vnd]
+          description: Dimensions are optional but must be given together.
+          dependentRequired:
+            length_cm: [width_cm, height_cm]
+            width_cm: [length_cm, height_cm]
+            height_cm: [length_cm, width_cm]
+          properties:
+            weight_gram: { type: integer, minimum: 1, maximum: 1000000 }
+            length_cm: { type: integer, minimum: 1, maximum: 1000 }
+            width_cm: { type: integer, minimum: 1, maximum: 1000 }
+            height_cm: { type: integer, minimum: 1, maximum: 1000 }
+            declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+        cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+    QuoteSnapshotBody:
+      type: object
+      additionalProperties: false
+      required: [body, sha256]
+      properties:
+        body:
+          type: [string, 'null']
+          description: The exact text exchanged with the carrier; null without pii:unmask.
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    QuoteSnapshot:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, order_id, carrier_account_id, carrier_code, service_code, request, response, normalized, total_payable_vnd, fee_catalog_revision, adapter_version, received_at, expires_at, expiry_source, captured_by, captured_at, integrity]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        carrier_account_id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        service_code: { type: string }
+        request: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        response: { $ref: '#/components/schemas/QuoteSnapshotBody' }
+        normalized:
+          type: object
+          description: The FEAT-QTE-02 normalized quote recomputed by the server (components, VAT, SLA, pickup window, expiry).
+        total_payable_vnd: { type: integer, minimum: 0 }
+        fee_catalog_revision: { type: string }
+        adapter_version: { type: string }
+        received_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        expiry_source: { type: string, enum: [PROVIDER, PLATFORM_POLICY] }
+        captured_by: { type: string, format: uuid }
+        captured_at: { type: string, format: date-time }
+        integrity:
+          type: string
+          enum: [VERIFIED, MISMATCH]
+          description: Both stored bodies re-hashed on this read; MISMATCH means the evidence is not trusted.
+    QuoteSnapshotEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/QuoteSnapshot' }
+        meta: { $ref: '#/components/schemas/Meta' }
     RoutingDecisionRequest:
       type: object
       additionalProperties: false
