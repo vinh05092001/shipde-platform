@@ -2,12 +2,21 @@
 
 import React, { useState } from 'react';
 import type { AuditDashboard } from '@shipde/contracts';
-import { ErrorPanel, ForbiddenPanel, LoadingPanel } from '@/components/notifications/StatePanels';
+import {
+  CorrelationId,
+  ErrorPanel,
+  ForbiddenPanel,
+  LoadingPanel,
+} from '@/components/notifications/StatePanels';
 import { formatVnd } from '@/features/audit-findings/labels';
+import { CARRIERS } from '@/features/cod-ledger/cod-ledger-api';
+import { CARRIER_LABEL } from '@/features/cod-ledger/labels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
 import { SHIPMENT_STATUS_LABEL } from '@/features/exceptions/labels';
-import { loadSummary, MONEY_LABELS, MONEY_LEVELS } from './summary-api';
+import { loadSummary, MONEY_LABELS, MONEY_LEVELS, type SummaryFilters } from './summary-api';
+
+const UNFILTERED: SummaryFilters = { from: '', to: '', carrier: '' };
 
 const FINDING_LABEL = {
   D1_WEIGHT: 'Lệch khối lượng',
@@ -175,17 +184,15 @@ export function AuditSummary({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [attempt, setAttempt] = useState(0);
+  const [filters, setFilters] = useState(UNFILTERED);
+  const [draft, setDraft] = useState(UNFILTERED);
   const { loading, data, failure } = useSessionRequest(
     token,
-    attempt,
+    filters,
     loadSummary,
     onSessionInvalid
   );
-  if (loading) return <LoadingPanel label="Đang tải số liệu kiểm tra đối soát…" />;
-  if (data) return <Figures data={data} />;
-  if (!failure) return null;
-  if (failure.error.kind === 'forbidden') {
+  if (failure?.error.kind === 'forbidden') {
     return (
       <ForbiddenPanel
         message="Vai trò của bạn chưa được cấp quyền xem bảng kiểm tra đối soát."
@@ -194,11 +201,92 @@ export function AuditSummary({
       />
     );
   }
+  const canReset = Boolean(
+    draft.from || draft.to || draft.carrier || filters.from || filters.to || filters.carrier
+  );
   return (
-    <ErrorPanel
-      title="Chưa tải được số liệu kiểm tra đối soát"
-      error={{ message: 'Hãy thử tải lại số liệu.', correlationId: failure.correlationId }}
-      onRetry={() => setAttempt((current) => current + 1)}
-    />
+    <>
+      <form
+        aria-label="Lọc số liệu đối soát"
+        aria-describedby="audit-filter-help"
+        className="modern-card space-y-3 p-4 sm:p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!loading) setFilters({ ...draft });
+        }}
+      >
+        <p id="audit-filter-help" className="text-sm text-(--text-secondary)">
+          Chọn khoảng ngày theo giờ Việt Nam. Để trống cả hai ngày để xem toàn bộ thời gian.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            Từ ngày
+            <input
+              type="date"
+              className="modern-input"
+              value={draft.from}
+              onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            Đến ngày
+            <input
+              type="date"
+              className="modern-input"
+              value={draft.to}
+              onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+            />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            Hãng vận chuyển
+            <select
+              className="modern-input"
+              value={draft.carrier}
+              onChange={(event) =>
+                setDraft({ ...draft, carrier: event.target.value as SummaryFilters['carrier'] })
+              }
+            >
+              <option value="">Tất cả hãng</option>
+              {CARRIERS.map((code) => (
+                <option key={code} value={code}>
+                  {CARRIER_LABEL[code]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="btn-primary" disabled={loading}>
+            Áp dụng bộ lọc
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!canReset}
+            onClick={() => {
+              setDraft(UNFILTERED);
+              if (filters.from || filters.to || filters.carrier) setFilters({ ...UNFILTERED });
+            }}
+          >
+            Xóa bộ lọc
+          </button>
+        </div>
+      </form>
+      {loading && <LoadingPanel label="Đang tải số liệu kiểm tra đối soát…" />}
+      {data && <Figures data={data} />}
+      {failure?.error.kind === 'validation' ? (
+        <section role="alert" className="modern-card space-y-2 p-4 sm:p-5">
+          <h2 className="font-semibold">Không áp dụng được bộ lọc</h2>
+          <p className="text-sm text-(--text-secondary)">
+            Ngày bắt đầu phải không sau ngày kết thúc hoặc hôm nay. Mỗi lần xem tối đa 92 ngày.
+          </p>
+          <CorrelationId value={failure.correlationId} />
+        </section>
+      ) : failure ? (
+        <ErrorPanel
+          title="Chưa tải được số liệu kiểm tra đối soát"
+          error={{ message: 'Hãy thử tải lại số liệu.', correlationId: failure.correlationId }}
+          onRetry={() => setFilters({ ...filters })}
+        />
+      ) : null}
+    </>
   );
 }

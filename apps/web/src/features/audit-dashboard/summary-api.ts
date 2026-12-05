@@ -3,6 +3,7 @@ import { RULE_CODES } from '@/features/audit-findings/findings-api';
 import {
   closed,
   CodLedgerApiError,
+  type CarrierFilter,
   getSessionJson,
   isObject,
   isVnd,
@@ -17,6 +18,8 @@ export const MONEY_LABELS = {
 } satisfies Record<keyof AuditDashboard['money_levels'], string>;
 export const MONEY_LEVELS = Object.keys(MONEY_LABELS) as (keyof typeof MONEY_LABELS)[];
 const SHIPMENT_STATUSES = Object.keys(SHIPMENT_STATUS_LABEL);
+
+export type SummaryFilters = { from: string; to: string; carrier: CarrierFilter };
 
 function counts(data: unknown, keys: string[]) {
   return isObject(data) && closed(data, keys) && keys.every((key) => isVnd(data[key], 0));
@@ -74,8 +77,17 @@ function decode(body: unknown): AuditDashboard | null {
   return data as AuditDashboard;
 }
 
-export async function loadSummary(token: string, _attempt: number, signal: AbortSignal) {
-  const { body, correlationId } = await getSessionJson(token, '/api/v1/audit-dashboard', signal);
+export async function loadSummary(token: string, filters: SummaryFilters, signal: AbortSignal) {
+  const params = new URLSearchParams();
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  if (filters.carrier) params.set('carrier_code', filters.carrier);
+  const search = params.size ? `?${params}` : '';
+  const { body, correlationId } = await getSessionJson(
+    token,
+    `/api/v1/audit-dashboard${search}`,
+    signal
+  );
   const data = decode(body);
   if (!data) throw new CodLedgerApiError('unavailable', correlationId);
   return data;
