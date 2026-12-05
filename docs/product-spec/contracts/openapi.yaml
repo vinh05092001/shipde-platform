@@ -13145,7 +13145,7 @@ components:
       name: list_key
       required: true
       description: List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND.
-      schema: { type: string, enum: [warehouses] }
+      schema: { type: string, enum: [warehouses, branches, users] }
     Id:
       name: id
       in: path
@@ -13629,7 +13629,7 @@ components:
             A longer NFC form returns 400 VALIDATION_ERROR on field name.
         query:
           type: object
-          description: List parameters as the list route takes them (warehouses - page, limit, sort, status).
+          description: List parameters as the list route takes them. All three lists accept page, limit, sort and status; users also accept role and search.
           additionalProperties: { type: string }
         columns:
           type: array
@@ -13644,7 +13644,7 @@ components:
       required: [id, list_key, name, query, columns, created_at]
       properties:
         id: { type: string, format: uuid }
-        list_key: { type: string, enum: [warehouses] }
+        list_key: { type: string, enum: [warehouses, branches, users] }
         name: { type: string }
         query:
           type: object
@@ -13660,7 +13660,7 @@ components:
       required: [id, list_key, name, query, columns, created_at, query_string]
       properties:
         id: { type: string, format: uuid }
-        list_key: { type: string, enum: [warehouses] }
+        list_key: { type: string, enum: [warehouses, branches, users] }
         name: { type: string }
         query:
           type: object

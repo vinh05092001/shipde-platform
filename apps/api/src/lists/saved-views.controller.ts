@@ -49,8 +49,18 @@ export class SavedViewsController {
     @Inject(SavedViewsService) private readonly views: SavedViewsService
   ) {}
 
-  private context(req: ShopSession, listKey: string) {
+  private async context(
+    req: ShopSession,
+    listKey: string,
+    actor: Awaited<ReturnType<RbacService['resolveActorFromSession']>>
+  ) {
     const list = savedViewList(listKey);
+    if (list.readPermissions) {
+      const allowed = await this.rbac.getActorPermissions(actor, undefined, { tenantPinned: true });
+      if (!list.readPermissions.some((permission) => allowed.includes(permission))) {
+        throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền xem danh sách này');
+      }
+    }
     return { list, correlation_id: normalizeCorrelationId(req.correlationId) };
   }
 
@@ -74,7 +84,7 @@ export class SavedViewsController {
   @Get()
   async list(@Req() req: ShopSession, @Res() res: Response, @Param('listKey') listKey: string) {
     const actor = await this.actor(req);
-    const { list, correlation_id } = this.context(req, listKey);
+    const { list, correlation_id } = await this.context(req, listKey, actor);
     send(res, 200, { data: await this.views.list(actor, list), meta: { correlation_id } });
   }
 
@@ -86,7 +96,7 @@ export class SavedViewsController {
     @Body() body: unknown
   ) {
     const actor = await this.actor(req);
-    const { list, correlation_id } = this.context(req, listKey);
+    const { list, correlation_id } = await this.context(req, listKey, actor);
     const data = await this.views.create(actor, list, body, correlation_id);
     send(res, 201, { data, meta: { correlation_id } });
   }
@@ -99,7 +109,7 @@ export class SavedViewsController {
     @Param('viewId') viewId: string
   ) {
     const actor = await this.actor(req);
-    const { list, correlation_id } = this.context(req, listKey);
+    const { list, correlation_id } = await this.context(req, listKey, actor);
     send(res, 200, { data: await this.views.apply(actor, list, viewId), meta: { correlation_id } });
   }
 
@@ -111,7 +121,7 @@ export class SavedViewsController {
     @Param('viewId') viewId: string
   ) {
     const actor = await this.actor(req);
-    const { list, correlation_id } = this.context(req, listKey);
+    const { list, correlation_id } = await this.context(req, listKey, actor);
     await this.views.remove(actor, list, viewId, correlation_id);
     send(res, 204);
   }
