@@ -2,12 +2,14 @@
 
 import { ShopBulkStatus } from '@/features/shop-bulk-status/ShopBulkStatus';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { useAuth } from '@/context/AuthContext';
+import { SavedViews } from '@/features/saved-list-views/SavedViews';
+import { branchSavedViews, type BranchColumn } from './branch-saved-views';
 import { BranchListPager } from './BranchListPager';
 import { useBranchList } from './useBranchList';
 
@@ -63,7 +65,11 @@ export function BranchListPanel({
   /** Runs after each answered page, so an open activity history is read again (FEAT-COM-07). */
   onListLoaded?: () => void;
 }) {
-  const { logout } = useAuth();
+  const { logout, token } = useAuth();
+  const [display, setDisplay] = useState<{ token: string; columns: BranchColumn[] } | null>(null);
+  const columns = display && display.token === token ? display.columns : null;
+  const changeColumns = (next: BranchColumn[] | null) =>
+    setDisplay(next && token ? { token, columns: next } : null);
   const { query, view, setQuery, reload } = useBranchList();
   const loaded = view.kind === 'ready' ? view.page : null;
   useEffect(() => {
@@ -136,6 +142,21 @@ export function BranchListPanel({
   const page = view.kind === 'ready' ? view.page : null;
   return (
     <div className="space-y-4">
+      {token && (
+        <SavedViews
+          key={token}
+          config={branchSavedViews}
+          token={token}
+          query={query}
+          columns={columns}
+          onColumnsChange={changeColumns}
+          onApply={(view) => {
+            changeColumns(view.columns);
+            setQuery(view.query);
+          }}
+          onSessionExpired={logout}
+        />
+      )}
       <ShopBulkStatus
         entity="branches"
         rows={page?.rows}
@@ -153,6 +174,7 @@ export function BranchListPanel({
           onActivate={thenReload(mutations.onActivate)}
           onDeactivate={thenReload(mutations.onDeactivate)}
           onViewActivity={onViewActivity}
+          visibleColumns={columns}
           serverList={{
             status: query.status,
             total: page?.total ?? null,

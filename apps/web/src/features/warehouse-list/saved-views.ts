@@ -1,4 +1,5 @@
-import type { SavedListView, SavedListViewCreate, Warehouse } from '@shipde/contracts';
+import { createViewDecoder, isRecord, type ListView } from '@/features/saved-list-views/view-codec';
+import type { SavedListViewCreate, Warehouse } from '@shipde/contracts';
 import { DEFAULT_QUERY, MAX_PAGE, SORT_OPTIONS, type WarehouseListQuery } from './list-query';
 
 export const SAVED_VIEWS_PATH = '/api/v1/lists/warehouses/views';
@@ -19,15 +20,7 @@ export const COLUMN_LABELS = {
 
 export type WarehouseColumn = keyof typeof COLUMN_LABELS;
 export const WAREHOUSE_COLUMNS = Object.keys(COLUMN_LABELS) as WarehouseColumn[];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export type WarehouseSavedView = Pick<SavedListView, 'id' | 'name'> & {
-  query: WarehouseListQuery;
-  columns: WarehouseColumn[];
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
+export type WarehouseSavedView = ListView<WarehouseListQuery, WarehouseColumn>;
 
 function readQuery(value: unknown): WarehouseListQuery | null {
   if (!isRecord(value)) return null;
@@ -47,30 +40,11 @@ function readQuery(value: unknown): WarehouseListQuery | null {
   return { page: pageNumber, limit: pageSize, sort: option.value, status: status ?? 'ALL' };
 }
 
-function isColumn(value: unknown): value is WarehouseColumn {
-  return typeof value === 'string' && Object.hasOwn(COLUMN_LABELS, value);
-}
-
-function readView(value: unknown): WarehouseSavedView | null {
-  if (!isRecord(value) || value.list_key !== 'warehouses') return null;
-  const { id, name, columns } = value;
-  if (typeof id !== 'string' || !UUID.test(id) || typeof name !== 'string' || !name.trim())
-    return null;
-  if (!Array.isArray(columns) || !columns.length || !columns.every(isColumn)) return null;
-  if (new Set(columns).size !== columns.length) return null;
-  const query = readQuery(value.query);
-  return query ? { id, name, query, columns } : null;
-}
-
-export function readSavedView(body: unknown): WarehouseSavedView | null {
-  return isRecord(body) ? readView(body.data) : null;
-}
-
-export function readSavedViews(body: unknown): WarehouseSavedView[] | null {
-  if (!isRecord(body) || !Array.isArray(body.data)) return null;
-  const views = body.data.map(readView);
-  return views.every((view) => view !== null) ? views : null;
-}
+export const { read: readSavedView, readAll: readSavedViews } = createViewDecoder(
+  'warehouses',
+  COLUMN_LABELS,
+  readQuery
+);
 
 export function savedViewInput(
   name: string,
