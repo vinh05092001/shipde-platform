@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  BRANCH_COLUMN_LABELS,
+  branchColumnValue,
+  type BranchColumn,
+} from '@/features/branch-list/branch-saved-views';
+
 import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
 
 import React, { useState, useMemo } from 'react';
@@ -45,6 +51,7 @@ export interface BranchManagementViewProps {
    * FEAT-COM-02 B3: the server pages and filters the rows. The status tabs are driven by the
    * caller, rows are shown as received, and the client-only search and per-page counts are hidden.
    */
+  visibleColumns?: BranchColumn[] | null;
   serverList?: {
     status: 'ALL' | 'ACTIVE' | 'INACTIVE';
     /** Matching branches across all pages; null until the server has answered. */
@@ -71,6 +78,7 @@ export function BranchManagementView({
   onUpdate,
   onActivate,
   onDeactivate,
+  visibleColumns,
   serverList,
   onViewActivity,
 }: BranchManagementViewProps) {
@@ -610,53 +618,76 @@ export function BranchManagementView({
                 }`}
               >
                 <div className="space-y-3">
-                  {/* Card Header: Badges & Code */}
-                  <div className="flex items-center justify-between gap-2">
-                    <ShopBulkCheckbox row={branch} />
-                    <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md">
-                      {branch.code}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {isDefault && (
-                        <span
-                          data-testid={`default-badge-${branch.id}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-100 text-orange-800 border border-orange-200 px-2 py-0.5 rounded-md"
-                        >
-                          <Star className="w-3 h-3 fill-orange-500 text-orange-500" />
-                          Mặc định
+                  {visibleColumns ? (
+                    <>
+                      <ShopBulkCheckbox row={branch} />
+                      <dl className="space-y-2 text-sm">
+                        {visibleColumns.map((column) => (
+                          <div key={column}>
+                            <dt className="text-xs text-(--text-secondary)">
+                              {BRANCH_COLUMN_LABELS[column]}
+                            </dt>
+                            <dd className="wrap-break-word font-medium">
+                              {branchColumnValue(branch, column)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </>
+                  ) : (
+                    <>
+                      {/* Card Header: Badges & Code */}
+                      <div className="flex items-center justify-between gap-2">
+                        <ShopBulkCheckbox row={branch} />
+                        <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md">
+                          {branch.code}
                         </span>
-                      )}
-                      <span
-                        data-testid={`status-badge-${branch.id}`}
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                          isActive
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
+                        <div className="flex items-center gap-1.5">
+                          {isDefault && (
+                            <span
+                              data-testid={`default-badge-${branch.id}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-100 text-orange-800 border border-orange-200 px-2 py-0.5 rounded-md"
+                            >
+                              <Star className="w-3 h-3 fill-orange-500 text-orange-500" />
+                              Mặc định
+                            </span>
+                          )}
+                          <span
+                            data-testid={`status-badge-${branch.id}`}
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                              isActive
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {isActive ? 'Đang hoạt động' : 'Tạm ngưng'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Branch Name */}
+                      <h3
+                        className="text-sm font-bold text-slate-900 line-clamp-1"
+                        title={branch.name}
                       >
-                        {isActive ? 'Đang hoạt động' : 'Tạm ngưng'}
-                      </span>
-                    </div>
-                  </div>
+                        {branch.name}
+                      </h3>
 
-                  {/* Branch Name */}
-                  <h3 className="text-sm font-bold text-slate-900 line-clamp-1" title={branch.name}>
-                    {branch.name}
-                  </h3>
-
-                  {/* Details: Phone & Address */}
-                  <div className="space-y-1.5 text-xs text-slate-600">
-                    <div className="flex items-center gap-2 text-slate-500">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{branch.phone || 'Chưa cập nhật SĐT'}</span>
-                    </div>
-                    <div className="flex items-start gap-2 text-slate-500">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                      <span className="line-clamp-2 text-[11px] leading-relaxed">
-                        {branch.address || 'Chưa có địa chỉ chi tiết'}
-                      </span>
-                    </div>
-                  </div>
+                      {/* Details: Phone & Address */}
+                      <div className="space-y-1.5 text-xs text-slate-600">
+                        <div className="flex items-center gap-2 text-slate-500">
+                          <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{branch.phone || 'Chưa cập nhật SĐT'}</span>
+                        </div>
+                        <div className="flex items-start gap-2 text-slate-500">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                          <span className="line-clamp-2 text-[11px] leading-relaxed">
+                            {branch.address || 'Chưa có địa chỉ chi tiết'}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
                   {onViewActivity && (
                     <button
                       type="button"

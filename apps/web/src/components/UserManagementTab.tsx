@@ -48,6 +48,12 @@ import {
   type UserRoleFilter,
   type UserStatusFilter,
 } from '@/features/user-list/user-list-query';
+import { SavedViews } from '@/features/saved-list-views/SavedViews';
+import {
+  userSavedViews,
+  USER_COLUMN_LABELS,
+  type UserColumn,
+} from '@/features/user-list/user-saved-views';
 import { useUserList } from '@/features/user-list/useUserList';
 import { UserListPager } from '@/features/user-list/UserListPager';
 import {
@@ -67,6 +73,21 @@ export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
 export const INVITATIONS_EMPTY_STATE_TEXT = 'Chưa có lời mời nào đang chờ xử lý';
 export const INVITATIONS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
 export const INVITATIONS_RETRY_LABEL = 'Thử lại';
+
+const DEFAULT_USER_COLUMNS = [
+  'identity',
+  'role',
+  'store_scopes',
+  'warehouse_scopes',
+  'carrier_account_scopes',
+  'last_active_at',
+  'status',
+] as const;
+const USER_TABLE_LABELS = { identity: 'Nhân Viên / Email', ...USER_COLUMN_LABELS };
+const USER_COLUMN_DATE = new Intl.DateTimeFormat('vi-VN', {
+  dateStyle: 'medium',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
 
 export const USERS_EMPTY_STATE_TEXT = 'Chưa có nhân viên nào trong cửa hàng';
 export const USERS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
@@ -505,6 +526,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const fixtureUsersError = isFixtureMode ? props.initialError || null : null;
   const serverUsersError =
     !isFixtureMode && usersList.view.kind === 'error' ? usersList.view : null;
+
+  const [display, setDisplay] = useState<{ token: string; columns: UserColumn[] } | null>(null);
+  const customColumns = display && display.token === token ? display.columns : null;
+  const tableColumns = customColumns ?? DEFAULT_USER_COLUMNS;
+  const changeColumns = (columns: UserColumn[] | null) =>
+    setDisplay(columns && token ? { token, columns } : null);
 
   const bulkOn = bulk.enabled && !isUsersForbidden;
   const bulkTargets = users
@@ -1040,6 +1067,23 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         <div className="space-y-4">
           <AdminMfaResetNotices reset={mfaReset} />
           {!isUsersForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
+          {!isFixtureMode && !isUsersForbidden && token && (
+            <SavedViews
+              key={token}
+              config={userSavedViews}
+              token={token}
+              query={usersList.query}
+              columns={customColumns}
+              onColumnsChange={changeColumns}
+              onApply={(view) => {
+                changeColumns(view.columns);
+                setSearchInput(view.query.search);
+                setSearchError(null);
+                usersList.setQuery(view.query);
+              }}
+              onSessionExpired={logout}
+            />
+          )}
           {/* Search, Filter and Actions Toolbar */}
           {!isUsersForbidden && (
             <div className="modern-card p-4 bg-slate-50/60 space-y-2">
@@ -1270,13 +1314,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           />
                         </th>
                       )}
-                      <th className="py-3 px-4">Nhân Viên / Email</th>
-                      <th className="py-3 px-4">Vai Trò Chính</th>
-                      <th className="py-3 px-4">Phạm Vi Chi Nhánh</th>
-                      <th className="py-3 px-4">Phạm Vi Kho Hàng</th>
-                      <th className="py-3 px-4">Phạm Vi TK Vận Chuyển</th>
-                      <th className="py-3 px-4">Đăng Nhập Gần Nhất</th>
-                      <th className="py-3 px-4">Trạng Thái</th>
+                      {tableColumns.map((column) => (
+                        <th key={column} scope="col" className="py-3 px-4">
+                          {USER_TABLE_LABELS[column]}
+                        </th>
+                      ))}
                       <th className="py-3 px-4 text-right">Thao Tác</th>
                     </tr>
                   </thead>
@@ -1306,28 +1348,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
                       const normalizedStatus = (u.status || 'ACTIVE').toUpperCase();
 
-                      return (
-                        <tr
-                          key={u.id}
-                          className="hover:bg-slate-50/80 transition"
-                          data-testid={`user-row-${u.id}`}
-                        >
-                          {bulkOn && (
-                            <td className="py-3.5 px-4">
-                              {isUuid(u.id) && (
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4"
-                                  aria-label={`Chọn ${u.full_name || u.email || u.id}`}
-                                  data-testid={`bulk-select-${u.id}`}
-                                  checked={bulk.selected.includes(u.id)}
-                                  disabled={bulk.frozen}
-                                  onChange={(e) => bulk.toggle([u.id], e.target.checked)}
-                                />
-                              )}
-                            </td>
-                          )}
-                          <td className="py-3.5 px-4">
+                      const cells = {
+                        identity: (
+                          <td key="identity" className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
                               <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
@@ -1342,8 +1365,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               </div>
                             </div>
                           </td>
-
-                          <td className="py-3.5 px-4">
+                        ),
+                        role: (
+                          <td key="role" className="py-3.5 px-4">
                             <span
                               className={`badge-muted text-[11px] font-bold ${
                                 String(u.role) === 'OWNER'
@@ -1358,9 +1382,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               {userRoleLabel(String(u.role), u.custom_role?.name)}
                             </span>
                           </td>
-
-                          {/* Branch / Store Scopes */}
-                          <td className="py-3.5 px-4">
+                        ),
+                        store_scopes: (
+                          <td key="store_scopes" className="py-3.5 px-4">
                             <div className="flex flex-wrap gap-1">
                               {isAllStores ? (
                                 <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-[10px] flex items-center gap-1">
@@ -1384,9 +1408,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               )}
                             </div>
                           </td>
-
-                          {/* Warehouse Scopes */}
-                          <td className="py-3.5 px-4">
+                        ),
+                        warehouse_scopes: (
+                          <td key="warehouse_scopes" className="py-3.5 px-4">
                             <div className="flex flex-wrap gap-1">
                               {isAllWarehouses ? (
                                 <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-bold text-[10px] flex items-center gap-1">
@@ -1410,9 +1434,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               )}
                             </div>
                           </td>
-
-                          {/* Carrier Account Scopes */}
-                          <td className="py-3.5 px-4">
+                        ),
+                        carrier_account_scopes: (
+                          <td key="carrier_account_scopes" className="py-3.5 px-4">
                             <div className="flex flex-wrap gap-1">
                               {isAllCarriers ? (
                                 <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[10px] flex items-center gap-1">
@@ -1434,14 +1458,19 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               )}
                             </div>
                           </td>
-
-                          <td className="py-3.5 px-4 font-mono text-[11px] text-slate-500">
+                        ),
+                        last_active_at: (
+                          <td
+                            key="last_active_at"
+                            className="py-3.5 px-4 font-mono text-[11px] text-slate-500"
+                          >
                             {u.last_active_at
                               ? new Date(u.last_active_at).toLocaleString('vi-VN')
                               : 'Chưa hoạt động'}
                           </td>
-
-                          <td className="py-3.5 px-4">
+                        ),
+                        status: (
+                          <td key="status" className="py-3.5 px-4">
                             {normalizedStatus === 'ACTIVE' ? (
                               <span
                                 className="badge-ok text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -1486,6 +1515,48 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               </span>
                             )}
                           </td>
+                        ),
+                        full_name: (
+                          <td key="full_name" className="py-3.5 px-4 font-semibold">
+                            {u.full_name || 'Chưa cập nhật'}
+                          </td>
+                        ),
+                        email: (
+                          <td key="email" className="py-3.5 px-4 font-mono">
+                            {u.email || 'Chưa cập nhật'}
+                          </td>
+                        ),
+                        created_at: (
+                          <td key="created_at" className="py-3.5 px-4 tabular-nums">
+                            {u.created_at
+                              ? USER_COLUMN_DATE.format(new Date(u.created_at))
+                              : 'Chưa cập nhật'}
+                          </td>
+                        ),
+                      };
+
+                      return (
+                        <tr
+                          key={u.id}
+                          className="hover:bg-slate-50/80 transition"
+                          data-testid={`user-row-${u.id}`}
+                        >
+                          {bulkOn && (
+                            <td className="py-3.5 px-4">
+                              {isUuid(u.id) && (
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4"
+                                  aria-label={`Chọn ${u.full_name || u.email || u.id}`}
+                                  data-testid={`bulk-select-${u.id}`}
+                                  checked={bulk.selected.includes(u.id)}
+                                  disabled={bulk.frozen}
+                                  onChange={(e) => bulk.toggle([u.id], e.target.checked)}
+                                />
+                              )}
+                            </td>
+                          )}
+                          {tableColumns.map((column) => cells[column])}
 
                           <td className="py-3.5 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
