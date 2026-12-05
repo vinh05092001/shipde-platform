@@ -1,5 +1,7 @@
 'use client';
 
+import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
+
 import React, { useState, useMemo } from 'react';
 import {
   Warehouse as WarehouseIcon,
@@ -62,6 +64,7 @@ export interface WarehouseManagementViewProps {
     onStatusChange: (status: 'ALL' | 'active' | 'inactive') => void;
     /** True only when the unfiltered list is empty; a filtered empty page says nothing. */
     shopEmpty: boolean;
+    canBulkEdit?: boolean;
   };
 }
 
@@ -561,7 +564,7 @@ export function WarehouseManagementView({
       )}
 
       {/* Forbidden Banner (View-Only Mode) */}
-      {!canEdit && (
+      {!canEdit && !serverList?.canBulkEdit && (
         <div
           data-testid="warehouse-forbidden-banner"
           className="flex items-center gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-amber-800 text-xs"
@@ -719,6 +722,7 @@ export function WarehouseManagementView({
         </div>
       )}
 
+      <ShopBulkToolbar />
       {/* List / Grid Cards */}
       {!loading && filteredWarehouses.length > 0 && (
         <div data-testid="warehouse-list-state" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -735,13 +739,17 @@ export function WarehouseManagementView({
                 }`}
               >
                 {renderFields ? (
-                  <div className="pr-8">{renderFields(wh)}</div>
+                  <div className="flex items-start gap-2 pr-8">
+                    <ShopBulkCheckbox row={wh} />
+                    <div className="min-w-0 flex-1">{renderFields(wh)}</div>
+                  </div>
                 ) : (
                   <>
                     {/* Card Header */}
                     <div className="flex items-start gap-3 pr-8">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
+                          <ShopBulkCheckbox row={wh} />
                           <span className="font-bold text-sm text-slate-900">{wh.name}</span>
                           <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 rounded-md">
                             {wh.code}

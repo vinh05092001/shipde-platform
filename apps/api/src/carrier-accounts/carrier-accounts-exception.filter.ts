@@ -1,54 +1,76 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { uuid } from './carrier-account-input';
 
-type Field = { field: string; code: string; message?: string };
-type CanonicalError = {
-  code: string;
-  message: string;
-  retryable: boolean;
-  next_action?: string;
-  fields?: Field[];
-};
+/**
+ * Logs the error class only. A client-supplied correlation id is logged only when it is a UUID
+ * (it may otherwise hold a phone number); anything else is withheld behind a fresh UUID.
+ */
+export function logFailure(message: string, correlationId: unknown, err?: unknown) {
+  const error = err instanceof Error ? err.constructor.name : typeof err;
+  const id =
+    typeof correlationId === 'string' && uuid.test(correlationId)
+      ? correlationId
+      : `withheld:${randomUUID()}`;
+  console.error(
+    formatStructuredLog({
+      level: 'error',
+      service: 'api',
+      message,
+      correlationId: id,
+      metadata: { error },
+    })
+  );
+}
 
 const UNAVAILABLE = {
   code: 'SERVICE_UNAVAILABLE',
-  message: 'Dịch vụ tài khoản hãng tạm thời không khả dụng',
+  message: 'Dịch vụ tài khoản hãng tạm thời gián đoạn',
   retryable: true,
 };
 
-function str(value: unknown): value is string {
-  return typeof value === 'string';
-}
-
-/** Rebuilds only the documented error members; anything else in the payload is dropped. */
-export function canonicalError(payload: unknown): CanonicalError | null {
-  if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
-  const error = (payload as { error: unknown }).error;
-  if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
-  if (!str(code) || !str(message) || typeof retryable !== 'boolean') return null;
-  const out: CanonicalError = { code, message, retryable };
-  if (str(next_action) && next_action) out.next_action = next_action;
-  if (Array.isArray(fields)) {
-    out.fields = fields
-      .filter((f): f is Record<string, unknown> => !!f && typeof f === 'object')
-      .filter((f) => str(f.field) && str(f.code))
-      .map((f) => ({
-        field: f.field as string,
-        code: f.code as string,
-        ...(str(f.message) && { message: f.message }),
-      }));
+/** Field errors are rebuilt from string field, code and message; nothing else is passed on. */
+function fieldErrors(fields: unknown) {
+  if (!Array.isArray(fields)) return undefined;
+  const out: { field: string; code: string; message: string }[] = [];
+  for (const entry of fields as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { field, code, message } = entry as Record<string, unknown>;
+    if (typeof field === 'string' && typeof code === 'string' && typeof message === 'string')
+      out.push({ field, code, message });
   }
   return out;
 }
 
+/** Passes a body through only when code and message are strings and retryable is a boolean. */
+function canonical(payload: unknown) {
+  const error =
+    payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : null;
+  if (!error || typeof error !== 'object') return null;
+  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
+  if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
+    return null;
+  const checked = fieldErrors(fields);
+  return {
+    code,
+    message,
+    retryable,
+    ...(typeof next_action === 'string' && next_action !== '' && { next_action }),
+    // SessionInvalid promises next_action LOGIN; lockAndAuthorizeActor throws without one.
+    ...(code === 'SESSION_INVALID' && typeof next_action !== 'string' && { next_action: 'LOGIN' }),
+    ...(checked && { fields: checked }),
+  };
+}
+
 /**
  * Canonical error envelope for /carrier-accounts (FEAT-CAR-02, FEAT-CAR-03). Catches everything:
- * a well-formed canonical payload passes through rebuilt, any other 4xx becomes HTTP_ERROR and
- * any 5xx or non-HTTP failure becomes 503 SERVICE_UNAVAILABLE. A 401 SESSION_INVALID always
- * tells the client to LOGIN (AC-SESS-06), including one raised by the in-transaction re-check.
+ * guard and service errors keep a well-formed canonical body, any other 4xx becomes HTTP_ERROR and
+ * anything else the retryable 503. A SESSION_INVALID always tells the client to LOGIN (AC-SESS-06),
+ * including one raised by the in-transaction re-check. Bodies carry meta.correlation_id and are
+ * written without an ETag.
  */
 @Catch()
 export class CarrierAccountsExceptionFilter implements ExceptionFilter {
@@ -64,31 +86,23 @@ export class CarrierAccountsExceptionFilter implements ExceptionFilter {
       correlationId = normalizeCorrelationId();
       res.setHeader(CORRELATION_ID_HEADER, correlationId);
     }
-    const http = exception instanceof HttpException;
-    const status = http ? exception.getStatus() : 503;
-    let error = http ? canonicalError(exception.getResponse()) : null;
-    if (!error && status >= 500) {
-      // Only the class name: a message could echo a credential or carrier response.
-      console.error(
-        formatStructuredLog({
-          level: 'error',
-          service: 'api',
-          message: 'Carrier account request failed',
-          correlationId,
-          metadata: { error: (exception as object | null)?.constructor?.name ?? typeof exception },
-        })
-      );
+    const http = exception instanceof HttpException ? exception : null;
+    const status = http ? http.getStatus() : 503;
+    let error = http ? canonical(http.getResponse()) : null;
+    // Only the class name is logged: a message could echo a credential or carrier response.
+    if (!error && status >= 500)
+      logFailure('carrier accounts request failed', correlationId, exception);
+    if (!error) {
+      error =
+        status < 500
+          ? { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false }
+          : UNAVAILABLE;
     }
-    error ??=
-      status >= 500
-        ? UNAVAILABLE
-        : { code: 'HTTP_ERROR', message: 'Yêu cầu không hợp lệ', retryable: false };
-    if (status === 401 && error.code === 'SESSION_INVALID' && !error.next_action) {
-      error = { ...error, next_action: 'LOGIN' };
-    }
+    const code = status >= 500 && error === UNAVAILABLE ? 503 : status;
     res
-      .status(error === UNAVAILABLE ? 503 : status)
+      .status(code)
       .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'private, no-store')
       .end(JSON.stringify({ error, meta: { correlation_id: correlationId } }));
   }
 }

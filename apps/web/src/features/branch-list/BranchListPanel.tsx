@@ -1,5 +1,7 @@
 'use client';
 
+import { ShopBulkStatus } from '@/features/shop-bulk-status/ShopBulkStatus';
+
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
@@ -134,23 +136,30 @@ export function BranchListPanel({
   const page = view.kind === 'ready' ? view.page : null;
   return (
     <div className="space-y-4">
-      <BranchManagementView
-        branches={page?.rows ?? []}
-        loading={!page}
-        canEdit={page?.canEdit ?? false}
-        scopedStores={scopedStores}
-        onRefresh={() => reload()}
-        onCreate={thenReload(mutations.onCreate)}
-        onUpdate={thenReload(mutations.onUpdate)}
-        onActivate={thenReload(mutations.onActivate)}
-        onDeactivate={thenReload(mutations.onDeactivate)}
-        onViewActivity={onViewActivity}
-        serverList={{
-          status: query.status,
-          total: page?.total ?? null,
-          onStatusChange: (status) => setQuery({ status }),
-        }}
-      />
+      <ShopBulkStatus
+        entity="branches"
+        rows={page?.rows}
+        allowed={page?.canEdit ?? false}
+        reload={reload}
+      >
+        <BranchManagementView
+          branches={page?.rows ?? []}
+          loading={!page}
+          canEdit={page?.canEdit ?? false}
+          scopedStores={scopedStores}
+          onRefresh={() => reload()}
+          onCreate={thenReload(mutations.onCreate)}
+          onUpdate={thenReload(mutations.onUpdate)}
+          onActivate={thenReload(mutations.onActivate)}
+          onDeactivate={thenReload(mutations.onDeactivate)}
+          onViewActivity={onViewActivity}
+          serverList={{
+            status: query.status,
+            total: page?.total ?? null,
+            onStatusChange: (status) => setQuery({ status }),
+          }}
+        />
+      </ShopBulkStatus>
       <BranchListPager query={query} total={page?.total ?? null} busy={!page} onChange={setQuery} />
     </div>
   );

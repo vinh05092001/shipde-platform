@@ -3487,16 +3487,28 @@ paths:
       description: >-
         FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals
         allowed to connect in the same scope (D2). Credentials and vault references are never returned.
+        Sent with Cache-Control private, no-store and no ETag.
       parameters:
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
         - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
           description: Carrier accounts in scope
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CarrierAccountListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
@@ -3512,7 +3524,12 @@ paths:
         IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503
         CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays.
         A request missing the header or required fields gets 400 VALIDATION_ERROR listing each
-        missing name (D11).
+        missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413
+        PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409
+        PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is
+        read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or
+        explicitly delegated operations manager with iam:grant_action_permission and active scopes,
+        plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -3531,6 +3548,8 @@ paths:
         '403':
           $ref: '#/components/responses/Error'
         '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -4395,6 +4414,48 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /orders/ingestions/files:
+    post:
+      tags: [Orders]
+      operationId: ingestOrderFile
+      summary: Ingest the order rows of a stored source file with file, revision and row lineage (FEAT-SRC-02 A3)
+      description: >-
+        Same permission, scope, per-row outcomes, snapshot and idempotency as ingestOrders (the key is
+        shop, source system and external_order_id whatever the channel). raw_import_id must name a
+        SOURCE_ORDER raw import of the shop, else 404 RAW_IMPORT_NOT_FOUND after the permission checks
+        and nothing is stored. Each created order's lineage records the file, its SHA-256 (the
+        revision) and source_row. A source_row repeated in the batch is a row VALIDATION_ERROR; one
+        already linked to another external id is REJECTED SOURCE_ROW_CONFLICT (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderFileIngestionInput'
+      responses:
+        '200':
+          description: Batch processed; every row has an outcome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderIngestionEnvelope' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
@@ -15794,6 +15855,28 @@ components:
             correlation_id:
               type: string
     CarrierAccountInput:
+      description: >-
+        D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs
+        its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered
+        409 before the credential is read.
+      allOf:
+        - $ref: '#/components/schemas/CarrierAccountFields'
+        - oneOf:
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHN] }
+                external_account_ref: { type: string, pattern: '^[1-9][0-9]{0,31}$' }
+            - type: object
+              required: [carrier_code, external_account_ref]
+              properties:
+                carrier_code: { type: string, enum: [GHTK] }
+                external_account_ref: { type: 'null' }
+            - type: object
+              required: [carrier_code]
+              properties:
+                carrier_code: { type: string, enum: [VIETTEL_POST, JT, VTP, JT_EXPRESS] }
+    CarrierAccountFields:
       type: object
       # prettier-ignore
       required: [carrier_code, alias, permission_profile, environment, scope, external_account_ref, credential]
@@ -15801,16 +15884,25 @@ components:
       properties:
         carrier_code:
           type: string
-          enum: [GHN, GHTK, VIETTEL_POST, JT]
-          description: Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
+          enum: [GHN, GHTK, VIETTEL_POST, JT, VTP, JT_EXPRESS]
+          description: >-
+            Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and
+            normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409
+            PARTNER_CONFIRMATION_REQUIRED.
         alias:
           type: string
           minLength: 1
           maxLength: 128
+          # Not blank and no control characters, as the API checks.
+          pattern: '^(?=[\s\S]*\S)[^\x00-\x1f\x7f-\x9f]*$'
         permission_profile:
           type: string
           enum: [OBSERVE, ACTION]
-          description: Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+          description: >-
+            Requested profile only; it grants no verified capability. ACTION also needs FEAT-CAR-03
+            authority (built-in owner or explicitly delegated operations manager holding
+            iam:grant_action_permission and active scopes) and fresh MFA (403
+            MFA_FRESH_AUTH_REQUIRED otherwise).
         environment:
           type: string
           enum: [sandbox, production]
@@ -15818,9 +15910,11 @@ components:
         scope:
           $ref: '#/components/schemas/CarrierAccountScope'
         external_account_ref:
-          type: string
+          type: [string, 'null']
           pattern: '^[1-9][0-9]{0,31}$'
-          description: Documented carrier account identifier, the GHN shop ID (D3).
+          description: >-
+            Documented carrier account identifier (D3); CarrierAccountInput constrains it per
+            carrier.
         credential:
           type: object
           writeOnly: true
@@ -15831,6 +15925,7 @@ components:
               type: string
               minLength: 1
               maxLength: 4096
+              pattern: '\S'
               writeOnly: true
     CarrierAccountScope:
       type: object
@@ -15841,9 +15936,8 @@ components:
           type: string
           format: uuid
         warehouse_id:
-          type: string
+          type: [string, 'null']
           format: uuid
-          nullable: true
           description: Null for an explicit whole-shop account (D4).
     CarrierPermissionProfile:
       type: string
@@ -15897,7 +15991,15 @@ components:
           items:
             $ref: '#/components/schemas/CarrierAccountSummary'
         meta:
-          $ref: '#/components/schemas/Meta'
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
     AdministrativeCodes:
       type: object
       additionalProperties: false
@@ -18474,6 +18576,39 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/OrderIngestionRowInput'
+    OrderFileIngestionInput:
+      type: object
+      additionalProperties: false
+      required: [source_system, raw_import_id, orders]
+      properties:
+        source_system:
+          $ref: '#/components/schemas/IngestSourceSystem'
+        raw_import_id:
+          type: string
+          description: A SOURCE_ORDER raw import of the shop; any other value is 404 RAW_IMPORT_NOT_FOUND.
+        orders:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/OrderFileIngestionRowInput'
+    OrderFileIngestionRowInput:
+      type: object
+      additionalProperties: false
+      required: [source_row, external_order_id, order]
+      properties:
+        source_row:
+          type: integer
+          minimum: 1
+          maximum: 50000
+          description: Data-record number after the header; unique within the file.
+        external_order_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[!-~]+$'
+        order:
+          $ref: '#/components/schemas/IngestedOrderInput'
     IngestSourceSystem:
       type: string
       enum: [PANCAKE, HARAVAN, SAPO, KIOTVIET]
@@ -18522,6 +18657,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderIngestionRow'
+        raw_import_id:
+          type: string
+          format: uuid
+          description: File batches only (ingestOrderFile); the raw file every created row's lineage names.
     OrderIngestionRow:
       type: object
       required: [row_no, external_order_id, outcome, order_id, error]
@@ -18529,6 +18668,9 @@ components:
         row_no:
           type: integer
           minimum: 1
+        source_row:
+          type: [integer, 'null']
+          description: File batches only; the row's data-record number in the file, null when it was not valid.
         external_order_id:
           type: [string, 'null']
           description: 'Null only when the submitted value was not a valid id.'
@@ -18548,7 +18690,7 @@ components:
       properties:
         code:
           type: string
-          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE.
+          description: VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT, DUPLICATE_ORDER_CODE or (file rows) SOURCE_ROW_CONFLICT.
         status:
           type: integer
           description: The HTTP status this row would have had on its own (400, 403 or 409).
@@ -23485,7 +23627,8 @@ components:
           $ref: '#/components/schemas/Meta'
     RawSourceType:
       type: string
-      enum: [CARRIER_STATEMENT, BANK_STATEMENT]
+      description: SOURCE_ORDER files feed ingestOrderFile (FEAT-SRC-02 D14).
+      enum: [CARRIER_STATEMENT, BANK_STATEMENT, SOURCE_ORDER]
     RawImport:
       type: object
       additionalProperties: false

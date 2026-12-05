@@ -6,6 +6,7 @@ import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
 import type { CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { useAuth } from '@/context/AuthContext';
+import { ShopBulkStatus } from '@/features/shop-bulk-status/ShopBulkStatus';
 import { WarehouseListPager } from './WarehouseListPager';
 import { useWarehouseList } from './useWarehouseList';
 import { WarehouseSavedViews } from './WarehouseSavedViews';
@@ -52,10 +53,12 @@ function Reference({ id }: { id: string | null }) {
  */
 export function WarehouseListPanel({
   canEdit,
+  canBulkEdit,
   scopedWarehouses,
   mutations,
 }: {
   canEdit: boolean;
+  canBulkEdit: boolean;
   scopedWarehouses: string[] | null;
   mutations: WarehouseMutations;
 }) {
@@ -160,40 +163,48 @@ export function WarehouseListPanel({
           onSessionExpired={logout}
         />
       )}
-      <WarehouseManagementView
-        warehouses={view.kind === 'ready' ? view.page.rows : []}
-        loading={loading}
-        canEdit={canEdit}
-        scopedWarehouses={scopedWarehouses}
-        onRefresh={() => reload()}
-        onCreate={thenReload(mutations.onCreate)}
-        onUpdate={thenReload(mutations.onUpdate)}
-        onSetDefault={thenReload(mutations.onSetDefault)}
-        onActivate={thenReload(mutations.onActivate)}
-        onDeactivate={thenReload(mutations.onDeactivate)}
-        renderFields={
-          columns
-            ? (warehouse) => (
-                <dl className="space-y-2 text-sm">
-                  {columns.map((column) => (
-                    <div key={column} className="grid min-w-0 grid-cols-2 gap-2">
-                      <dt className="text-[var(--text-secondary)]">{COLUMN_LABELS[column]}</dt>
-                      <dd className="break-words font-medium">
-                        {warehouseColumnValue(warehouse, column)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )
-            : undefined
-        }
-        serverList={{
-          status: query.status,
-          onStatusChange: (status) => setQuery({ status }),
-          // Only an unfiltered empty answer means the shop has no warehouse yet.
-          shopEmpty: query.status === 'ALL' && total === 0,
-        }}
-      />
+      <ShopBulkStatus
+        entity="warehouses"
+        rows={view.kind === 'ready' ? view.page.rows : undefined}
+        allowed={canBulkEdit}
+        reload={reload}
+      >
+        <WarehouseManagementView
+          warehouses={view.kind === 'ready' ? view.page.rows : []}
+          loading={loading}
+          canEdit={canEdit}
+          scopedWarehouses={scopedWarehouses}
+          onRefresh={() => reload()}
+          onCreate={thenReload(mutations.onCreate)}
+          onUpdate={thenReload(mutations.onUpdate)}
+          onSetDefault={thenReload(mutations.onSetDefault)}
+          onActivate={thenReload(mutations.onActivate)}
+          onDeactivate={thenReload(mutations.onDeactivate)}
+          renderFields={
+            columns
+              ? (warehouse) => (
+                  <dl className="space-y-2 text-sm">
+                    {columns.map((column) => (
+                      <div key={column} className="grid min-w-0 grid-cols-2 gap-2">
+                        <dt className="text-[var(--text-secondary)]">{COLUMN_LABELS[column]}</dt>
+                        <dd className="break-words font-medium">
+                          {warehouseColumnValue(warehouse, column)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )
+              : undefined
+          }
+          serverList={{
+            status: query.status,
+            canBulkEdit,
+            onStatusChange: (status) => setQuery({ status }),
+            // Only an unfiltered empty answer means the shop has no warehouse yet.
+            shopEmpty: query.status === 'ALL' && total === 0,
+          }}
+        />
+      </ShopBulkStatus>
       <WarehouseListPager query={query} total={total} busy={loading} onChange={setQuery} />
     </div>
   );

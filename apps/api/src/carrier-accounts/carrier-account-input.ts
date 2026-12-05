@@ -46,13 +46,55 @@ const CONNECT_FIELDS = [
   'credential',
 ];
 
-/** D11: older clients that omit the header or the new fields learn every missing name at once. */
-export function connectRequest(body: unknown, key: unknown) {
+/** Canonical codes and the CAR-01 boundary aliases (case-sensitive), as an own-key allowlist. */
+const CARRIERS = new Map([
+  ['GHN', 'GHN'],
+  ['GHTK', 'GHTK'],
+  ['VIETTEL_POST', 'VIETTEL_POST'],
+  ['VTP', 'VIETTEL_POST'],
+  ['JT', 'JT'],
+  ['JT_EXPRESS', 'JT'],
+]);
+/** OI-001/002: no partner evidence yet, so these carriers take no credential (AC-08). */
+const PARTNER_ONLY = new Set(['VIETTEL_POST', 'JT']);
+
+function carrierOf(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const raw = (body as Record<string, unknown>).carrier_code;
+  return typeof raw === 'string' ? CARRIERS.get(raw) : undefined;
+}
+
+export type ConnectRequest =
+  | { partner: string }
+  | {
+      key: string;
+      intent: ConnectIntent;
+      credential: unknown;
+      legacy_alias: string;
+      /** D19: only an A1 replay may carry an alias longer than 128 code points once NFC. */
+      replay_only: boolean;
+    };
+
+/**
+ * A partner-only carrier is answered before any other field, including the credential, is read.
+ * D11: older clients that omit the header or the new fields learn every missing name at once.
+ */
+export function connectRequest(body: unknown, key: unknown): ConnectRequest {
+  const carrier = carrierOf(body);
+  if (carrier && PARTNER_ONLY.has(carrier)) return { partner: carrier };
   const missing = key === undefined ? ['Idempotency-Key'] : [];
   if (body && typeof body === 'object' && !Array.isArray(body))
-    missing.push(...CONNECT_FIELDS.filter((field) => !(field in body)));
+    missing.push(...CONNECT_FIELDS.filter((field) => !Object.hasOwn(body, field)));
   if (missing.length) invalid(missing, 'REQUIRED');
-  return { key: idempotencyKey(key), intent: connectInput(body) };
+  const intent = connectInput(body);
+  // A shallow copy taken once, so a retry validates the same token; it is checked only after the
+  // caller is authorized (credentialToken), so a denied caller gets 403 whatever it holds.
+  const raw = (body as Record<string, unknown>).credential;
+  const credential = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : raw;
+  // Main's A1 fingerprinted the alias trimmed but not NFC-normalized (legacyFingerprint).
+  const legacy_alias = ((body as Record<string, unknown>).alias as string).trim();
+  const replay_only = codePoints(intent.alias) > 128;
+  return { key: idempotencyKey(key), intent, credential, legacy_alias, replay_only };
 }
 
 function idempotencyKey(key: unknown): string {
@@ -61,34 +103,57 @@ function idempotencyKey(key: unknown): string {
   return key;
 }
 
+const codePoints = (value: string) => [...value].length;
+
 /**
- * A1 accepts GHN OBSERVE only. D3: GHN shop ID is required. D4: environment and whole-shop or
- * warehouse scope are explicit; there is no production default.
+ * GHN or GHTK with an OBSERVE or ACTION request. D3: GHN needs its documented shop ID; GHTK has no
+ * documented account identifier, so its reference stays null (pending) until verification. D4:
+ * environment and whole-shop or warehouse scope are explicit; there is no production default.
  */
 function connectInput(body: unknown) {
   const b = record(body, CONNECT_FIELDS, 'body');
-  if (b.carrier_code !== 'GHN') invalid('carrier_code');
-  if (b.permission_profile !== 'OBSERVE') invalid('permission_profile');
-  const alias = typeof b.alias === 'string' ? b.alias.trim() : '';
-  if (!alias || alias.length > 128 || /\p{Cc}/u.test(alias)) invalid('alias');
+  const carrier = carrierOf(b);
+  const carrier_code =
+    carrier === 'GHN' || carrier === 'GHTK' ? (carrier as 'GHN' | 'GHTK') : invalid('carrier_code');
+  const profile = b.permission_profile;
+  const permission_profile =
+    profile === 'OBSERVE' || profile === 'ACTION' ? profile : invalid('permission_profile');
+  const trimmed = typeof b.alias === 'string' ? b.alias.trim() : '';
+  const alias = trimmed.normalize('NFC');
+  // D19: A1 limited the trimmed alias to 128 UTF-16 units before NFC; such a GHN OBSERVE request
+  // must reach the replay lookup, and is refused there (aliasTooLong) if it is not a replay.
+  const a1 = carrier_code === 'GHN' && permission_profile === 'OBSERVE' && trimmed.length <= 128;
+  if (!alias || (codePoints(alias) > 128 && !a1) || /\p{Cc}/u.test(alias)) invalid('alias');
   if (b.environment !== 'sandbox' && b.environment !== 'production') invalid('environment');
   const ref = b.external_account_ref;
-  if (typeof ref !== 'string' || !/^[1-9][0-9]{0,31}$/.test(ref)) invalid('external_account_ref');
+  if (carrier_code === 'GHTK' ? ref !== null : !isGhnShopId(ref)) invalid('external_account_ref');
   const scope = record(b.scope, ['shop_id', 'warehouse_id'], 'scope');
-  const credential = record(b.credential, ['token'], 'credential');
-  const token = credential.token;
-  if (typeof token !== 'string' || !token.trim() || token.length > 4096)
-    invalid('credential.token');
   // Fixed key order keeps the replay fingerprint independent of JSON property order.
   return {
+    carrier_code,
+    permission_profile,
     alias,
     environment: b.environment,
-    external_account_ref: ref,
+    external_account_ref: ref as string | null,
     shop_id: id(scope.shop_id, 'scope.shop_id'),
     warehouse_id: scope.warehouse_id === null ? null : id(scope.warehouse_id, 'scope.warehouse_id'),
-    token,
   };
 }
+
+/** D19: a new command's alias must fit 128 code points once NFC-normalized. */
+export function aliasTooLong(): never {
+  invalid('alias');
+}
+
+/** The credential is validated only after authorization, so a denial never depends on it. */
+export function credentialToken(raw: unknown): string {
+  const token = record(raw, ['token'], 'credential').token;
+  if (typeof token !== 'string' || !token.trim() || codePoints(token) > 4096)
+    invalid('credential.token');
+  return token;
+}
+
+const isGhnShopId = (ref: unknown) => typeof ref === 'string' && /^[1-9][0-9]{0,31}$/.test(ref);
 
 function positive(raw: unknown, fallback: number, max: number, field: string) {
   if (raw === undefined) return fallback;
@@ -104,3 +169,4 @@ export function pageInput(page: unknown, pageSize: unknown) {
 }
 
 export type ConnectIntent = ReturnType<typeof connectInput>;
+export type SealIntent = ConnectIntent & { token: string };

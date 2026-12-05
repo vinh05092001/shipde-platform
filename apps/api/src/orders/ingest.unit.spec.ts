@@ -31,6 +31,7 @@ const context = (): IngestContext => ({
   warehouses: new Set([W1, W2]),
   branches: new Set(),
   codes: new Set(),
+  fileRows: new Set(),
 });
 
 function validRows(orders: unknown[]): ValidRow[] {

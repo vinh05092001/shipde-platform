@@ -8,8 +8,13 @@ export const SOURCE_TYPES: readonly RawSourceType[] = ['CARRIER_STATEMENT', 'BAN
 export const SOURCE_LABEL: Record<RawSourceType, string> = {
   CARRIER_STATEMENT: 'Bảng kê hãng vận chuyển',
   BANK_STATEMENT: 'Sao kê ngân hàng',
+  SOURCE_ORDER: 'Tệp nguồn đơn hàng',
 };
 export const PAGE_SIZE = 25;
+
+export function isRawSourceType(value: unknown): value is RawSourceType {
+  return typeof value === 'string' && Object.hasOwn(SOURCE_LABEL, value);
+}
 
 export type SourceFilter = '' | RawSourceType;
 export type FailureKind =
@@ -111,7 +116,7 @@ export function isRawImport(v: unknown): v is RawImport {
     RAW_KEYS.every((k) => Object.hasOwn(v, k)) &&
     typeof v.id === 'string' &&
     UUID.test(v.id) &&
-    SOURCE_TYPES.includes(v.source_type as RawSourceType) &&
+    isRawSourceType(v.source_type) &&
     typeof v.file_name === 'string' &&
     v.file_name.length > 0 &&
     v.file_name.length <= 255 &&

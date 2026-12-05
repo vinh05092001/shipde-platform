@@ -1270,6 +1270,7 @@ export type ReturnConditionRecordEnvelope = components['schemas']['ReturnConditi
 export type OrderIngestionInput = components['schemas']['OrderIngestionInput'];
 export type OrderIngestionResult = components['schemas']['OrderIngestionResult'];
 export type OrderIngestionRow = components['schemas']['OrderIngestionRow'];
+export type OrderFileIngestionInput = components['schemas']['OrderFileIngestionInput'];
 export type OrderIngestionBatchSummary = components['schemas']['OrderIngestionBatchSummary'];
 export type OrderIngestionBatch = components['schemas']['OrderIngestionBatch'];
 export type OrderIngestionBatchListResponse =

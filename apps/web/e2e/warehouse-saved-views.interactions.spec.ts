@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { SavedListView } from '@shipde/contracts';
-import { failure, id, ORIGIN, pageFor, reply } from './warehouse-list-fixtures';
+import { failure, id, ORIGIN, pageFor, reply, warehouse } from './warehouse-list-fixtures';
 import { SCREEN, warehouseListHarness } from './warehouse-list-harness';
 
 const harness = warehouseListHarness();
@@ -12,6 +12,21 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
   page,
 }) => {
   let saved: SavedListView | null = null;
+  await page.evaluate((merchantId) => {
+    localStorage.setItem('shipde_merchant', JSON.stringify({ id: merchantId, name: 'Shop mẫu' }));
+  }, warehouse(1).merchant_id);
+  await page.route(ORIGIN + '/api/v1/me', (route) =>
+    reply(route, 200, { data: { id: 'u', role: 'OWNER' } })
+  );
+  await page.route(ORIGIN + '/api/v1/roles', (route) =>
+    reply(route, 200, {
+      data: {
+        roles: [
+          { id: 'r-o', code: 'OWNER', is_system: true, permissions: [{ code: 'iam:shop_config' }] },
+        ],
+      },
+    })
+  );
   await page.route(`${ORIGIN}${viewsPath}**`, async (route) => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -63,6 +78,9 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
   await expect(card).not.toContainText('0901234567');
   await expect(card.locator('dt').last()).toHaveText('Ngày tạo');
   await expect(card).toContainText('Kho số 1');
+  const selectWarehouse = card.getByRole('checkbox', { name: 'Chọn Kho số 1 (WH-1)' });
+  await selectWarehouse.check();
+  await expect(selectWarehouse).toBeChecked();
   expect((await new AxeBuilder({ page }).include('details').analyze()).violations).toEqual([]);
   await controls.getByRole('button', { name: 'Xóa chế độ xem' }).click();
   await expect(controls.getByRole('status')).toHaveText('Đã xóa chế độ xem đã lưu.');

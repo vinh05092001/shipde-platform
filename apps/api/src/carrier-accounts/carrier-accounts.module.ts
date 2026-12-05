@@ -25,8 +25,9 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
     ConnectQueueConsumer,
     {
       provide: CAN_SERVICE_TEST,
-      useFactory: (consumer: ConnectQueueConsumer) => (environment: string) =>
-        consumer.canService(environment),
+      // Carrier-aware: the consumer claims GHN only, so a GHTK connect stays 503 (CAR-02 D1/D14).
+      useFactory: (consumer: ConnectQueueConsumer) => (carrierCode: string, environment: string) =>
+        consumer.canServiceCarrier(carrierCode, environment),
       inject: [ConnectQueueConsumer],
     },
     // FEAT-CAR-04 A1 (D4): GHN only, fails closed without a configured https endpoint.

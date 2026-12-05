@@ -5,8 +5,8 @@ import { manualOrderInput, type ManualOrderInput } from './order-input';
 /** OMS/POS systems an order may be ingested from. MANUAL orders use POST /orders (FEAT-SRC-01). */
 export const INGEST_SOURCES = ['PANCAKE', 'HARAVAN', 'SAPO', 'KIOTVIET'] as const;
 export type IngestSource = (typeof INGEST_SOURCES)[number];
-/** How a batch reached the API. FEAT-IMP-01 adds FILE (with its source file and row) later. */
-export type IngestChannel = 'API';
+/** How a batch reached the API: directly, or as the rows of a stored FEAT-IMP-01 file (A3, D11). */
+export type IngestChannel = 'API' | 'FILE';
 export const INGEST_MAX_ROWS = 100;
 /** Version of the row-to-order mapping recorded in lineage; bump it when the mapping changes. */
 export const MAPPING_VERSION = 'src-02.a1';
@@ -23,20 +23,29 @@ export type RowError = {
 };
 export type ValidRow = {
   row_no: number;
+  /** The row's data-record number in its source file; null for an API batch. */
+  source_row: number | null;
   external_order_id: string;
   input: ManualOrderInput;
   payload_hash: string;
 };
-export type InvalidRow = { row_no: number; external_order_id: string | null; error: RowError };
+export type InvalidRow = {
+  row_no: number;
+  source_row: number | null;
+  external_order_id: string | null;
+  error: RowError;
+};
 export type ParsedRow = ValidRow | InvalidRow;
 /** The seam a file import feeds: rows already parsed, plus where they came from. */
 export type IngestBatch = {
   source_system: IngestSource;
   channel: IngestChannel;
+  /** FILE only: the raw file the rows came from; null id when the sent value cannot be one (404). */
+  file: { raw_source_file_id: string | null } | null;
   rows: ParsedRow[];
 };
 
-function invalidRequest(fields: CanonicalFieldError[]): never {
+export function invalidRequest(fields: CanonicalFieldError[]): never {
   throw new CanonicalApiException(
     400,
     'VALIDATION_ERROR',
@@ -47,7 +56,7 @@ function invalidRequest(fields: CanonicalFieldError[]): never {
   );
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -64,14 +73,34 @@ function externalId(value: unknown): string | null {
   return value;
 }
 
-/** One row: its own errors stay on the row, so other rows of the batch still go through. */
-function parseRow(raw: unknown, i: number): ParsedRow {
+/** The rejection of a row with field errors; the row keeps its position and parsed external id. */
+export function invalidRow(
+  row_no: number,
+  source_row: number | null,
+  external_order_id: string | null,
+  fields: CanonicalFieldError[]
+): InvalidRow {
+  const error = {
+    code: 'VALIDATION_ERROR',
+    status: 400,
+    message: 'Dòng đơn hàng chưa hợp lệ',
+    fields,
+  };
+  return { row_no, source_row, external_order_id, error };
+}
+
+/**
+ * One row: its own errors stay on the row, so other rows of the batch still go through. `extraKeys` are
+ * row keys a channel adds (the file row number); their values are checked by that channel.
+ */
+export function parseRow(raw: unknown, i: number, extraKeys: readonly string[] = []): ParsedRow {
   const at = `orders[${i}]`;
   const row_no = i + 1;
   const fields: CanonicalFieldError[] = [];
   const row = isObject(raw) ? raw : {};
   if (!isObject(raw)) fields.push({ field: at, code: 'INVALID', message: 'Phải là một đối tượng' });
-  if (Object.keys(row).some((k) => k !== 'external_order_id' && k !== 'order'))
+  const keys = ['external_order_id', 'order', ...extraKeys];
+  if (Object.keys(row).some((k) => !keys.includes(k)))
     fields.push({ field: at, code: 'UNKNOWN_FIELD', message: UNKNOWN_FIELD });
   const external_order_id = externalId(row.external_order_id);
   if (external_order_id === null)
@@ -103,26 +132,21 @@ function parseRow(raw: unknown, i: number): ParsedRow {
         fields.push({ ...f, field: f.field === 'body' ? `${at}.order` : `${at}.order.${f.field}` });
       }
     }
-  if (fields.length || !input || external_order_id === null) {
-    const message = 'Dòng đơn hàng chưa hợp lệ';
-    return {
-      row_no,
-      external_order_id,
-      error: { code: 'VALIDATION_ERROR', status: 400, message, fields },
-    };
-  }
-  return { row_no, external_order_id, input, payload_hash: payloadHash(input) };
+  if (fields.length || !input || external_order_id === null)
+    return invalidRow(row_no, null, external_order_id, fields);
+  return { row_no, source_row: null, external_order_id, input, payload_hash: payloadHash(input) };
 }
 
 /**
- * Parses POST /orders/ingestions. A malformed envelope (unknown source, no rows, too many rows) rejects
- * the request; a malformed row only rejects that row.
+ * The envelope both channels share. Its field errors are returned, not thrown, so a channel can add its
+ * own (the file id) before the request is rejected.
  */
-export function parseIngestBatch(raw: unknown): IngestBatch {
+export function ingestEnvelope(raw: unknown, extraKeys: readonly string[] = []) {
   if (!isObject(raw))
     invalidRequest([{ field: 'body', code: 'INVALID', message: 'Phải là một đối tượng' }]);
   const fields: CanonicalFieldError[] = [];
-  if (Object.keys(raw).some((k) => k !== 'source_system' && k !== 'orders'))
+  const keys = ['source_system', 'orders', ...extraKeys];
+  if (Object.keys(raw).some((k) => !keys.includes(k)))
     fields.push({ field: 'body', code: 'UNKNOWN_FIELD', message: UNKNOWN_FIELD });
   const source_system = INGEST_SOURCES.find((source) => source === raw.source_system);
   if (!source_system)
@@ -134,8 +158,18 @@ export function parseIngestBatch(raw: unknown): IngestBatch {
       code: 'INVALID',
       message: `Cần từ 1 đến ${INGEST_MAX_ROWS} đơn`,
     });
+  return { body: raw, source_system, orders, fields };
+}
+
+/**
+ * Parses POST /orders/ingestions. A malformed envelope (unknown source, no rows, too many rows) rejects
+ * the request; a malformed row only rejects that row.
+ */
+export function parseIngestBatch(raw: unknown): IngestBatch {
+  const { source_system, orders, fields } = ingestEnvelope(raw);
   if (fields.length || !source_system) invalidRequest(fields);
-  return { source_system, channel: 'API', rows: orders.map(parseRow) };
+  const rows = orders.map((row, i) => parseRow(row, i));
+  return { source_system, channel: 'API', file: null, rows };
 }
 
 export function isValidRow(row: ParsedRow): row is ValidRow {

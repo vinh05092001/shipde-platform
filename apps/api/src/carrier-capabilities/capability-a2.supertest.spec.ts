@@ -52,7 +52,7 @@ before(async () => {
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .overrideProvider(CAN_SERVICE_TEST)
-    .useValue((env: string) => env === 'sandbox')
+    .useValue((_carrier: string, env: string) => env === 'sandbox')
     .overrideProvider(CARRIER_PROBE)
     .useValue(probe)
     // Tests drive TESTING accounts by hand; the CAR-04 A2 queue consumer must not settle them.

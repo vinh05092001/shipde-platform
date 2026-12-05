@@ -1829,10 +1829,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. */
+    /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11). */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2134,6 +2134,26 @@ export interface paths {
      * @description Requires order:view_create; each row needs a warehouse (and optional branch) grant over its sender warehouse, as for createOrder. Each row is idempotent per shop, source system and external_order_id: the same payload returns the order it created (REPLAYED), another payload is rejected with IDEMPOTENCY_CONFLICT (409). Rows succeed or fail on their own and the response lists every row's outcome; a malformed envelope rejects the request with 400. Permission, scope and every row are decided in one snapshot. 409 INGESTION_CONFLICT (retryable) means a concurrent batch kept colliding; resend the batch. An oversized body returns 413 and an unsupported charset 415, both in the canonical envelope; any unexpected failure returns 500 INTERNAL_ERROR.
      */
     post: operations['ingestOrders'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/ingestions/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ingest the order rows of a stored source file with file, revision and row lineage (FEAT-SRC-02 A3)
+     * @description Same permission, scope, per-row outcomes, snapshot and idempotency as ingestOrders (the key is shop, source system and external_order_id whatever the channel). raw_import_id must name a SOURCE_ORDER raw import of the shop, else 404 RAW_IMPORT_NOT_FOUND after the permission checks and nothing is stored. Each created order's lineage records the file, its SHA-256 (the revision) and source_row. A source_row repeated in the batch is a row VALIDATION_ERROR; one already linked to another external id is REJECTED SOURCE_ROW_CONFLICT (409).
+     */
+    post: operations['ingestOrderFile'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6822,15 +6842,33 @@ export interface components {
         correlation_id: string;
       };
     };
-    CarrierAccountInput: {
+    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
+    CarrierAccountInput: components['schemas']['CarrierAccountFields'] &
+      (
+        | {
+            /** @enum {string} */
+            carrier_code: 'GHN';
+            external_account_ref: string;
+          }
+        | {
+            /** @enum {string} */
+            carrier_code: 'GHTK';
+            external_account_ref: null;
+          }
+        | {
+            /** @enum {string} */
+            carrier_code: 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+          }
+      );
+    CarrierAccountFields: {
       /**
-       * @description Canonical carrier code. Legacy aliases VTP and JT_EXPRESS are normalized at API boundaries. Slice A1 accepts GHN only.
+       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
        */
-      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
       alias: string;
       /**
-       * @description Requested profile only; it grants no verified capability. Slice A1 accepts OBSERVE only.
+       * @description Requested profile only; it grants no verified capability. ACTION also needs FEAT-CAR-03 authority (built-in owner or explicitly delegated operations manager holding iam:grant_action_permission and active scopes) and fresh MFA (403 MFA_FRESH_AUTH_REQUIRED otherwise).
        * @enum {string}
        */
       permission_profile: 'OBSERVE' | 'ACTION';
@@ -6840,8 +6878,8 @@ export interface components {
        */
       environment: 'sandbox' | 'production';
       scope: components['schemas']['CarrierAccountScope'];
-      /** @description Documented carrier account identifier, the GHN shop ID (D3). */
-      external_account_ref: string;
+      /** @description Documented carrier account identifier (D3); CarrierAccountInput constrains it per carrier. */
+      external_account_ref: string | null;
       credential: {
         token: string;
       };
@@ -6883,7 +6921,11 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
-      meta: components['schemas']['Meta'];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     AdministrativeCodes: {
       province_code: string;
@@ -8363,6 +8405,18 @@ export interface components {
       source_system: components['schemas']['IngestSourceSystem'];
       orders: components['schemas']['OrderIngestionRowInput'][];
     };
+    OrderFileIngestionInput: {
+      source_system: components['schemas']['IngestSourceSystem'];
+      /** @description A SOURCE_ORDER raw import of the shop; any other value is 404 RAW_IMPORT_NOT_FOUND. */
+      raw_import_id: string;
+      orders: components['schemas']['OrderFileIngestionRowInput'][];
+    };
+    OrderFileIngestionRowInput: {
+      /** @description Data-record number after the header; unique within the file. */
+      source_row: number;
+      external_order_id: string;
+      order: components['schemas']['IngestedOrderInput'];
+    };
     /** @enum {string} */
     IngestSourceSystem: 'PANCAKE' | 'HARAVAN' | 'SAPO' | 'KIOTVIET';
     OrderIngestionRowInput: {
@@ -8387,9 +8441,16 @@ export interface components {
       replayed: number;
       rejected: number;
       rows: components['schemas']['OrderIngestionRow'][];
+      /**
+       * Format: uuid
+       * @description File batches only (ingestOrderFile); the raw file every created row's lineage names.
+       */
+      raw_import_id?: string;
     };
     OrderIngestionRow: {
       row_no: number;
+      /** @description File batches only; the row's data-record number in the file, null when it was not valid. */
+      source_row?: number | null;
       /** @description Null only when the submitted value was not a valid id. */
       external_order_id: string | null;
       /** @enum {string} */
@@ -8399,7 +8460,7 @@ export interface components {
       error: components['schemas']['OrderIngestionRowError'] | null;
     };
     OrderIngestionRowError: {
-      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT or DUPLICATE_ORDER_CODE. */
+      /** @description VALIDATION_ERROR, SCOPE_FORBIDDEN, IDEMPOTENCY_CONFLICT, DUPLICATE_ORDER_CODE or (file rows) SOURCE_ROW_CONFLICT. */
       code: string;
       /** @description The HTTP status this row would have had on its own (400, 403 or 409). */
       status: number;
@@ -10905,8 +10966,11 @@ export interface components {
       data: components['schemas']['RecommendationWeights'];
       meta: components['schemas']['Meta'];
     };
-    /** @enum {string} */
-    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT';
+    /**
+     * @description SOURCE_ORDER files feed ingestOrderFile (FEAT-SRC-02 D14).
+     * @enum {string}
+     */
+    RawSourceType: 'CARRIER_STATEMENT' | 'BANK_STATEMENT' | 'SOURCE_ORDER';
     RawImport: {
       /** Format: uuid */
       id: string;
@@ -17117,7 +17181,8 @@ export interface operations {
   listCarrierAccounts: {
     parameters: {
       query?: {
-        page?: components['parameters']['Page'];
+        /** @description Page number, at most 100000. */
+        page?: number;
         page_size?: components['parameters']['PageSize'];
       };
       header?: never;
@@ -17129,12 +17194,14 @@ export interface operations {
       /** @description Carrier accounts in scope */
       200: {
         headers: {
+          'Cache-Control'?: 'private, no-store';
           [name: string]: unknown;
         };
         content: {
           'application/json': components['schemas']['CarrierAccountListResponse'];
         };
       };
+      400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       503: components['responses']['Error'];
@@ -17160,6 +17227,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -17912,6 +17980,39 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  ingestOrderFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OrderFileIngestionInput'];
+      };
+    };
+    responses: {
+      /** @description Batch processed; every row has an outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderIngestionEnvelope'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       415: components['responses']['Error'];
