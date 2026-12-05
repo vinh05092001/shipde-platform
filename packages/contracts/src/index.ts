@@ -1653,6 +1653,7 @@ export type CarrierPerformanceResponse = components['schemas']['CarrierPerforman
 export type UsageStatementLine = components['schemas']['UsageStatementLine'];
 export type UsageStatement = components['schemas']['UsageStatement'];
 export type UsageStatementResponse = components['schemas']['UsageStatementResponse'];
+export type UsagePriceVersion = components['schemas']['UsagePriceVersion'];
 export type BillingAdjustmentRequest = components['schemas']['BillingAdjustmentRequest'];
 export type BillingAdjustment = components['schemas']['BillingAdjustment'];
 export type BillingAdjustmentResponse = components['schemas']['BillingAdjustmentResponse'];

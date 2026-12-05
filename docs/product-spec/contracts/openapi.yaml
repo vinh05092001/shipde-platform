@@ -25712,6 +25712,8 @@ components:
           carrier_account_id,
           billable_event_id,
           evidence,
+          price_version,
+          amount_vnd,
         ]
       properties:
         kind:
@@ -25760,6 +25762,33 @@ components:
               type: string
               format: date-time
               description: When the charge was recorded, possibly in an earlier period
+        price_version:
+          description: >-
+            The shop's price version in effect at the charge's billed_at (an adjustment uses its
+            charge's version); null when the charge predates every version of the shop
+          oneOf:
+            - $ref: '#/components/schemas/UsagePriceVersion'
+            - type: 'null'
+        amount_vnd:
+          type: [integer, 'null']
+          description: units x unit_price_vnd in integer VND; null when the line is unpriced
+    UsagePriceVersion:
+      type: object
+      additionalProperties: false
+      required: [id, code, unit_price_vnd, effective_from]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        unit_price_vnd:
+          type: integer
+          minimum: 0
+          description: Integer VND per billable unit
+        effective_from:
+          type: string
+          format: date-time
     UsageStatement:
       type: object
       additionalProperties: false
@@ -25780,7 +25809,7 @@ components:
         totals:
           type: object
           additionalProperties: false
-          required: [charged_waybills, waived, reinstated, net_units]
+          required: [charged_waybills, waived, reinstated, net_units, amount_vnd, unpriced_lines]
           properties:
             charged_waybills:
               type: integer
@@ -25794,6 +25823,15 @@ components:
             net_units:
               type: integer
               description: charged_waybills - waived + reinstated; negative when older charges are waived
+            amount_vnd:
+              type: [integer, 'null']
+              description: >-
+                Sum of every line's amount in the period (all pages), integer VND; null when any
+                line of the period is unpriced
+            unpriced_lines:
+              type: integer
+              minimum: 0
+              description: Lines of the period without a price version
         lines:
           type: array
           items:

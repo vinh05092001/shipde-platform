@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { BILLING_PERMISSION } from './billing.service';
 import { ledgerLine, type LedgerRow, usageQuery, usageTotals } from './usage-ledger';
@@ -24,6 +25,10 @@ const row = (over: Partial<LedgerRow>): LedgerRow => ({
   statement_row_id: ROW,
   billed_at: new Date('2026-12-02T03:00:00.000Z'),
   reason_code: null,
+  price_version_id: null,
+  price_code: null,
+  unit_price_vnd: null,
+  price_effective_from: null,
   ...over,
 });
 
@@ -126,7 +131,10 @@ function service(opts: Opts) {
       count: async ({ where }: any) => (where.kind === 'WAIVER' ? 1 : 0),
     },
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      raw.push(values);
+      // Prisma flattens the nested ledger and price fragments the same way.
+      const sql = Prisma.sql(strings, ...values);
+      raw.push(sql.values);
+      if (sql.sql.includes('unpriced_lines')) return [{ amount_vnd: 0n, unpriced_lines: 2 }];
       return [row({}), row({ kind: 'WAIVER', id: 'adj', reason_code: 'GOODWILL' })];
     },
     statementRow: {
@@ -166,12 +174,15 @@ test('AC-BIL-02-03 only a shop-wide reader with the billing permission reads the
     waived: 1,
     reinstated: 0,
     net_units: 0,
+    amount_vnd: null,
+    unpriced_lines: 2,
   });
   assert.equal(result.total, 2);
   assert.equal(result.data.lines[0].evidence.line_number, 2);
-  // The ledger query is bound to the session shop and the period bounds, then paged.
+  // The ledger query is bound to the session shop (both branches and the price lookup) and the
+  // period bounds, then paged.
   const values = ok.raw[0];
-  assert.equal(values.filter((v) => v === SHOP).length, 2);
+  assert.equal(values.filter((v) => v === SHOP).length, 3);
   assert.ok(values.includes('2026-11-30T17:00:00.000Z') && values.includes(10));
   // Denied before the query is validated: a bad period still gets 403, never 400.
   await forbidden(service({ perms: ['order:view'] }).svc.statement(ok.actor, { period: 'bad' }));

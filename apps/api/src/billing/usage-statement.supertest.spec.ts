@@ -206,7 +206,23 @@ test('AC-BIL-02-01 the month holds its charges and adjustments, each explained',
   const { data, meta } = body(res);
   assert.equal(data.period_start, '2026-11-30T17:00:00.000Z');
   assert.equal(data.period_end, '2026-12-31T17:00:00.000Z');
-  assert.deepEqual(data.totals, { charged_waybills: 2, waived: 1, reinstated: 0, net_units: 1 });
+  // No price version yet (A3 adds them in its last test): every line is unpriced, never defaulted.
+  assert.deepEqual(data.totals, {
+    charged_waybills: 2,
+    waived: 1,
+    reinstated: 0,
+    net_units: 1,
+    amount_vnd: null,
+    unpriced_lines: 3,
+  });
+  assert.deepEqual(
+    data.lines.map((l) => [l.price_version, l.amount_vnd]),
+    [
+      [null, null],
+      [null, null],
+      [null, null],
+    ]
+  );
   assert.deepEqual([meta.page, meta.page_size, meta.total], [1, 50, 3]);
   assert.deepEqual(
     data.lines.map((l) => [l.kind, l.id, l.units, l.reason_code]),
@@ -264,6 +280,8 @@ test('AC-BIL-02-03 another shop sees only its own ledger; non shop-wide readers 
     waived: 1,
     reinstated: 0,
     net_units: 0,
+    amount_vnd: null,
+    unpriced_lines: 2,
   });
   denied(await read(tokens.scoped, '?period=2026-12'), 403, 'FORBIDDEN');
   denied(await read(tokens.warehouse, '?period=bad'), 403, 'FORBIDDEN');
@@ -276,4 +294,53 @@ test('AC-BIL-02-03 another shop sees only its own ledger; non shop-wide readers 
   const res = await read(ended, '?period=2026-12');
   denied(res, 401, 'SESSION_INVALID');
   assert.equal(res.body.error.next_action, 'LOGIN');
+});
+
+test('AC-BIL-02-10/11 each line is priced by its charge version, in integer VND, per shop', async () => {
+  const version = (merchant_id: string, code: string, unit_price_vnd: number, from: string) =>
+    db.billingPriceVersion.create({
+      data: { merchant_id, code, unit_price_vnd, effective_from: new Date(from) },
+    });
+  const nov = await version(shop, 'LIST-2026-11', 1000, '2026-11-01T00:00:00.000Z');
+  // Effective at the very instant of the first December charge: the boundary is inclusive.
+  const dec = await version(shop, 'LIST-2026-12', 1500, '2026-11-30T17:00:00.000Z');
+  // Another shop's later, dearer version never prices this shop; its own charge predates it.
+  await version(other, 'LIST-F', 9999, '2026-12-12T00:00:00.000Z');
+  const { data } = body(await read(tokens.owner, '?period=2026-12'));
+  assert.deepEqual(
+    data.lines.map((l) => [l.kind, l.price_version?.code, l.amount_vnd]),
+    [
+      ['CHARGE', 'LIST-2026-12', 1500],
+      ['CHARGE', 'LIST-2026-12', 1500],
+      // The waiver returns what its November charge cost, not December's price.
+      ['WAIVER', 'LIST-2026-11', -1000],
+    ]
+  );
+  assert.deepEqual(data.lines[0].price_version, {
+    id: dec.id,
+    code: 'LIST-2026-12',
+    unit_price_vnd: 1500,
+    effective_from: '2026-11-30T17:00:00.000Z',
+  });
+  assert.equal(data.lines[2].price_version?.id, nov.id);
+  assert.deepEqual([data.totals.amount_vnd, data.totals.unpriced_lines], [2000, 0]);
+  // The total covers every page, not only the one read.
+  const page = body(await read(tokens.owner, '?period=2026-12&page=2&page_size=2')).data;
+  assert.deepEqual([page.lines.length, page.totals.amount_vnd], [1, 2000]);
+  const november = body(await read(tokens.accountant, '?period=2026-11')).data;
+  assert.deepEqual([november.lines[0].amount_vnd, november.totals.amount_vnd], [1000, 1000]);
+  const foreign = body(await read(tokens.other, '?period=2026-12')).data;
+  assert.deepEqual(
+    foreign.lines.map((l) => [l.price_version, l.amount_vnd]),
+    [
+      [null, null],
+      [null, null],
+    ]
+  );
+  assert.deepEqual([foreign.totals.amount_vnd, foreign.totals.unpriced_lines], [null, 2]);
+  // A published version is never rewritten (D16).
+  await assert.rejects(
+    db.billingPriceVersion.update({ where: { id: dec.id }, data: { unit_price_vnd: 1 } }),
+    /immutable/
+  );
 });
