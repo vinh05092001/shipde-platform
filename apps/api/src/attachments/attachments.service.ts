@@ -10,9 +10,10 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APP_CONFIG } from '../config.token';
 import { type UploadAttachmentDto, sanitizeFileName, getFileExtension } from './attachments.dto';
-import { maskAttachmentAuditObject, writeUploadAudit } from './upload-audit';
+import { maskAttachmentAuditObject, writeAttachmentAudit } from './upload-audit';
 import { returnScopes, resolveReturnScope } from './return-scope';
 import { formatAttachment } from './upload-result';
+import { canonicalEntityId } from './read-query';
 import {
   requestIdentity,
   existingReceipt,
@@ -128,7 +129,7 @@ export class AttachmentsService {
             storage_key: storageKey,
             storage_bucket: storageBucket,
             entity_type: 'RETURN',
-            entity_id: dto.entity_id.trim(),
+            entity_id: canonicalEntityId(dto.entity_id),
             // Explicit columns only: the scope result also carries return_id, not an Attachment field.
             warehouse_id: scope.warehouse_id,
             branch_id: scope.branch_id,
@@ -148,7 +149,7 @@ export class AttachmentsService {
           },
         });
 
-        await writeUploadAudit(tx, actor, created, ipAddress, correlationId);
+        await writeAttachmentAudit(tx, actor, created, ipAddress, correlationId);
         if (link) await link(tx, created);
 
         const finalized = await tx.attachmentOrphanCleanup.updateMany({

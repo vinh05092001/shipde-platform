@@ -1,3 +1,4 @@
+import { validateHeaderValue } from 'node:http';
 import type { CanonicalFieldError } from '../auth/auth.service';
 import { ATTACHMENT_DISALLOWED_EXTENSIONS } from '@shipde/config';
 import { scanPolyglotMalware } from './png-content';
@@ -17,11 +18,40 @@ export interface UploadAttachmentDto {
 
 const SHA256_REGEX = /^[0-9a-f]{64}$/i;
 
+/** Last path segment with every Unicode whitespace run as one plain space. */
+function baseName(name: string): string {
+  return name
+    .replace(/^.*[\\/]/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** ASCII-only name (letters, digits, `.`, `-`, `_`, plain space): always a valid header value. */
 export function sanitizeFileName(name: string): string {
   if (!name || typeof name !== 'string') return 'attachment';
-  // Strip path traversal characters and non-printable chars
-  const base = name.replace(/^.*[\\/]/, '').replace(/[^\w\.\-\s]/gi, '_');
+  const base = baseName(name).replace(/[^\w.\- ]/g, '_');
   return base.trim().substring(0, 255) || 'attachment';
+}
+
+/**
+ * RFC 6266 attachment header: an ASCII `filename` fallback plus an RFC 5987 `filename*`.
+ * validateHeaderValue throws here, before any audit, rather than when the response is sent.
+ */
+export function contentDisposition(name: string): string {
+  const fallback = sanitizeFileName(name);
+  let encoded = encodeURIComponent(fallback);
+  try {
+    const display = baseName(name)
+      .replace(/[\p{Cc}\p{Cf}]/gu, '_')
+      .substring(0, 255);
+    if (display) encoded = encodeURIComponent(display);
+  } catch {
+    // A lone surrogate cannot be UTF-8 encoded; the ASCII name stands in for it.
+  }
+  encoded = encoded.replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const header = `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  validateHeaderValue('Content-Disposition', header);
+  return header;
 }
 
 export function getFileExtension(name: string): string {
@@ -33,6 +63,9 @@ export function getFileExtension(name: string): string {
 function rejected(errorCode: string, message: string, field: string, code: string, detail: string) {
   return { valid: false, errorCode, message, fields: [{ field, code, message: detail }] };
 }
+
+/** Routes of AttachmentsController.uploadAttachment, read by the bounded JSON upload parser. */
+export const ATTACHMENT_UPLOAD_PATHS = ['/api/v1/attachments/upload', '/attachments/upload'];
 
 /** JSON body limit that admits the base64 form of maxBytes plus the other fields. */
 export function uploadBodyLimit(maxBytes: number) {

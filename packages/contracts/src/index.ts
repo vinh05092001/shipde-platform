@@ -1003,6 +1003,7 @@ export type ExportJobResponse = CreateExportJobResponse;
 export type ExportJobSummary = components['schemas']['ExportJobSummary'];
 export type ExportJobListResponse = components['schemas']['ExportJobListResponse'];
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
+export type AttachmentListResponse = components['schemas']['AttachmentListResponse'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
 export type ReturnDirectEvidenceListResponse =

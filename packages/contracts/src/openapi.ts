@@ -4926,6 +4926,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List return evidence in the current merchant and actor scope (FEAT-COM-06)
+     * @description Rows linked to a warehouse or branch outside the actor's current scopes are omitted. Empty scopes return an empty list.
+     */
+    get: operations['listAttachments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/attachments/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /** Read attachment metadata (FEAT-COM-06) */
+    get: operations['getAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/attachments/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download private attachment content (FEAT-COM-06)
+     * @description The API reads the private object, verifies its stored SHA-256 and records ATTACHMENT_ACCESSED before sending bytes. Objects are never public.
+     */
+    get: operations['downloadAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/direct-evidence': {
     parameters: {
       query?: never;
@@ -13723,6 +13784,16 @@ export interface components {
       } | null;
       created_at: string;
       updated_at: string;
+    };
+    AttachmentListResponse: {
+      success: boolean;
+      data: components['schemas']['FormattedAttachment'][];
+      meta: {
+        correlation_id: string;
+        total: number;
+        page: number;
+        page_size: number;
+      };
     };
     AttachmentSingleResponse: {
       success: boolean;
@@ -24155,6 +24226,112 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listAttachments: {
+    parameters: {
+      query?: {
+        entity_type?: 'RETURN';
+        /** @description Return UUID or tracking code. Either form matches evidence uploaded with the other. */
+        entity_id?: string;
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  getAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without return evidence permission, SCOPE_FORBIDDEN outside the actor's warehouse or branch scope */
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND, including rows of another merchant */
+      404: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  downloadAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Attachment content */
+      200: {
+        headers: {
+          /** @description attachment with an ASCII filename fallback and an RFC 5987 filename* */
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'X-Checksum-Sha256'?: string;
+          'x-correlation-id'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND, including a row whose object is outside the merchant's storage prefix or the configured bucket */
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_CLEARED when the content scan does not allow release */
+      409: components['responses']['Error'];
+      /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

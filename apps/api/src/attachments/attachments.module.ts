@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
+import { AttachmentReadService } from './attachment-read.service';
 import { StorageService } from '../storage/storage.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { SessionModule } from '../session/session.module';
@@ -17,6 +18,7 @@ import { APP_CONFIG } from '../config.token';
       useFactory: (): AppConfig => validateConfig(),
     },
     AttachmentsService,
+    AttachmentReadService,
     StorageService,
   ],
   exports: [AttachmentsService],

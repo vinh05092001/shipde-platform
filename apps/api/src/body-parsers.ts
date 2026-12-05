@@ -7,7 +7,7 @@ import {
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
 import { registerRateContractBodyParser } from './rate-contracts/rate-contract-body-parser';
-import { uploadBodyLimit } from './attachments/attachments.dto';
+import { ATTACHMENT_UPLOAD_PATHS, uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
 import { registerDecisionBodyParser } from './bank-match-suggestions/decision-body-parser';
@@ -60,7 +60,7 @@ import { registerDashboardBodyGuard } from './reports/dashboard-body-guard';
 import { registerFindingCaseGuard } from './finding-cases/finding-case-guard';
 import { registerExpectedFeeBodyGuard } from './expected-fees/expected-fee-body-guard';
 import { registerPickupRequestBodyParser } from './pickup-requests/pickup-request-http';
-import { registerImportUploadParser } from './imports/import-body-parser';
+import { registerImportUploadParser, registerJsonUploadParser } from './imports/import-body-parser';
 import { registerSavedViewBodyParser } from './lists/saved-view-body-parser';
 import { registerSavedViewPathGuard } from './lists/saved-view-path-guard';
 import { registerRetentionBodyParser } from './privacy/retention-body-parser';
@@ -211,6 +211,7 @@ export function applyBodyParsers(
   maxAttachmentBytes: number,
   maxImportFileBytes?: number
 ): void {
+  const uploadLimit = uploadBodyLimit(maxAttachmentBytes);
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
   applyQueryParser(app);
   registerTrackingPathGuard(app);
@@ -260,6 +261,7 @@ export function applyBodyParsers(
   registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
+  registerJsonUploadParser(app, ATTACHMENT_UPLOAD_PATHS, uploadLimit);
   registerRetentionBodyParser(app);
   registerRateContractBodyParser(app, maxAttachmentBytes);
   registerSupportReplyBodyParser(app);
@@ -323,5 +325,5 @@ export function applyBodyParsers(
   registerLateDeliveryGuard(app);
   registerPromotionBodyParser(app);
   registerStatementMatchGuard(app);
-  app.useBodyParser('json', { limit: uploadBodyLimit(maxAttachmentBytes) });
+  app.useBodyParser('json', { limit: uploadLimit });
 }
