@@ -5,13 +5,16 @@ import { parseCaseMoneyBody } from './case-money';
 
 /**
  * The case routes as Express matches them: optional absolute-form origin, case-insensitive,
- * optional trailing slash. Groups: prefix, finding id, `/case` or `/case/money` plus the rest.
+ * optional trailing slash. Groups: prefix, finding id, `/case`, `/case/money` or `/case/recoveries`
+ * plus the rest.
  */
 const CASE_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/findings\/)([^/?#]+)(\/case(?:\/money)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/findings\/)([^/?#]+)(\/case(?:\/money|\/recoveries)?\/?(?:[?#].*)?)$/is;
 /** The routed pathnames (no query). */
 const CASE_PATH = /^\/api\/v1\/findings\/[^/]+\/case\/?$/i;
 const MONEY_PATH = /^\/api\/v1\/findings\/[^/]+\/case\/money\/?$/i;
+/** FEAT-CAS-03 A2: the recovery installments of a case. */
+const RECOVERIES_PATH = /^\/api\/v1\/findings\/[^/]+\/case\/recoveries\/?$/i;
 /** Three integer amounts fit many times over (FEAT-CAS-02 D4). */
 export const CASE_MONEY_BODY_LIMIT = 1024;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
@@ -155,7 +158,8 @@ function readMoneyBody(req: MoneyRequest, next: () => void) {
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser. Open and read take no body (D8):
- * a body is answered 400 without being read. The money update (FEAT-CAS-02) reads its own body.
+ * a body is answered 400 without being read. The money update (FEAT-CAS-02) and the recovery
+ * installment (FEAT-CAS-03 A2, D20) read their own body; the installment list takes none.
  */
 export function registerFindingCaseGuard(app: { use: (...args: any[]) => unknown }): void {
   app.use(function findingCaseGuard(req: GuardRequest, res: ServerResponse, next: () => void) {
@@ -163,7 +167,10 @@ export function registerFindingCaseGuard(app: { use: (...args: any[]) => unknown
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
     const method = req.method;
     if (method === 'PATCH' && MONEY_PATH.test(pathname)) return readMoneyBody(req, next);
-    if ((method !== 'GET' && method !== 'POST') || !CASE_PATH.test(pathname)) return next();
+    if (method === 'POST' && RECOVERIES_PATH.test(pathname)) return readMoneyBody(req, next);
+    const listing = method === 'GET' && RECOVERIES_PATH.test(pathname);
+    if (!listing && ((method !== 'GET' && method !== 'POST') || !CASE_PATH.test(pathname)))
+      return next();
     if (hasBody(req.headers)) return refuseBody(req, res, 'NOT_ALLOWED');
     next();
   });
