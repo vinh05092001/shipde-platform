@@ -1,0 +1,84 @@
+'use client';
+
+import React, { useId, useState } from 'react';
+import { screenOwner } from '@/features/claim-policies/session-request';
+import { versionIdOf } from './rate-versions-api';
+import { RateVersionView } from './RateVersionView';
+
+/** The id in the page URL (`?id=`), so a link opens the same version (D10). */
+function idInUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  return versionIdOf(new URLSearchParams(window.location.search).get('id') ?? '');
+}
+
+/** SCR-RATE-01 rate version tab: open one version by id, then review it (FEAT-RATE-03 B1). */
+export function RateVersionTab({
+  token,
+  onSessionInvalid,
+}: {
+  token: string;
+  onSessionInvalid: (correlationId: string) => void;
+}) {
+  const [owner] = useState(() => screenOwner(token));
+  const [opened, setOpened] = useState<string | null>(idInUrl);
+  const [input, setInput] = useState(() => opened ?? '');
+  const [problem, setProblem] = useState<string | null>(null);
+  const inputId = useId();
+
+  const open = (event: React.FormEvent) => {
+    event.preventDefault();
+    const id = versionIdOf(input);
+    setProblem(id ? null : 'Mã phiên bản gồm 36 ký tự dạng xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.');
+    if (!id) return;
+    setOpened(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set('id', id);
+    window.history.replaceState(window.history.state, '', url);
+  };
+
+  return (
+    <div className="space-y-4">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={open} noValidate>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={inputId} className="text-sm font-semibold">
+            Mã phiên bản biểu giá
+          </label>
+          <input
+            id={inputId}
+            className="modern-input w-96 max-w-full font-mono"
+            value={input}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={problem !== null}
+            aria-describedby={problem ? `${inputId}-problem` : undefined}
+            onChange={(event) => setInput(event.target.value)}
+          />
+        </div>
+        <button type="submit" className="btn-primary">
+          Mở phiên bản
+        </button>
+        {problem && (
+          <p id={`${inputId}-problem`} role="alert" className="w-full text-sm">
+            {problem}
+          </p>
+        )}
+      </form>
+      {opened ? (
+        <RateVersionView
+          key={opened}
+          owner={owner}
+          id={opened}
+          onSessionInvalid={onSessionInvalid}
+        />
+      ) : (
+        <section data-testid="state-not-opened" className="modern-card space-y-2 p-6">
+          <h2 className="font-semibold">Chưa mở phiên bản nào</h2>
+          <p className="text-sm text-(--text-secondary)">
+            Nhập mã của một phiên bản biểu giá để xem nguồn hợp đồng, người soạn, người duyệt và gửi
+            duyệt, duyệt hoặc từ chối phiên bản đó.
+          </p>
+        </section>
+      )}
+    </div>
+  );
+}

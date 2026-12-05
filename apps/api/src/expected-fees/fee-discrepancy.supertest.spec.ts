@@ -236,9 +236,83 @@ test('AC-AUD-03-01 the owner sees each component of the staged line against the 
   const by = Object.fromEntries(body.data.lines[0].components.map((c) => [c.component, c]));
   assert.deepEqual([by.FREIGHT.outcome, by.FREIGHT.difference_vnd], ['OVERCHARGED', 4_000]);
   assert.deepEqual([by.RETURN.outcome, by.RETURN.difference_vnd], ['OVERCHARGED', 15_000]);
-  assert.deepEqual([by.VAT.outcome, by.VAT.reason], ['UNVERIFIABLE', 'NO_RULE']);
+  // A2 D10: no approved rate version yet, so VAT names that reason.
+  assert.deepEqual([by.VAT.outcome, by.VAT.reason], ['UNVERIFIABLE', 'NO_APPROVED_RATE']);
+  assert.equal(body.data.vat_rule.status, 'NO_APPROVED_RATE');
   assert.equal(body.data.suspected_overcharge_vnd, 19_000);
   assert.equal(body.data.suspected_undercharge_vnd, 0);
+});
+
+/** A rate version of the account; APPROVED rows carry the maker-checker columns (FEAT-RATE-03). */
+async function rateVersion(
+  service_code: string,
+  status: 'DRAFT' | 'APPROVED',
+  vat_rate_bps: number
+) {
+  const author = randomUUID();
+  const review =
+    status === 'APPROVED'
+      ? {
+          submitted_by: author,
+          submitted_at: new Date(),
+          reviewed_by: randomUUID(),
+          reviewed_at: new Date(),
+        }
+      : {};
+  await db.rateContractVersion.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: accountId,
+      service_code,
+      version: 1,
+      status,
+      effective_from: new Date('2020-01-01T00:00:00Z'),
+      source_reference: 'Fee discrepancy fixture',
+      weight_rounding_step_g: 500,
+      vat_rate_bps,
+      prices_include_vat: false,
+      vat_rounding: 'HALF_UP',
+      created_by: author,
+      ...review,
+    },
+  });
+}
+
+const vatOf = async () => {
+  const res = await read(owner, shipmentId);
+  assert.equal(res.status, 200);
+  const body = res.body as FeeDiscrepancyResponse;
+  return {
+    rule: body.data.vat_rule,
+    vat: body.data.lines[0].components.find((c) => c.component === 'VAT'),
+  };
+};
+
+test('AC-AUD-03-06/07 VAT is checked against the approved version covering the shipment', async () => {
+  // A draft never applies.
+  await rateVersion('EXPRESS', 'DRAFT', 1000);
+  assert.equal((await vatOf()).rule.status, 'NO_APPROVED_RATE');
+  // 8 % of the line's 49,000 non-VAT charges is 3,920; the carrier charged 2,400.
+  await rateVersion('STANDARD', 'APPROVED', 800);
+  const applied = await vatOf();
+  assert.deepEqual(applied.rule, {
+    status: 'APPLIED',
+    vat_rate_bps: 800,
+    prices_include_vat: false,
+    vat_rounding: 'HALF_UP',
+  });
+  assert.deepEqual(
+    [applied.vat?.expected_vnd, applied.vat?.difference_vnd, applied.vat?.outcome],
+    [3_920, -1_520, 'UNDERCHARGED']
+  );
+  // A second approved service with other VAT terms: Ship Dễ never picks one.
+  await rateVersion('ECONOMY', 'APPROVED', 1000);
+  const ambiguous = await vatOf();
+  assert.equal(ambiguous.rule.status, 'RATE_VERSION_AMBIGUOUS');
+  assert.deepEqual(
+    [ambiguous.vat?.outcome, ambiguous.vat?.reason],
+    ['UNVERIFIABLE', 'RATE_VERSION_AMBIGUOUS']
+  );
 });
 
 test('AC-AUD-03-04 account grant, tenant and unknown ids give the same audited 404', async () => {

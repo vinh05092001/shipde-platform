@@ -407,6 +407,49 @@ async function runOnboardingSupertestSuite() {
     // AC-ONB-01-07: Complete all remaining required steps -> status COMPLETED
     // ------------------------------------------------------------------------
     console.log('Testing AC-ONB-01-07: Complete all required steps -> COMPLETED...');
+    // FEAT-CAR-02 D22: step 4 needs a passed connection test of the account's current credential.
+    const unverified = await request(server)
+      .post('/api/v1/onboarding/steps/CARRIER_ACCOUNT/complete')
+      .set('Authorization', `Bearer ${ownerA.token}`)
+      .send({})
+      .expect(400);
+    assert.strictEqual(unverified.body.error.code, 'CARRIER_VERIFICATION_REQUIRED');
+    const verifiedAccountId = randomUUID();
+    const verifiedVersionId = randomUUID();
+    await prisma.carrierAccount.create({
+      data: {
+        id: verifiedAccountId,
+        merchant_id: merchantIdA,
+        carrier_code: 'GHN',
+        label: `Verified GHN ${testSuffix}`,
+        encrypted_credentials: verifiedVersionId,
+        status: 'ACTIVE',
+        environment: 'sandbox',
+        permission_profile: 'OBSERVE',
+      },
+    });
+    await prisma.carrierCredentialVersion.create({
+      data: {
+        id: verifiedVersionId,
+        merchant_id: merchantIdA,
+        account_id: verifiedAccountId,
+        version: 1,
+        ciphertext: 'synthetic-fixture-not-a-credential',
+      },
+    });
+    await prisma.carrierTestRequest.create({
+      data: {
+        merchant_id: merchantIdA,
+        account_id: verifiedAccountId,
+        version: 1,
+        key_hash: createHash('sha256').update(`onb-${testSuffix}`).digest('hex'),
+        fingerprint: '0'.repeat(64),
+        status: 'SUCCEEDED',
+        checked_at: new Date(),
+        capabilities: ['AUTHENTICATE', 'SHOP_ACCESS'],
+        account_status: 'ACTIVE',
+      },
+    });
     await request(server)
       .post('/api/v1/onboarding/steps/CARRIER_ACCOUNT/complete')
       .set('Authorization', `Bearer ${ownerA.token}`)

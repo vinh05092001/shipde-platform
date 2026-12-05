@@ -125,12 +125,13 @@ function requoteStatus(command: ShipmentUpdateCommand): UpdateView['requote_stat
 function nextAction(command: ShipmentUpdateCommand, now: number): UpdateView['next_action'] {
   switch (command.status) {
     case 'UPDATING':
-      // A request that died after the claim leaves no outcome; only a person can settle it (A2).
+      // A request that died after the claim leaves no outcome; the reconciler records it (A2 D12).
       return now - command.created_at.getTime() < CLAIM_LEASE_MS
         ? 'WAIT_FOR_RESULT'
-        : 'MANUAL_RECONCILIATION';
+        : 'REMOTE_RECONCILIATION';
     case 'UPDATE_OUTCOME_UNKNOWN':
-      return 'MANUAL_RECONCILIATION';
+      // A2 D11: the background lookup is still pending unless it handed the update to a person.
+      return command.manual_reconciliation ? 'MANUAL_RECONCILIATION' : 'REMOTE_RECONCILIATION';
     case 'UPDATED':
       return requoteStatus(command) === 'REQUOTE_REQUIRED' ? 'REQUOTE' : null;
     default:

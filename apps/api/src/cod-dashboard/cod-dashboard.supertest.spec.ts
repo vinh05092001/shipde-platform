@@ -243,7 +243,7 @@ test('AC-DASH-04-01 totals, states and batches compare carrier reports; bank sta
     data.states.map((s) => s.shipment_count),
     [1, 1, 1, 0, 1]
   );
-  assert.deepEqual(data.bank, { status: 'NO_EVIDENCE', received_cod_vnd: null });
+  assert.deepEqual([data.bank.status, data.bank.received_cod_vnd], ['NO_EVIDENCE', null]);
   assert.equal(data.batch_count, 2);
   assert.deepEqual(batch(res, ids.st1), [3, 550_000, 'NO_EVIDENCE', null]);
   assert.deepEqual(batch(res, ids.st2), [1, 100_000, 'NO_EVIDENCE', null]);

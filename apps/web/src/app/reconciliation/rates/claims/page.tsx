@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { RatesTabs } from '@/components/rates/RatesTabs';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { ClaimPolicyList } from '@/features/claim-policies/ClaimPolicyList';
@@ -26,6 +27,7 @@ export default function ClaimPoliciesPage() {
           để tính hạn.
         </p>
       </header>
+      <RatesTabs current="claims" />
       {token ? (
         <ClaimPolicyList key={token} token={token} onSessionInvalid={onSessionInvalid} />
       ) : (

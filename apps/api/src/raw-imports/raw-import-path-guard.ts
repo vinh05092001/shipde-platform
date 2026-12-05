@@ -2,15 +2,16 @@ import type { IncomingMessage } from 'node:http';
 
 /**
  * The raw import record routes as Express matches them: optional absolute-form origin,
- * case-insensitive, optional `/content`, optional trailing slash. Groups: prefix, id, rest.
+ * case-insensitive, optional `/content`, `/lineage` or `/supersede` (A3 D18), optional trailing
+ * slash. Groups: prefix, id, rest.
  */
 const RAW_IMPORT_TARGET =
-  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/raw-imports\/)([^/?#]+)((?:\/content)?\/?(?:[?#].*)?)$/is;
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/raw-imports\/)([^/?#]+)((?:\/(?:content|lineage|supersede))?\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
-/** The body-free reads as Express routes them: list, record and content, optional trailing slash. */
-const READ_PATH = /^\/api\/v1\/raw-imports(?:\/[^/]+(?:\/content)?)?\/?$/i;
+/** The body-free reads as Express routes them: list, record, content and lineage, optional trailing slash. */
+const READ_PATH = /^\/api\/v1\/raw-imports(?:\/[^/]+(?:\/(?:content|lineage))?)?\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string; body?: unknown };
 
