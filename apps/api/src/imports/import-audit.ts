@@ -27,7 +27,7 @@ export function auditImport(
   correlationId: string | undefined,
   clientIp: string | undefined,
   action: string,
-  entity: 'branch' | 'import',
+  entity: 'branch' | 'import' | 'warehouse',
   id: string,
   value: Record<string, unknown>,
   before?: Record<string, unknown>

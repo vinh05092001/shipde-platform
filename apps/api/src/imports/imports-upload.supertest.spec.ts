@@ -56,7 +56,7 @@ test('COM-04-01: an upload is accepted, stored, audited and staged', async () =>
   assert.equal(audit.reason, `correlation_id:${correlationId}`);
 });
 
-test('COM-04-01/05: warehouse CSV stages, stays separate from branches and cannot be promoted yet', async () => {
+test('COM-04-01/05/07: warehouse CSV stages separately and requires warehouse scope to promote', async () => {
   const auth = `Bearer ${suite.owner.token}`;
   const result = await suite
     .http()
@@ -92,8 +92,8 @@ test('COM-04-01/05: warehouse CSV stages, stays separate from branches and canno
     .http()
     .post(`/api/v1/imports/${staged.id}/promote`)
     .set('Authorization', auth);
-  assert.equal(promote.status, 400);
-  assert.equal(promote.body.error.code, 'IMPORT_NOT_ELIGIBLE');
+  assert.equal(promote.status, 403);
+  assert.equal(promote.body.error.code, 'SCOPE_UNAUTHORIZED');
 });
 
 test('COM-04-02: rejects unsupported file types, unknown templates and malware', async () => {

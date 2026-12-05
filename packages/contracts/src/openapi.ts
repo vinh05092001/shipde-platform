@@ -1522,8 +1522,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Promote the latest staged branch import (FEAT-COM-04 Slice A1b)
-     * @description All-or-nothing. Requires iam:shop_config and store scope for every row and for any displaced default branch. Marks the revision PROMOTED and earlier promoted revisions SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
+     * Promote the latest staged branch or warehouse import (FEAT-COM-04)
+     * @description All-or-nothing. Requires iam:shop_config and the corresponding store or warehouse scope for every row and any displaced default. Marks the revision PROMOTED and earlier promoted revisions of the same template SUPERSEDED, and writes an IMPORT_PROMOTED audit entry. A transaction that keeps losing a lock conflict (for example with a concurrent role deletion) after retries answers a retryable 409 CONFLICT.
      */
     post: operations['promoteImport'];
     delete?: never;

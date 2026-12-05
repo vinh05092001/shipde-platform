@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-a2-warehouse-csv` |
+| Branch | `feat/feat-com-04-a2b-warehouse-promotion` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -95,6 +95,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10h | Browse more than 20 branch-import revisions. Move to the last page and back. | Uses the server total and offset, keeps pages separate, disables unavailable navigation and resets to the first page for a new session or upload result. | unit + interactions spec + visual inspection | Implemented (Slice B1f) |
 | AC-COM-04-10i | Open branch imports from Settings with shop configuration access. Check the same menu with shop read access only. | Desktop and mobile navigation open the correct route and announce the active page. The route appears in navigation and search only with shop configuration access. | shell assertions, live Playwright, 1440/390 visual inspection | Implemented (Slice B1g) |
 | AC-COM-04-11a | Upload and review a warehouse CSV revision. | The warehouse template, validation, issue export and replay work end to end. Warehouse history requires an explicit template filter. Promotion rejects the staged warehouse revision without writing location records. | import validation unit spec and upload HTTP spec | Implemented (Slice A2a) |
+| AC-COM-04-11b | Apply the latest staged warehouse revision. | Require shop configuration permission and live warehouse scope for every affected row and any displaced default. Apply the warehouse rows, revision transitions and audit in one transaction. Report denied row numbers. | promotion HTTP spec | Implemented (Slice A2b) |
 
 ## WHERE (key files)
 
@@ -398,6 +399,12 @@ The shell assertion failed before the link was present. All eight serial browser
 
 ## Slice A2a — Warehouse CSV staging
 
-The warehouse CSV reuses the private upload, scanner verdict, checksum replay and per-tenant revision history. Warehouse rows require code, name, pickup contact, phone, street address, district and city. Validation rejects an inactive default warehouse and reports issues through the existing revision endpoints. Call `GET /imports?template_type=warehouses` for warehouse history. Existing callers without a filter retain branch history. A warehouse revision returns `IMPORT_NOT_ELIGIBLE` on promotion until Slice A2b.
+The warehouse CSV reuses the private upload, scanner verdict, checksum replay and per-tenant revision history. Warehouse rows require code, name, pickup contact, phone, street address, district and city. Validation rejects an inactive default warehouse and reports issues through the existing revision endpoints. Call `GET /imports?template_type=warehouses` for warehouse history. Existing callers without a filter retain branch history.
 
 The warehouse staging test first failed with `INVALID_TEMPLATE_TYPE`. After implementation, all 38 import unit cases and all 7 upload HTTP cases passed against native PostgreSQL and the private object-store fixture. API typecheck, scoped lint and the generated OpenAPI contract check passed.
+
+## Slice A2b — Warehouse CSV promotion
+
+The promotion endpoint reads current warehouse grants under the actor lock and uses the same tenant warehouse lock as warehouse CRUD. An empty warehouse grant list denies all rows, including for an Owner. A wildcard, the existing warehouse ID or the warehouse code grants access. Replacing the default also requires scope on the displaced warehouse. The transaction resolves the canonical pickup address while preserving unrelated settings. Warehouse audit entries record the source import, revision, row number, status and default flag. The same transaction supersedes older promoted warehouse revisions.
+
+The warehouse promotion case was RED with HTTP 400 where scope denial required 403. The final pass covered denial for a foreign tenant, missing warehouse grants and a missing grant on the old default, plus successful replacement, warehouse audit and superseding the previous revision. All 9 upload and promotion HTTP cases and 38 import unit cases passed. API typecheck, scoped lint and the OpenAPI contract check passed.
