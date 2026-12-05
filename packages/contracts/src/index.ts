@@ -807,6 +807,7 @@ export type DeactivateUserResponse = components['schemas']['DeactivateUserRespon
 // --- Import Framework Contracts (FEAT-COM-04) ---
 export const ImportTemplateType = {
   BRANCHES: 'branches',
+  WAREHOUSES: 'warehouses',
 } as const;
 export type ImportTemplateType = (typeof ImportTemplateType)[keyof typeof ImportTemplateType];
 

@@ -40,13 +40,13 @@ test('COM-04-02: oversize, wrong-type, malware and deferred-format files are rej
   await rejects(() => upload(csv('BR-1,B,active'), { name: 'branches.xlsx' }), 'INVALID_FILE_TYPE');
   await rejects(() => upload(csv('BR-1,<script>alert(1)</script>,active')), 'MALWARE_DETECTED');
   await rejects(() => service.getTemplate('branches', 'xlsx'), 'INVALID_FILE_TYPE');
-  await rejects(() => service.getTemplate('warehouses', 'csv'), 'INVALID_TEMPLATE_TYPE');
+  await rejects(() => service.getTemplate('orders', 'csv'), 'INVALID_TEMPLATE_TYPE');
   await rejects(
     () =>
       service.uploadAndProcess(
         'tenant-a',
         {} as never,
-        { template_type: 'warehouses' },
+        { template_type: 'orders' },
         csv('WH-1,W'),
         'w.csv',
         'text/csv'

@@ -3,6 +3,46 @@ import { test } from 'node:test';
 import { csv, importsFixture } from './imports-fixture.test';
 
 const VALID = 'BR-1,Branch One,active,true,An,0901234567,1 Le Loi,Ben Nghe,Quan 1,HCM';
+const WAREHOUSE_HEADER =
+  'code,name,status,is_default,contact_name,contact_phone,address_line,ward,district,city';
+const VALID_WAREHOUSE =
+  'WH-01,Kho Tân Bình,active,false,Quản lý kho,0901234567,1 Lê Lợi,,Tân Bình,HCM';
+
+test('COM-04-01/03/05: warehouses stage and keep their own revision history and row issues', async () => {
+  const { service, upload, merchantId, actor, branches } = importsFixture();
+  const template = service.getTemplate('warehouses');
+  assert.equal(template.buffer.toString('utf8').split('\r\n')[0], WAREHOUSE_HEADER);
+  const branch = await upload(csv(VALID));
+  const uploadWarehouses = (...records: string[]) =>
+    upload(Buffer.from([WAREHOUSE_HEADER, ...records].join('\n')), { template: 'warehouses' });
+  const invalid = await uploadWarehouses(
+    VALID_WAREHOUSE,
+    'WH-02,Kho thiếu liên hệ,active,false,,0901234567,1 Lê Lợi,,Tân Bình,HCM'
+  );
+  assert.equal(invalid.record.status, 'BLOCKED');
+  const rows = await service.listImportRows(invalid.record.id, merchantId, { status: 'ERROR' });
+  assert.equal(rows.meta.total, 1);
+  assert.equal(rows.data[0].scope_identifier, 'WH-02');
+  assert.equal(rows.data[0].issues[0].field, 'contact_name');
+  const valid = await uploadWarehouses(VALID_WAREHOUSE);
+  assert.equal(valid.record.status, 'STAGED');
+  assert.equal(valid.record.revision, 2);
+  const warehouseList = await service.listImports(merchantId, { template_type: 'warehouses' });
+  assert.deepEqual(
+    warehouseList.data.map(({ id }) => id),
+    [valid.record.id, invalid.record.id]
+  );
+  const branchList = await service.listImports(merchantId, {});
+  assert.deepEqual(
+    branchList.data.map(({ id }) => id),
+    [branch.record.id]
+  );
+  const detail = await service.getImportDetail(valid.record.id, merchantId);
+  assert.equal(detail.data.import.template_type, 'warehouses');
+  await assert.rejects(() => service.getImportDetail(valid.record.id, 'other-merchant'));
+  await assert.rejects(() => service.promoteImport(valid.record.id, actor, 'warehouse-preview'));
+  assert.deepEqual(branches.rows, []);
+});
 
 test('COM-04-03: invalid keys, missing scopes and bad formats block the import with per-row issues', async () => {
   const { service, upload, merchantId } = importsFixture();

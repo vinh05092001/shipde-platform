@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
+import { isImportTemplate } from './imports.constants';
 export class UploadImportDto {
   template_type!: string;
   file_name?: string;
@@ -53,11 +54,11 @@ export function validateUploadImportDto(body: any): UploadImportDto {
       code: 'INVALID_TYPE',
       message: 'Loại mẫu nhập khẩu phải là chuỗi ký tự',
     });
-  } else if (body.template_type !== 'branches') {
+  } else if (!isImportTemplate(body.template_type)) {
     errors.push({
       field: 'template_type',
       code: 'INVALID_ENUM',
-      message: `Loại mẫu không hợp lệ. Cho phép: branches`,
+      message: 'Loại mẫu không hợp lệ. Cho phép: branches, warehouses',
     });
   }
 

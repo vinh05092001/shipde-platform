@@ -10,7 +10,7 @@
 | Assigned author | `CODEX` (Slices A1a and A1b); `CLAUDE` (Slices B1b, B1c); `GEMINI` (Slice B1a, trimmed for reviewability by `CLAUDE`; Slice B1d) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Branch | `feat/feat-com-04-b1g-import-navigation` |
+| Branch | `feat/feat-com-04-a2-warehouse-csv` |
 | Reviewer | Independent reviewer that did not write the slice (Slice A1b: Claude, after author handoff; Slices B1b and B1c: an independent Claude subagent; Slice B1a: `CODEX`; Slice B1d: independent reviewer pending) |
 | Delivery order | 23 |
 | Starting head | `23e670477b2a53c49acb654d0cae7cc745b74b01` (Slice B1d); `8f5c2c93c7f2d87a1552ffe559f4cbd6e4b8a92d` (Slice A1b); `7662bbab` (Slice B1c); `911eae93` (Slice B1b); `ab248e6e` (Slice B1a); A1a from `5d024b3d2eac1ea303e9d83bb71640a5c452af42` |
@@ -24,7 +24,8 @@ A1a merged in PR #711 at `8f5c2c93`. It delivered template download, upload, bac
 | Later PR | Scope | ACs |
 | --- | --- | --- |
 | A1b (in progress on the merged A1a base) | Branch promotion: per-row store scope, all-or-nothing branch writes, PROMOTED and SUPERSEDED transitions, `IMPORT_PROMOTED` and branch audit, the promote endpoint, and its own migration for `imports.promoted_at`, `imports.promoted_by_user_id` and the branch contact and address columns | COM-04-07 through COM-04-09 |
-| A2 | Warehouse CSV validation, scoped promotion and entity audit | COM-04-01 through COM-04-09 for warehouses |
+| A2a | Warehouse CSV template, upload, validation, revision history and issue export | COM-04-01 through COM-04-06 for warehouse CSV |
+| A2b | Scoped, atomic warehouse promotion and entity audit | COM-04-07 through COM-04-09 for warehouses |
 | A3 | XLSX templates, bounded archive validation and parsing for both entities | COM-04-01 through COM-04-06 for the additional format, with the same scope, promotion and audit guarantees in COM-04-07 through COM-04-09 |
 | B | SCR-IMPORT-01 UI with authenticated downloads, preview, issues and revision history | COM-04-10 |
 
@@ -93,6 +94,7 @@ HUMAN DECISION (operator delegated product decisions to the coordinator on 2026-
 | AC-COM-04-10g | Download the issue CSV for a branch-import revision; retry after an invalid response. | Sends the active session to the selected revision's export and gives a valid CSV to the browser. Invalid responses show a retry. Lost permission locks the screen and a closed detail or ended session cannot save a late file. | interactions spec + visual inspection | Implemented (Slice B1e) |
 | AC-COM-04-10h | Browse more than 20 branch-import revisions. Move to the last page and back. | Uses the server total and offset, keeps pages separate, disables unavailable navigation and resets to the first page for a new session or upload result. | unit + interactions spec + visual inspection | Implemented (Slice B1f) |
 | AC-COM-04-10i | Open branch imports from Settings with shop configuration access. Check the same menu with shop read access only. | Desktop and mobile navigation open the correct route and announce the active page. The route appears in navigation and search only with shop configuration access. | shell assertions, live Playwright, 1440/390 visual inspection | Implemented (Slice B1g) |
+| AC-COM-04-11a | Upload and review a warehouse CSV revision. | The warehouse template, validation, issue export and replay work end to end. Warehouse history requires an explicit template filter. Promotion rejects the staged warehouse revision without writing location records. | import validation unit spec and upload HTTP spec | Implemented (Slice A2a) |
 
 ## WHERE (key files)
 
@@ -393,3 +395,9 @@ Native production screenshots were inspected at 1440 and 390 px in "shipde-ops/s
 Allowed paths cover the shell navigation definition, its existing unit and browser specs, and this Work Item's register and traceability rows. The route adds no new API or permissions.
 
 The shell assertion failed before the link was present. All eight serial browser checks passed against the compiled app. UI audit, targeted oxlint/format and pre-build web TypeScript passed. The 1440 and 390 px screenshots in `shipde-ops/shots/20261205-com04b1g` were visually inspected. Both navigation surfaces passed axe with zero page overflow.
+
+## Slice A2a — Warehouse CSV staging
+
+The warehouse CSV reuses the private upload, scanner verdict, checksum replay and per-tenant revision history. Warehouse rows require code, name, pickup contact, phone, street address, district and city. Validation rejects an inactive default warehouse and reports issues through the existing revision endpoints. Call `GET /imports?template_type=warehouses` for warehouse history. Existing callers without a filter retain branch history. A warehouse revision returns `IMPORT_NOT_ELIGIBLE` on promotion until Slice A2b.
+
+The warehouse staging test first failed with `INVALID_TEMPLATE_TYPE`. After implementation, all 38 import unit cases and all 7 upload HTTP cases passed against native PostgreSQL and the private object-store fixture. API typecheck, scoped lint and the generated OpenAPI contract check passed.

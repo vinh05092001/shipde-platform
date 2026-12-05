@@ -2579,7 +2579,7 @@ paths:
     get:
       tags: [Imports]
       summary: Download an import template (FEAT-COM-04 Slice A1)
-      description: Slice A1 serves only the branches template in CSV. Other templates and formats return 400.
+      description: Returns the branches or warehouses template in CSV. Other templates and formats return 400.
       operationId: downloadImportTemplate
       parameters:
         - name: templateType
@@ -2587,7 +2587,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [branches]
+            enum: [branches, warehouses]
         - name: format
           in: query
           required: false
@@ -2611,7 +2611,7 @@ paths:
   /imports/upload:
     post:
       tags: [Imports]
-      summary: Upload a branch CSV for validation (FEAT-COM-04 Slice A1)
+      summary: Upload a branch or warehouse CSV for validation (FEAT-COM-04)
       description: >-
         Stores the file privately, records its SHA-256 checksum and validates it in the background.
         Requires iam:shop_config. An identical checksum returns the existing import with 200 and binds a
@@ -2767,7 +2767,7 @@ paths:
   /imports:
     get:
       tags: [Imports]
-      summary: List branch imports (FEAT-COM-04 Slice A1)
+      summary: List imports of the selected template (FEAT-COM-04)
       operationId: listImports
       parameters:
         - name: template_type
@@ -2775,7 +2775,8 @@ paths:
           required: false
           schema:
             type: string
-            enum: [branches]
+            enum: [branches, warehouses]
+            default: branches
         - name: status
           in: query
           required: false
@@ -15050,11 +15051,11 @@ components:
     UploadImportInput:
       type: object
       required: [template_type]
-      description: Supply content (UTF-8 CSV text) or file_base64. Slice A1 accepts only branches as a .csv file.
+      description: Supply content (UTF-8 CSV text) or file_base64. CSV is supported for branches and warehouses.
       properties:
         template_type:
           type: string
-          enum: [branches]
+          enum: [branches, warehouses]
         file_name:
           type: string
         content:

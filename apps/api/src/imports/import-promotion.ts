@@ -25,6 +25,12 @@ export async function promoteImport(
   async function apply(tx: Prisma.TransactionClient): Promise<PromoteImportResponse> {
     await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
     const imp = await findImport(tx, merchantId, id);
+    if (imp.template_type !== 'branches')
+      throw new CanonicalApiException(
+        400,
+        'IMPORT_NOT_ELIGIBLE',
+        'Chưa thể áp dụng phiên bản nhập dữ liệu kho hàng.'
+      );
     if (imp.status === ImportStatus.BLOCKED) blocked('Tệp chứa lỗi kiểm tra dữ liệu.');
     if (imp.status === ImportStatus.PROMOTED)
       throw new CanonicalApiException(

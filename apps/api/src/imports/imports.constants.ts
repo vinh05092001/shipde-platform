@@ -108,6 +108,73 @@ export const TEMPLATE_DEFINITIONS: Record<string, TemplateDefinition> = {
       },
     ],
   },
+  warehouses: {
+    type: 'warehouses',
+    name: 'Kho hàng (Warehouses)',
+    scopeField: 'code',
+    columns: [
+      {
+        key: 'code',
+        header: 'Mã kho',
+        required: true,
+        isScopeIdentifier: true,
+        description: 'Mã kho từ 2 đến 64 ký tự',
+      },
+      { key: 'name', header: 'Tên kho', required: true, description: 'Tên kho từ 2 đến 255 ký tự' },
+      { key: 'status', header: 'Trạng thái', required: false, description: 'active hoặc inactive' },
+      { key: 'is_default', header: 'Mặc định', required: false, description: 'true hoặc false' },
+      {
+        key: 'contact_name',
+        header: 'Người liên hệ',
+        required: true,
+        description: 'Họ tên người liên hệ kho',
+      },
+      {
+        key: 'contact_phone',
+        header: 'Số điện thoại',
+        required: true,
+        description: 'Số điện thoại liên hệ theo định dạng Việt Nam',
+      },
+      {
+        key: 'address_line',
+        header: 'Địa chỉ',
+        required: true,
+        description: 'Số nhà và tên đường nơi lấy hàng',
+      },
+      {
+        key: 'ward',
+        header: 'Phường/Xã',
+        required: false,
+        description: 'Phường hoặc xã nơi lấy hàng',
+      },
+      {
+        key: 'district',
+        header: 'Quận/Huyện',
+        required: true,
+        description: 'Quận hoặc huyện nơi lấy hàng',
+      },
+      {
+        key: 'city',
+        header: 'Tỉnh/Thành phố',
+        required: true,
+        description: 'Tỉnh hoặc thành phố nơi lấy hàng',
+      },
+    ],
+    sampleRows: [
+      {
+        code: 'WH-HCM-01',
+        name: 'Kho Tân Bình',
+        status: 'active',
+        is_default: 'false',
+        contact_name: 'Quản lý kho',
+        contact_phone: '0901234567',
+        address_line: '12 Đường số 1',
+        ward: 'Phường 2',
+        district: 'Tân Bình',
+        city: 'TP. Hồ Chí Minh',
+      },
+    ],
+  },
 };
 export const SENSITIVE_IMPORT_AUDIT_FIELDS = new Set([
   'contact_phone',
@@ -120,14 +187,20 @@ export const SENSITIVE_IMPORT_AUDIT_FIELDS = new Set([
   'postal_code',
 ]);
 
-export function branchTemplate(type: string) {
-  if (type !== 'branches') {
+export const IMPORT_TEMPLATE_TYPES = ['branches', 'warehouses'] as const;
+
+export function isImportTemplate(type: string): type is (typeof IMPORT_TEMPLATE_TYPES)[number] {
+  return type === 'branches' || type === 'warehouses';
+}
+
+export function importTemplate(type: string) {
+  if (!isImportTemplate(type)) {
     throw new CanonicalApiException(
       400,
       'INVALID_TEMPLATE_TYPE',
-      'Mẫu nhập khẩu không hợp lệ. Cho phép: branches',
+      'Mẫu nhập khẩu không hợp lệ. Cho phép: branches, warehouses',
       false
     );
   }
-  return TEMPLATE_DEFINITIONS.branches;
+  return TEMPLATE_DEFINITIONS[type];
 }

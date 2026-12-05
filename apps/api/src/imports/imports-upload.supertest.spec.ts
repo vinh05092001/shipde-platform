@@ -16,7 +16,7 @@ after(() => suite?.close());
 const row = (code: string, name: string, phone = '0901234567') =>
   `${code},${name},active,false,An,${phone},1 Le Loi,Ben Nghe,Quan 1,HCM`;
 
-test('COM-04-01: downloads the branch CSV template and rejects deferred templates', async () => {
+test('COM-04-01: downloads both CSV templates and rejects unsupported formats and templates', async () => {
   const auth = `Bearer ${suite.owner.token}`;
   const csv = await suite
     .http()
@@ -25,7 +25,14 @@ test('COM-04-01: downloads the branch CSV template and rejects deferred template
   assert.equal(csv.status, 200);
   assert.match(csv.headers['content-type'], /text\/csv/);
   assert.equal(csv.text.split('\r\n')[0], BRANCH_HEADER);
-  for (const url of ['templates/branches?format=xlsx', 'templates/warehouses']) {
+  const warehouse = await suite
+    .http()
+    .get('/api/v1/imports/templates/warehouses')
+    .set('Authorization', auth);
+  assert.equal(warehouse.status, 200);
+  assert.match(warehouse.headers['content-type'], /text\/csv/);
+  assert.match(warehouse.text, /WH-HCM-01/);
+  for (const url of ['templates/branches?format=xlsx', 'templates/orders']) {
     const res = await suite.http().get(`/api/v1/imports/${url}`).set('Authorization', auth);
     assert.equal(res.status, 400);
   }
@@ -49,11 +56,51 @@ test('COM-04-01: an upload is accepted, stored, audited and staged', async () =>
   assert.equal(audit.reason, `correlation_id:${correlationId}`);
 });
 
-test('COM-04-02: rejects unsupported file types, warehouse templates and malware', async () => {
+test('COM-04-01/05: warehouse CSV stages, stays separate from branches and cannot be promoted yet', async () => {
+  const auth = `Bearer ${suite.owner.token}`;
+  const result = await suite
+    .http()
+    .post('/api/v1/imports/upload')
+    .set('Authorization', auth)
+    .send({
+      template_type: 'warehouses',
+      file_name: 'warehouses.csv',
+      content: [
+        BRANCH_HEADER,
+        `WH-${suite.suffix},Kho thử nghiệm,active,false,Quản lý kho,0901234567,12 Đường số 1,,Tân Bình,HCM`,
+      ].join('\n'),
+    });
+  assert.equal(result.status, 202);
+  const staged = await suite.settled(result.body.data.import.id, suite.owner.token);
+  assert.equal(staged.template_type, 'warehouses');
+  assert.equal(staged.status, 'STAGED');
+  const warehouses = await suite
+    .http()
+    .get('/api/v1/imports?template_type=warehouses')
+    .set('Authorization', auth);
+  assert.equal(warehouses.status, 200);
+  assert.deepEqual(
+    warehouses.body.data.map((item: { id: string }) => item.id),
+    [staged.id]
+  );
+  const branches = await suite.http().get('/api/v1/imports').set('Authorization', auth);
+  assert.equal(branches.status, 200);
+  assert.ok(
+    branches.body.data.every((item: { template_type: string }) => item.template_type === 'branches')
+  );
+  const promote = await suite
+    .http()
+    .post(`/api/v1/imports/${staged.id}/promote`)
+    .set('Authorization', auth);
+  assert.equal(promote.status, 400);
+  assert.equal(promote.body.error.code, 'IMPORT_NOT_ELIGIBLE');
+});
+
+test('COM-04-02: rejects unsupported file types, unknown templates and malware', async () => {
   const auth = `Bearer ${suite.owner.token}`;
   const bodies = [
     { template_type: 'branches', file_name: 'branches.xlsx', content: BRANCH_HEADER },
-    { template_type: 'warehouses', file_name: 'w.csv', content: BRANCH_HEADER },
+    { template_type: 'orders', file_name: 'w.csv', content: BRANCH_HEADER },
     {
       template_type: 'branches',
       file_name: 'b.csv',

@@ -5,7 +5,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { auditImport } from './import-audit';
 import { parseCsv } from './imports.parser';
-import { TEMPLATE_DEFINITIONS } from './imports.constants';
+import { isImportTemplate, TEMPLATE_DEFINITIONS } from './imports.constants';
 import {
   normalizeRowsWithTemplate,
   DuplicateHeaderMappingError,
@@ -77,7 +77,9 @@ export class ImportWorker {
       const imp = await this.prisma.import.findFirst({ where: claim });
       if (!imp) return;
       createdAt = imp.created_at;
-      const template = imp.template_type === 'branches' ? TEMPLATE_DEFINITIONS.branches : undefined;
+      const template = isImportTemplate(imp.template_type)
+        ? TEMPLATE_DEFINITIONS[imp.template_type]
+        : undefined;
       if (!template) {
         throw new ImportProcessingError(
           'INVALID_TEMPLATE_TYPE',
@@ -135,7 +137,7 @@ export class ImportWorker {
         );
       }
 
-      // BR-BRANCH-03: Single default check across all rows
+      // Both location types have a single default per tenant.
       const defaultRows = validatedRows.filter((r) => r.normalizedData?.is_default === true);
       if (defaultRows.length > 1) {
         for (const dr of defaultRows) {
@@ -143,7 +145,7 @@ export class ImportWorker {
           dr.issues.push({
             field: 'is_default',
             code: 'MULTIPLE_DEFAULTS',
-            message: `Dòng ${dr.rowNumber}: Tệp chứa nhiều dòng được đánh dấu là mặc định. Chỉ được phép có tối đa một mặc định theo BR-BRANCH-03.`,
+            message: `Dòng ${dr.rowNumber}: Tệp chỉ được có một dòng được đánh dấu là mặc định.`,
             severity: 'BLOCKING',
           });
         }

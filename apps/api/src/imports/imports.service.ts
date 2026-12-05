@@ -8,7 +8,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { ImportStatus } from '@shipde/contracts';
-import { branchTemplate } from './imports.constants';
+import { importTemplate } from './imports.constants';
 import { generateCsv } from './imports.parser';
 import type { UploadImportDto, ListImportRowsDto, ListImportsDto } from './imports.dto';
 import { checkFile } from './import-file';
@@ -52,7 +52,7 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   getTemplate(templateType: string, format = 'csv') {
-    const template = branchTemplate(templateType);
+    const template = importTemplate(templateType);
     if (format !== 'csv')
       throw new CanonicalApiException(400, 'INVALID_FILE_TYPE', 'Chỉ hỗ trợ định dạng .csv', false);
     const headers = template.columns.map((c) => c.key);
@@ -74,7 +74,7 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     correlationId?: string,
     clientIp?: string
   ): Promise<{ statusCode: number; data: any; meta: any }> {
-    branchTemplate(dto.template_type);
+    importTemplate(dto.template_type);
     const { hash: fileHash, scan } = checkFile(this.config, fileBuffer, fileName, mimeType);
     let storagePathForCompensation: string | null = null;
     try {
