@@ -114,6 +114,14 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'audit-dashboard',
+    label: 'Kiểm tra đối soát',
+    href: '/reconciliation/audit-dashboard',
+    group: 'Đối soát',
+    icon: LayoutDashboard,
+    permissions: ['reconciliation:run_review_audit', 'reconciliation:view_audit'],
+  },
+  {
     id: 'cod-dashboard',
     label: 'Bảng điều khiển COD',
     href: '/reconciliation/cod-dashboard',
