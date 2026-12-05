@@ -56,7 +56,13 @@ function checkQuery(raw: unknown, list: SavedViewList, errors: CanonicalFieldErr
     errors.push(fieldError('query', 'INVALID', 'Bộ lọc phải là một đối tượng'));
     return query;
   }
-  const known = new Set(['page', 'limit', 'sort', ...Object.keys(list.policy.filters)]);
+  const known = new Set([
+    'page',
+    'limit',
+    'sort',
+    ...Object.keys(list.policy.filters),
+    ...(list.extraQueryKeys ?? []),
+  ]);
   let unknownKey = false;
   for (const [key, value] of Object.entries(raw)) {
     if (!known.has(key)) unknownKey = true;
@@ -66,7 +72,8 @@ function checkQuery(raw: unknown, list: SavedViewList, errors: CanonicalFieldErr
   }
   if (unknownKey) errors.push(fieldError('query', 'UNKNOWN_FIELD', 'Tham số không được hỗ trợ'));
   try {
-    parseListQuery(query, list.policy);
+    if (list.validateQuery) list.validateQuery(query);
+    else parseListQuery(query, list.policy);
   } catch (err) {
     if (!(err instanceof CanonicalApiException)) throw err;
     // Every field here is a known parameter name: unknown keys never reached the parser.
@@ -116,7 +123,13 @@ export function savedViewInput(body: unknown, list: SavedViewList): SavedViewInp
 /** Parameters in a fixed order (page, limit, sort, then the policy's filters), URL-encoded. */
 export function canonicalQueryString(query: Record<string, string>, list: SavedViewList) {
   const params = new URLSearchParams();
-  for (const key of ['page', 'limit', 'sort', ...Object.keys(list.policy.filters)]) {
+  for (const key of [
+    'page',
+    'limit',
+    'sort',
+    ...Object.keys(list.policy.filters),
+    ...(list.extraQueryKeys ?? []),
+  ]) {
     if (Object.hasOwn(query, key)) params.append(key, query[key]);
   }
   return params.toString();

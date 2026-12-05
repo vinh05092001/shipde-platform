@@ -177,7 +177,7 @@ test('AC-COM-02-07 an invalid or malformed view is rejected canonically and stor
   denied(malformed, 400, 'VALIDATION_ERROR');
   denied(await post(owner, { ...body, name: 'x'.repeat(17 * 1024) }), 413, 'PAYLOAD_TOO_LARGE');
   denied(
-    await auth(request(server()).post('/api/v1/lists/users/views'), owner).send(body),
+    await auth(request(server()).post('/api/v1/lists/unregistered/views'), owner).send(body),
     404,
     'RESOURCE_NOT_FOUND'
   );
@@ -219,4 +219,42 @@ test('AC-COM-02-08 only the owner applies and deletes; others get 404 and change
   assert.equal(audit, 1);
   denied(await del(owner, `/${id}`), 404, 'RESOURCE_NOT_FOUND');
   denied(await get(owner, `/${id}`), 404, 'RESOURCE_NOT_FOUND');
+});
+
+test('new saved-view lists keep their own permission and tenant boundaries', async () => {
+  const domains = [
+    { key: 'branches', query: { sort: '-name', status: 'INACTIVE' }, columns: ['name', 'code'] },
+    {
+      key: 'users',
+      query: { search: 'Hà Nội', role: 'ACCOUNTANT' },
+      columns: ['full_name', 'role'],
+    },
+  ];
+  for (const { key, query, columns } of domains) {
+    const path = `/api/v1/lists/${key}/views`;
+    const payload = { ...body, query, columns };
+    const create = () => request(server()).post(path);
+    const stored = await auth(create(), owner).send(payload);
+    assert.equal(stored.status, 201);
+    const { id } = (stored.body as SavedListViewResponse).data;
+    assert.equal(stored.body.data.list_key, key);
+    assert.equal((await auth(request(server()).get(path), owner)).status, 200);
+    const apply = await auth(request(server()).get(`${path}/${id}`), owner);
+    assert.equal(apply.status, 200);
+    assert.deepEqual(apply.body.data.query, query);
+    denied(await get(owner, `/${id}`), 404, 'RESOURCE_NOT_FOUND');
+    denied(
+      await auth(request(server()).get(`${path}/${id}`), otherOwner),
+      404,
+      'RESOURCE_NOT_FOUND'
+    );
+    if (key === 'users') {
+      denied(await auth(create(), sibling).send(payload), 403, 'FORBIDDEN');
+      denied(await auth(request(server()).get(path), sibling), 403, 'FORBIDDEN');
+      denied(await auth(request(server()).get(`${path}/${id}`), sibling), 403, 'FORBIDDEN');
+      denied(await auth(request(server()).delete(`${path}/${id}`), sibling), 403, 'FORBIDDEN');
+    }
+    const deleted = await auth(request(server()).delete(`${path}/${id}`), owner);
+    assert.equal(deleted.status, 204);
+  }
 });
