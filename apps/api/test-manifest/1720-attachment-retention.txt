@@ -1,0 +1,3 @@
+# FEAT-COM-06 Slice A4a attachment retention purge and orphan reconciliation
+tsx --tsconfig tsconfig.json --test src/attachments/attachment-retention.unit.spec.ts
+tsx --tsconfig tsconfig.json --test src/attachments/attachment-retention.integration.spec.ts

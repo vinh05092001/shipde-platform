@@ -1,5 +1,10 @@
 import type { BulkStatusError, BulkStatusResult } from './bulk-status-api';
-import type { BulkStatusAction, BulkStatusCommand, BulkTarget } from './bulk-status-command';
+import type {
+  BulkStatusAction,
+  BulkStatusCommand,
+  BulkTarget,
+  UserBulkRequest,
+} from './bulk-status-command';
 
 /** Everything here belongs to one signed-in session and is dropped when the token changes. */
 export interface SessionState {
@@ -10,6 +15,9 @@ export interface SessionState {
   /** Kept while the batch may have been committed; a retry resends exactly this. */
   command: BulkStatusCommand | null;
   sending: boolean;
+  csvCommand: UserBulkRequest | null;
+  csvError: BulkStatusError | null;
+  csvOutcome: { exported: number; skipped: number } | null;
   error: BulkStatusError | null;
   result: BulkStatusResult | null;
   /** A 403 locks bulk actions for the rest of the session, even when it arrives late. */
@@ -23,6 +31,9 @@ export const fresh = (token: string | null): SessionState => ({
   draft: null,
   command: null,
   sending: false,
+  csvCommand: null,
+  csvError: null,
+  csvOutcome: null,
   error: null,
   result: null,
   locked: null,

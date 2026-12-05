@@ -1,12 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { BulkStatusError, loadCanManageUsers, postBulkStatus } from './bulk-status-api';
+import {
+  BulkStatusError,
+  loadCanManageUsers,
+  postBulkStatus,
+  postUserExport,
+} from './bulk-status-api';
 import {
   createBulkStatusCommand,
+  createUserExportCommand,
   type BulkStatusAction,
   type BulkStatusCommand,
   type BulkTarget,
+  type UserBulkRequest,
 } from './bulk-status-command';
 import {
   adoptBulkSession,
@@ -95,6 +102,64 @@ export function useUserBulkStatus(
     }
   };
 
+  const exportUsers = async (command: UserBulkRequest) => {
+    const owner = token;
+    if (!owner || !state.allowed || state.locked || inFlight.current || state.command) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    update(owner, (s) => ({
+      ...s,
+      csvCommand: command,
+      csvError: null,
+      csvOutcome: null,
+      sending: true,
+    }));
+    try {
+      const result = await postUserExport(owner, command, controller.signal, () =>
+        update(owner, (s) => ({
+          ...s,
+          locked: new BulkStatusError('forbidden', command.requestId),
+        }))
+      );
+      if (controller.signal.aborted) return;
+      const skipped = result.failedIds.length;
+      const exported = result.items.length - skipped;
+      if (exported > 0) {
+        const url = URL.createObjectURL(new Blob([result.csv], { type: 'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'nhan-su-da-chon.csv';
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+      update(owner, (s) => ({
+        ...s,
+        sending: false,
+        csvCommand: null,
+        csvOutcome: { exported, skipped },
+      }));
+    } catch (caught) {
+      if (controller.signal.aborted) return;
+      const error =
+        caught instanceof BulkStatusError
+          ? caught
+          : new BulkStatusError('unavailable', command.requestId);
+      if (error.kind === 'unauthenticated') {
+        update(owner, () => fresh(owner));
+        return onSignedOut();
+      }
+      update(owner, (s) => ({
+        ...s,
+        sending: false,
+        csvCommand: error.kind === 'unavailable' ? command : null,
+        csvError: error,
+        locked: error.kind === 'forbidden' ? error : s.locked,
+      }));
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  };
+
   const frozen = state.sending || !!state.command;
   const change = (next: (s: SessionState) => SessionState) => {
     if (token) update(token, (s) => (s.locked ? s : next(s)));
@@ -109,9 +174,25 @@ export function useUserBulkStatus(
       change((s) => {
         if (frozen) return s;
         const rest = s.selected.filter((id) => !ids.includes(id));
-        return { ...s, selected: on ? [...rest, ...ids] : rest };
+        return {
+          ...s,
+          selected: on ? [...rest, ...ids] : rest,
+          csvCommand: null,
+          csvError: null,
+          csvOutcome: null,
+        };
       }),
-    clear: () => change((s) => (frozen ? s : { ...s, selected: [] })),
+    clear: () =>
+      change((s) =>
+        frozen ? s : { ...s, selected: [], csvCommand: null, csvError: null, csvOutcome: null }
+      ),
+    exportUsers: (targets: BulkTarget[]) => {
+      const command = createUserExportCommand(targets.map((target) => target.id));
+      if (command) void exportUsers(command);
+    },
+    retryExport: () => {
+      if (state.csvCommand) void exportUsers(state.csvCommand);
+    },
     open: (action: BulkStatusAction, targets: BulkTarget[]) =>
       change((s) => ({
         ...s,

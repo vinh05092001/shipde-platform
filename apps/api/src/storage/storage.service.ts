@@ -71,12 +71,14 @@ export class StorageService implements OnModuleDestroy {
   /**
    * Puts an object into private S3 storage (FEAT-COM-04/06, ADR-005) and returns its storage path.
    * Fails closed: an S3 error is thrown to the caller and never redirected to local disk.
+   * `deadlineMs` aborts the whole send (retries included) once it elapses.
    */
   async putObject(
     key: string,
     body: Buffer | Uint8Array | string,
     contentType?: string,
-    metadata?: Record<string, string>
+    metadata?: Record<string, string>,
+    deadlineMs?: number
   ): Promise<string> {
     await this.getClient().send(
       new PutObjectCommand({
@@ -85,7 +87,8 @@ export class StorageService implements OnModuleDestroy {
         Body: body,
         ContentType: contentType,
         Metadata: metadata,
-      })
+      }),
+      deadlineMs === undefined ? undefined : { abortSignal: AbortSignal.timeout(deadlineMs) }
     );
     return this.objectPath(key);
   }

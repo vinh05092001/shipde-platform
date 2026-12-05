@@ -4,7 +4,7 @@ import {
   type ShellProfile,
 } from '@/components/shell/navigation';
 import { isUuid } from '../mfa-reset/mfa-reset-command';
-import type { BulkStatusAction, BulkStatusCommand } from './bulk-status-command';
+import type { BulkStatusAction, BulkStatusCommand, UserBulkRequest } from './bulk-status-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -111,7 +111,7 @@ export async function loadCanManageUsers(
   return permissions.includes('iam:manage_users');
 }
 
-function parseItem(raw: unknown, action: BulkStatusAction): BulkItemOutcome | null {
+function parseItem(raw: unknown, action: BulkStatusAction | 'export_csv'): BulkItemOutcome | null {
   if (!shaped(raw, ['id', 'status'], ['data', 'error']) || typeof raw.id !== 'string') return null;
   if (raw.status === 'FAILED') {
     const error = raw.error;
@@ -121,6 +121,9 @@ function parseItem(raw: unknown, action: BulkStatusAction): BulkItemOutcome | nu
   }
   if (raw.status !== 'SUCCEEDED' || Object.hasOwn(raw, 'error')) return null;
   const data = raw.data;
+  if (action === 'export_csv') {
+    return Object.hasOwn(raw, 'data') ? null : { id: raw.id, ok: true, code: null };
+  }
   const expected = action === 'activate' ? 'active' : 'suspended';
   if (!shaped(data, ['id', 'status'], ['note']) || data.id !== raw.id || data.status !== expected) {
     return null;
@@ -134,7 +137,11 @@ const sameIds = (a: unknown, b: string[]) =>
   Array.isArray(a) && a.length === b.length && a.every((id, index) => id === b[index]);
 
 /** BulkActionResponse, checked strictly and bound to the command that was sent. */
-function parseResult(body: unknown, command: BulkStatusCommand): BulkStatusResult | null {
+function parseResult<Action extends BulkStatusAction | 'export_csv'>(
+  body: unknown,
+  requestedIds: readonly string[],
+  action: Action
+): (Omit<BulkStatusResult, 'action'> & { action: Action }) | null {
   if (!shaped(body, ['data', 'meta'])) return null;
   const { data, meta } = body;
   if (!shaped(meta, ['correlation_id'], ['timestamp'])) return null;
@@ -143,14 +150,15 @@ function parseResult(body: unknown, command: BulkStatusCommand): BulkStatusResul
   if (Object.hasOwn(meta, 'timestamp') && typeof meta.timestamp !== 'string') return null;
   const keys = ['batch_id', 'entity_type', 'action', 'total_count', 'success_count'];
   keys.push('failure_count', 'is_partial_failure', 'results', 'succeeded_ids', 'failed_ids');
+  if (action === 'export_csv') keys.push('csv');
   if (!shaped(data, keys) || !isUuid(data.batch_id)) return null;
-  if (data.entity_type !== 'users' || data.action !== command.action) return null;
+  if (data.entity_type !== 'users' || data.action !== action) return null;
   if (!Array.isArray(data.results)) return null;
-  const items = data.results.map((raw) => parseItem(raw, command.action));
+  const items = data.results.map((raw) => parseItem(raw, action));
   if (items.some((item) => item === null)) return null;
   const outcomes = items as BulkItemOutcome[];
   const ids = outcomes.map((item) => item.id);
-  const asked = new Set(command.ids);
+  const asked = new Set(requestedIds);
   // Exactly one outcome per sent id: no id twice (say SUCCEEDED and FAILED), none missing.
   if (ids.length !== asked.size || new Set(ids).size !== ids.length) return null;
   if (!ids.every((id) => asked.has(id))) return null;
@@ -160,19 +168,19 @@ function parseResult(body: unknown, command: BulkStatusCommand): BulkStatusResul
   if (data.total_count !== ids.length || data.success_count !== succeeded.length) return null;
   if (data.failure_count !== failed.length) return null;
   if (data.is_partial_failure !== (succeeded.length > 0 && failed.length > 0)) return null;
-  return { action: command.action, items: outcomes, failedIds: failed, correlationId };
+  return { action, items: outcomes, failedIds: failed, correlationId };
 }
 
 /**
  * POST /api/v1/bulk-actions with the command's fixed body and Idempotency-Key. A 403 calls
  * `onForbidden` as soon as the status line is known, even if the caller aborts afterwards.
  */
-export async function postBulkStatus(
+async function requestUserBulk(
   token: string,
-  command: BulkStatusCommand,
+  command: UserBulkRequest,
   signal: AbortSignal,
   onForbidden: () => void
-): Promise<BulkStatusResult> {
+) {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/api/v1/bulk-actions`, {
@@ -203,9 +211,35 @@ export async function postBulkStatus(
         ? fromHeader
         : command.requestId;
   if (failure) throw new BulkStatusError(failure, correlationId);
-  const result = response.status === 200 ? parseResult(body, command) : null;
+  if (response.status !== 200) throw new BulkStatusError('unavailable', correlationId);
+  return { body: body as unknown, correlationId };
+}
+
+export async function postBulkStatus(
+  token: string,
+  command: BulkStatusCommand,
+  signal: AbortSignal,
+  onForbidden: () => void
+): Promise<BulkStatusResult> {
+  const { body, correlationId } = await requestUserBulk(token, command, signal, onForbidden);
+  const result = parseResult(body, command.ids, command.action);
   if (!result) throw new BulkStatusError('unavailable', correlationId);
   return result;
+}
+
+export async function postUserExport(
+  token: string,
+  command: UserBulkRequest,
+  signal: AbortSignal,
+  onForbidden: () => void
+) {
+  const { body, correlationId } = await requestUserBulk(token, command, signal, onForbidden);
+  const result = parseResult(body, command.ids, 'export_csv');
+  const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+  if (!result || typeof data?.csv !== 'string' || !data.csv) {
+    throw new BulkStatusError('unavailable', correlationId);
+  }
+  return { ...result, csv: data.csv };
 }
 
 export const isDisplayableCode = (code: string | null): code is string => !!code && CODE.test(code);
