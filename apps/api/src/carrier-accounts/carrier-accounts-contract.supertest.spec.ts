@@ -54,7 +54,12 @@ after(async () => {
   }
 });
 
-type Member = { role?: RoleEnum; custom_role_id?: string; warehouse_scopes?: string[] };
+type Member = {
+  role?: RoleEnum;
+  custom_role_id?: string;
+  warehouse_scopes?: string[];
+  freshMfa?: boolean;
+};
 async function login(merchant_id: string, m: Member = {}) {
   const role = m.role ?? 'OWNER';
   const user = await db.user.create({
@@ -84,6 +89,8 @@ async function login(merchant_id: string, m: Member = {}) {
       user_id: user.id,
       device_id: sid,
       status: 'ACTIVE',
+      auth_assurance: m.freshMfa ? 'MFA' : 'PASSWORD',
+      mfa_verified_at: m.freshMfa ? new Date() : null,
       expires_at: new Date(Date.now() + 3600000),
       session_token_hash: createHash('sha256').update(token).digest('hex'),
     },
@@ -162,14 +169,34 @@ test('AC-CAR-02-06 role table, delegated scopes, revoked grants and ACTION reque
     role: 'OPS_CSKH',
     custom_role_id: roleId,
     warehouse_scopes: [w1],
+    freshMfa: false,
   });
   const seen = (await list(manager).expect(200)).body.data.map((r: { id: string }) => r.id);
   assert.deepEqual(seen, [ids.w1]);
-  const action = (warehouse_id: string) =>
+  const action = (warehouse_id: string | null) =>
     input(s.id, { permission_profile: 'ACTION', scope: { shop_id: s.id, warehouse_id } });
+  // Operator decision 2026-12-05 (D23): ACTION needs CAR-03 authority + fresh MFA.
+  envelope(await post(s.owner, action(null)), 403, 'MFA_FRESH_AUTH_REQUIRED');
+  const freshOwner = await login(s.id, { role: 'OWNER', freshMfa: true });
+  const ownerAction = (await post(freshOwner, action(null)).expect(202)).body.data;
+  const ownerRow = await db.carrierAccount.findFirstOrThrow({
+    where: { merchant_id: s.id, id: ownerAction.resource_id },
+  });
+  assert.deepEqual(
+    [ownerRow.permission_profile, ownerRow.tier, ownerRow.status],
+    ['ACTION', 'L0_OBSERVE', 'TESTING']
+  );
   envelope(await post(manager, action(w1)), 403, 'FORBIDDEN');
   await grant(roleId, 'iam:grant_action_permission');
-  const accepted = (await post(manager, action(w1)).expect(202)).body.data;
+  // Delegated manager without fresh MFA is denied before any write.
+  envelope(await post(manager, action(w1)), 403, 'MFA_FRESH_AUTH_REQUIRED');
+  const freshManager = await login(s.id, {
+    role: 'OPS_CSKH',
+    custom_role_id: roleId,
+    warehouse_scopes: [w1],
+    freshMfa: true,
+  });
+  const accepted = (await post(freshManager, action(w1)).expect(202)).body.data;
   const row = await db.carrierAccount.findFirstOrThrow({
     where: { merchant_id: s.id, id: accepted.resource_id },
   });
@@ -178,20 +205,28 @@ test('AC-CAR-02-06 role table, delegated scopes, revoked grants and ACTION reque
     [row.permission_profile, row.tier, row.status],
     ['ACTION', 'L0_OBSERVE', 'TESTING']
   );
-  envelope(await post(manager, action(w2)), 403, 'FORBIDDEN');
+  envelope(await post(freshManager, action(w2)), 403, 'FORBIDDEN');
+  // Non-CAR-03 role (WAREHOUSE) cannot create ACTION even with the custom role and fresh MFA.
+  const warehouseDelegate = await login(s.id, {
+    role: 'WAREHOUSE',
+    custom_role_id: roleId,
+    warehouse_scopes: [w1],
+    freshMfa: true,
+  });
+  envelope(await post(warehouseDelegate, action(w1)), 403, 'FORBIDDEN');
   await db.rolePermission.deleteMany({ where: { role_id: roleId } });
-  envelope(await list(manager), 403, 'FORBIDDEN');
+  envelope(await list(freshManager), 403, 'FORBIDDEN');
   const observe = input(s.id, { scope: { shop_id: s.id, warehouse_id: w1 } });
-  envelope(await post(manager, observe), 403, 'FORBIDDEN');
-  // The manager's three denials are audited without the submitted body.
+  envelope(await post(freshManager, observe), 403, 'FORBIDDEN');
+  // All six denials above are audited without the submitted body.
   const denied = { merchant_id: s.id, action: 'carrier.connect.denied' };
-  assert.equal(await db.auditLog.count({ where: denied }), 3);
+  assert.equal(await db.auditLog.count({ where: denied }), 6);
   for (const role of ['OPS_CSKH', 'ACCOUNTANT', 'WAREHOUSE', 'PLATFORM_ADMIN'] as const) {
-    const token = await login(s.id, { role });
+    const token = await login(s.id, { role, freshMfa: true });
     envelope(await list(token), 403, 'FORBIDDEN');
     envelope(await post(token, action(w1)), 403, 'FORBIDDEN');
   }
-  assert.equal(await count(s.id), 4);
+  assert.equal(await count(s.id), 5);
 });
 
 test('AC-CAR-02-07 GHN and GHTK forms, field errors, foreign warehouse and body envelope', async () => {

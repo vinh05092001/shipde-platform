@@ -16,12 +16,15 @@ import type { CapabilityRegistry } from '../carrier-capabilities/capability-regi
 type CanService = (carrier: string, env: string) => boolean;
 const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: randomUUID() };
 const grants = ['*'];
-const owner = {
-  role: 'OWNER',
-  custom_role_id: null,
-  store_scopes: grants,
-  warehouse_scopes: grants,
-  carrier_account_scopes: grants,
+
+type HarnessOpts = {
+  role?: 'OWNER' | 'OPS_CSKH' | 'WAREHOUSE' | 'ACCOUNTANT' | 'PLATFORM_ADMIN';
+  customRoleId?: string;
+  store_scopes?: string[];
+  warehouse_scopes?: string[];
+  carrier_account_scopes?: string[];
+  authAssurance?: 'PASSWORD' | 'MFA';
+  mfaVerifiedAt?: Date | null;
 };
 
 /** Reads succeed only through the transaction client; the root client refuses them. */
@@ -29,10 +32,29 @@ function harness(
   vault: CarrierVault,
   canService: (carrier: string, env: string) => boolean,
   permissions = new Set(['iam:connect_observe_token']),
-  lockAndAuthorizeActor = async () => ({ permSet: permissions })
+  lockAndAuthorizeActor?: () => Promise<unknown>,
+  opts: HarnessOpts = {}
 ) {
+  const role = opts.role ?? 'OWNER';
+  const custom_role_id = opts.customRoleId ?? null;
+  const member = {
+    role,
+    custom_role_id,
+    store_scopes: opts.store_scopes ?? grants,
+    warehouse_scopes: opts.warehouse_scopes ?? grants,
+    carrier_account_scopes: opts.carrier_account_scopes ?? grants,
+  };
+  const actorSnapshot = {
+    ...actor,
+    role,
+    customRoleId: opts.customRoleId,
+    authAssurance: opts.authAssurance ?? 'PASSWORD',
+    mfaVerifiedAt: opts.mfaVerifiedAt ?? null,
+  };
+  const lock = lockAndAuthorizeActor ?? (async () => ({ actorSnapshot, permSet: permissions }));
   const calls: string[] = [];
   const writes: Array<[string, Record<string, unknown>]> = [];
+  const deniedAudits: Record<string, unknown>[] = [];
   const write = (table: string) => async (args: { data: Record<string, unknown> }) => {
     writes.push([table, args.data]);
     return { id: randomUUID(), account_id: args.data.account_id };
@@ -41,7 +63,7 @@ function harness(
   const tx = {
     $queryRaw: async () => [],
     deviceSession: { findFirst: async () => (calls.push('session'), { id: actor.sessionId }) },
-    user: { findFirst: async () => (calls.push('grants'), owner) },
+    user: { findFirst: async () => (calls.push('grants'), member) },
     carrierAccount: {
       findMany: async () => (calls.push('rows'), []),
       findFirst: async () => null,
@@ -54,7 +76,12 @@ function harness(
   const db = {
     user: { findFirst: refuse },
     carrierAccount: { findMany: refuse },
-    auditLog: { create: refuse },
+    auditLog: {
+      create: async (args: { data: Record<string, unknown> }) => {
+        deniedAudits.push(args.data);
+        return { id: randomUUID() };
+      },
+    },
     $transaction: async (
       fn: (client: typeof tx) => unknown,
       opts?: { isolationLevel?: string }
@@ -68,7 +95,7 @@ function harness(
       calls.push(client === tx ? 'permissions' : 'permissions outside the transaction');
       return [...permissions];
     },
-    lockAndAuthorizeActor,
+    lockAndAuthorizeActor: lock,
   };
   const service = new CarrierAccountsService(
     db as unknown as PrismaService,
@@ -76,7 +103,7 @@ function harness(
     vault,
     new VerificationQueue(canService)
   );
-  return { service, calls, writes, db };
+  return { service, calls, writes, deniedAudits, db };
 }
 
 function rejectsWith(status: number, code: string) {
@@ -196,18 +223,113 @@ function body(overrides: Record<string, unknown> = {}) {
 const connect = (h: ReturnType<typeof harness>, b: unknown) =>
   h.service.connect(actor, b, randomUUID(), randomUUID());
 
-test('AC-CAR-02-06 ACTION needs the grant permission and is stored as a request only', async () => {
+const BOTH_PERMS = new Set([CONNECT, 'iam:grant_action_permission']);
+const FRESH_MFA: HarnessOpts = { authAssurance: 'MFA', mfaVerifiedAt: new Date() };
+const STALE_MFA: HarnessOpts = {
+  authAssurance: 'MFA',
+  mfaVerifiedAt: new Date(Date.now() - 31 * 60 * 1000),
+};
+
+test('AC-CAR-02-06 (D23) ACTION connect rejects missing permission and non-CAR-03 roles before writes', async () => {
   const vault = new CarrierVault(randomBytes(32));
-  const denied = harness(vault, () => true);
   const action = body({ permission_profile: 'ACTION' });
-  await assert.rejects(connect(denied, action), rejectsWith(403, 'FORBIDDEN'));
-  assert.deepEqual(denied.writes, []);
-  const granted = harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission']));
-  await connect(granted, action);
-  const [, account] = granted.writes.find(([table]) => table === 'account')!;
-  assert.equal(account.permission_profile, 'ACTION');
-  assert.equal(account.tier, 'L0_OBSERVE');
-  assert.equal(account.status, 'TESTING');
+
+  // No ACTION permission (even with fresh MFA) -> 403 FORBIDDEN, zero writes.
+  const noPerm = harness(vault, () => true, new Set([CONNECT]), undefined, FRESH_MFA);
+  await assert.rejects(connect(noPerm, action), rejectsWith(403, 'FORBIDDEN'));
+  assert.deepEqual(noPerm.writes, []);
+  assert.equal(noPerm.deniedAudits.length, 1);
+
+  // Non-CAR-03 role or invalid delegation (even with BOTH_PERMS + fresh MFA) -> 403 FORBIDDEN.
+  for (const deniedRole of [
+    { ...FRESH_MFA, role: 'WAREHOUSE' as const, customRoleId: randomUUID() },
+    { ...FRESH_MFA, role: 'OWNER' as const, customRoleId: randomUUID() },
+    { ...FRESH_MFA, role: 'OPS_CSKH' as const },
+    {
+      ...FRESH_MFA,
+      role: 'OPS_CSKH' as const,
+      customRoleId: randomUUID(),
+      warehouse_scopes: [],
+    },
+    {
+      ...FRESH_MFA,
+      role: 'OPS_CSKH' as const,
+      customRoleId: randomUUID(),
+      carrier_account_scopes: [],
+    },
+  ]) {
+    const h = harness(vault, () => true, BOTH_PERMS, undefined, deniedRole);
+    await assert.rejects(connect(h, action), rejectsWith(403, 'FORBIDDEN'));
+    assert.deepEqual(h.writes, []);
+  }
+});
+
+test('AC-CAR-02-06 (D23) ACTION connect rejects missing or stale MFA before any write', async () => {
+  const vault = new CarrierVault(randomBytes(32));
+  for (const stale of [
+    { authAssurance: 'PASSWORD' as const, mfaVerifiedAt: null },
+    STALE_MFA,
+    { role: 'OPS_CSKH' as const, customRoleId: randomUUID(), authAssurance: 'PASSWORD' as const },
+  ]) {
+    const h = harness(vault, () => true, BOTH_PERMS, undefined, stale);
+    await assert.rejects(
+      connect(h, body({ permission_profile: 'ACTION' })),
+      rejectsWith(403, 'MFA_FRESH_AUTH_REQUIRED')
+    );
+    assert.deepEqual(h.writes, []);
+    assert.equal(h.deniedAudits.length, 1);
+    assert.equal(
+      (h.deniedAudits[0].new_value as Record<string, unknown>).outcome,
+      'MFA_FRESH_AUTH_REQUIRED'
+    );
+  }
+});
+
+test('AC-CAR-02-06 (D23) ACTION connect succeeds for fresh authorized OWNER and delegated OPS_CSKH; OBSERVE and unconfigured stay truthful', async () => {
+  const vault = new CarrierVault(randomBytes(32));
+  const action = body({ permission_profile: 'ACTION' });
+
+  // Positive same-tenant fresh authorized cases: built-in OWNER and active delegated OPS_CSKH.
+  for (const allowed of [
+    FRESH_MFA,
+    { ...FRESH_MFA, role: 'OPS_CSKH' as const, customRoleId: randomUUID() },
+  ]) {
+    const granted = harness(vault, () => true, BOTH_PERMS, undefined, allowed);
+    const accepted = await connect(granted, action);
+    assert.equal(accepted.status, 'PENDING');
+    const [, account] = granted.writes.find(([table]) => table === 'account')!;
+    assert.equal(account.permission_profile, 'ACTION');
+    assert.equal(account.tier, 'L0_OBSERVE');
+    assert.equal(account.status, 'TESTING');
+    assert.ok(granted.writes.some(([table]) => table === 'version'));
+    assert.ok(granted.writes.some(([table]) => table === 'request'));
+    assert.ok(granted.writes.some(([table]) => table === 'audit'));
+  }
+
+  // OBSERVE remains unaffected (succeeds without fresh MFA or grant_action_permission).
+  const observe = harness(vault, () => true, new Set([CONNECT]), undefined, {
+    authAssurance: 'PASSWORD',
+    mfaVerifiedAt: null,
+  });
+  const obsAccepted = await connect(observe, body({ permission_profile: 'OBSERVE' }));
+  assert.equal(obsAccepted.status, 'PENDING');
+
+  // Unconfigured/nonconsumed carrier stays truthful (503, zero writes) even for fresh ACTION.
+  const ghtkAction = harness(
+    vault,
+    (carrier, env) => carrier === 'GHN' && env === 'sandbox',
+    BOTH_PERMS,
+    undefined,
+    FRESH_MFA
+  );
+  await assert.rejects(
+    connect(
+      ghtkAction,
+      body({ carrier_code: 'GHTK', external_account_ref: null, permission_profile: 'ACTION' })
+    ),
+    rejectsWith(503, 'CARRIER_VERIFICATION_UNAVAILABLE')
+  );
+  assert.deepEqual(ghtkAction.writes, []);
 });
 
 test('AC-CAR-02-07 GHTK keeps a pending reference; each carrier enforces its own reference', async () => {
@@ -325,7 +447,7 @@ test('AC-CAR-02-04 (D19) a command accepted by A1 replays an identical retry; a 
     body({ alias, credential: { token: 'other-synthetic-token' } }),
     body({ alias, permission_profile: 'ACTION' }),
   ]) {
-    const granted = harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission']));
+    const granted = harness(vault, () => true, BOTH_PERMS, undefined, FRESH_MFA);
     const t = await granted.db.$transaction(async (client) => client);
     (t as { carrierTestRequest: { findUnique: unknown } }).carrierTestRequest.findUnique =
       findUnique;
@@ -378,7 +500,7 @@ test('AC-CAR-02-04 (D19) an A1 alias that NFC expands past 128 replays, but no n
     null
   );
   const action = await withPrior(
-    harness(vault, () => true, new Set([CONNECT, 'iam:grant_action_permission'])),
+    harness(vault, () => true, BOTH_PERMS, undefined, FRESH_MFA),
     stored
   );
   for (const [h, b] of [

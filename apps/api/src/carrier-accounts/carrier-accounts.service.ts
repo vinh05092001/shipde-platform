@@ -4,7 +4,7 @@ import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountStatuses } from '../carrier-health/call-stats';
 import { PrismaService } from '../prisma/prisma.service';
-import { RbacService } from '../rbac/rbac.service';
+import { isMfaAssuranceFresh, RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import {
@@ -17,12 +17,12 @@ import {
 import {
   accountScope,
   assertLiveSession,
-  authorizeProfile,
   authorizeTarget,
   loadGrants,
 } from './carrier-account-scope';
 import { createAccount, findPrior, keyHash, replay, type Caller } from './carrier-account-store';
 import { logFailure as log } from './carrier-accounts-exception.filter';
+import { profileScope } from './carrier-profile-authority';
 import { CarrierVault } from './carrier-vault';
 import { VerificationQueue } from './verification-queue';
 import { auditCorrelationId } from '../audit/audit-correlation';
@@ -127,7 +127,7 @@ export class CarrierAccountsService {
       }
     } catch (err) {
       if (err instanceof CanonicalApiException) {
-        if (err.getStatus() === 403) await this.auditDenied(caller);
+        if (err.getStatus() === 403) await this.auditDenied(caller, err.code);
         throw err;
       }
       // Never log the error itself: driver messages can echo query arguments.
@@ -154,13 +154,23 @@ export class CarrierAccountsService {
     return this.db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
-        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
         // lockAndAuthorizeActor checks only the absolute expiry; apply the inactivity rule too.
-        await assertLiveSession(tx, actor);
-        const grants = await loadGrants(tx, actor, permSet);
+        await assertLiveSession(tx, actorSnapshot);
+        const grants = await loadGrants(tx, actorSnapshot, permSet);
         if ('partner' in request) partnerRequired();
         const { intent } = request;
-        authorizeProfile(permSet, intent.permission_profile);
+        if (intent.permission_profile === 'ACTION') {
+          // Operator decision 2026-12-05 (D23): reuse FEAT-CAR-03 authorizer and fresh MFA check.
+          await profileScope(tx, actorSnapshot, permSet);
+          if (!isMfaAssuranceFresh(actorSnapshot.authAssurance, actorSnapshot.mfaVerifiedAt)) {
+            throw new CanonicalApiException(
+              403,
+              'MFA_FRESH_AUTH_REQUIRED',
+              'Vui lòng xác thực lại hai yếu tố'
+            );
+          }
+        }
         await authorizeTarget(tx, grants, merchantId, intent.shop_id, intent.warehouse_id);
         // Authorized first: a denied caller is answered 403 (and audited) whatever its token.
         const sealed = { ...intent, token: credentialToken(request.credential) };
@@ -196,7 +206,7 @@ export class CarrierAccountsService {
   }
 
   /** Denials are audited outside the rolled-back transaction, without the submitted body. */
-  private async auditDenied(caller: Caller) {
+  private async auditDenied(caller: Caller, outcome = 'FORBIDDEN') {
     try {
       await this.db.auditLog.create({
         data: {
@@ -208,7 +218,7 @@ export class CarrierAccountsService {
           entity_id: 'connect',
           new_value: redactSensitiveData({
             correlation_id: auditCorrelationId(caller.correlationId),
-            outcome: 'FORBIDDEN',
+            outcome,
           }) as Prisma.InputJsonObject,
         },
       });
