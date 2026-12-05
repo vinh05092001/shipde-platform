@@ -1,12 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { isStoredSession } from './draft-store';
 import { SupportRequestDetail } from './SupportRequestDetail';
 import { SupportRequestForm } from './SupportRequestForm';
 import { SignedOutNotice } from './SignedOutNotice';
 import { useSupportCreate } from './useSupportCreate';
+
+function subscribeStoredSession(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  return () => window.removeEventListener('storage', refresh);
+}
+
+const noStoredSession = () => false;
 
 /**
  * `/support/new` (SCR-SUP-02). A created ticket opens in place and the address bar moves to
@@ -20,16 +27,23 @@ export function NewSupportRequest() {
     () => (token && userId && merchantId ? { token, merchantId, userId } : null),
     [token, userId, merchantId]
   );
-  const create = useSupportCreate(token, owner, logout);
+  const readStoredSession = useCallback(() => owner !== null && isStoredSession(owner), [owner]);
+  const sessionMatches = useSyncExternalStore(
+    subscribeStoredSession,
+    readStoredSession,
+    noStoredSession
+  );
+  const activeOwner = sessionMatches ? owner : null;
+  const create = useSupportCreate(activeOwner?.token ?? null, activeOwner, logout);
   // D8 (round 11): the result is consumed, at every render, only while the session that created it
   // is both this tab's session and the stored one; another tab's sign-in hides it at once.
   const result = create.created;
   const created =
     result &&
-    owner &&
-    result.by.token === owner.token &&
-    result.by.merchantId === owner.merchantId &&
-    isStoredSession(result.by)
+    activeOwner &&
+    result.by.token === activeOwner.token &&
+    result.by.merchantId === activeOwner.merchantId &&
+    result.by.userId === activeOwner.userId
       ? result
       : null;
   const discarded = useRef<string | null>(null);
@@ -53,7 +67,7 @@ export function NewSupportRequest() {
           Mô tả vấn đề kỹ thuật hoặc vận hành cần đội ngũ Ship Dễ trợ giúp.
         </p>
       </header>
-      {!token && <SignedOutNotice action="gửi yêu cầu hỗ trợ" />}
+      {!activeOwner && <SignedOutNotice action="gửi yêu cầu hỗ trợ" />}
       {created ? (
         <>
           <p
@@ -73,7 +87,7 @@ export function NewSupportRequest() {
           />
         </>
       ) : (
-        <SupportRequestForm create={create} owner={owner} onSignedOut={logout} />
+        <SupportRequestForm create={create} owner={activeOwner} onSignedOut={logout} />
       )}
     </div>
   );

@@ -84,7 +84,7 @@ test('AC-COM-08-09: text unsaved at a 401 is saved after the same user signs in 
   await page.getByLabel('Mô tả *').fill(`${DESCRIPTION} Thêm chi tiết.`);
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
   await expect(status(page)).toContainText('sẽ được lưu sau khi bạn đăng nhập lại');
-  await expect(page.getByLabel('Mô tả *')).toHaveValue(`${DESCRIPTION} Thêm chi tiết.`);
+  await expect(page.getByLabel('Mô tả *')).toHaveValue('');
   h.draft = readsDraft(1, { subject: SUBJECT, description: DESCRIPTION });
   const token = await signInAgain(page, 'u', 'second');
   await expect(status(page)).toContainText('Đã lưu bản nháp lúc');
@@ -108,6 +108,25 @@ test('AC-COM-08-09: another user signing in never sees or sends the text', async
   await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
   await page.waitForTimeout(1500);
   expect(JSON.stringify(h.drafts.slice(2))).not.toContain(SUBJECT);
+});
+
+test('another tab signing out hides the current draft immediately', async ({ page }) => {
+  await openNew(page);
+  await page.getByLabel('Tiêu đề *').fill(SUBJECT);
+  const other = await page.context().newPage();
+  try {
+    const url = new URL('/other-tab', page.url()).href;
+    await other.route(url, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html></html>' })
+    );
+    await other.goto(url);
+    await other.evaluate(() => localStorage.removeItem('shipde_token'));
+    await expect(page.getByTestId('support-signed-out')).toBeVisible();
+    await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
+    await expect(page.getByTestId('support-submit')).toBeDisabled();
+  } finally {
+    await other.close();
+  }
 });
 
 test('AC-COM-08-09: after sign-in the saved draft is offered and restored by keyboard', async ({

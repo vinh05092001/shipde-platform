@@ -64,5 +64,5 @@ test("P0: another user never renders the previous user's text, even before the s
   assert.equal(first.values.subject, '', "Bob's first render shows no text");
   assert.equal(first.offer, null);
   assert.equal(ownedDraft('m', 'alice').values.subject, TICKET, 'she keeps it');
-  assert.equal(ownedDraft(null, null).values.subject, TICKET, 'signed out: kept and locked');
+  assert.equal(ownedDraft(null, null).values.subject, '', 'signed out: hidden');
 });

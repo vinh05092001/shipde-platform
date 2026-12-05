@@ -159,19 +159,19 @@ test('400 and 409 settle with a new key each time; a 403 then locks the form', a
   expect(new Set(h.sent.map((entry) => entry.key)).size).toBe(3);
 });
 
-test('a 401 signs the user out and keeps the text on a locked form', async ({ page }) => {
+test('a 401 signs the user out and hides private text from the locked form', async ({ page }) => {
   allow(401);
   h.create = (route) => reply(route, 401, '');
   await openNew(page);
   await expect(shellNav(page)).toBeVisible();
   await fillAndSubmit(page);
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
-  // The shell drops its chrome on sign-out, which remounts the page; the text must survive that.
+  // The shell drops its chrome on sign-out, which remounts the page; only the signed-in owner may see its text.
   await expect(shellNav(page)).toHaveCount(0);
-  await expect(page.getByLabel('Tiêu đề *')).toHaveValue(`  ${SUBJECT}  `);
+  await expect(page.getByLabel('Tiêu đề *')).toHaveValue('');
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
-  await expect(page.getByLabel('Mô tả *')).toHaveValue(DESCRIPTION);
+  await expect(page.getByLabel('Mô tả *')).toHaveValue('');
   await expect(page.getByTestId('support-submit')).toBeDisabled();
 });
 
@@ -186,7 +186,7 @@ test('ending the session aborts the pending create and drops its late answer', a
   release((route) => created(route).catch(() => undefined));
   await expect(page.getByTestId('support-signed-out')).toBeVisible();
   await expect(page.getByTestId('support-created')).toHaveCount(0);
-  await expect(page.getByLabel('Mô tả *')).toHaveValue(DESCRIPTION);
+  await expect(page.getByLabel('Mô tả *')).toHaveValue('');
   await expect(page.getByLabel('Mô tả *')).toHaveAttribute('readonly', '');
   expect(h.reads).toEqual([]);
 });

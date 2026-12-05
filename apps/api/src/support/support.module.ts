@@ -15,7 +15,7 @@ import { SupportStatusService } from './support.status.service';
 
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
-    controllers: [SupportController, SupportReplyController, SupportStatusController],
+  controllers: [SupportController, SupportReplyController, SupportStatusController],
   providers: [
     SupportReadService,
     SupportCreateService,

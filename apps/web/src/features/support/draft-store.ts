@@ -49,13 +49,11 @@ export function subscribeDraft(listener: () => void): () => void {
 
 const identityOf = (owner: DraftOwner) => `${owner.merchantId}:${owner.userId}`;
 
-/**
- * The snapshot a form signed in as `merchant:user` may render (null: signed out, the kept text
- * stays visible and locked). The store switches owner only after the commit (attachDraft runs in
- * an effect), so another identity's text or offer is never returned, not even for one render (D8).
- */
+const SIGNED_OUT_DIRTY: DraftSnapshot = { ...EMPTY, dirty: true };
+
+/** Show private text only to its signed-in shop and user. Keep unsaved text in memory on 401. */
 export function ownedDraft(merchantId: string | null, userId: string | null): DraftSnapshot {
-  if (!merchantId || !userId) return state;
+  if (!merchantId || !userId) return state.dirty ? SIGNED_OUT_DIRTY : EMPTY;
   return state.identity === `${merchantId}:${userId}` ? state : EMPTY;
 }
 
