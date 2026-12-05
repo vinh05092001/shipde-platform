@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 73, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order scope rule (`FEAT-SRC-01`), the carrier capability registry (`FEAT-CAR-06`) and the foundation `exception_cases`, `shipments` and `audit_logs` tables. Base: `origin/main` only; FEAT-EXC-01/02/03 are in flight and not needed. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `GEMINI` (Slice B, 2026-12-05; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A duplicate or unconfirmed command could ask a carrier to redeliver twice or against the operator's intent; a wrong scope lets a user act on another warehouse's or shop's case. A1 records the command only: no carrier call, no money. A2 records the operator's manual checklist progress and close; still no carrier call. |
-| Allowed paths | `apps/api/src/exception-redelivery/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma` (one model and one back relation), `prisma/migrations/20261204040000_feat_exc_04_redelivery_requests/**`, `prisma/migrations/20261206260000_feat_exc_04_redelivery_checklist/**` (A2), `apps/api/test-manifest/1140-exception-redelivery.txt`, `apps/api/test-manifest/1141-exception-redelivery-checklist.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-04-a2` |
-| Implementation checkout | `.worktrees/exc04a2` from main (A1 used `.worktrees/exc04`). |
-| Pull Request | A1 merged as #819 (branch `feat/feat-exc-04-a1`). A2 pending, proposed title `[FEAT-EXC-04] Slice A2: operators tick the manual redelivery checklist and close it once the carrier has the reattempt`. |
+| Allowed paths | B: `apps/web/src/app/exceptions/[id]/redelivery/page.tsx`, `apps/web/src/features/exception-redelivery/exception-redelivery-api.ts`, `apps/web/src/features/exception-redelivery/ExceptionRedeliveryPanel.tsx`, `apps/web/src/features/exception-redelivery/ExceptionRedeliveryScreen.tsx`, `apps/web/src/tests/exception-redelivery.test.ts`, `apps/web/e2e/exception-redelivery.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/exception-redelivery/**`, one import and one module line in `apps/api/src/app.module.ts`, the parser registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261204040000_feat_exc_04_redelivery_requests/**`, `prisma/migrations/20261206260000_feat_exc_04_redelivery_checklist/**`, `apps/api/test-manifest/1140-exception-redelivery.txt`, `apps/api/test-manifest/1141-exception-redelivery-checklist.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
+| Branch | `feat/feat-exc-04-b-redelivery-ui` |
+| Implementation checkout | B: `.worktrees/20261205-exc04b-delivery` from `origin/main` `230729345`. |
+| Pull Request | A1 merged as #819. A2 merged on main. B pending, proposed title `[FEAT-EXC-04] Slice B: confirmed redelivery and manual checklist UI (SCR-EXC-01)`. |
 
 ## Business outcome
 
@@ -103,19 +103,21 @@ New operation `requestExceptionRedelivery`; schemas `ExceptionRedeliveryInput`, 
 | AC-EXC-04-09 | A2. Close with a step missing, unconfirmed, on a closed case, on a case at version 2147483647. | 409 CHECKLIST_INCOMPLETE with missing_steps; 400 CONFIRMATION_REQUIRED; 409 CASE_CLOSED; 409 CASE_VERSION_EXHAUSTED; nothing written. | unit + integration |
 | AC-EXC-04-10 | A2. Unknown, malformed or foreign request id, a request of another case, an undecodable request id segment, a scoped user outside the case's warehouse, no permission. | 404, 404 after the guards, 403 SCOPE_FORBIDDEN, 403; canonical with meta.correlation_id. | unit + integration |
 | AC-EXC-04-05 | A1. Other shop, unreadable or placeless case for a scoped user, malformed ids, no permission, no session, unconfirmed, bad key, repeated keys, `1.0`, malformed or oversized JSON, unknown key, revoked session. | 404, 403, 401, 400 naming the field without echo, 413, 401 SESSION_INVALID with LOGIN; all canonical with meta.correlation_id. | unit + integration |
+| AC-EXC-04-11 | B. Strict closed-schema decoder for `CARRIER_COMMAND` and `MANUAL_CHECKLIST` redelivery payloads and positive 32-bit version parser. | Valid command and checklist responses decode; mismatched path/status/closed_at shapes return null. | unit |
+| AC-EXC-04-12 | B. Real Chromium screen requires explicit confirmation, sends `Idempotency-Key`, ticks all 4 manual checklist steps with carrier reference, closes checklist, syncs `409 VERSION_CONFLICT` and handles `401`. | 0 axe violations; manual checklist completes to `CHECKLIST_DONE`; version conflict offers one-click sync without leaking server text; 401 ends session cleanly. | interaction, Chromium |
 
 ## UI states
 
-No UI in A1 or A2. The SCR-EXC-01 "Request redelivery" action with its confirmation and checklist is Slice B.
+Slice B ships `/exceptions/[id]/redelivery` (SCR-EXC-01 redelivery action) inside `SessionScreen`: confirmation form with version guard and `Idempotency-Key`, `CARRIER_COMMAND` `PENDING_DISPATCH` state, interactive 4-step `MANUAL_CHECKLIST` with carrier reference input and confirmed close, `409 VERSION_CONFLICT` one-click version sync, `403`/`404` inline notices, and `401` signed-out recovery.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Confirmed request (this branch) | Command record with idempotency, state checks and audit, manual checklist fallback. About 720 API lines (of which about 250 are the strict body reader and canonical filter), a 45-line migration, plus OpenAPI and generated contract lines. |
-| A2 — Checklist progress and close (this branch) | Tick steps with the carrier reference, close a complete checklist and move the case to REATTEMPT_REQUESTED (D10-D15). About 450 API lines, a 30-line migration, OpenAPI and generated contract lines. |
+| A1 — Confirmed request (merged, #819) | Command record with idempotency, state checks and audit, manual checklist fallback. |
+| A2 — Checklist progress and close (merged) | Tick steps with the carrier reference, close a complete checklist and move the case to REATTEMPT_REQUESTED (D10-D15). |
 | A3 — Dispatch | Carrier adapter `requestRedelivery` with reconciliation before any retry (DEC-005) and request outcome states for PENDING_DISPATCH requests. |
-| B — Workbox action | SCR-EXC-01 confirm dialog, outcome and checklist. |
+| B — Workbox action (this branch) | `/exceptions/[id]/redelivery` confirm form, carrier/manual outcome, checklist ticks & close, unit tests and Chromium specs. AC-11…12. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -147,6 +149,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-04-06…10 (A2) | `apps/api/src/exception-redelivery/checklist.unit.spec.ts` | GREEN: 5 of 5 pass with `bun test` from `apps/api`; the A1 unit file still 6 of 6. |
 | AC-EXC-04-06…10 (A2) | `apps/api/src/exception-redelivery/redelivery.supertest.spec.ts` | Three A2 subtests added, type-checked, not run locally (no database by rule). A2 manifest `apps/api/test-manifest/1141-exception-redelivery-checklist.txt`. |
 | AC-EXC-04-01…05 | `apps/api/src/exception-redelivery/redelivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1140-exception-redelivery.txt` for the isolated gate. |
+| AC-EXC-04-11 | `apps/web/src/tests/exception-redelivery.test.ts` | B GREEN (2026-12-05): `bun src/tests/exception-redelivery.test.ts` passed all command/checklist decoder and version parser checks. |
+| AC-EXC-04-12 | `apps/web/e2e/exception-redelivery.interactions.spec.ts` | B GREEN (2026-12-05): 3/3 serial Chromium tests passed (confirmed request + 4 checklist ticks + reference + close + 0 axe violations, 409 `VERSION_CONFLICT` one-click version sync, 401 signed-out). |
 
 ## Verification commands
 
