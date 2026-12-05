@@ -55,19 +55,20 @@ function constrainAuditFreeText(text: unknown, maxLength = 500): string {
   return out;
 }
 
-export function writeUploadAudit(
+export function writeAttachmentAudit(
   tx: Prisma.TransactionClient,
   actor: ActorContext,
   created: Attachment,
   ipAddress: string,
-  correlationId: string
+  correlationId: string,
+  action: 'ATTACHMENT_UPLOADED' | 'ATTACHMENT_ACCESSED' = 'ATTACHMENT_UPLOADED'
 ) {
   return tx.auditLog.create({
     data: {
       merchant_id: actor.merchantId,
       user_id: actor.userId,
       actor: actor.userId,
-      action: 'ATTACHMENT_UPLOADED',
+      action,
       entity_type: 'ATTACHMENT',
       entity_id: created.id,
 
@@ -87,7 +88,7 @@ export function writeUploadAudit(
         .slice(0, 16),
       reason:
         auditCorrelationReason(correlationId) ??
-        `Uploaded attachment ${created.id} (${Number(created.file_size)} bytes)`,
+        `${action} ${created.id} (${Number(created.file_size)} bytes)`,
     },
   });
 }

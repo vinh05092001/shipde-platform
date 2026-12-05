@@ -7,7 +7,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { AppConfig } from '@shipde/config';
-import { uploadBodyLimit } from './attachments.dto';
+import { applyBodyParsers } from '../body-parsers';
 import { enableWebCors } from '../cors';
 
 const png = Buffer.from(
@@ -20,12 +20,12 @@ interface Fixture {
   storage: StorageService;
   merchant: string;
   user: string;
+  token: string;
   returnId: string;
   upload: (changes?: Record<string, unknown>, token?: string, key?: string) => request.Test;
   server: Parameters<typeof request>[0];
   origin: string;
   secondToken: string;
-  token: string;
 }
 
 async function session(db: PrismaService, merchant_id: string) {
@@ -104,10 +104,10 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
     .useValue(config)
     .compile();
   const app = module.createNestApplication<NestExpressApplication>();
-  // Same order as main.ts: CORS first, then the parser at the default size, so a real photo
+  // Same order as main.ts: CORS first, then the production body parsers at the default size, so a real photo
   // reaches the size check and a parser rejection still carries the CORS headers.
   enableWebCors(app, defaults.FRONTEND_URL);
-  app.useBodyParser('json', { limit: uploadBodyLimit(defaults.MAX_ATTACHMENT_SIZE_BYTES) });
+  applyBodyParsers(app, defaults.MAX_ATTACHMENT_SIZE_BYTES);
   // One shared PrismaService lives in PrismaModule; feature modules import it.
   const db = app.select(PrismaModule).get(PrismaService, { strict: true });
   const storage = app.select(AttachmentsModule).get(StorageService, { strict: true });
@@ -182,12 +182,12 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
       storage,
       merchant,
       user: owner.user,
+      token: owner.token,
       returnId: record.id,
       upload,
       server: app.getHttpServer(),
       origin: new URL(defaults.FRONTEND_URL).origin,
       secondToken: outsider.token,
-      token: owner.token,
     });
   } finally {
     try {

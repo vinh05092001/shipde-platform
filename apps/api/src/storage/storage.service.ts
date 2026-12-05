@@ -152,6 +152,28 @@ export class StorageService implements OnModuleDestroy {
   }
 
   /**
+   * Read a private object into memory, at most maxBytes. Returns null when the
+   * object is missing or larger than the caller allows; other failures throw.
+   * Always reads the configured private bucket, never one named by a stored row.
+   */
+  async readPrivateObject(key: string, maxBytes: number): Promise<Buffer | null> {
+    let res;
+    try {
+      res = await this.getClient().send(
+        new GetObjectCommand({ Bucket: this.config.S3_BUCKET, Key: key })
+      );
+    } catch (err: any) {
+      if (err?.name === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404) return null;
+      throw err;
+    }
+    if (!res.Body || res.ContentLength === undefined || res.ContentLength > maxBytes) {
+      (res.Body as { destroy?: () => void } | undefined)?.destroy?.();
+      return null;
+    }
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+
+  /**
    * Check if object exists in S3.
    */
   async headObject(

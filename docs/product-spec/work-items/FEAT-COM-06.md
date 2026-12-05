@@ -9,34 +9,57 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 25 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
-| Assigned author | `CODEX` (Slice A1). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). |
+| Assigned author | `CODEX` (Slice A1). Slice A3: `CLAUDE` (2026-12-01, under the Operator's standing delivery authorization). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO |
 | Risk | HIGH |
 | Risk domains | `tenant isolation`, `rbac`, `FEAT-RBAC-02 scopes`, `s3 private storage`, `tamper-proof sha256`, `access audit`, `retention lifecycle`, `malware/mime validation` |
 | Allowed paths | `docs/product-spec/work-items/FEAT-COM-06.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/config/src/*`, `packages/contracts/src/*`, `packages/testkit/src/*`, `prisma/schema.prisma`, `prisma/migrations/20261202000000_feat_com_06_return_upload/*`, `prisma/migrations/20261029010000_feat_com_06_attachments/*` and `prisma/migrations/20261030120000_feat_com_06_orphan_cleanup/*` (remove old migrations), `docs/product-spec/contracts/openapi.yaml`, `apps/api/package.json`, `apps/api/src/attachments/*`, `apps/api/src/app.module.ts`, `apps/api/src/storage/storage.service.ts`, `apps/api/src/main.ts` (raises the JSON body limit so a base64 file up to `MAX_ATTACHMENT_SIZE_BYTES` reaches the upload size check) Slice B1: `apps/web/src/features/return-evidence/**`; `apps/web/src/app/page.tsx` (mounting on the returns view only); `apps/web/e2e/return-evidence*.ts`; `apps/web/playwright.interactions.config.ts` (test match only); `docs/product-spec/docs/00-control/TRACEABILITY.md` (this feature's row). |
-| Reviewer | Claude — independent exact-head review |
-| Branch | `feat/feat-com-06-a2` |
-| Starting head | `09b679eb9f026edb574bc4e4af13452394248c93` |
-| Integration base | `origin/main` started at `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` and advanced to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75` during verification. Branch merge base is `86c881cdeb7a1e7ff6728d11620693253b5497e2`. |
+| Reviewer | A3: Cross-family exact-head review: Claude reviewed A1 and Codex reviews A3. B1: Claude — independent exact-head review |
+| Branch | `feat/feat-com-06-a3` |
+| Starting head | A3: `80c3feec515e291e0d7baeba4cf0384f42c921da`. A1 started at `09b679eb9f026edb574bc4e4af13452394248c93`. B1: `09b679eb9f026edb574bc4e4af13452394248c93` |
+| Integration base | A3: A3 branches from `origin/main` at `80c3feec515e291e0d7baeba4cf0384f42c921da`, which contains A1 (PR #708). B1: `origin/main` started at `cfe58917bff7e5a5b0f6819499be2a83ca16c8c0` and advanced to `5d10b8ca67b0a2153b00489ed8e1a3741138ee75` during verification. Branch merge base is `86c881cdeb7a1e7ff6728d11620693253b5497e2`. |
 
 ## Slice A (API)
 
 | PR | Scope | Acceptance IDs |
 | --- | --- | --- |
-| A1, this checkout | Upload one PNG to a return identified by UUID or tracking code. Validate content, resolve the merchant and both location scopes, store private bytes, then commit the attachment, retention deadline and masked audit together. | AC-COM-06-01 through 06, upload case of 24, 25, BR-IDEM-02 replay and conflict |
+| A1, merged in PR #708 | Upload one PNG to a return identified by UUID or tracking code. Validate content, resolve the merchant and both location scopes, store private bytes, then commit the attachment, retention deadline and masked audit together. | AC-COM-06-01 through 06, upload case of 24, 25, BR-IDEM-02 replay and conflict |
 | A2a, on `feat/feat-com-06-a2` from `origin/main` `da0a90b4a8e0f47f98c8cf5b7813f2903c469321` | Return evidence upload also accepts JPEG and WebP, with a signature gate per format. PDF stays refused as an unsupported type. | JPEG and WebP cases of AC-COM-06-01, 02, 04, 05 and 06; PDF refusal case of 04 |
 | A2b | CSV and XLSX for statement evidence, including XLSX archive inspection. | Spreadsheet cases of 01 through 06, 24 and 25 |
 | A2c | The other entity types (claims, statements, discrepancies, shop), each with its own permission and scope rule. | Entity cases of 01 through 06, 24 and 25 |
 | A2d | PDF return evidence behind a real PDF parser (see "Slice A2d requirements"). | PDF cases of 01, 02, 04, 05 and 06 |
-| A3 | List, metadata and download with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
+| A3, in progress on this checkout | List, metadata and download of return evidence with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
 | A4 | Confirmed single/bulk delete, retention purge, quarantine and orphan reconciliation. | 15 through 21, remaining cases of 22 through 25 |
 
 Controller decision of 2026-12-02 under operator authority (BR-IDEM-02). The optional `Idempotency-Key` header is unique per merchant. Reserve the key and request hash in the upload cleanup intent before writing to S3. On completion, commit the stored result with the attachment and audit. A matching replay returns that result after scope checks. A different request gets 409 `IDEMPOTENCY_CONFLICT` without writes. An unkeyed upload keeps its independent object and receipt. The existing JSON contract has no body key.
 
 A storage failure keeps the durable cleanup intent. A concurrent retry can return retryable 503 `UPLOAD_PENDING` while the original upload is incomplete. A key whose upload failed replays its original error with `retryable: false` and a `next_action` to upload again with a new `Idempotency-Key`. An ambiguous commit reply never deletes the object of a committed attachment, with or without a key. Recovery of abandoned intents belongs to A4.
 
-Other entities and formats fail input validation. Deferred routes return 404. The web management interface is tracked in Slice B on the existing UI branch.
+Other entities and formats fail input validation. Delete, purge and bulk routes return 404 until A4.
+
+### Slice A3 decisions
+
+Authored by Claude on 2026-12-02 under the Operator's standing delivery authorization.
+
+- Reads use the upload permission rule: `shipment:receive_return` or `iam:shop_config`, checked against the live user. Each row must be in scope for every linked location. A row with neither location needs the same tenant-wide reach as an unlinked upload. `return-scope.ts` holds this rule twice: as a Prisma filter for the list and as a row check. A unit case checks that both agree for every combination of scope, permission and location. An empty scope list matches no linked row (AC-09).
+- A3 reads only `RETURN` rows with status `ACTIVE`. When A2 adds entity types, each type needs its own read permission. Until then the list hides those rows and a read returns 404. `entity_type` accepts only `RETURN`.
+- A1 stores the return reference as submitted, so it can be a UUID or a tracking code. A list filter on either form resolves the tenant's return and matches both.
+- Download is a private read through the API. A presigned URL would need `@aws-sdk/s3-request-presigner`, which is not an approved dependency, and it would release bytes before the server can verify them. The API reads at most the stored `file_size` bytes, checks the stored SHA-256 and writes `ATTACHMENT_ACCESSED` before sending. A missing, oversized or altered object returns 500 `ATTACHMENT_INTEGRITY_FAILED`. A storage error returns retryable 503 `STORAGE_UNAVAILABLE`. Neither case writes an access audit. The response carries `Content-Disposition: attachment`, `nosniff`, `no-store` and a sandbox CSP.
+- Clearance: only `scan_status` `HEURISTIC_PASSED` (the A1 gate) or `CLEAN` can be downloaded. Any other or missing value returns 409 `ATTACHMENT_NOT_CLEARED`. Trusted antivirus clearance and quarantine remain A4.
+- Metadata reuses the upload response shape, so a read and an upload return the same fields. The bucket and S3 credentials are never returned.
+- Errors on every attachment route use `AttachmentsExceptionFilter`, which adds `meta.correlation_id` (matching the response header) to the canonical envelope. The shared `CanonicalExceptionFilter` that A1 used returns only `error`. The isolated gate caught this on the AC-23 400 responses. A DB-free probe of the real controller and filter, with guards stubbed, showed all three 400s without `meta` before the change and with it after.
+- Review repair (Codex FAIL on `9fefb4bf`):
+  - Download no longer trusts the row's bucket or key. The key must sit under the A1 prefix `merchants/<session merchant>/attachments/<row id>/` and the bucket must be the configured `S3_BUCKET`. Any other row returns 404 `ATTACHMENT_NOT_FOUND` without a storage read or an access audit. `StorageService.readPrivateObject` reads only the configured bucket.
+  - `AttachmentsExceptionFilter` catches every exception. A non-HTTP failure becomes 500 `INTERNAL_ERROR` with `meta.correlation_id` and no internal message. The upload route reuses the FEAT-COM-04 bounded JSON reader (`registerJsonUploadParser`), so a malformed body returns the canonical 400 with `meta.correlation_id` before Nest's parser runs.
+  - `sanitizeFileName` turns every Unicode whitespace run into one plain space and every other non-ASCII or control character into `_`. Download sends `filename` (ASCII) plus RFC 5987 `filename*`, and builds and validates that header before writing `ATTACHMENT_ACCESSED`.
+  - Uploads store a UUID return reference in lowercase. The list filter compares UUID references case-insensitively, so rows A1 stored with an uppercase UUID still match (AC-07). Tracking codes still compare exactly.
+- Review repair round 1 (Codex FAIL on `dceb75c9`):
+  - List, metadata and download authorize and read in one RepeatableRead transaction without `FOR UPDATE` locks: the user's scopes, the permissions (`getActorPermissions` with the transaction client), the return lookup, the count and the page. A concurrent role or scope change can no longer pair a permission from one state with scopes from another. The storage read and the access audit stay outside the snapshot.
+  - `AttachmentsExceptionFilter` passes an error through only when `code` and `message` are strings, `retryable` is a boolean and `next_action` is absent or a string. It rebuilds the envelope from those fields and string-typed `fields` entries only. Any other HTTP error gets a generic message by status, never `exception.message`; a non-canonical 5xx becomes retryable 503 `SERVICE_UNAVAILABLE`. Every 5xx writes one `formatStructuredLog` line with the error class name only. The correlation id is logged only when it is a UUID, otherwise as `withheld:<random UUID>`; the response `meta.correlation_id` is unchanged.
+  - An attachment id with surrounding whitespace returns 400 `VALIDATION_ERROR` (AC-23) instead of reaching the `uuid` column; the id is matched in lowercase.
+  - OpenAPI declares 500 and 503 on list and metadata, and 500 on upload.
+- Pagination uses `page` (default 1) and `page_size` (default 20, at most 100), newest first. `meta` carries `total`, `page`, `page_size` and `correlation_id`. The web management interface is tracked in Slice B on the existing UI branch.
 
 ### Slice A2a decisions
 
@@ -158,6 +181,9 @@ Merchant operators, warehouse supervisors, and CS staff can securely upload, lin
 - `apps/api/src/attachments/return-scope.ts:70` checks live return permissions and tenant-owned location references.
 - `apps/api/src/attachments/upload-request.store.ts:96` reserves the merchant key and reads the stored result.
 - `prisma/migrations/20261202000000_feat_com_06_return_upload/migration.sql:1` creates the two upload tables. The foundation migration supplies merchants, returns and audit logs.
+- `apps/api/src/attachments/attachment-read.service.ts` lists, reads and downloads return evidence.
+- `apps/api/src/attachments/return-scope.ts` holds the shared row scope rule (`rowInScope`, `scopeFilter`).
+- `apps/api/src/storage/storage.service.ts` adds the bounded private `getObject` read.
 
 ## Inherited issues observed during the cut
 
@@ -171,20 +197,28 @@ Two A1 boundary changes also affect malformed or inconsistent inputs. A missing 
 
 ## Verification
 
-The unit suite has twelve cases. The two HTTP specs require an injected test DATABASE_URL, configured private object storage and the A1 migration. Their fixture checks isolation, object removal and tenant row cleanup in finally blocks.
+A1 has twelve unit cases and two HTTP specs. A3 covers the read rules in `read.unit.spec.ts` and the authenticated routes in `attachment-read.supertest.spec.ts`. The HTTP specs require an injected test DATABASE_URL, configured private object storage and the A1 migration. The shared fixture checks isolation, object removal and tenant row cleanup in finally blocks (AC-25).
 
 ## Verify & RED
 
-From `apps/api`, the two BR-IDEM-02 cases failed against starting head `09b679eb`. An identical retry produced a different attachment ID and object key. Changing only the filename produced a second success.
+A3 adds routes that do not exist on the starting head: `GET /api/v1/attachments`, `/:id` and `/:id/download` answered 404 there. The read specs fail at import there because `attachment-read.service.ts` is missing.
 
-Review repairs on `5f7bd72f`: three new unit cases failed before the source change. The ambiguous-commit case lost the committed object. The warehouse-code case threw the simulated P2023. The failed-key case replayed `retryable: true`. A scratch Nest probe answered 413 for a 109 KB JSON body without `useBodyParser` and 201 with it, also for a 10 MB file. The `FILE_TOO_LARGE` HTTP case now sends a body over 100 KB.
+A1 evidence: from `apps/api`, the two BR-IDEM-02 cases failed against `09b679eb`. An identical retry produced a different attachment ID and object key. Changing only the filename produced a second success. Review repairs on `5f7bd72f` added three cases that failed before the source change. A scratch Nest probe answered 413 for a 109 KB JSON body without `useBodyParser` and 201 with it.
+
+Round 1 repair, RED on `dceb75c9` sources and GREEN after the change (each check run against both):
+
+- Snapshot: the read fixture exposes rows only on the RepeatableRead transaction client and checks that permissions are read through it. Five read cases failed against the old service; all six pass.
+- Filter: a scratch probe of `AttachmentsExceptionFilter` (not committed) failed five checks against the old filter: echoed `Unexpected token 'secret'`, passed `{ error: null, debug: 'leak' }` through, answered a plain 5xx with 500 and no log, wrote no log line for a driver error, and kept an undefined `next_action` key. All five pass after the change, including the class-name-only log with a withheld non-UUID correlation id.
+- Padded id: with only `read-query.ts` reverted, the AC-23 case `get(' <uuid>')` returned 404 instead of 400; it passes after the change.
+- OpenAPI: a scratch check reported 500 and 503 missing on list and metadata and 500 missing on upload; it passes after the change.
 
 ```powershell
+pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/read.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/upload-idempotency.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/upload.unit.spec.ts
 pnpm.cmd exec tsx --tsconfig tsconfig.json --test src/attachments/png-validation.unit.spec.ts
 pnpm.cmd exec tsc --noEmit -p tsconfig.json
-pnpm.cmd exec eslint src/attachments
+pnpm.cmd exec eslint src/attachments src/storage
 ```
 
 From the repository root:
@@ -199,37 +233,30 @@ git diff --check
 
 ## Review inventory
 
-At writer handoff, line counts include imports and blank lines. A dagger marks an untracked file. Paths starting with `attachments/` are under `apps/api/src/`.
+Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff, including imports and blank lines. A dagger marks a new file. Paths starting with `attachments/` are under `apps/api/src/`.
 
 | File | Lines | Scope |
 | --- | ---: | --- |
-| `apps/api/package.json` | 42 | Runs all five A1 specs |
-| `apps/api/src/app.module.ts` | 59 | Registers the attachment module |
-| `attachments/attachments.controller.ts` | 79 | HTTP entry point |
-| `attachments/attachments.dto.ts` | 226 | Request and content validation |
-| `attachments/attachments.module.ts` | 25 | Nest wiring |
-| `attachments/attachments.service.ts` | 180 | Upload and transactional commit |
-| `attachments/png-content.ts` † | 46 | PNG signature and embedded-content scan |
-| `attachments/png-validation.unit.spec.ts` † | 29 | 04, 05, 06 |
-| `attachments/return-scope.ts` † | 138 | Return authorization |
-| `attachments/return-upload.supertest.spec.ts` † | 54 | 01, 02, 25, keyed concurrency and conflict |
-| `attachments/upload-audit.ts` † | 92 | Masked upload audit |
-| `attachments/upload-errors.supertest.spec.ts` † | 36 | 03 through 06, upload 24 |
-| `attachments/upload-idempotency.unit.spec.ts` † | 38 | BR-IDEM-02 replay, conflict and failed key |
-| `attachments/upload-request.store.ts` † | 143 | Request reservation and replay |
-| `attachments/upload-result.ts` † | 24 | Public response fields |
-| `attachments/upload.supertest-support.ts` † | 186 | Shared isolated fixtures and verified cleanup (25) |
-| `attachments/upload.unit-support.ts` † | 108 | In-memory upload fixture |
-| `attachments/upload.unit.spec.ts` † | 67 | 01, 02, 03, upload 24, 25 location code |
-| `apps/api/src/main.ts` | 102 | JSON body limit for uploads |
-| `apps/api/src/storage/storage.service.ts` | 126 | Put, existence check and compensation |
-| `docs/product-spec/contracts/openapi.yaml` | 5195 | Upload HTTP contract |
-| `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` | 351 | Delivery status |
-| `docs/product-spec/work-items/FEAT-COM-06.md` | 188 | Scope, ACs and verification |
-| `packages/config/src/attachments.ts` † | 51 | Upload limits and blocked extensions |
-| `packages/config/src/index.ts` | 549 | Exports upload configuration |
-| `packages/contracts/src/index.ts` | 994 | Exports the generated response type |
-| `packages/contracts/src/openapi.ts` | 5115 | Generated API types |
-| `packages/testkit/src/index.ts` | 209 | Shared test configuration |
-| `prisma/migrations/20261202000000_feat_com_06_return_upload/migration.sql` † | 48 | Creates attachments and attachment_orphan_cleanups |
-| `prisma/schema.prisma` | 1083 | Attachment and durable upload intent |
+| `apps/api/package.json` | 42 | Runs the two A3 specs |
+| `attachments/attachment-read.service.ts` † | 181 | List, metadata and audited download |
+| `attachments/attachment-read.supertest.spec.ts` † | 125 | 07 through 14, read cases of 22 through 24 |
+| `attachments/attachments.controller.ts` | 147 | Three guarded GET routes |
+| `attachments/attachments-exception.filter.ts` † | 112 | Strict canonical envelope with `meta.correlation_id`, class-name-only 5xx log (23) |
+| `attachments/attachments.dto.ts` | 259 | Header-safe file name, RFC 5987 `Content-Disposition`, upload route paths |
+| `attachments/upload-errors.supertest.spec.ts` | 51 | Malformed JSON carries `meta.correlation_id` (05, 23) |
+| `apps/api/src/imports/import-body-parser.ts` | 92 | Bounded JSON reader shared with the attachment upload route |
+| `apps/api/src/main.ts` | 112 | Registers the attachment upload reader |
+| `attachments/attachments.module.ts` | 27 | Registers the read service |
+| `attachments/attachments.service.ts` | 181 | Renamed audit helper, lowercase UUID return reference |
+| `attachments/read-query.ts` † | 54 | List query and id validation (23) |
+| `attachments/read.unit-support.ts` † | 109 | In-memory read fixture |
+| `attachments/read.unit.spec.ts` † | 127 | 07 through 14, read cases of 22 through 24 |
+| `attachments/return-scope.ts` | 174 | Shared row scope rule |
+| `attachments/upload-audit.ts` | 93 | Audit action parameter for `ATTACHMENT_ACCESSED` |
+| `attachments/upload.supertest-support.ts` | 217 | Exposes the owner token |
+| `apps/api/src/storage/storage.service.ts` | 202 | Bounded private read of the configured bucket |
+| `docs/product-spec/contracts/openapi.yaml` | 6804 | Read HTTP contract |
+| `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` | 351 | Branch |
+| `docs/product-spec/work-items/FEAT-COM-06.md` | 199 | Scope, decisions and verification |
+| `packages/contracts/src/index.ts` | 2087 | Exports the list response type |
+| `packages/contracts/src/openapi.ts` | 6802 | Generated API types |

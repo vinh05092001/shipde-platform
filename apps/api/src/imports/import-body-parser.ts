@@ -38,46 +38,55 @@ export function registerImportUploadParser(
   app: { use: (...args: any[]) => unknown },
   config: Pick<AppConfig, 'MAX_IMPORT_FILE_SIZE_BYTES'>
 ): void {
-  const limit = importUploadBodyLimit(config);
+  registerJsonUploadParser(app, IMPORT_UPLOAD_PATHS, importUploadBodyLimit(config));
+}
+
+/**
+ * The same bounded reader for any JSON upload route (FEAT-COM-04 imports, FEAT-COM-06
+ * attachments), so a malformed or oversized body gets the canonical envelope with
+ * meta.correlation_id instead of the framework's default parser error.
+ */
+export function registerJsonUploadParser(
+  app: { use: (...args: any[]) => unknown },
+  paths: string[],
+  limit: number
+): void {
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
-  app.use(
-    IMPORT_UPLOAD_PATHS,
-    function importUploadJsonParser(req: UploadRequest, res: Response, next: Next) {
-      if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return next();
-      if (Number(req.headers['content-length']) > limit) {
-        req.resume();
+  app.use(paths, function importUploadJsonParser(req: UploadRequest, res: Response, next: Next) {
+    if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return next();
+    if (Number(req.headers['content-length']) > limit) {
+      req.resume();
+      return rejectBody(req, res, 413);
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let done = false;
+    const finish = (err?: unknown) => {
+      if (!done) {
+        done = true;
+        next(err);
+      }
+    };
+    req.on('data', (chunk: Buffer) => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) {
+        chunks.length = 0;
+        done = true;
         return rejectBody(req, res, 413);
       }
-      const chunks: Buffer[] = [];
-      let size = 0;
-      let done = false;
-      const finish = (err?: unknown) => {
-        if (!done) {
-          done = true;
-          next(err);
-        }
-      };
-      req.on('data', (chunk: Buffer) => {
-        if (done) return;
-        size += chunk.length;
-        if (size > limit) {
-          chunks.length = 0;
-          done = true;
-          return rejectBody(req, res, 413);
-        }
-        chunks.push(chunk);
-      });
-      req.on('end', () => {
-        if (done) return;
-        try {
-          req.body = size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
-        } catch {
-          done = true;
-          return rejectBody(req, res, 400);
-        }
-        finish();
-      });
-      req.on('error', finish);
-    }
-  );
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (done) return;
+      try {
+        req.body = size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+      } catch {
+        done = true;
+        return rejectBody(req, res, 400);
+      }
+      finish();
+    });
+    req.on('error', finish);
+  });
 }

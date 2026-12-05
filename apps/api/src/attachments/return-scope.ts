@@ -11,7 +11,7 @@ export async function returnScopes(
   prisma: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  options: { readSnapshot?: boolean } = {}
+  options: { readSnapshot?: boolean; denial?: string } = {}
 ) {
   const user = await prisma.user.findFirst({
     where: { merchant_id: actor.merchantId, id: actor.userId },
@@ -31,7 +31,7 @@ export async function returnScopes(
     throw new CanonicalApiException(
       HttpStatus.FORBIDDEN,
       'FORBIDDEN',
-      'Bạn không có quyền tải lên bằng chứng hàng hoàn.'
+      options.denial ?? 'Bạn không có quyền tải lên bằng chứng hàng hoàn.'
     );
   return {
     permissions,
@@ -138,15 +138,48 @@ export async function resolveReturnScope(
     entityId,
     'Chi nhánh'
   );
-  if (!warehouse_id && !branch_id) {
-    const tenantWide =
-      scopes.permissions.has(Permission.IAM_SHOP_CONFIG) ||
-      scopes.permissions.has('search:tenant_wide') ||
-      (scopes.storeScopes.includes('*') && scopes.warehouseScopes.includes('*'));
-    if (!scopes.warehouseScopes.length || !scopes.storeScopes.length || !tenantWide)
-      forbidden(
-        'Người dùng với phạm vi giới hạn phải liên kết tệp đính kèm với kho hoặc chi nhánh được cấp quyền.'
-      );
-  }
+  if (!warehouse_id && !branch_id && !unscopedAllowed(scopes))
+    forbidden(
+      'Người dùng với phạm vi giới hạn phải liên kết tệp đính kèm với kho hoặc chi nhánh được cấp quyền.'
+    );
   return { warehouse_id, branch_id, return_id: returnRecord.id };
+}
+
+export type ReturnScopes = Awaited<ReturnType<typeof returnScopes>>;
+
+/** Evidence linked to neither a warehouse nor a branch needs tenant-wide reach. */
+function unscopedAllowed(scopes: ReturnScopes) {
+  const tenantWide =
+    scopes.permissions.has(Permission.IAM_SHOP_CONFIG) ||
+    scopes.permissions.has('search:tenant_wide') ||
+    (scopes.storeScopes.includes('*') && scopes.warehouseScopes.includes('*'));
+  return scopes.warehouseScopes.length > 0 && scopes.storeScopes.length > 0 && tenantWide;
+}
+
+const inScope = (id: string | null, allowed: string[]) =>
+  !id || allowed.includes('*') || allowed.includes(id);
+
+/** Read rule for one row: every linked location must be in the actor's current scope. */
+export function rowInScope(
+  row: { warehouse_id: string | null; branch_id: string | null },
+  scopes: ReturnScopes
+) {
+  return (
+    inScope(row.warehouse_id, scopes.warehouseScopes) &&
+    inScope(row.branch_id, scopes.storeScopes) &&
+    (Boolean(row.warehouse_id || row.branch_id) || unscopedAllowed(scopes))
+  );
+}
+
+/** The same rule as a Prisma filter. An empty scope list matches no linked row. */
+export function scopeFilter(scopes: ReturnScopes): Prisma.AttachmentWhereInput[] {
+  const dimension = (field: 'warehouse_id' | 'branch_id', allowed: string[]) =>
+    allowed.includes('*') ? [] : [{ OR: [{ [field]: null }, { [field]: { in: allowed } }] }];
+  return [
+    ...dimension('warehouse_id', scopes.warehouseScopes),
+    ...dimension('branch_id', scopes.storeScopes),
+    ...(unscopedAllowed(scopes)
+      ? []
+      : [{ OR: [{ warehouse_id: { not: null } }, { branch_id: { not: null } }] }]),
+  ];
 }

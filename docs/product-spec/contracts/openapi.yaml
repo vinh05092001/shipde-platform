@@ -12330,8 +12330,106 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+          description: INTERNAL_ERROR for an unexpected failure
         '503':
           $ref: '#/components/responses/Error'
+  /attachments:
+    get:
+      tags: [Attachments]
+      operationId: listAttachments
+      summary: List return evidence in the current merchant and actor scope (FEAT-COM-06)
+      description: Rows linked to a warehouse or branch outside the actor's current scopes are omitted. Empty scopes return an empty list.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: entity_type, schema: { type: string, enum: [RETURN] } }
+        - in: query
+          name: entity_id
+          description: Return UUID or tracking code. Either form matches evidence uploaded with the other.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 } }
+        - { in: query, name: page_size, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentListResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500':
+          $ref: '#/components/responses/Error'
+          description: INTERNAL_ERROR for an unexpected failure
+        '503':
+          $ref: '#/components/responses/Error'
+          description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /attachments/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Attachments]
+      operationId: getAttachment
+      summary: Read attachment metadata (FEAT-COM-06)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Attachment metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentSingleResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          $ref: '#/components/responses/Error'
+          description: FORBIDDEN without return evidence permission, SCOPE_FORBIDDEN outside the actor's warehouse or branch scope
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND, including rows of another merchant
+        '500':
+          $ref: '#/components/responses/Error'
+          description: INTERNAL_ERROR for an unexpected failure
+        '503':
+          $ref: '#/components/responses/Error'
+          description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /attachments/{id}/download:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Attachments]
+      operationId: downloadAttachment
+      summary: Download private attachment content (FEAT-COM-06)
+      description: The API reads the private object, verifies its stored SHA-256 and records ATTACHMENT_ACCESSED before sending bytes. Objects are never public.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Attachment content
+          headers:
+            Content-Disposition:
+              description: attachment with an ASCII filename fallback and an RFC 5987 filename*
+              schema: { type: string }
+            Content-Length: { schema: { type: integer } }
+            X-Checksum-Sha256: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+            x-correlation-id: { schema: { type: string } }
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND, including a row whose object is outside the merchant's storage prefix or the configured bucket
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_CLEARED when the content scan does not allow release
+        '500':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure
+        '503': { $ref: '#/components/responses/Error' }
   /returns/{return_id}/direct-evidence:
     get:
       tags: [Attachments]
@@ -28368,6 +28466,20 @@ components:
           type: string
         updated_at:
           type: string
+    AttachmentListResponse:
+      type: object
+      required: [success, data, meta]
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/FormattedAttachment' } }
+        meta:
+          type: object
+          required: [correlation_id, total, page, page_size]
+          properties:
+            correlation_id: { type: string }
+            total: { type: integer }
+            page: { type: integer }
+            page_size: { type: integer }
     AttachmentSingleResponse:
       type: object
       required:
