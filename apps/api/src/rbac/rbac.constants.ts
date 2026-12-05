@@ -185,6 +185,20 @@ export const PLATFORM_PERMISSIONS: CanonicalPermissionDefinition[] = [
     description: 'Gửi trao đổi trong yêu cầu hỗ trợ của cửa hàng',
     category: 'IAM',
   },
+  // RBAC matrix "Run/review audit" V (Ops manager): read audit results without running an audit.
+  {
+    code: 'reconciliation:view_audit',
+    name: 'Xem kết quả kiểm toán đối soát',
+    description: 'Xem bảng kiểm toán đối soát và các ca lệch cước/COD, không chạy kiểm toán',
+    category: 'RECONCILIATION',
+  },
+  // FEAT-SUP-01 A3: shops reopen a resolved ticket; operator transitions follow their identity.
+  {
+    code: 'support:request_transition',
+    name: 'Mở lại yêu cầu hỗ trợ',
+    description: 'Mở lại yêu cầu hỗ trợ đã giải quyết của cửa hàng trong 14 ngày',
+    category: 'IAM',
+  },
 ];
 
 export interface SystemRoleDefinition {
@@ -210,6 +224,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_read',
       'support:request_create',
       'support:request_reply',
+      'support:request_transition',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view',
@@ -229,6 +244,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_read',
       'support:request_create',
       'support:request_reply',
+      'support:request_transition',
       'order:view',
       'order:view_create',
       'shipment:print_handover',
@@ -244,6 +260,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_read',
       'support:request_create',
       'support:request_reply',
+      'support:request_transition',
       // Finance is view-only on source orders (RBAC matrix "View/create source order": V).
       'order:view',
       'shipment:quote_carrier',
@@ -265,9 +282,12 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       'support:request_read',
       'support:request_create',
       'support:request_reply',
+      'support:request_transition',
       'iam:shop_view',
       'iam:carrier_catalog:read',
       'order:view',
+      // RBAC matrix "Track/view exceptions": Finance views (FEAT-EXC-05 D8); actions use other codes.
+      'shipment:track_exceptions',
       'reconciliation:view_contract_rates',
       'reconciliation:approve_rate_policy',
       'reconciliation:import_settlement_bank',

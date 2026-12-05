@@ -14,6 +14,15 @@ import {
 // foreign requests and HTTP errors the test did not declare.
 export const SCREEN = '/settings/warehouses';
 
+const LAUNCHER_READS: Record<string, unknown> = {
+  '/api/v1/me': { id: 'u', role: 'WAREHOUSE' },
+  '/api/v1/roles': {
+    roles: [
+      { id: 'r-w', code: 'WAREHOUSE', is_system: true, permissions: [{ code: 'iam:shop_view' }] },
+    ],
+  },
+};
+
 export interface WarehouseListHarness {
   lists: Query[];
   writes: string[];
@@ -78,6 +87,11 @@ export function warehouseListHarness(): WarehouseListHarness {
         const q = Object.fromEntries(url.searchParams);
         h.lists.push(q);
         return h.listHandler(route, q);
+      }
+      // FEAT-COM-05 B1: the page's export launcher reads /me + /roles on mount; answer a role
+      // without iam:shop_config so it stays hidden, and keep these reads out of `writes`.
+      if (request.method() === 'GET' && url.pathname in LAUNCHER_READS) {
+        return reply(route, 200, { data: LAUNCHER_READS[url.pathname] });
       }
       const body = request.postData();
       h.writes.push(`${request.method()} ${url.pathname}${body ? ` ${body}` : ''}`);

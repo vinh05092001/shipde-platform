@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A threshold tested per waybill instead of per account flags held COD as missing (false alerts) or hides a real missing transfer; a leaked threshold exposes negotiated contract terms of another shop. |
 | Allowed paths | `apps/api/src/settlement-thresholds/**`, one import and one module line in `apps/api/src/app.module.ts`, one reader registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/880-settlement-thresholds.txt`, `prisma/schema.prisma` (one model and one CarrierAccount relation line; A2: two approval columns), `prisma/migrations/20261204203000_feat_set_02_settlement_thresholds/`, A2: `prisma/migrations/20261205130000_feat_set_02_threshold_approval/`, `apps/api/test-manifest/881-settlement-threshold-approval.txt` and one path-guard registration in `apps/api/src/body-parsers.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-set-02-a2` (A1 merged as #800 on `feat/feat-set-02-a1`) |
+| Branch | `feat/feat-set-02-a2` |
 | Implementation checkout | `.worktrees/set02a2` from main `69a06880`. |
-| Pull Request | A1: #800 (merged). A2: pending, proposed title `[FEAT-SET-02] Slice A2: a different user approves a remittance threshold and each account has one effective threshold per date`. |
+| Pull Request | A1: #800 (merged on `feat/feat-set-02-a1`). A2: #907, proposed title `[FEAT-SET-02] Slice A2: a different user approves a remittance threshold and each account has one effective threshold per date`. |
 
 ## Business outcome
 
@@ -152,7 +152,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-SET-02-10 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts:181` | RED with the start-date check removed: the second approval for the same date was written. GREEN: pass. |
 | AC-SET-02-12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approve-request.unit.spec.ts:63` | RED with the path guard returning the URL unchanged: `%FF` stayed in the path. GREEN: pass. |
 | AC-SET-02-08, -11 (A2) | `settlement-threshold-approval.unit.spec.ts:135`, `:199`; `settlement-threshold-approve-request.unit.spec.ts:82`, `:104` | GREEN (bun test): lock order, READ COMMITTED, masked audit, selector query shape, body and order rules. |
-| AC-SET-02-08…12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/881-settlement-threshold-approval.txt`. |
+| AC-SET-02-08…12 (A2) | `apps/api/src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` | PR #907 remerge on `8fc5e12f`. Prisma deployed all 129 migrations to an isolated native PostgreSQL 16.9 database. From `apps/api`, `bun test ./src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts` passed all 5 HTTP tests. |
 
 ## Verification commands
 
@@ -181,4 +181,4 @@ Review record:
 
 ## Residual limitations
 
-Approved versions are not yet used by the missing-statement check (A3); a draft cannot be rejected or withdrawn (later slice). The HTTP + PostgreSQL suite and the migration were not executed locally. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
+Approved versions are not yet used by the missing-statement check (A3); a draft cannot be rejected or withdrawn (later slice). The A1 HTTP suite remains outside the A2 remerge verification. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.

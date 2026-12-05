@@ -61,7 +61,8 @@ export function splitQuery(url: string, allowed: readonly string[]): Map<string,
   return out;
 }
 
-function paging(q: Map<string, string>) {
+/** D15 `limit` (1..100, default 50) and `cursor` shape; also used by the FEAT-IMP-05 A2 reads. */
+export function paging(q: Map<string, string>) {
   let limit = DEFAULT_LIMIT;
   const rawLimit = q.get('limit');
   if (rawLimit !== undefined) {

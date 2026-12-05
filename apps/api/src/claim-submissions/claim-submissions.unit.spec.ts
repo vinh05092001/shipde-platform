@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { ClaimEvidenceCompleteness } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import type { ClaimEvidenceService } from '../claim-evidence/claim-evidence.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { parseSubmitBody, rewriteSubmitPath } from './claim-submission-http';
@@ -34,8 +36,26 @@ type Claim = {
 };
 type Sub = Record<string, unknown> & { id: string; claim_id: string; idempotency_key: string };
 
+type Completeness = ClaimEvidenceCompleteness;
+const POLICY_ID = '88888888-8888-4888-8888-888888888888';
+/** The FEAT-CLM-02 verdict an approved policy with all its evidence present gives (D14). */
+const COMPLETE: Completeness = {
+  verdict: 'COMPLETE',
+  reason: null,
+  policy_day: '2026-12-01',
+  policy: { id: POLICY_ID, version: 3, effective_from: '2026-01-01', effective_to: null },
+  required_count: 1,
+  missing: [],
+};
+
 function world(
-  opts: { claim?: Partial<Claim> | null; role?: string; scopes?: string[]; clock?: Date } = {}
+  opts: {
+    claim?: Partial<Claim> | null;
+    role?: string;
+    scopes?: string[];
+    clock?: Date;
+    completeness?: Completeness | null;
+  } = {}
 ) {
   const claim: Claim | null =
     opts.claim === null
@@ -114,9 +134,18 @@ function world(
       permSet: new Set(['claim:verify_submit']),
     }),
   };
+  const checks: Array<{ merchant_id: string; id: string }> = [];
+  const evidence = {
+    assemble: async (_tx: unknown, merchant_id: string, _scopes: unknown, id: string) => {
+      checks.push({ merchant_id, id });
+      const completeness = opts.completeness === undefined ? COMPLETE : opts.completeness;
+      return completeness && { view: { completeness }, evaluated_at: NOW.toISOString() };
+    },
+  };
   const service = new ClaimSubmissionsService(
     db as unknown as PrismaService,
-    rbac as unknown as RbacService
+    rbac as unknown as RbacService,
+    evidence as unknown as ClaimEvidenceService
   );
   const submit = (id = CLAIM, key = KEY, corr = CORR) =>
     service.submit({ userId: USER, merchantId: SHOP }, id, key, corr);
@@ -126,6 +155,7 @@ function world(
     audits,
     claim,
     claimQueries,
+    checks,
     seed: (s: Sub) => subs.push(s),
     setRace: (r: 'once' | 'always') => (race = r),
   };
@@ -301,5 +331,80 @@ describe('FEAT-CLM-03 A1 confirmed claim submission', () => {
       'NEEDS_EVIDENCE'
     );
     assert.equal(submissionDecision({ ...facts, policyVerified: false }, policy), 'MANUAL_REVIEW');
+  });
+});
+
+describe('FEAT-CLM-03 A2 policy and evidence gates', () => {
+  const unknown = (reason: Completeness['reason']): Completeness => ({
+    ...COMPLETE,
+    verdict: 'UNKNOWN',
+    reason,
+    policy: null,
+    required_count: 0,
+  });
+  const fieldsOf = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (err) {
+      assert.ok(err instanceof CanonicalApiException);
+      return [err.getStatus(), err.code, ...(err.fields ?? []).map((f) => `${f.field}:${f.code}`)];
+    }
+    return assert.fail('expected a refusal');
+  };
+
+  it('AC-CLM-03-16 no single approved policy refuses the submission; nothing is written', async () => {
+    for (const reason of [
+      'NO_APPROVED_POLICY',
+      'POLICY_CONFLICT',
+      'UNSUPPORTED_CLAIM_TYPE',
+    ] as const) {
+      const w = world({ completeness: unknown(reason) });
+      assert.deepEqual(await fieldsOf(w.submit()), [
+        409,
+        'CLAIM_POLICY_NOT_APPROVED',
+        `policy:${reason}`,
+      ]);
+      assert.equal(w.claim?.status, 'DRAFT');
+      assert.deepEqual([w.subs.length, w.audits.length], [0, 0]);
+      assert.deepEqual(w.checks, [{ merchant_id: SHOP, id: CLAIM }]);
+    }
+  });
+
+  it('AC-CLM-03-17 missing required evidence refuses with each missing code; complete submits and names the policy', async () => {
+    const incomplete: Completeness = {
+      ...COMPLETE,
+      verdict: 'INCOMPLETE',
+      required_count: 3,
+      missing: ['DELIVERY_PROOF', 'CARRIER_STATEMENT'],
+    };
+    const w = world({ completeness: incomplete });
+    assert.deepEqual(await fieldsOf(w.submit()), [
+      409,
+      'CLAIM_EVIDENCE_INCOMPLETE',
+      'evidence:DELIVERY_PROOF',
+      'evidence:CARRIER_STATEMENT',
+    ]);
+    assert.deepEqual([w.claim?.status, w.subs.length, w.audits.length], ['DRAFT', 0, 0]);
+    const ok = world();
+    await ok.submit();
+    const audit = ok.audits[0] as { new_value: Record<string, unknown> };
+    assert.equal(audit.new_value.policy_id, POLICY_ID);
+    assert.equal(audit.new_value.policy_version, 3);
+  });
+
+  it('AC-CLM-03-17 A1 refusals come first and a replay is never re-gated', async () => {
+    const expired = world({
+      claim: { deadline_at: new Date(NOW.getTime() - 1) },
+      completeness: unknown('NO_APPROVED_POLICY'),
+    });
+    await rejects(expired.submit(), 409, 'CLAIM_DEADLINE_PASSED');
+    assert.deepEqual(expired.checks, []);
+    const w = world();
+    await w.submit();
+    const replay = await w.submit();
+    assert.equal(replay.replayed, true);
+    assert.equal(w.checks.length, 1);
+    // A claim the checklist cannot see in the submitter's grants is the canonical 404.
+    await rejects(world({ completeness: null }).submit(), 404, 'RESOURCE_NOT_FOUND');
   });
 });

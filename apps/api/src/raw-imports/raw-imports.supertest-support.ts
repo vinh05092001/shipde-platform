@@ -49,6 +49,8 @@ async function cleanup() {
   const files = await db.rawSourceFile.findMany({ where, select: { storage_path: true } });
   await db.$transaction(async (tx) => {
     await tx.$queryRaw(Prisma.raw(PURGE));
+    // A3 links reference the files (D14), so they go first.
+    await tx.rawSourceFileRevision.deleteMany({ where });
     await tx.rawSourceFile.deleteMany({ where });
   });
   for (const { storage_path } of files) await storage.discardObject(storage_path);

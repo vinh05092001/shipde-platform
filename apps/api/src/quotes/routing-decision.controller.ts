@@ -21,6 +21,12 @@ import type { QuoteRequest } from './quote-body-parser';
 import { compareQuotes } from './quote-comparison';
 import { decideRoute } from './routing-decision';
 import { routingDecisionInput } from './routing-input';
+import {
+  balancedWeights,
+  readRoutingSettings,
+  routeStrategy,
+  weightsUsed,
+} from './routing-settings';
 import { QuotesErrorFilter } from './quotes-error.filter';
 
 type ShopRequest = Request &
@@ -35,7 +41,9 @@ type ShopRequest = Request &
 /**
  * FEAT-SEL-03 A1: decideRoute. The compareQuotes read (QTE-01 guards, scope and budget), then the
  * routing policy picks one bookable option with a deterministic fallback chain, honouring an
- * eligible override. A read: no shipment is booked and nothing is stored (D1, D5).
+ * eligible override. A read: no shipment is booked and nothing is stored (D1, D5). A2: without a
+ * `strategy` the shop's enabled policy decides, and BALANCED is scored with the shop's SEL-02
+ * weights, both read in the eligibility snapshot before any carrier is asked (D9, D10).
  */
 @Controller('api/v1/shipping-options')
 @UseGuards(RbacSeedGuard, SessionGuard)
@@ -62,21 +70,30 @@ export class RoutingDecisionController {
     if (!actor?.merchantId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const { results, truncated } = await this.quotes.quote(
+    const merchantId = actor.merchantId;
+    const { results, truncated, snapshot } = await this.quotes.quote(
       actor,
       input.quote,
       receivedAt,
-      correlation_id
+      correlation_id,
+      async (tx) => {
+        const settings = await readRoutingSettings(tx, merchantId);
+        return { weights: settings.weights, ...routeStrategy(input.strategy, settings.policy) };
+      }
     );
     // SEL-01 D2: eligibility (AVAILABLE, unexpired) is judged once, after every carrier answered.
     const comparedAt = Date.now();
-    const { options } = compareQuotes(results, comparedAt);
+    const { options } = compareQuotes(results, comparedAt, balancedWeights(snapshot.weights));
     return {
       data: {
         results,
         truncated,
         compared_at: new Date(comparedAt).toISOString(),
-        decision: decideRoute(options, input.strategy, input.override),
+        decision: {
+          ...decideRoute(options, snapshot.strategy, input.override),
+          policy: snapshot.policy,
+          weights: weightsUsed(snapshot.weights),
+        },
       },
       meta: { correlation_id },
     };
