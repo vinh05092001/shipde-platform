@@ -1,6 +1,6 @@
 import { resolveReturnScope, returnScopes } from '../attachments/return-scope';
 import { isUuid } from '../orders/order-input';
-import type { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { returnNotFound } from './return-issue-input';
@@ -13,7 +13,7 @@ export type ReturnScopes = Awaited<ReturnType<typeof returnScopes>>;
  * return whose tracking code happens to equal it (`exactId`). Out of scope is 403 SCOPE_FORBIDDEN.
  */
 export async function authorizeReturnRow(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   actor: ActorContext,
   scopes: ReturnScopes,
   returnId: string
@@ -28,12 +28,13 @@ export async function authorizeReturnRow(
  * 403.
  */
 export async function authorizeReturn(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  returnId: string
+  returnId: string,
+  options: { readSnapshot?: boolean } = {}
 ) {
-  const scopes = await returnScopes(prisma, rbac, actor);
+  const scopes = await returnScopes(prisma, rbac, actor, options);
   if (!isUuid(returnId)) throw returnNotFound();
   const found = await prisma.returnRecord.findFirst({
     where: { id: returnId, merchant_id: actor.merchantId },

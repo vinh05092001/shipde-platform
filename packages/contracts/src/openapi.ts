@@ -3824,7 +3824,7 @@ export interface paths {
     /** @description FEAT-BNK-03 A2. Lists the live allocations of one side of the many-to-many, oldest first, at most 200 with has_more: a bank line (bank_line_id), or a carrier batch (carrier_account_id with batch_ref, the account's latest STAGED carrier statement revision that carries it). Exactly one selector. The line side counts every link of the line in its totals and lists only links to carrier accounts inside the caller's grants; a DEBIT, ERROR or duplicate line is 409 LINE_NOT_ELIGIBLE. The batch side answers an out-of-scope account and an unknown reference with the same 404 and flags over_allocated when a later carrier revision lowered the batch net below what is allocated. Requires reconciliation:allocate_bank_receipt. */
     get: operations['listBankAllocations'];
     put?: never;
-    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. */
+    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED; a replay of an existing link still returns it. */
     post: operations['allocateBankLine'];
     delete?: never;
     options?: never;
@@ -3841,7 +3841,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BNK-03 A2. A Finance approver reverses a confirmed allocation with a listed reason code and a note: the link is kept, every field copied, as a reversal record and removed from the live allocations, which frees its amount on both sides. Reversing the same link again with the same reason code and note returns the stored reversal with 200; anything else is 409 ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants is not found. */
+    /** @description FEAT-BNK-03 A2. A Finance approver reverses a confirmed allocation with a listed reason code and a note: the link is kept, every field copied, as a reversal record and removed from the live allocations, which frees its amount on both sides. Reversing the same link again with the same reason code and note returns the stored reversal with 200; anything else is 409 ALLOCATION_REVERSED. Requires reconciliation:allocate_bank_receipt and the Finance approver grant reconciliation:approve_rate_policy; a link of an account outside the caller's grants is not found. FEAT-BAT-03 A2: a link of a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED and stays; a replay of a completed reversal still returns it. */
     post: operations['reverseBankAllocation'];
     delete?: never;
     options?: never;
@@ -4702,7 +4702,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List a return's direct evidence (FEAT-RET-04)
+     * @description The return's captured evidence in capture order, possibly none, with the capture fields only (no file name or storage location). Same permission and scope checks as captureReturnDirectEvidence; evidence whose attachment is outside the caller's warehouse or branch grants, or deleted, is omitted. Each read writes one access audit row before the data is returned; when that row cannot be written the answer is 503 SERVICE_UNAVAILABLE. Unknown, malformed or other-shop return ids give 404 RETURN_NOT_FOUND.
+     */
+    get: operations['listReturnDirectEvidence'];
     put?: never;
     /**
      * Capture direct return evidence (FEAT-RET-04)
@@ -13284,6 +13288,14 @@ export interface components {
         correlation_id: string;
       };
     };
+    ReturnDirectEvidenceListResponse: {
+      /** @constant */
+      success: true;
+      data: components['schemas']['ReturnDirectEvidence'][];
+      meta: {
+        correlation_id: string;
+      };
+    };
     UploadAttachmentRequest: {
       file_name: string;
       /**
@@ -20944,7 +20956,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20986,7 +20998,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description ALLOCATION_REVERSED, or CONFLICT (retryable) when a concurrent write won. */
+      /** @description ALLOCATION_REVERSED, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), or CONFLICT (retryable) when a concurrent write won. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -23205,6 +23217,33 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listReturnDirectEvidence: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        return_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The return's direct evidence, possibly none */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReturnDirectEvidenceListResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

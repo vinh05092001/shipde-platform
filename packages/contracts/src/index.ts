@@ -998,6 +998,8 @@ export type ExportJobListResponse = components['schemas']['ExportJobListResponse
 export type FormattedAttachment = components['schemas']['FormattedAttachment'];
 export type ReturnDirectEvidence = components['schemas']['ReturnDirectEvidence'];
 export type ReturnDirectEvidenceResponse = components['schemas']['ReturnDirectEvidenceResponse'];
+export type ReturnDirectEvidenceListResponse =
+  components['schemas']['ReturnDirectEvidenceListResponse'];
 export type ReturnIssueCase = components['schemas']['ReturnIssueCase'];
 export type ReturnIssueCaseResponse = components['schemas']['ReturnIssueCaseResponse'];
 export type ReturnIssueCaseReplay = components['schemas']['ReturnIssueCaseReplay'];

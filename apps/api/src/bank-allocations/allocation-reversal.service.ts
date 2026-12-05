@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { UUID } from '../bank-statements/bank-statement-input';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
+import { assertBatchPeriodOpen } from '../settlement-periods/closed-period-guard';
 import type { ReversalInput, ReversalReason } from './allocation-reversal-input';
 import { safeVnd } from './allocation-rules';
 import { accountInScope, assertSession, notFound, type AllocationActor } from './allocation-scope';
@@ -63,6 +64,8 @@ export class AllocationReversalService {
             return { created: false, data: view(done) };
           }
           if (!(await accountInScope(tx, actor, row.carrier_account_id))) linkNotFound();
+          // FEAT-BAT-03 D10/D12: a link of a batch in a CLOSED period stays; a replay is above.
+          await assertBatchPeriodOpen(tx, merchantId, row.carrier_account_id, row.batch_ref);
           // D13: every field of the link is kept, then the live link is deleted.
           const reversal = await tx.bankAllocationReversal.create({
             data: {
