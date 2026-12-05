@@ -56,6 +56,7 @@ import { CodDashboardModule } from './cod-dashboard/cod-dashboard.module';
 import { AuditDashboardModule } from './audit-dashboard/audit-dashboard.module';
 import { FindingsModule } from './audit-findings/findings.module';
 import { CarrierIsolationModule } from './carrier-isolation/carrier-isolation.module';
+import { RateContractsModule } from './rate-contracts/rate-contracts.module';
 import { QuotesModule } from './quotes/quotes.module';
 import { ClaimPoliciesModule } from './claim-policies/claim-policies.module';
 import { ClaimDeadlinesModule } from './claim-deadlines/claim-deadlines.module';
@@ -142,6 +143,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     FindingsModule,
     SupportModule,
     CarrierIsolationModule,
+    RateContractsModule,
     QuotesModule,
     CarrierCapabilitiesModule,
     RedeliveryModule,

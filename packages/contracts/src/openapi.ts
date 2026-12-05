@@ -1774,6 +1774,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/rate-contract-documents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-01. Contract documents of the session shop, newest first. Owners see every carrier account; other readers only accounts in their carrier-account grants, and an empty grant list returns an empty page (D2). Storage bucket and key are never returned. GET responses carry Cache-Control private, no-store and no ETag. */
+    get: operations['listRateContractDocuments'];
+    put?: never;
+    /** @description FEAT-RATE-01. Stores one PDF privately under the shop's storage prefix and registers it as a DRAFT contract document for a carrier account in scope. MIME type is derived from the bytes; active PDF content is refused. The same Idempotency-Key and body return the stored document with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404. A body that is not UTF-8 JSON (any other media type, an unsupported Content-Encoding or malformed JSON) returns 400; a body over the size limit, decoded size for gzip, deflate or br, returns 413 PAYLOAD_TOO_LARGE. Both carry meta.correlation_id. */
+    post: operations['registerRateContractDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rate-contract-documents/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RATE-01. One contract document. Foreign, missing and out-of-scope IDs return the same 404 RATE_CONTRACT_DOCUMENT_NOT_FOUND. GET responses carry Cache-Control private, no-store and no ETag. */
+    get: operations['getRateContractDocument'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/raw-imports': {
     parameters: {
       query?: never;
@@ -6639,6 +6674,63 @@ export interface components {
         } | null;
       };
       meta: components['schemas']['Meta'];
+    };
+    RateContractDocumentInput: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      title: string;
+      /** @description Contract version label, unique per carrier account. */
+      version: string;
+      /** Format: date */
+      effective_from: string;
+      /**
+       * Format: date
+       * @description Inclusive end date; not before effective_from.
+       */
+      effective_to?: string | null;
+      file_name: string;
+      /** @description PDF bytes, at most MAX_ATTACHMENT_SIZE_BYTES after decoding. */
+      content_base64: string;
+      checksum_sha256?: string;
+    };
+    RateContractDocument: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      carrier_account_id: string;
+      title: string;
+      version: string;
+      /** Format: date */
+      effective_from: string;
+      /** Format: date */
+      effective_to: string | null;
+      /** @enum {string} */
+      status: 'DRAFT';
+      file: {
+        file_name: string;
+        /** @enum {string} */
+        mime_type: 'application/pdf';
+        size_bytes: number;
+        checksum_sha256: string;
+        /** @enum {string} */
+        scan_status: 'HEURISTIC_PASSED';
+      };
+      /** Format: uuid */
+      uploaded_by: string;
+      /** Format: date-time */
+      created_at: string;
+    };
+    RateContractDocumentResponse: {
+      data: components['schemas']['RateContractDocument'];
+      meta: components['schemas']['Meta'];
+    };
+    RateContractDocumentListResponse: {
+      data: components['schemas']['RateContractDocument'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
     };
     SourceOrderInput: {
       /** @description Unique within the shop across all sources. */
@@ -16204,6 +16296,105 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listRateContractDocuments: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+        carrier_account_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contract documents in scope */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  registerRateContractDocument: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RateContractDocumentInput'];
+      };
+    };
+    responses: {
+      /** @description Replay of an earlier registration with the same key and body */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      /** @description Contract document registered as DRAFT */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRateContractDocument: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contract document */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RateContractDocumentResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listRawImports: {

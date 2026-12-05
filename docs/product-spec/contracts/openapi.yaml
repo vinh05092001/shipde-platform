@@ -3395,6 +3395,123 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /rate-contract-documents:
+    get:
+      tags: [Reconciliation]
+      operationId: listRateContractDocuments
+      description: >-
+        FEAT-RATE-01. Contract documents of the session shop, newest first. Owners see every carrier
+        account; other readers only accounts in their carrier-account grants, and an empty grant list
+        returns an empty page (D2). Storage bucket and key are never returned. GET responses carry
+        Cache-Control private, no-store and no ETag.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+        - name: carrier_account_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Contract documents in scope
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateContractDocumentListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: registerRateContractDocument
+      description: >-
+        FEAT-RATE-01. Stores one PDF privately under the shop's storage prefix and registers it as a
+        DRAFT contract document for a carrier account in scope. MIME type is derived from the bytes;
+        active PDF content is refused. The same Idempotency-Key and body return the stored document
+        with 200; a changed body returns 409 IDEMPOTENCY_CONFLICT. A version label already used for
+        the account returns 409 CONTRACT_VERSION_EXISTS. A foreign or out-of-scope account returns 404.
+        A body that is not UTF-8 JSON (any other media type, an unsupported Content-Encoding or
+        malformed JSON) returns 400; a body over the size limit, decoded size for gzip, deflate or br,
+        returns 413 PAYLOAD_TOO_LARGE. Both carry meta.correlation_id.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateContractDocumentInput'
+      responses:
+        '200':
+          description: Replay of an earlier registration with the same key and body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateContractDocumentResponse'
+        '201':
+          description: Contract document registered as DRAFT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateContractDocumentResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /rate-contract-documents/{id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getRateContractDocument
+      description: >-
+        FEAT-RATE-01. One contract document. Foreign, missing and out-of-scope IDs return the same
+        404 RATE_CONTRACT_DOCUMENT_NOT_FOUND. GET responses carry Cache-Control private, no-store
+        and no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Contract document
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateContractDocumentResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /raw-imports:
     get:
       tags: [Imports]
@@ -15120,6 +15237,117 @@ components:
                     enum: [AUTHENTICATE, SHOP_ACCESS]
         meta:
           $ref: '#/components/schemas/Meta'
+    RateContractDocumentInput:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [carrier_account_id, title, version, effective_from, file_name, content_base64]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        version:
+          type: string
+          description: Contract version label, unique per carrier account.
+          pattern: '^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,31}$'
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+          description: Inclusive end date; not before effective_from.
+        file_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content_base64:
+          type: string
+          description: PDF bytes, at most MAX_ATTACHMENT_SIZE_BYTES after decoding.
+        checksum_sha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+    RateContractDocument:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_account_id, title, version, effective_from, effective_to, status, file, uploaded_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        carrier_account_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        version:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: [string, 'null']
+          format: date
+        status:
+          type: string
+          enum: [DRAFT]
+        file:
+          type: object
+          additionalProperties: false
+          required: [file_name, mime_type, size_bytes, checksum_sha256, scan_status]
+          properties:
+            file_name:
+              type: string
+            mime_type:
+              type: string
+              enum: [application/pdf]
+            size_bytes:
+              type: integer
+            checksum_sha256:
+              type: string
+            scan_status:
+              type: string
+              enum: [HEURISTIC_PASSED]
+        uploaded_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    RateContractDocumentResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/RateContractDocument'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    RateContractDocumentListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RateContractDocument'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+              minimum: 1
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 200
     SourceOrderInput:
       type: object
       additionalProperties: false

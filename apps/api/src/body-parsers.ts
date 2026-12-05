@@ -6,6 +6,7 @@ import {
 } from './addresses/address-body-parser';
 import { registerAdminCatalogBodySkip } from './admin-catalog/admin-catalog-body';
 import { registerOutboxCommandBodyReader } from './admin-jobs/outbox-command-body';
+import { registerRateContractBodyParser } from './rate-contracts/rate-contract-body-parser';
 import { uploadBodyLimit } from './attachments/attachments.dto';
 import { registerAllocationBodyParser } from './bank-allocations/allocation-body-parser';
 import { registerUnlinkBodyParser } from './bank-matches/unlink-body-parser';
@@ -117,8 +118,7 @@ import {
  * (import upload FEAT-IMP, drafts, address preview FEAT-ADR-01, claim policy create FEAT-CLP-01,
  * serviceability check FEAT-AVL-01,
  * rate versions FEAT-RATE-02, carrier permission profile FEAT-CAR-03, shipment drafts FEAT-SHP-01,
- * support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
- * FEAT-SEC-01 adds its own route-scoped reader or guard in the same position.
+ * rate contract registration FEAT-RATE-01, retention policies FEAT-SEC-01, support replies FEAT-SUP-01, support access FEAT-SEC-02, recommendation weights save FEAT-SEL-02, live quotes FEAT-QTE-01, settlement policy routes FEAT-SET-01, raw import upload FEAT-IMP-01 D2, the body-free shipment
  * tracking read FEAT-TRK-04, carrier statement import FEAT-IMP-04, settlement periods FEAT-BAT-01,
  * the body-free billable-event command FEAT-BIL-01, which also replaces an undecodable statement id,
  * the body-free exception workbox read FEAT-EXC-02, shipment cancel FEAT-SHP-06, the claim tracking
@@ -235,6 +235,7 @@ export function applyBodyParsers(
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
   registerRetentionBodyParser(app);
+  registerRateContractBodyParser(app, maxAttachmentBytes);
   registerSupportReplyBodyParser(app);
   registerPickupRequestBodyParser(app);
   registerSupportAccessBodyParser(app);

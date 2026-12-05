@@ -1092,6 +1092,7 @@ model CarrierAccount {
   legacy_status        String?    @db.VarChar(32)
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   credential_versions  CarrierCredentialVersion[]
+  contract_documents   RateContractDocument[]
   settlement_policy_versions SettlementPolicyVersion[]
   capability_evidence  CarrierCapabilityEvidence[]
   pickup_requests      PickupRequest[]
@@ -1220,6 +1221,36 @@ model RateCard {
 
   @@index([carrier_account_id, effective_from, effective_to])
   @@map("rate_cards")
+}
+
+// FEAT-RATE-01 A1: private carrier contract source file with registration metadata (D1-D6).
+model RateContractDocument {
+  id                 String    @id @db.Uuid
+  merchant_id        String    @db.Uuid
+  carrier_account_id String    @db.Uuid
+  title              String    @db.VarChar(200)
+  version            String    @db.VarChar(32)
+  effective_from     DateTime  @db.Date
+  effective_to       DateTime? @db.Date
+  status             String    @default("DRAFT") @db.VarChar(16)
+  file_name          String    @db.VarChar(255)
+  mime_type          String    @db.VarChar(64)
+  file_size          Int
+  checksum_sha256    String    @db.Char(64)
+  storage_bucket     String    @db.VarChar(128)
+  storage_key        String    @db.VarChar(512)
+  scan_status        String    @db.VarChar(32)
+  uploaded_by        String    @db.Uuid
+  idempotency_key    String    @db.VarChar(128)
+  request_hash       String    @db.Char(64)
+  created_at         DateTime  @default(now()) @db.Timestamptz
+
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, idempotency_key])
+  @@unique([merchant_id, carrier_account_id, version])
+  @@index([merchant_id, created_at])
+  @@map("rate_contract_documents")
 }
 
 model RateTier {
