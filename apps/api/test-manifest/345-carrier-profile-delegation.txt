@@ -1,0 +1,2 @@
+# FEAT-CAR-03 Slice A2 delegated operations manager
+bun test ./src/carrier-accounts/carrier-profile-authority.unit.spec.ts

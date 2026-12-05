@@ -249,6 +249,12 @@ model Branch {
   phone       String?  @db.VarChar(32)
   is_default  Boolean  @default(false)
   status      String   @default("ACTIVE") @db.VarChar(32)
+  contact_name  String? @db.Text
+  contact_phone String? @db.VarChar(32)
+  address_line  String? @db.Text
+  ward          String? @db.Text
+  district      String? @db.Text
+  city          String? @db.Text
   created_at  DateTime @default(now()) @db.Timestamptz
   updated_at  DateTime @updatedAt @db.Timestamptz
 
@@ -751,6 +757,8 @@ model Import {
   control_totals              Json?     @db.JsonB
   header_mapping              Json?     @db.JsonB
   created_by_user_id          String?   @db.Uuid
+  promoted_at                 DateTime? @db.Timestamptz
+  promoted_by_user_id         String?   @db.Uuid
   created_at                  DateTime  @default(now()) @db.Timestamptz
   updated_at                  DateTime  @updatedAt @db.Timestamptz
 
@@ -2137,6 +2145,12 @@ model ExceptionRedeliveryRequest {
   capability_outcome   String?       @db.VarChar(40)
   requested_by         String        @db.Uuid
   created_at           DateTime      @default(now()) @db.Timestamptz
+  /// FEAT-EXC-04 A2: request version, ticked manual checklist steps and the close.
+  version              Int           @default(1)
+  checklist_done       String[]      @default([]) @db.VarChar(32)
+  carrier_reference    String?       @db.VarChar(64)
+  closed_at            DateTime?     @db.Timestamptz
+  closed_by            String?       @db.Uuid
 
   exception_case       ExceptionCase @relation(fields: [case_id], references: [id], onDelete: Cascade)
 
@@ -2166,6 +2180,8 @@ model ReturnRecord {
   // FEAT-RET-02: the scan that created the receipt (offline queue scan id) and its request hash.
   receipt_idempotency_key String?        @db.VarChar(128)
   receipt_request_hash String?           @db.Char(64)
+  // FEAT-RET-02 A2: the device's own scan time from the offline queue, beside the server received_at.
+  device_scanned_at    DateTime?         @db.Timestamptz
   created_at           DateTime          @default(now()) @db.Timestamptz
 
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
@@ -2732,21 +2748,26 @@ model RoutingPolicyVersion {
 }
 
 // FEAT-SET-02: versioned minimum remittance threshold per carrier account (account level, never
-// per waybill). A1 stores DRAFT versions only; approval and effective selection follow later.
+// per waybill). A1 stores DRAFT versions; A2 approves them and selects one effective per date.
 model SettlementThresholdVersion {
-  id                     String   @id @default(uuid()) @db.Uuid
-  merchant_id            String   @db.Uuid
-  carrier_account_id     String   @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
+  merchant_id            String    @db.Uuid
+  carrier_account_id     String    @db.Uuid
   version                Int
-  status                 String   @default("DRAFT") @db.VarChar(16)
+  status                 String    @default("DRAFT") @db.VarChar(16)
   minimum_remittance_vnd BigInt
-  source_reference       String   @db.VarChar(512)
-  effective_from         DateTime @db.Date
-  created_by             String   @db.Uuid
-  created_at             DateTime @default(now()) @db.Timestamptz
+  source_reference       String    @db.VarChar(512)
+  effective_from         DateTime  @db.Date
+  created_by             String    @db.Uuid
+  created_at             DateTime  @default(now()) @db.Timestamptz
+  /// FEAT-SET-02 A2 (D10): set together when a different user approves the version.
+  approved_by            String?   @db.Uuid
+  approved_at            DateTime? @db.Timestamptz
 
   carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
 
+  // D11: the partial unique index on (merchant_id, carrier_account_id, effective_from) WHERE
+  // status = 'APPROVED' lives in the migration SQL; Prisma cannot express a partial index.
   @@unique([merchant_id, carrier_account_id, version])
   @@map("settlement_threshold_versions")
 }
@@ -3475,6 +3496,17 @@ model CatalogCompatibilityMapping {
   @@unique([catalogRevision, carrierCode, domain, rawKey])
   @@index([catalogRevision, domain])
   @@map("catalog_compatibility_mappings")
+}
+
+// FEAT-ADM-01 A2 (D7): a draft revision copied from the live catalog. Only a DRAFT accepts edits.
+model CarrierCatalogDraft {
+  catalogRevision String   @id @map("catalog_revision") @db.VarChar(40)
+  sourceRevision  String   @map("source_revision") @db.VarChar(40)
+  status          String   @default("DRAFT") @db.VarChar(20)
+  createdBy       String   @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("carrier_catalog_drafts")
 }
 
 // FEAT-TRK-03: carrier raw tracking status -> canonical shipment status, versioned per carrier.

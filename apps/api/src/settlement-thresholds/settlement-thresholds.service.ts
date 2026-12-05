@@ -25,6 +25,21 @@ export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';
 export const AUTHOR_PERMISSION = 'reconciliation:author_rate_policy';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const isUuid = (value: string) => UUID.test(value);
+
+/** D7: a client-chosen correlation id enters the audit trail only when it is a UUID. */
+export const auditCorrelation = (correlationId: string) =>
+  UUID.test(correlationId) ? correlationId.toLowerCase() : null;
+
+const STATUSES = new Set<SettlementThreshold['status']>(['DRAFT', 'APPROVED']);
+
+/** A stored status outside the contract means a corrupt row: fail closed, like `vnd` (D10). */
+function status(value: string): SettlementThreshold['status'] {
+  if (!STATUSES.has(value as SettlementThreshold['status'])) {
+    throw new CanonicalApiException(500, 'INTERNAL_ERROR', 'Dữ liệu ngưỡng không hợp lệ', false);
+  }
+  return value as SettlementThreshold['status'];
+}
 
 const isKnown = (err: unknown, code: string) =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === code;
@@ -59,12 +74,14 @@ export function toThreshold(row: SettlementThresholdVersion): SettlementThreshol
     id: row.id,
     carrier_account_id: row.carrier_account_id,
     version: row.version,
-    status: 'DRAFT',
+    status: status(row.status),
     minimum_remittance_vnd: vnd(row.minimum_remittance_vnd),
     source_reference: row.source_reference,
     effective_from: row.effective_from.toISOString().slice(0, 10),
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
+    approved_by: row.approved_by,
+    approved_at: row.approved_at?.toISOString() ?? null,
   };
 }
 
@@ -157,7 +174,7 @@ export class SettlementThresholdsService {
     });
     // D7: the free-text source reference stays out of the audit trail, and a client-chosen
     // correlation id is kept only when it is a UUID (it could otherwise carry personal data).
-    const correlation = UUID.test(correlationId) ? correlationId.toLowerCase() : null;
+    const correlation = auditCorrelation(correlationId);
     const metadata = {
       correlation_id: correlation,
       carrier_account_id: row.carrier_account_id,

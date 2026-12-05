@@ -86,6 +86,16 @@ function fakeDb(opts: {
     carrierAccount: { findFirst: async () => (opts.account === false ? null : { id: ACC }) },
     $queryRaw: async (strings: TemplateStringsArray) => {
       const text = strings.join('?');
+      // FEAT-BAT-03 D11: the (shop, account, reference) lock the guard shares with promotion.
+      if (text.includes('pg_advisory_xact_lock')) {
+        calls.steps.push('reference');
+        return [{ locked: 1 }];
+      }
+      // FEAT-BAT-03 A2: the batch's period, here never promoted into one.
+      if (text.includes('FOR SHARE OF p')) {
+        calls.steps.push('period');
+        return [];
+      }
       assert.match(text, /FOR UPDATE/);
       assert.match(text, /merchant_id = \?::uuid/);
       calls.steps.push('lock');
@@ -141,7 +151,7 @@ test('AC-BNK-03-09 a Finance approver reverses a link: copied, deleted, audited 
   const db = fakeDb({});
   const result = await run(db);
   assert.equal(result.created, true);
-  assert.deepEqual(db.calls.steps, ['authorize', 'lock', 'copy', 'delete']);
+  assert.deepEqual(db.calls.steps, ['authorize', 'lock', 'reference', 'period', 'copy', 'delete']);
   assert.deepEqual(db.calls.created, [
     {
       allocation_id: LINK,

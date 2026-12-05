@@ -26,13 +26,13 @@ export function logCorrelation(id: string): string {
 
 /**
  * The canonical error with only well-typed fields, or null when the payload is not canonical.
- * The route takes no input, so no field list is ever passed through.
+ * A field list passes through only on a 400 and only when every entry is three strings (A2 D12).
  */
 export function canonicalError(payload: unknown, status: number) {
   if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
   const error = (payload as { error: unknown }).error;
   if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action } = error as Record<string, unknown>;
+  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
     return null;
   // The SessionInvalid response promises next_action LOGIN on every 401 SESSION_INVALID.
@@ -42,7 +42,28 @@ export function canonicalError(payload: unknown, status: number) {
       : typeof next_action === 'string'
         ? next_action
         : undefined;
-  return { code, message, retryable, ...(action !== undefined && { next_action: action }) };
+  const list = status === 400 ? fieldList(fields) : undefined;
+  return {
+    code,
+    message,
+    retryable,
+    ...(action !== undefined && { next_action: action }),
+    ...(list !== undefined && { fields: list }),
+  };
+}
+
+function fieldList(fields: unknown) {
+  if (!Array.isArray(fields) || fields.length === 0) return undefined;
+  const typed = fields.every(
+    (f) =>
+      f &&
+      typeof f === 'object' &&
+      typeof f.field === 'string' &&
+      typeof f.code === 'string' &&
+      typeof f.message === 'string'
+  );
+  if (!typed) return undefined;
+  return fields.map(({ field, code, message }) => ({ field, code, message }));
 }
 
 /**

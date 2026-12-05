@@ -120,11 +120,11 @@ describe('FEAT-SRC-02 A3 file ingestion', () => {
     ])
       assert.throws(
         () => parseFileIngestBatch(body),
-        (e: unknown) => e instanceof CanonicalApiException && e.status === 400
+        (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 400
       );
     assert.throws(
       () => parseIngestBatch(fileBody([{ external_order_id: 'F-1', order: order('C-1') }])),
-      (e: unknown) => e instanceof CanonicalApiException && e.status === 400
+      (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 400
     );
     // A value that cannot be an id goes on as null, to get the same 404 as a foreign file.
     assert.equal(parseFileIngestBatch(fileBody([{}], 'not-a-uuid')).file?.raw_source_file_id, null);

@@ -4,19 +4,19 @@ import { orderInScope, type OrderOrigin, type OrderScopes } from '../orders/orde
 
 /** The migration's path and status CHECK lists hold exactly these values. */
 export type RedeliveryPath = 'CARRIER_COMMAND' | 'MANUAL_CHECKLIST';
-export type RedeliveryStatus = 'PENDING_DISPATCH' | 'CHECKLIST_OPEN';
+export type RedeliveryStatus = 'PENDING_DISPATCH' | 'CHECKLIST_OPEN' | 'CHECKLIST_DONE';
 /** Open requests; the migration's partial unique index allows one per case. */
 export const OPEN_STATUSES: readonly RedeliveryStatus[] = ['PENDING_DISPATCH', 'CHECKLIST_OPEN'];
 
 /** D4: finished or returning cases take no redelivery. */
-const CLOSED: ReadonlySet<ExceptionCaseStatusEnum> = new Set([
+export const CLOSED: ReadonlySet<ExceptionCaseStatusEnum> = new Set([
   'RESCUED',
   'RETURNING',
   'RETURNED',
   'UNRESOLVED',
 ]);
 /** A reattempt is already asked for or awaited. */
-const REATTEMPTING: ReadonlySet<ExceptionCaseStatusEnum> = new Set([
+export const REATTEMPTING: ReadonlySet<ExceptionCaseStatusEnum> = new Set([
   'REATTEMPT_REQUESTED',
   'WAITING_REATTEMPT',
 ]);

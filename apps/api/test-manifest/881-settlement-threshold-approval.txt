@@ -1,0 +1,2 @@
+# Settlement threshold approval and effective version (FEAT-SET-02 A2)
+bun test ./src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts && bun test ./src/settlement-thresholds/settlement-threshold-approve-request.unit.spec.ts && bun test ./src/settlement-thresholds/settlement-threshold-approval.supertest.spec.ts

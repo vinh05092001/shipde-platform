@@ -311,3 +311,24 @@ test('AC-IMP-04-17 unknown, malformed, foreign or out-of-grant import is 404; fo
   await rejects(run(denied, IMPORT, PERIOD, no), 403, 'FORBIDDEN');
   for (const x of [s, admin, foreign, other, denied]) assert.deepEqual(ops(x), []);
 });
+
+test('FEAT-BAT-03 D11 promotion locks every reference it attaches, sorted, before the period row', async () => {
+  const s = baseState();
+  s.lines = [
+    line(1, 'B2', 500_000n, 30_000n),
+    line(2, 'B1', 100_000n, 20_000n),
+    line(3, 'B2', 200_000n, 0n),
+  ];
+  assert.equal((await run(s)).created, true);
+  const locks = s.sql.filter((q) => q.text.includes('pg_advisory_xact_lock'));
+  // The same keys the allocation and reversal guard takes for (shop, account, reference).
+  assert.deepEqual(
+    locks.map((q) => q.values),
+    [[`bnk03:${SHOP}:${ACCOUNT}:B1`], [`bnk03:${SHOP}:${ACCOUNT}:B2`]]
+  );
+  const at = (needle: string) => s.sql.findIndex((q) => q.text.includes(needle));
+  assert.ok(at('FROM merchants') < at('pg_advisory_xact_lock'));
+  assert.ok(s.sql.lastIndexOf(locks[1]) < at('FROM audit_periods'));
+  const created = s.writes.findIndex((w) => w.op === 'settlementBatch.create');
+  assert.ok(created >= 0);
+});
