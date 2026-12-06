@@ -20,6 +20,7 @@ import { returnScopes, resolveReturnScope } from './return-scope';
 import { resolveClaimUploadScope } from './claim-scope';
 import { formatAttachment } from './upload-result';
 import { canonicalEntityId } from './read-query';
+import { statementUploadScope } from './statement-upload-scope';
 import {
   requestIdentity,
   existingReceipt,
@@ -66,7 +67,7 @@ export class AttachmentsService {
           {
             field: 'entity_type',
             code: 'INVALID_ENTITY_TYPE',
-            message: 'Chỉ chấp nhận bằng chứng hàng hoàn hoặc khiếu nại.',
+            message: 'Chỉ chấp nhận bằng chứng hàng hoàn, khiếu nại hoặc bảng kê.',
           },
         ]
       );
@@ -84,7 +85,13 @@ export class AttachmentsService {
         exactId: opts.exactId === true,
       });
     } else {
-      scope = await resolveClaimUploadScope(this.prisma, this.rbacService, actor, dto);
+      scope =
+        entityType === 'CLAIM'
+          ? await resolveClaimUploadScope(this.prisma, this.rbacService, actor, dto)
+          : await this.prisma.$transaction(
+              (tx) => statementUploadScope(tx, this.rbacService, actor, dto),
+              { isolationLevel: 'RepeatableRead' }
+            );
       identity = requestIdentity(dto, key);
       cached = await existingReceipt(this.prisma, actor.merchantId, identity);
     }
@@ -167,6 +174,16 @@ export class AttachmentsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        if (entityType === 'STATEMENT') {
+          await this.rbacService.lockAndAuthorizeActor(tx, actor, []);
+          const current = await statementUploadScope(tx, this.rbacService, actor, dto);
+          if (
+            current.warehouse_id !== scope.warehouse_id ||
+            current.branch_id !== scope.branch_id
+          ) {
+            throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', 'Phạm vi bảng kê đã thay đổi.');
+          }
+        }
         const created = await tx.attachment.create({
           data: {
             id: attachmentId,

@@ -157,7 +157,7 @@ test('AC-SET-01-11 an overlapping approved range stops the approval before any w
   assert.deepEqual(rec.sweeps, []);
 });
 
-test('AC-MIS-02-13 an approval starts a sweep after commit for its merchant and carrier account', async () => {
+test('AC-MIS-02-18 an approval starts a sweep after commit for its merchant and carrier account', async () => {
   const { service, rec } = harness('PENDING_REVIEW');
   await service.approve(as(reviewer), randomUUID(), randomUUID());
   assert.deepEqual(rec.sweeps, [{ afterCommit: true, parameters: [merchantId, accountId, 200] }]);

@@ -1,31 +1,38 @@
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import {
   ACCOUNT,
+  blockedIssuesPage1,
+  blockedIssuesPage2,
   blockedReport,
+  emptyIssuesPage,
   IMPORT,
   ok,
+  stagedIssuesPage,
   stagedReport,
 } from '../src/tests/carrier-statement-validation-fixture';
 import { contractErrors } from './openapi-response';
 
-// FEAT-IMP-02 Slice B1 (AC-IMP-02-09…12, D13–D17): real CarrierStatementsPage + AuthProvider
-// bundled with esbuild against stubbed carrier statement upload and validation endpoints. Every
-// on-contract stub is checked against docs/product-spec/contracts/openapi.yaml. Fails on page
-// errors, console errors, foreign/unexpected requests, undeclared HTTP 4xx/5xx, failed requests
-// not allowed by the test, and any echoed server diagnostic text.
+// FEAT-IMP-02 Slice B1 + B2 (AC-IMP-02-09…16, D13–D21): real CarrierStatementsPage + AuthProvider
+// bundled with bun build against stubbed carrier statement upload, validation report, and paged
+// issue-line endpoints. Every on-contract stub is checked against docs/product-spec/contracts/openapi.yaml.
+// Fails on page errors, console errors, foreign/unexpected requests, undeclared HTTP 4xx/5xx,
+// failed requests not allowed by the test, and any echoed server diagnostic text.
 const ORIGIN = 'http://carrier-statement-validation.test';
 const UPLOAD_PATH = '/api/v1/carrier-statements/imports';
 const UPLOAD_OPERATION = 'importCarrierStatement';
 const VALIDATION_OPERATION = 'getCarrierStatementValidation';
+const VALIDATION_ISSUES_OPERATION = 'listCarrierStatementValidationIssues';
 const IMPORT_2 = '33333333-3333-4333-8333-333333333333';
 const CREATED_BY = '44444444-4444-4444-8444-444444444444';
 const TOKEN = `e30.${Buffer.from(JSON.stringify({ exp: 4102444800 })).toString('base64')}.x`;
 const SERVER_TEXT = 'SERVER-DIAGNOSTIC-SECRET-TEXT';
 const VALIDATION_PATH_RE = /^\/api\/v1\/carrier-statements\/imports\/([^/]+)\/validation$/;
+const VALIDATION_ISSUES_PATH_RE =
+  /^\/api\/v1\/carrier-statements\/imports\/([^/]+)\/validation\/issues$/;
 
 interface StubReply {
   status: number;
@@ -51,11 +58,21 @@ interface SeenValidation {
   postData: string | null;
 }
 
+interface SeenIssuePage {
+  importId: string;
+  search: string;
+  params: Record<string, string>;
+  auth: string | undefined;
+  postData: string | null;
+}
+
 interface Harness {
   uploads: Answer[];
   validations: Answer[];
+  issuePages: Answer[];
   seenUploads: SeenUpload[];
   seenValidations: SeenValidation[];
+  seenIssuePages: SeenIssuePage[];
   allowedStatuses: number[];
   allowedFailures: string[];
   problems: string[];
@@ -136,6 +153,11 @@ const validationOk = (
   json: ok(data, correlationId),
 });
 
+const issuesOk = (data: Record<string, unknown>, correlationId = 'corr-issues-200'): StubReply => ({
+  status: 200,
+  json: ok(data, correlationId),
+});
+
 const errorReply = (
   status: number,
   code: string,
@@ -163,34 +185,48 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
   if (bundleScript !== null && tokenCss !== null) {
     return { bundleScript, tokenCss };
   }
-  const globalsRaw = readFileSync(resolve('src/app/globals.css'), 'utf8');
+  const webRoot = resolve(process.cwd());
+  const globalsRaw = readFileSync(resolve(webRoot, 'src/app/globals.css'), 'utf8');
   const css = globalsRaw.replace(/@import[^;]+;/g, '');
-  const require = createRequire(resolve('package.json'));
-  const { build } = require('esbuild');
-  const bundle = await build({
-    stdin: {
-      contents: `import React from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { AuthProvider } from './src/context/AuthContext';
-        import CarrierStatementsPage from './src/app/reconciliation/carrier-statements/page';
-        window.history.replaceState(null, '', '/reconciliation/carrier-statements');
-        createRoot(document.getElementById('root')).render(
-          <React.StrictMode><AuthProvider><CarrierStatementsPage /></AuthProvider></React.StrictMode>
-        );`,
-      resolveDir: resolve(process.cwd()),
-      loader: 'tsx',
-    },
-    bundle: true,
-    write: false,
-    platform: 'browser',
-    define: {
-      'process.env': '{}',
-      'process.env.NODE_ENV': '"development"',
-      'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(ORIGIN),
-    },
-    tsconfig: resolve('tsconfig.json'),
-  });
-  bundleScript = bundle.outputFiles[0].text;
+  const cacheDir = resolve(webRoot, 'node_modules', '.cache');
+  mkdirSync(cacheDir, { recursive: true });
+  const entry = resolve(
+    cacheDir,
+    `carrier-statement-validation-entry-${process.pid}-${Date.now()}.tsx`
+  );
+  writeFileSync(
+    entry,
+    `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { AuthProvider } from '../../src/context/AuthContext';
+import CarrierStatementsPage from '../../src/app/reconciliation/carrier-statements/page';
+window.history.replaceState(null, '', '/reconciliation/carrier-statements');
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode><AuthProvider><CarrierStatementsPage /></AuthProvider></React.StrictMode>
+);
+`,
+    'utf8'
+  );
+  try {
+    bundleScript = execFileSync(
+      'bun',
+      [
+        'build',
+        entry,
+        '--target=browser',
+        '--format=iife',
+        '--define',
+        'process.env={}',
+        '--define',
+        'process.env.NODE_ENV="development"',
+        '--define',
+        `process.env.NEXT_PUBLIC_API_URL=${JSON.stringify(ORIGIN)}`,
+      ],
+      { cwd: webRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+    );
+  } finally {
+    rmSync(entry, { force: true });
+  }
   tokenCss = css;
   return { bundleScript: bundleScript!, tokenCss: tokenCss! };
 }
@@ -292,6 +328,18 @@ async function openPage(page: Page, h: Harness, opts: { signedIn?: boolean } = {
       await fulfillAnswer(route, h.validations, VALIDATION_OPERATION, h.problems);
       return;
     }
+    const issuesMatch = VALIDATION_ISSUES_PATH_RE.exec(url.pathname);
+    if (issuesMatch && method === 'GET') {
+      h.seenIssuePages.push({
+        importId: decodeURIComponent(issuesMatch[1]),
+        search: url.search,
+        params: Object.fromEntries(url.searchParams.entries()),
+        auth: req.headers().authorization,
+        postData: req.postData(),
+      });
+      await fulfillAnswer(route, h.issuePages, VALIDATION_ISSUES_OPERATION, h.problems);
+      return;
+    }
     h.problems.push(`unexpected API request: ${method} ${url.pathname}${url.search}`);
     await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
   });
@@ -341,8 +389,10 @@ test.beforeEach(() => {
   h = {
     uploads: [],
     validations: [],
+    issuePages: [],
     seenUploads: [],
     seenValidations: [],
+    seenIssuePages: [],
     allowedStatuses: [],
     allowedFailures: [],
     problems: [],
@@ -386,6 +436,10 @@ test('AC-IMP-02-09/12: BLOCKED upload fetches validation with loading state, ren
       });
     },
     secondReport,
+  ];
+  h.issuePages = [
+    issuesOk(blockedIssuesPage1(), 'corr-issues-blocked'),
+    issuesOk(stagedIssuesPage({ import_id: IMPORT_2 }), 'corr-issues-staged'),
   ];
 
   await openPage(page, h);
@@ -520,6 +574,10 @@ test('AC-IMP-02-09: STAGED clean statement shows ready; reload revealing unaccou
 
   h.uploads = [uploadReply(201, 'STAGED')];
   h.validations = [validationOk(clean, 'corr-clean'), validationOk(unaccounted, 'corr-lost')];
+  h.issuePages = [
+    issuesOk(emptyIssuesPage(), 'corr-issues-clean'),
+    issuesOk(stagedIssuesPage(), 'corr-issues-lost'),
+  ];
 
   await openPage(page, h);
   await submitStatement(page);
@@ -595,6 +653,7 @@ test('AC-IMP-02-10/11: failed-load retry disables while in flight and recovers a
       });
     },
   ];
+  h.issuePages = [issuesOk(stagedIssuesPage(), 'corr-issues-recovered')];
 
   await openPage(page, h);
   await submitStatement(page);
@@ -713,13 +772,16 @@ test('AC-IMP-02-11/12: reload after another tab replaced the session sends nothi
 }) => {
   h.uploads = [uploadReply(201, 'STAGED')];
   h.validations = [validationOk(stagedReport(), 'corr-val-ok')];
+  h.issuePages = [issuesOk(stagedIssuesPage(), 'corr-issues-ok')];
 
   await openPage(page, h);
   await submitStatement(page);
 
   const panel = validationRegion(page);
   await expect(panel.getByTestId('validation-loaded')).toBeVisible();
+  await expect(panel.getByTestId('validation-issues-table')).toBeVisible();
   expect(h.seenValidations).toHaveLength(1);
+  expect(h.seenIssuePages).toHaveLength(1);
 
   await page.evaluate(() => localStorage.setItem('shipde_token', 'newer-tab-token'));
   await panel.getByRole('button', { name: 'Tải lại' }).click();
@@ -730,6 +792,7 @@ test('AC-IMP-02-11/12: reload after another tab replaced the session sends nothi
   await expect(panel.getByRole('button', { name: /Tải lại|Đang tải/ })).toHaveCount(0);
   await expect(panel.getByRole('link', { name: 'Đăng nhập lại' })).toHaveCount(0);
   expect(h.seenValidations).toHaveLength(1);
+  expect(h.seenIssuePages).toHaveLength(1);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-tab-token');
 });
 
@@ -780,4 +843,414 @@ test('AC-IMP-02-11: an in-flight 401 after another tab replaced the session show
   await expect(replaced).not.toContainText('corr-body-401');
   await expect(panel.getByTestId('validation-session')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-tab-token');
+});
+
+test('AC-IMP-02-13/16 (Slice B2): pages issue lines forward/back, filters by severity/field/code and B1 group shortcut, resets page on filter change, and keeps shipment/payer data out of URLs', async ({
+  page,
+}) => {
+  const blockingOnly = {
+    import_id: IMPORT,
+    items: [
+      {
+        row_number: 4,
+        status: 'ERROR',
+        issues: [{ field: 'cod_vnd', code: 'INVALID_AMOUNT', severity: 'BLOCKING' }],
+      },
+    ],
+    next_cursor: null,
+  };
+  const waybillWarning = {
+    import_id: IMPORT,
+    items: [
+      {
+        row_number: 9,
+        status: 'WARNING',
+        issues: [{ field: 'waybill', code: 'DUPLICATE_WAYBILL', severity: 'WARNING' }],
+      },
+    ],
+    next_cursor: null,
+  };
+
+  h.uploads = [uploadReply(201, 'BLOCKED')];
+  h.validations = [validationOk(blockedReport(), 'corr-val-b2')];
+  h.issuePages = [
+    issuesOk(blockedIssuesPage1(), 'corr-iss-p1'),
+    issuesOk(blockedIssuesPage2(), 'corr-iss-p2'),
+    issuesOk(blockedIssuesPage1(), 'corr-iss-p1-back'),
+    issuesOk(blockedIssuesPage2(), 'corr-iss-p2-again'),
+    issuesOk(blockingOnly, 'corr-iss-blocking'),
+    issuesOk(emptyIssuesPage(), 'corr-iss-empty'),
+    issuesOk(blockedIssuesPage1(), 'corr-iss-cleared'),
+    issuesOk(waybillWarning, 'corr-iss-group'),
+  ];
+
+  await openPage(page, h);
+  await submitStatement(page);
+
+  const panel = validationRegion(page);
+  const section = panel.getByTestId('validation-issues-section');
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(2);
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 1 · Còn trang sau');
+  await expect(section.getByTestId('validation-issues-prev')).toBeDisabled();
+  await expect(section.getByTestId('validation-issues-next')).toBeEnabled();
+  await expect(section.getByTestId('validation-issues-summary')).toContainText(
+    'Trang 1 · 2 dòng (dòng 2–4; 1 dòng lỗi chặn, 1 dòng cảnh báo)'
+  );
+
+  // Page 1 -> Page 2 sends opaque cursor; Page 2 -> Page 1 drops cursor.
+  await section.getByTestId('validation-issues-next').click();
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 2 · Trang cuối');
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(1);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText('9');
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText(
+    'DUPLICATE_WAYBILL'
+  );
+  await expect(section.getByTestId('validation-issues-next')).toBeDisabled();
+  await expect(section.getByTestId('validation-issues-prev')).toBeEnabled();
+  expect(h.seenIssuePages[1].params).toEqual({ limit: '20', cursor: 'cur_page_2_row_4' });
+
+  await section.getByTestId('validation-issues-prev').click();
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 1 · Còn trang sau');
+  expect(h.seenIssuePages[2].params).toEqual({ limit: '20' });
+
+  // Advance to Page 2, then change severity filter -> MUST reset to Page 1 and omit cursor!
+  await section.getByTestId('validation-issues-next').click();
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 2 · Trang cuối');
+
+  await section.getByTestId('validation-issues-filter-severity').selectOption('BLOCKING');
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 1 · Trang cuối');
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(1);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText('cod_vnd');
+  expect(h.seenIssuePages[4].params).toEqual({ severity: 'BLOCKING', limit: '20' });
+
+  // Combine with incompatible field -> empty filtered state with clear-filter CTA.
+  await section.getByTestId('validation-issues-filter-field').selectOption('waybill');
+  await expect(section.getByTestId('validation-issues-empty')).toBeVisible();
+  await expect(section.getByTestId('validation-issues-active-filters')).toContainText(
+    'Mức độ: Chặn · Cột: Mã vận đơn (waybill)'
+  );
+  expect(h.seenIssuePages[5].params).toEqual({
+    severity: 'BLOCKING',
+    field: 'waybill',
+    limit: '20',
+  });
+
+  // Clear filters resets to unfiltered Page 1.
+  await section.getByTestId('validation-issues-clear').click();
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(2);
+  expect(h.seenIssuePages[6].params).toEqual({ limit: '20' });
+
+  // Clicking B1 group row shortcut filters all 3 params and resets to Page 1.
+  await panel.getByTestId('validation-inspect-waybill-DUPLICATE_WAYBILL').click();
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(1);
+  await expect(section.getByTestId('validation-issues-filter-severity')).toHaveValue('WARNING');
+  await expect(section.getByTestId('validation-issues-filter-field')).toHaveValue('waybill');
+  await expect(section.getByTestId('validation-issues-filter-code')).toHaveValue(
+    'DUPLICATE_WAYBILL'
+  );
+  expect(h.seenIssuePages[7].params).toEqual({
+    severity: 'WARNING',
+    field: 'waybill',
+    code: 'DUPLICATE_WAYBILL',
+    limit: '20',
+  });
+
+  // Browser URL stays clean and no request ever carries shipment/waybill/payer data.
+  expect(page.url()).toBe(`${ORIGIN}/reconciliation/carrier-statements`);
+  for (const seen of h.seenIssuePages) {
+    expect(seen.auth).toBe(`Bearer ${TOKEN}`);
+    expect(seen.postData).toBeNull();
+    expect(seen.search).not.toMatch(/WB001|payer|shipment/i);
+  }
+
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test('AC-IMP-02-14/16 (Slice B2): cancels stale in-flight issue reads on filter change and import switch so older responses never overwrite newer generation', async ({
+  page,
+}) => {
+  h.allowedFailures.push('net::ERR_ABORTED');
+
+  let releaseSlowFilter!: () => void;
+  const slowFilterGate = new Promise<void>((done) => {
+    releaseSlowFilter = done;
+  });
+  let releaseOldImportIssues!: () => void;
+  const oldImportGate = new Promise<void>((done) => {
+    releaseOldImportIssues = done;
+  });
+
+  const warningSlow = issuesOk(
+    {
+      import_id: IMPORT,
+      items: [
+        {
+          row_number: 9,
+          status: 'WARNING',
+          issues: [{ field: 'waybill', code: 'DUPLICATE_WAYBILL', severity: 'WARNING' }],
+        },
+      ],
+      next_cursor: null,
+    },
+    'corr-slow-stale'
+  );
+  const blockingFast = issuesOk(
+    {
+      import_id: IMPORT,
+      items: [
+        {
+          row_number: 4,
+          status: 'ERROR',
+          issues: [{ field: 'cod_vnd', code: 'INVALID_AMOUNT', severity: 'BLOCKING' }],
+        },
+      ],
+      next_cursor: null,
+    },
+    'corr-fast-fresh'
+  );
+  const import2Issues = issuesOk(stagedIssuesPage({ import_id: IMPORT_2 }), 'corr-import-2-issues');
+
+  h.uploads = [
+    uploadReply(201, 'BLOCKED', { id: IMPORT, file_name: 'bang-ke-1.csv' }),
+    uploadReply(201, 'STAGED', { id: IMPORT_2, revision: 3, file_name: 'bang-ke-2.csv' }),
+  ];
+  h.validations = [
+    validationOk(blockedReport(), 'corr-val-1'),
+    validationOk(stagedReport({ import_id: IMPORT_2 }), 'corr-val-2'),
+  ];
+  h.issuePages = [
+    issuesOk(blockedIssuesPage1(), 'corr-init'),
+    async (route) => {
+      await slowFilterGate;
+      await route.fulfill({
+        status: warningSlow.status,
+        contentType: 'application/json',
+        body: JSON.stringify(warningSlow.json),
+      });
+    },
+    blockingFast,
+    async (route) => {
+      await oldImportGate;
+      await route.fulfill({
+        status: blockingFast.status,
+        contentType: 'application/json',
+        body: JSON.stringify(blockingFast.json),
+      });
+    },
+    import2Issues,
+  ];
+
+  await openPage(page, h);
+  await submitStatement(page, 'bang-ke-1.csv');
+
+  const panel = validationRegion(page);
+  const section = panel.getByTestId('validation-issues-section');
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+
+  // Trigger slow filter WARNING, then switch immediately to BLOCKING while WARNING is in flight.
+  await section.getByTestId('validation-issues-filter-severity').selectOption('WARNING');
+  await expect(section.getByTestId('validation-issues-loading')).toBeVisible();
+  await expect.poll(() => h.seenIssuePages.length).toBe(2);
+
+  await section.getByTestId('validation-issues-filter-severity').selectOption('BLOCKING');
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(1);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText('cod_vnd');
+
+  // Releasing the stale WARNING response afterwards must never overwrite the fresh BLOCKING page.
+  releaseSlowFilter();
+  await page.waitForTimeout(100);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText('cod_vnd');
+  await expect(section.getByTestId('validation-issue-line').first()).not.toContainText(
+    'DUPLICATE_WAYBILL'
+  );
+
+  // Trigger another slow read on IMPORT, then upload IMPORT_2 before it finishes.
+  await section.getByTestId('validation-issues-filter-code').selectOption('INVALID_AMOUNT');
+  await expect.poll(() => h.seenIssuePages.length).toBe(4);
+
+  await submitStatement(page, 'bang-ke-2.csv', 'waybill,batch_ref\nWB002,B01\n');
+  await expect(panel.getByTestId('validation-headline-warn')).toBeVisible();
+  await expect(section.getByTestId('validation-issue-line')).toHaveCount(1);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText(
+    'charged_weight_g'
+  );
+
+  releaseOldImportIssues();
+  await page.waitForTimeout(100);
+  await expect(section.getByTestId('validation-issue-line').first()).toContainText(
+    'charged_weight_g'
+  );
+  expect(h.seenIssuePages.at(-1)?.importId).toBe(IMPORT_2);
+});
+
+test('AC-IMP-02-15 (Slice B2): handles 503 retry, off-contract 200 refusal, 400 stale cursor restart, and 403/404 locks while preserving B1 report', async ({
+  page,
+}) => {
+  h.allowedStatuses.push(503, 400, 403, 404);
+
+  h.uploads = [
+    uploadReply(201, 'BLOCKED', { id: IMPORT, file_name: 'bang-ke-err.csv' }),
+    uploadReply(201, 'STAGED', { id: IMPORT_2, revision: 3, file_name: 'bang-ke-404.csv' }),
+  ];
+  h.validations = [
+    validationOk(blockedReport(), 'corr-val-kept'),
+    validationOk(stagedReport({ import_id: IMPORT_2 }), 'corr-val-kept-2'),
+  ];
+  h.issuePages = [
+    errorReply(503, 'SERVICE_UNAVAILABLE', 'corr-iss-503'),
+    {
+      status: 200,
+      json: ok(
+        blockedIssuesPage1({
+          items: [
+            {
+              row_number: 2,
+              status: 'WARNING',
+              waybill: 'WB-LEAK',
+              issues: [{ field: 'charged_weight_g', code: 'DATA_INCOMPLETE', severity: 'WARNING' }],
+            },
+          ],
+        }),
+        'corr-iss-leaked'
+      ),
+      offContract: true,
+    },
+    issuesOk(blockedIssuesPage1(), 'corr-iss-p1-ok'),
+    errorReply(400, 'VALIDATION_ERROR', 'corr-iss-cursor', {
+      fields: [{ field: 'cursor', code: 'INVALID_CURSOR' }],
+    }),
+    issuesOk(blockedIssuesPage1(), 'corr-iss-restarted'),
+    errorReply(403, 'FORBIDDEN', 'corr-iss-403'),
+    errorReply(404, 'RESOURCE_NOT_FOUND', 'corr-iss-404'),
+  ];
+
+  await openPage(page, h);
+  await submitStatement(page, 'bang-ke-err.csv');
+
+  const panel = validationRegion(page);
+  const section = panel.getByTestId('validation-issues-section');
+
+  // B1 report remains visible and intact while B2 handles 503.
+  await expect(panel.getByTestId('validation-headline-risk')).toBeVisible();
+  const unknown = section.getByTestId('validation-issues-unknown');
+  await expect(unknown).toContainText('Chưa tải được danh sách dòng có vấn đề');
+  await expect(unknown).toContainText('Mã tra cứu: corr-iss-503');
+
+  // Retry hits off-contract 200 with leaked waybill -> refused as unknown, never renders leaked value.
+  await section.getByTestId('validation-issues-retry').click();
+  await expect(unknown).toContainText('Mã tra cứu: corr-iss-leaked');
+  await expect(section.getByText('WB-LEAK')).toHaveCount(0);
+
+  // Retry recovers Page 1.
+  await section.getByTestId('validation-issues-retry').click();
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+
+  // Next page gets 400 cursor:INVALID_CURSOR -> stale-cursor notice + restart from Page 1.
+  await section.getByTestId('validation-issues-next').click();
+  const stale = section.getByTestId('validation-issues-stale-cursor');
+  await expect(stale).toContainText('Con trỏ trang không còn khớp bộ lọc hoặc dữ liệu hiện tại');
+  await expect(stale).toContainText('Mã tra cứu: corr-iss-cursor');
+  await section.getByTestId('validation-issues-restart').click();
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+  await expect(section.getByTestId('validation-issues-page')).toHaveText('Trang 1 · Còn trang sau');
+
+  // Filter change hits 403 -> locks issue-lines section & disables filters while B1 report stays visible.
+  await section.getByTestId('validation-issues-filter-severity').selectOption('BLOCKING');
+  const forbidden = section.getByTestId('validation-issues-forbidden');
+  await expect(forbidden).toContainText('reconciliation:import_settlement_bank');
+  await expect(forbidden).toContainText('Mã tra cứu: corr-iss-403');
+  await expect(section.getByTestId('validation-issues-retry')).toHaveCount(0);
+  await expect(section.getByTestId('validation-issues-filter-severity')).toBeDisabled();
+  await expect(panel.getByTestId('validation-headline-risk')).toBeVisible();
+
+  // Second upload hits 404 on /validation/issues -> locks section without retry, preserves B1 STAGED report.
+  await submitStatement(page, 'bang-ke-404.csv', 'waybill,batch_ref\nWB004,B01\n');
+  await expect(panel.getByTestId('validation-headline-warn')).toBeVisible();
+  const notFound = section.getByTestId('validation-issues-not-found');
+  await expect(notFound).toContainText('Không tìm thấy bảng kê để đọc dòng vấn đề (404)');
+  await expect(notFound).toContainText('Mã tra cứu: corr-iss-404');
+  await expect(section.getByTestId('validation-issues-retry')).toHaveCount(0);
+});
+
+test('AC-IMP-02-15/16 (Slice B2): replaced session cancels in-flight reads on storage event, sends nothing on filter/page change, and 401 clears stored auth on sign-in click', async ({
+  page,
+}) => {
+  h.allowedStatuses.push(401);
+  h.allowedFailures.push('net::ERR_ABORTED');
+
+  let releaseInFlight!: () => void;
+  const inFlightGate = new Promise<void>((done) => {
+    releaseInFlight = done;
+  });
+
+  h.uploads = [
+    uploadReply(201, 'BLOCKED', { id: IMPORT, file_name: 'bang-ke-s1.csv' }),
+    uploadReply(201, 'STAGED', { id: IMPORT_2, revision: 3, file_name: 'bang-ke-s2.csv' }),
+  ];
+  h.validations = [
+    validationOk(blockedReport(), 'corr-val-s1'),
+    validationOk(stagedReport({ import_id: IMPORT_2 }), 'corr-val-s2'),
+  ];
+  h.issuePages = [
+    issuesOk(blockedIssuesPage1(), 'corr-iss-s1'),
+    async (route) => {
+      await inFlightGate;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(ok(blockedIssuesPage2(), 'corr-iss-stale-tab')),
+      });
+    },
+    errorReply(401, 'SESSION_INVALID', 'corr-iss-401', { next_action: 'LOGIN' }),
+  ];
+
+  await openPage(page, h);
+  await submitStatement(page, 'bang-ke-s1.csv');
+
+  const panel = validationRegion(page);
+  const section = panel.getByTestId('validation-issues-section');
+  await expect(section.getByTestId('validation-issues-table')).toBeVisible();
+  expect(h.seenIssuePages).toHaveLength(1);
+
+  // Start Page 2 read, then simulate another tab switching session via StorageEvent.
+  await section.getByTestId('validation-issues-next').click();
+  await expect.poll(() => h.seenIssuePages.length).toBe(2);
+  await page.evaluate((oldTok) => {
+    localStorage.setItem('shipde_token', 'newer-tab-token');
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'shipde_token',
+        oldValue: oldTok,
+        newValue: 'newer-tab-token',
+      })
+    );
+  }, TOKEN);
+
+  // In-flight read is cancelled immediately and stale rows are replaced by the reload notice.
+  await expect(section.getByTestId('validation-issues-replaced')).toContainText('Tải lại trang');
+  await expect(section.getByTestId('validation-issues-table')).toHaveCount(0);
+  releaseInFlight();
+  await page.waitForTimeout(80);
+  await expect(section.getByTestId('validation-issues-table')).toHaveCount(0);
+  expect(h.seenIssuePages).toHaveLength(2);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-tab-token');
+
+  // Restore original token to exercise 401 SESSION_INVALID on issue lines.
+  await page.evaluate((tok) => localStorage.setItem('shipde_token', tok), TOKEN);
+  await submitStatement(page, 'bang-ke-s2.csv', 'waybill,batch_ref\nWB005,B01\n');
+  const expired = section.getByTestId('validation-issues-session');
+  await expect(expired).toContainText('Phiên đăng nhập đã hết hạn');
+  await expect(expired).toContainText('Mã tra cứu: corr-iss-401');
+  const signIn = expired.getByRole('link', { name: 'Đăng nhập lại' });
+  await signIn.click();
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  const stored = await page.evaluate(() =>
+    ['shipde_token', 'shipde_user', 'shipde_merchant'].map((k) => localStorage.getItem(k))
+  );
+  expect(stored).toEqual([null, null, null]);
 });

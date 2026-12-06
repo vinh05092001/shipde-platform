@@ -107,3 +107,127 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+function recoverySnapshot(
+  options: { findingId?: string; caseId?: string; amountVnd?: number } = {}
+) {
+  const { findingId = FINDING_ID, caseId = CASE_ID, amountVnd } = options;
+  return {
+    data: {
+      case: {
+        id: caseId,
+        finding_id: findingId,
+        status: amountVnd ? 'PARTIALLY_RECOVERED' : 'ACCEPTED_UNPAID',
+        suspected_vnd: 300000,
+        verified_vnd: 300000,
+        accepted_vnd: 300000,
+        received_vnd: amountVnd ?? null,
+        opened_by: USER_ID,
+        opened_at: '2026-12-04T01:00:00.000Z',
+        finding: {
+          type: 'D5_COD_MISMATCH',
+          status: 'CONFIRMED',
+          tracking_code: 'GHN123456',
+          shipment_id: SHIPMENT_ID,
+        },
+      },
+      recoveries: amountVnd
+        ? [
+            {
+              id: REC_ID,
+              bank_line_id: LINE_ID,
+              amount_vnd: amountVnd,
+              received_at: '2026-12-05T08:00:00.000Z',
+              recorded_by: USER_ID,
+              recorded_at: '2026-12-06T02:00:00.000Z',
+            },
+          ]
+        : [],
+    },
+    meta: { correlation_id: 'corr-cas03-scope' },
+  };
+}
+
+test('does not render a valid snapshot for a different finding', async ({ page }) => {
+  await serve(
+    page,
+    () => ({
+      status: 200,
+      json: recoverySnapshot({ findingId: SHIPMENT_ID }),
+    }),
+    { match: API_MATCH }
+  );
+
+  await expect(page.getByRole('alert')).toContainText('Không thể tải các đợt thu hồi');
+  await expect(page.getByText('GHN123456')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' })).toHaveCount(0);
+});
+
+test('a POST snapshot without the exact amount must be settled by scoped GET', async ({ page }) => {
+  const methods: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      const req = route.request();
+      methods.push(req.method());
+      if (req.method() === 'POST') {
+        expect(req.postDataJSON()).toEqual({ bank_line_id: LINE_ID, amount_vnd: 150000 });
+        return { status: 201, json: recoverySnapshot({ amountVnd: 140000 }) };
+      }
+      return {
+        status: 200,
+        json: recoverySnapshot({ amountVnd: methods.length > 1 ? 150000 : undefined }),
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await page.getByLabel('Số tiền thu hồi (VND nguyên dương)').fill('150000');
+  await page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' }).click();
+
+  await expect(page.getByRole('status')).toContainText('Đã kiểm tra và thấy đợt thu hồi');
+  expect(methods).toEqual(['GET', 'POST', 'GET']);
+  await expect(page.getByRole('row').filter({ hasText: LINE_ID })).toContainText(/150.000/);
+});
+
+test('keeps retry locked until rechecking the original case has succeeded', async ({ page }) => {
+  const methods: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      const req = route.request();
+      methods.push(req.method());
+      if (req.method() === 'POST') {
+        expect(req.postDataJSON()).toEqual({ bank_line_id: LINE_ID, amount_vnd: 150000 });
+        if (methods.length === 2) return { status: 201, json: recoverySnapshot() };
+        return { status: 201, json: recoverySnapshot({ amountVnd: 150000 }) };
+      }
+      return {
+        status: 200,
+        json: recoverySnapshot({ caseId: methods.length === 3 ? REC_ID : undefined }),
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  const amount = page.getByLabel('Số tiền thu hồi (VND nguyên dương)');
+  const submit = page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' });
+  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await amount.fill('150000');
+  await submit.click();
+
+  await expect(page.getByRole('alert')).toContainText('Chưa xác minh được');
+  await expect(submit).toBeDisabled();
+  await expect(amount).toHaveValue('150000');
+  await expect(amount).toBeDisabled();
+  expect(methods).toEqual(['GET', 'POST', 'GET']);
+
+  await page.getByRole('button', { name: 'Kiểm tra lại đợt thu hồi' }).click();
+  await expect(page.getByRole('alert')).toContainText('Chưa thấy đợt thu hồi này');
+  await expect(amount).toHaveValue('150000');
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByRole('status')).toContainText('Đã ghi nhận đợt thu hồi');
+  expect(methods).toEqual(['GET', 'POST', 'GET', 'GET', 'POST']);
+});

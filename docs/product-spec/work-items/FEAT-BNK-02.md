@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 112, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `53ced3d8`, bank statement lines, merged with main `7f5cedcd`), which carries the merged `FEAT-IMP-04` A1 carrier statement batches. Independent of the unmerged `FEAT-BNK-01` exact-reference links. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `MIMI` (Slice B UI, 2026-12-06; Slices A1–A2 by `CLAUDE`) |
+| Assigned author | `MIMI` (Slice B UI), `CODEX` (B follow-up, 2026-12-06), `CLAUDE` (Slices A1–A2) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A loose match taken as a settled receipt would prove that a carrier paid money it did not pay (BR-BNK-04), and a suggestion naming another shop's or an out-of-scope account's batch leaks settlement data. |
 | Allowed paths | `apps/api/src/bank-match-suggestions/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard and (A2) decision reader registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1410-bank-match-suggestions.txt`, (A2) `apps/api/test-manifest/1411-bank-match-decisions.txt`, (A2) one migration `prisma/migrations/20261206220000_feat_bnk_02_suggestion_decisions` and its `prisma/schema.prisma` model, (A2, D14) the stored `match_kind` in the two FEAT-BNK-01 link views (`apps/api/src/bank-matches/match-list.service.ts`, `unlink.service.ts`), `apps/web/src/features/bank-match-suggestions/**`, `apps/web/src/app/reconciliation/bank-statements/[id]/match-suggestions/page.tsx`, `apps/web/src/tests/bank-match-suggestions.test.ts`, `apps/web/e2e/bank-match-suggestions.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-02-b-match-suggestions-ui` |
-| Implementation checkout | `.worktrees/20261206-mimi-delivery` from origin/main |
-| Pull Request | A1 #872, A2 merged. Slice B pending (`[FEAT-BNK-02] Slice B: bank match suggestions review, confirm and reject UI (/reconciliation/bank-statements/[id]/match-suggestions)`). |
+| Reviewer | Codex, review of the exact implementation head |
+| Branch | `fix/feat-bnk-02-decision-identity` |
+| Implementation checkout | `.worktrees/20261206-bnk02-decision-fix` from `origin/main`. |
+| Pull Request | A1 #872 and Slice B #1123 merged. B follow-up pending. |
 
 ## Business outcome
 
@@ -65,6 +65,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 15. **D15 — Reject is recorded, and the read hides what was decided.** A rejection is a row in `bank_match_suggestion_rejections` keyed by (shop, line, account, batch reference) with the reason, who and when. From A2 the suggestion read omits lines that already have a live link of either kind (they no longer count as eligible) and omits rejected candidates; other candidates of the line stay.
 16. **D16 — Idempotency and conflicts.** Confirming a line already linked as `SUGGESTED` to the same batch is a replay: 200 with the same link, `replayed: true`, nothing written. A line linked otherwise is 409 `LINE_ALREADY_LINKED` (confirm or reject). Rejecting the same candidate with the same reason is a replay (200, nothing written); with another reason, or confirming a rejected candidate, is 409 `SUGGESTION_REJECTED`. A unique-key race is 409 `CONFLICT` (retryable). Unexpected failures propagate to the route filter (connectivity 503, else 500).
 17. **D17 — Audit with ids only.** One audit row per new decision, in the same transaction: `bank_reference_match.suggestion_confirmed` (entity the link) or `bank_match_suggestion.rejected` (entity the rejection), with the bank line, account and carrier statement import ids, the kind or the reason code, and the correlation id; no transaction id, batch reference, amount or payer name. Replays write no audit row.
+18. **D18 — Bind review and acknowledgement to the selected account.** Display the full carrier account ID on every candidate, including candidates with the same carrier and batch reference, and confirm in a separate dialog naming the transaction, batch, account and credit amount. The GET must return the bank import ID requested by the page. A decision acknowledgement must match the selected transaction, carrier account, carrier statement import, batch, decision and rejection reason. If the write outcome is unknown, reload the suggestions for the bank import without automatically resending the decision or claiming success.
 
 ## Author boundary
 
@@ -77,7 +78,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | A1 — Suggest (merged, #872) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 542 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, route filter 27, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
 | A2 — Confirm or reject (this branch, `feat/feat-bnk-02-a2`) | Record a person's confirmation (creating a link of kind `SUGGESTED` next to FEAT-BNK-01's `EXACT_REFERENCE`) or rejection, with audit; hide lines already linked and rejected candidates (D11–D17, AC-BNK-02-07…11). One migration: widened link CHECKs and the rejection table. |
 | A3 — Promoted sources | Read promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; versioned payer-name table per shop. |
-| B — SCR-BATCH-01 (this branch) | `/reconciliation/bank-statements/[id]/match-suggestions` displaying suggestions with amount/date/counterparty/confidence signals, explicit manual confirmation (`CONFIRM` without `reason_code`), structured rejection (`REJECT` with `reason_code`), unit + Chromium/AxeBuilder specs (AC-BNK-02-12). |
+| B — SCR-BATCH-01 (#1123 and D18 follow-up) | `/reconciliation/bank-statements/[id]/match-suggestions` displaying suggestions with amount/date/counterparty/confidence signals, explicit manual confirmation (`CONFIRM` without `reason_code`), structured rejection (`REJECT` with `reason_code`), unit + Chromium/AxeBuilder specs (AC-BNK-02-12…13). |
 
 ## In scope
 
@@ -127,6 +128,7 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 | AC-BNK-02-10 | A2. Shop lock, permission removed before the lock, expired session, another shop's import, an unknown line, an out-of-scope account, a BLOCKED import. | The shop lock is taken first; 403, 401 SESSION_INVALID with LOGIN, 404, 404 `transaction_id`, 404 `carrier_account_id`, 409 IMPORT_NOT_STAGED; nothing written. | unit + integration |
 | AC-BNK-02-11 | A2. A malformed body; a reason with CONFIRM; no reason with REJECT; an oversized body; an undecodable import id. | 400 VALIDATION_ERROR naming fields, never values; 413; the body is read only after the guards; `%FF` is 401 without a session and 404 with one. | unit + integration |
 | AC-BNK-02-12 | B. An accountant reviews suggestions on `/reconciliation/bank-statements/[id]/match-suggestions`, confirms or rejects with reason code; forbidden and unauthenticated calls are handled safely. | Renders signals (`HIGH`/`MEDIUM`, counterparty, days after batch) with `requires_confirmation: true` banner, sends `CONFIRM` omitting `reason_code` and `REJECT` with `reason_code`, reloads cleanly, passes AxeBuilder; 403/401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
+| AC-BNK-02-13 | B follow-up. Two carrier accounts share the same batch and ranking. The accountant reviews one account, or the server returns an otherwise valid response with the wrong identity. | Full account IDs distinguish the rows. Opening or cancelling confirmation sends no POST; explicit confirmation sends the intended account only. Wrong-import reads are hidden and mismatched decision acknowledgements reload the scoped list without a repeat POST or success notice. | unit + Chromium interaction + AxeBuilder |
 
 ## Task breakdown
 

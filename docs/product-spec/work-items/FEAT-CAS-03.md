@@ -15,9 +15,9 @@
 | Risk | MEDIUM. A wrong or concurrent decision misstates whether a carrier owes the shop money; a leaked transition changes another shop's or warehouse's case. No carrier call, no money movement. |
 | Allowed paths | Slice B2: `apps/web/src/features/finding-case-recoveries/**`, `apps/web/src/app/reconciliation/findings/[id]/recoveries/page.tsx`, `apps/web/src/tests/finding-case-recoveries.test.ts`, `apps/web/e2e/finding-case-recoveries.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2: `apps/api/src/finding-cases/**`, the line total in `apps/api/src/bank-allocations/bank-allocations.service.ts`, `prisma/schema.prisma` (the new model and its two back relations), `prisma/migrations/20261206310000_feat_cas_03_a2_case_recoveries/**`, `apps/api/test-manifest/1335-finding-case-recoveries.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/finding-cases/**` (the decision section, its request and the in-tab outcome hand-off in new files; one entry and its import in `case-sections.tsx`; one subscription in `useFindingCase.ts`; `codeOf` exported from `finding-case-api.ts`), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-03-b2-recoveries-ui` |
+| Branch | `fix/feat-cas-03-b2-response-identity` |
 | Implementation checkout | `.worktrees/20261206-mimi-delivery` from origin/main. |
-| Pull Request | A1 #959, B #1014, A2 merged. Slice B2 pending (`[FEAT-CAS-03] Slice B2: finding case bank-proven recovery installments UI (/reconciliation/findings/[id]/recoveries)`). |
+| Pull Request | A1 #959, Slice B #1014, A2, and B2 #1125 merged. B2 response identity follow-up pending. |
 
 ## Business outcome
 
@@ -140,6 +140,8 @@ Decisions (author, 2026-12-04, under the Operator's standing authorization; the 
 | AC-CAS-03-20 | B2. Finance opens `/reconciliation/findings/[id]/recoveries`, reviews the four separate money levels and installment history, and records a bank-proven installment moving the case to `PARTIALLY_RECOVERED` or `RECOVERED_FULL`; forbidden and unauthenticated calls are handled safely. | Strict closed-schema decoding enforcing `received_vnd` sum integrity, UUID + positive integer VND validation, AxeBuilder 0 violations; 403/401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
 
 Deferred: installment entry on the case panel (Slice B2), a correction or reversal of a recorded installment, and the FEAT-BNK-03 line list display of installments (its write already counts them).
+
+B2 follow-up (AC-CAS-03-20): Verify the finding on every read and bind write acknowledgements to the open case, requested bank line and exact installment amount. When a write outcome is uncertain, re-read that scoped case before enabling another submission. Keep the form locked if verification fails and surface a read-only retry. The mobile recovery history is keyboard-scrollable.
 
 ## Slice plan and task breakdown
 

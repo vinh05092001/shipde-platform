@@ -470,7 +470,7 @@ test('HTTP AC-COM-06-A2c1 enforces permission denial (403 FORBIDDEN), warehouse/
   assert.equal(badId.body.error.code, 'VALIDATION_ERROR');
   const deferred = await postUpload('owner', {
     ...basePayload,
-    entity_type: 'STATEMENT',
+    entity_type: 'DISCREPANCY',
   }).req.expect(400);
   assert.equal(deferred.body.error.code, 'VALIDATION_ERROR');
 });

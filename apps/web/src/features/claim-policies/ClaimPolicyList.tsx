@@ -161,7 +161,7 @@ export function ClaimPolicyList({
           )}
         </section>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
+        <div className="relative overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
           <table className="modern-table" data-testid="policy-table">
             <caption className="sr-only">Các phiên bản chính sách khiếu nại, trang {page}</caption>
             <thead>

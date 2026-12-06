@@ -10,7 +10,17 @@ import { isDateTime } from '../src/features/shipment-drafts/date-time';
 type Schema = Record<string, unknown>;
 const HANDLED = new Set([
   ...['$ref', 'allOf', 'oneOf', 'type', 'enum', 'required', 'properties', 'additionalProperties'],
-  ...['items', 'minItems', 'maxItems', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern'],
+  ...[
+    'items',
+    'minItems',
+    'maxItems',
+    'uniqueItems',
+    'minimum',
+    'maximum',
+    'minLength',
+    'maxLength',
+    'pattern',
+  ],
   ...['format', 'dependentRequired', 'dependentSchemas', 'description', 'example', 'default'],
   ...['const', 'nullable'],
 ]);
@@ -84,6 +94,8 @@ function check(raw: Schema, v: unknown, at: string, out: string[]): void {
   if (Array.isArray(v)) {
     if (typeof s.minItems === 'number' && v.length < s.minItems) out.push(`${at}: too few items`);
     if (typeof s.maxItems === 'number' && v.length > s.maxItems) out.push(`${at}: too many`);
+    if (s.uniqueItems === true && new Set(v.map((item) => JSON.stringify(item))).size !== v.length)
+      out.push(`${at}: duplicate items`);
     if (isObject(s.items))
       v.forEach((item, i) => check(s.items as Schema, item, `${at}[${i}]`, out));
   }

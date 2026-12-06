@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId, useState } from 'react';
+import Link from 'next/link';
 import type { ClaimPolicy } from '@shipde/contracts';
 import {
   CARRIER_LABEL,
@@ -18,6 +19,11 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const status = STATUS_BADGE[policy.status];
+  const versionName = `${CARRIER_LABEL[policy.carrier_code]} ${CATEGORY_LABEL[policy.claim_category]} v${policy.version}`;
+  const reviewLabel =
+    policy.status === 'DRAFT' || policy.status === 'PENDING_REVIEW'
+      ? 'Mở xét duyệt'
+      : 'Xem kết quả duyệt';
   const range = `${formatDate(policy.effective_from)} – ${
     policy.effective_to ? formatDate(policy.effective_to) : 'không thời hạn'
   }`;
@@ -26,7 +32,16 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
       <tr data-testid={`policy-row-${policy.id}`}>
         <td>{CARRIER_LABEL[policy.carrier_code]}</td>
         <td>{CATEGORY_LABEL[policy.claim_category]}</td>
-        <td className="tabular-nums">v{policy.version}</td>
+        <td>
+          <span className="block tabular-nums">v{policy.version}</span>
+          <Link
+            className="inline-flex min-h-8 items-center whitespace-nowrap text-sm font-medium text-(--text-primary) underline underline-offset-2"
+            href={`/reconciliation/rates/claims/${encodeURIComponent(policy.id)}/review`}
+          >
+            {reviewLabel}
+            <span className="sr-only">{` ${versionName}`}</span>
+          </Link>
+        </td>
         <td>
           <span className={status.className}>{status.label}</span>
         </td>
@@ -43,9 +58,7 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
             onClick={() => setOpen((value) => !value)}
           >
             {open ? 'Ẩn chi tiết' : 'Xem chi tiết'}
-            <span className="sr-only">
-              {` ${CARRIER_LABEL[policy.carrier_code]} ${CATEGORY_LABEL[policy.claim_category]} v${policy.version}`}
-            </span>
+            <span className="sr-only">{` ${versionName}`}</span>
           </button>
         </td>
       </tr>
