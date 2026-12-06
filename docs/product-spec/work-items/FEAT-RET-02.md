@@ -17,7 +17,28 @@
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
 | Branch | `feat/feat-ret-02-b-scan-ui` |
 | Implementation checkout | Slice B: `.worktrees/20261205-ret02b-delivery` from main `b94cb789c`. A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
-| Pull Request | A1 #865 (merged), A2 merged. Slice B pending, proposed title `[FEAT-RET-02] Slice B: warehouse return scan receipt UI (SCR-RET-01)`. |
+| Pull Request | A1 #865 (`097a5715a`), A2 #1022 (`f127deac3`), and Slice B #1061 (`32ae41467`) merged. |
+| Phase 2 dashboard repair | Operator assigned Codex this local repair on `feat/feat-ret-02-replace-preview`, checkout `.worktrees/20261206-roadmap-return-scan-real`, base `bf01756ffe72de8b44f9231df99f34a6a3e7cd7b` (COM06 B7 #1214). |
+| Phase 2 allowed paths | `apps/web/src/app/page.tsx`, `apps/web/src/components/ReturnScanTab.tsx`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/features/return-scans/ReturnScanPanel.tsx`, `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan-handoff.responsive.spec.ts`, and this Work Item. |
+
+## Phase 2 dashboard handoff
+
+At the repair base, `page.tsx:549` mounted a second receipt experience. In `ReturnScanTab.tsx`, line 31 seeded a history containing personal-looking records, lines 53–103 inserted receipts or “synced” them in component memory, and lines 78 and 232 supplied a fixed photo URL and toggled a flag. None of these actions called the receipt producer. This conflicted with AC-RET-01 and the requirement for a committed receipt.
+
+The dashboard now opens SCR-RET-01 through **Mở bàn quét nhập hàng hoàn**, before the existing evidence upload, evidence list/quarantine, and issue panels. The link uses the current token’s `returns` navigation target. The shell resolves that target from `GET /api/v1/me` and `GET /api/v1/roles`, including custom roles, and requires `shipment:receive_return`. An evidence manager with only `iam:shop_config` retains the evidence panel. The dashboard role selector and store preview supply no scan authority.
+
+**Producer trace.** `/returns/scan` → `SessionScreen` → `ReturnScanPanel` → `submitReturnScan` → `POST /api/v1/returns/scans`. The API guards require a shop session and the receipt permission. The transaction rechecks the actor, finds the shipment in the session merchant, checks branch/warehouse write grants and return status, and commits the receipt. A lost-response retry with the same key and payload replays the receipt. A different key for the same received parcel yields `409 RETURN_ALREADY_RECEIVED` and the existing receipt ID. The handoff sends no scan command.
+
+| Acceptance / verification | Local evidence on the repair base plus working diff |
+|---|---|
+| Causal RED → GREEN | Running the new `return-scan.test.ts` assertions with only the tab import pointed at the base implementation failed on the permitted link (`false !== true`, exit 1). With the replacement the same assertions passed. Bun server-rendered the tab inside `AuthProvider` and `ShellTargets.Provider` with `getNavigation` results. The link appeared for `shipment:receive_return` and was absent for `iam:shop_config` alone and empty grants. All three assertions passed. |
+| Native installation | Bun 1.4.5. The initial `bun install --frozen-lockfile` hit EPERM on the shared cache. With a writable temporary copy of the Bun cache, `bun install --frozen-lockfile --offline --backend hardlink` exited 0. `bun run db:generate` succeeded using installed Prisma 6.19.3 Windows engines at the required hash `c2990dca591cba766e3b7ef5d9e8a84796e47ab7`. |
+| Receipt and ownership regression | `bun test --tsconfig-override <temp-config> ./apps/api/src/return-scans/{return-scans,return-scan-receipt,return-scan-http,return-scan-device-time}.unit.spec.ts` (four expanded paths) passed 13/13. The temporary config extends the checkout's API tsconfig and points the two workspace package aliases at their checked-in sources. Includes replay, concurrent duplicate and scope refusal. No live database receipt was created. |
+| Web and B7 regression | In `apps/web`, `bun test ./src/tests/return-scan.test.ts ./src/tests/return-evidence-read.test.ts ./src/tests/app-shell.test.tsx` passed (10 registered tests, receipt decoder and shell assertions). Includes the confirmed B7 target and quarantine clearance. `bun run test:baseline` passed 10/10 surfaces. Web `tsgo --noEmit`, focused workspace Oxlint and Biome format checks passed. |
+| Whole-route browser proof | Production build and 3/3 Chromium tests passed on one worker through the shared heavy wrapper with HEAVY_SLOTS=3. Coverage includes keyboard navigation at 1440 and 390 pixels, full-document Axe, mobile form layout and visibility for an evidence-only role. Reviewed the resulting PNGs at both widths. |
+| Audit and hygiene | The official UI audit and staged-file verification are part of the publication preflight. The changed dashboard messages use plain text and the session controls use named icons. |
+
+The register still tracks the broader feature lifecycle. The receipt producer from #1061 and the COM06 B7 evidence panel remain part of the verified base.
 
 ## Business outcome
 
