@@ -415,7 +415,7 @@ function AcceptInvitationContent() {
                     type="button"
                     aria-label="Đóng thông báo lỗi"
                     onClick={() => setSubmitError(null)}
-                    className="font-bold text-red-500 hover:text-red-700"
+                    className="font-bold text-red-700 hover:text-red-800"
                   >
                     <X aria-hidden="true" className="size-3.5" />
                   </button>
@@ -441,7 +441,7 @@ function AcceptInvitationContent() {
                     }`}
                   />
                   {fieldErrors.full_name && (
-                    <p className="text-red-500 text-[11px] mt-1">{fieldErrors.full_name}</p>
+                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.full_name}</p>
                   )}
                 </div>
 
@@ -473,7 +473,7 @@ function AcceptInvitationContent() {
                     </button>
                   </div>
                   {fieldErrors.password && (
-                    <p className="text-red-500 text-[11px] mt-1">{fieldErrors.password}</p>
+                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.password}</p>
                   )}
 
                   {/* Password checklist */}
@@ -531,7 +531,7 @@ function AcceptInvitationContent() {
                     }`}
                   />
                   {fieldErrors.password_confirm && (
-                    <p className="text-red-500 text-[11px] mt-1">{fieldErrors.password_confirm}</p>
+                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.password_confirm}</p>
                   )}
                   {passwordConfirm && rules.match && (
                     <p className="text-emerald-600 text-[11px] mt-1 flex items-center gap-1">

@@ -136,6 +136,12 @@ The invitations modal and list in `SCR-USR-01` (`/settings/users`) and public ac
 
 ## Acceptance evidence
 
+### Invite acceptance browser verification (2026-12-06)
+
+- Built the production Next application and ran the four Chromium scenarios in `apps/web/e2e/invite-accept-a11y.spec.ts` with one worker. Both 1440×900 and 390×844 passed WCAG 2.1 A/AA Axe checks and horizontal overflow checks.
+- Verified keyboard validation, error dismissal and retry, activation request and confirmation, and explicit refusal of expired or missing credentials. The browser intercepted the invitation API with synthetic responses.
+- Reviewed the desktop and mobile validation screenshots after increasing the error text contrast. The run also captured the form, confirmation, and refusal states at both widths.
+
 ### AC-USR-01-18 & Secret Scan Evidence
 
 - In-process secrecy invariants: verified 100% across 100 unit tests (`invitations.unit.spec.ts`) and 19 HTTP supertest integration tests (`invitations.supertest.spec.ts`):
