@@ -10,11 +10,16 @@
 | Branch | `feat/feat-auth-04-password-recovery` |
 | Difficulty | `L1` |
 | Reuse Decision | `IN_REPO` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-04.md` |
+| Allowed paths | `apps/web/src/components/auth/ResetPasswordView.tsx`, `apps/web/e2e/reset-password.interactions.spec.ts`, `apps/web/e2e/reset-password-a11y.spec.ts`, `docs/product-spec/work-items/FEAT-AUTH-04.md` |
 
 ## Verification
 
 GitHub records merge 0ca9cea1359e73962fadc30fdc83e45499a08038 for PR #135. The existing delivery register records the feature as MERGED.
+
+Follow-up real application UI verification (`FEAT-AUTH-04` on `/reset-password`, base `origin/main` `ac04b1396ba7c2f77957f5a125c5200ed4795c95`):
+- Confirmed `ResetPasswordView` valid-token inputs lacked programmatic `<label htmlFor>`/`id` bindings, `aria-invalid`/`aria-describedby` error relationships, `role="alert"`/`role="status"` announcements, and the main landmark and WCAG AA contrast on validation errors (`text-rose-600` on `bg-rose-50` -> `text-rose-700`).
+- Added serial interaction proof (`apps/web/e2e/reset-password.interactions.spec.ts`) and real Next.js Playwright/Axe responsive suite at 1440x900 and 390x844 (`apps/web/e2e/reset-password-a11y.spec.ts`) covering synthetic valid token, keyboard mutation, validation recovery, success, and expired server response on synthetic loopback routes without leaking token values into reports or screenshots.
+- Signed token behavior, security handling, API endpoints, and `FEATURE-DELIVERY-REGISTER.csv` remain unchanged.
 
 ## Feature Overview
 
@@ -28,11 +33,15 @@ GitHub records merge 0ca9cea1359e73962fadc30fdc83e45499a08038 for PR #135. The e
 
 ## WHERE
 
-`docs/product-spec/work-items/FEAT-AUTH-04.md:9` records the delivery status and merged implementation for Password recovery. The existing register is authoritative for the delivery row.
+- `apps/web/src/app/reset-password/page.tsx` mounts `ResetPasswordView` inside `<Suspense>` on the public `/reset-password` route.
+- `apps/web/src/components/auth/ResetPasswordView.tsx` implements the valid-token form, accessible labels, error relationships, and server-response state transitions.
+- `apps/web/e2e/reset-password.interactions.spec.ts` and `apps/web/e2e/reset-password-a11y.spec.ts` verify serial interactions and real Next.js Playwright/Axe at 1440x900 and 390x844.
+- `docs/product-spec/work-items/FEAT-AUTH-04.md:9` preserves `MERGED` status; the existing register remains authoritative for the delivery row.
 
 ## Verify & RED
 
-Test not applicable: documentation-only correction. The register already says MERGED and GitHub records #135 at 0ca9cea1359e73962fadc30fdc83e45499a08038.
+- RED (source inspection before fix): `ResetPasswordView.tsx` valid-token password and confirm-password `<input>` elements had unassociated `<label>` tags (failing WCAG 2.1 A `label` and `getByLabel`), no `aria-invalid`/`aria-describedby` or `role="alert"` on `#reset-password-errors`, and `text-rose-600` on `bg-rose-50` (4.27:1 contrast < 4.5:1 AA).
+- GREEN (production build 8/8, 3/3 interaction scenarios, 4/4 production Chromium scenarios; both widths reviewed): run `bun run --cwd apps/web test:interactions -- e2e/reset-password.interactions.spec.ts` and after `bun run --cwd apps/web build` run `bun run --cwd apps/web test:a11y -- e2e/reset-password-a11y.spec.ts`.
 
 ## Business Outcome
 
