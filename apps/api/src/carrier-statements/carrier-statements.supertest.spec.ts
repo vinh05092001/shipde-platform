@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
@@ -148,7 +149,10 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) {
+      await db.settlementBatch.deleteMany({ where: { merchant_id: shop } });
+      await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    }
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
@@ -285,4 +289,66 @@ test('AC-IMP-04-06 a storage failure answers 503 and leaves no import behind', a
     storageDown = false;
   }
   assert.equal(await imports(shop), before);
+});
+
+test('AC-MIS-02-19 promotion evaluates the scoped delivered waybill after commit', async () => {
+  const tracking = `MIS02-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const order = await db.order.create({
+    data: {
+      merchant_id: shop,
+      order_code: tracking,
+      recipient_name: 'Fixture',
+      recipient_phone: '0000000000',
+      recipient_province: 'Test',
+      recipient_address: 'Test',
+      created_at: new Date('2026-11-28T03:00:00Z'),
+    },
+  });
+  const shipment = await db.shipment.create({
+    data: {
+      merchant_id: shop,
+      order_id: order.id,
+      order_code: tracking,
+      carrier_code: 'GHN',
+      carrier_account_id: account,
+      tracking_code: tracking,
+      current_status: 'DELIVERED',
+      delivered_at: new Date('2026-11-30T03:00:00Z'),
+    },
+  });
+  const staged = await post(accountant, body(CLEAN.replace('GH123', tracking))).expect(201);
+  const { data } = staged.body as CarrierStatementImportResponse;
+  const period = await db.auditPeriod.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: account,
+      period_start: new Date('2026-11-01Z'),
+      period_end: new Date('2026-11-30Z'),
+      created_by: data.created_by,
+    },
+  });
+  const where = { merchant_id: shop, shipment_id: shipment.id };
+  assert.equal(await db.missingStatementEvaluation.count({ where }), 0);
+
+  const promote = () =>
+    request(app.getHttpServer())
+      .post(`/api/v1/carrier-statements/imports/${data.id}/promotion`)
+      .set('Authorization', `Bearer ${accountant}`)
+      .send({ period_id: period.id });
+  const created = await promote().expect(201);
+  assert.equal(created.body.data.import_id, data.id);
+  assert.equal(created.body.data.period_id, period.id);
+  let evaluation = await db.missingStatementEvaluation.findFirst({ where });
+  const deadline = Date.now() + 4_000;
+  while (!evaluation && Date.now() < deadline) {
+    await delay(25);
+    evaluation = await db.missingStatementEvaluation.findFirst({ where });
+  }
+  assert.ok(evaluation, 'the promotion must start evaluation before the scheduled scan');
+  assert.equal(evaluation.sequence, 1);
+  assert.equal(evaluation.outcome, 'DATA_INCOMPLETE');
+  assert.equal(evaluation.has_statement_line, false, 'promotion does not commit a waybill match');
+  const replay = await promote().expect(200);
+  assert.deepEqual(replay.body.data, created.body.data);
+  assert.equal(await db.missingStatementEvaluation.count({ where }), 1);
 });
