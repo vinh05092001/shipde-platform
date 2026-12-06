@@ -1,8 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth, AuthStatusBlock } from '@/context/AuthContext';
+import {
+  MFA_CHALLENGE_EXPIRED_NOTICE,
+  MFA_CHALLENGE_EXPIRED_TITLE,
+} from './mfa-challenge-terminal';
 import {
   Mail,
   Lock,
@@ -83,6 +87,15 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   const [mfaTotpCode, setMfaTotpCode] = useState('');
   const [mfaRecoveryCode, setMfaRecoveryCode] = useState('');
   const [mfaSetupToken, setMfaSetupToken] = useState<string | null>(null);
+  // Terminal HTTP 410 MFA_CHALLENGE_EXPIRED: shown on the sign-in state, focus moves to it.
+  const [challengeExpired, setChallengeExpired] = useState(false);
+  const expiredNoticeRef = useRef<HTMLDivElement>(null);
+  // The challenge the form currently answers; a late answer for an older one is ignored.
+  const activeChallengeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (challengeExpired && mode === 'CREDENTIALS') expiredNoticeRef.current?.focus();
+  }, [challengeExpired, mode]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -93,6 +106,26 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   const resetMessages = () => {
     setErrorMsg(null);
     setInfoMsg(null);
+    setChallengeExpired(false);
+  };
+
+  /**
+   * The challenge can never succeed (HTTP 410 MFA_CHALLENGE_EXPIRED): drop it and the typed
+   * secrets, keep the non-secret account, and return to the existing sign-in state.
+   */
+  const restartAfterTerminalChallenge = () => {
+    activeChallengeRef.current = null;
+    setMfaChallengeId(null);
+    setMfaExpiresIn(null);
+    setMfaTotpCode('');
+    setMfaRecoveryCode('');
+    setPassword('');
+    setFieldError(null);
+    setStatusBlock(null);
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setChallengeExpired(true);
+    setMode('CREDENTIALS');
   };
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
@@ -112,6 +145,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
 
     if (res.mfaRequired && res.challengeId) {
+      activeChallengeRef.current = res.challengeId;
       setMfaChallengeId(res.challengeId);
       setMfaExpiresIn(res.expiresIn || 300);
       setMfaTotpCode('');
@@ -204,6 +238,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
 
     if (res.mfaRequired && res.challengeId) {
+      activeChallengeRef.current = res.challengeId;
       setMfaChallengeId(res.challengeId);
       setMfaExpiresIn(res.expiresIn || 300);
       setMfaTotpCode('');
@@ -253,6 +288,11 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
     if (res.success) return;
 
+    if (res.challengeTerminal) {
+      // A late answer for a challenge the user already left must not end a newer one.
+      if (activeChallengeRef.current === mfaChallengeId) restartAfterTerminalChallenge();
+      return;
+    }
     if (res.code === 'RATE_LIMITED') {
       const retry = res.retryAfterSeconds
         ? ` (thử lại sau ${formatRetry(res.retryAfterSeconds)})`
@@ -295,6 +335,10 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
     if (res.success) return;
 
+    if (res.challengeTerminal) {
+      if (activeChallengeRef.current === mfaChallengeId) restartAfterTerminalChallenge();
+      return;
+    }
     if (res.code === 'RATE_LIMITED') {
       const retry = res.retryAfterSeconds
         ? ` (thử lại sau ${formatRetry(res.retryAfterSeconds)})`
@@ -355,6 +399,8 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setFieldError(null);
     setMfaTotpCode('');
     setMfaRecoveryCode('');
+    // Leaving the challenge abandons it: an answer still in flight must not act on this form.
+    activeChallengeRef.current = null;
     setMode('CREDENTIALS');
   };
 
@@ -423,6 +469,22 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
             </div>
           ) : (
             <>
+              {challengeExpired && (
+                <div
+                  ref={expiredNoticeRef}
+                  role="alert"
+                  tabIndex={-1}
+                  className="p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-xs flex items-start gap-2 outline-none focus:ring-2 focus:ring-(--border-focus)"
+                  data-testid="login-mfa-expired"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold">{MFA_CHALLENGE_EXPIRED_TITLE}</p>
+                    <p className="leading-relaxed">{MFA_CHALLENGE_EXPIRED_NOTICE}</p>
+                  </div>
+                </div>
+              )}
+
               {errorMsg && (
                 <div
                   className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"

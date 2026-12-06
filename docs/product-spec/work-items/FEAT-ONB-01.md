@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `database ownership`, `auth`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-ONB-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/contracts/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/app.module.ts`, `apps/api/src/onboarding/*`, `apps/web/package.json`, `apps/web/src/app/page.tsx`, `apps/web/src/app/settings/shop/page.tsx`, `apps/web/src/components/SettingsWorkspace.tsx`, `apps/web/src/app/onboarding/*`, `apps/web/src/components/OnboardingFlow.tsx`, `apps/web/src/tests/onboarding-page-states.test.ts`, `apps/web/e2e/onboarding.interactions.spec.ts` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-ONB-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `packages/contracts/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/app.module.ts`, `apps/api/src/onboarding/*`, `apps/web/package.json`, `apps/web/src/app/page.tsx`, `apps/web/src/app/settings/shop/page.tsx`, `apps/web/src/components/SettingsWorkspace.tsx`, `apps/web/src/app/onboarding/*`, `apps/web/src/components/OnboardingFlow.tsx`, `apps/web/src/tests/onboarding-page-states.test.ts`, `apps/web/e2e/onboarding.interactions.spec.ts`, `apps/web/e2e/onboarding.responsive.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-onb-01` |
 | Pull Request    | Pending |
@@ -27,7 +27,7 @@ When a new merchant registers and logs into the platform, the platform guides th
 3. Invite Users & Roles (`INVITE_USERS`): Invite team members and assign operational scopes (optional/skippable).
 4. Connect Carrier Account (`CARRIER_ACCOUNT`): Connect carrier credentials and verify serviceability capability.
 5. Operating Defaults (`OPERATING_DEFAULTS`): Set default fee payer, weight units, and notifications (optional/skippable).
-6. Test Order & Quote (`TEST_ORDER`): Execute test serviceability check, quote lookup, and simulated order creation to verify complete end-to-end readiness.
+6. Test Order & Quote (`TEST_ORDER`): Require server evidence linking a successful serviceability check, a captured quote and an approved test create for the same order.
 
 The onboarding checklist is resumable, strictly tenant-isolated, RBAC-protected (`iam:shop_config`), dynamically computes completion status across linked merchant entities (profile, warehouse, invitations/users, carrier accounts, test orders) combined with persisted milestone progress, prevents progression when required upstream dependencies are missing ("a skipped required dependency remains visibly blocking"), audits all milestone updates, and exposes canonical error responses.
 
@@ -73,9 +73,9 @@ The onboarding checklist is resumable, strictly tenant-isolated, RBAC-protected 
    - Step 1 `SHOP_PROFILE`: Evaluates whether merchant has `legal_name` and `tax_code` configured or step marked complete.
    - Step 2 `WAREHOUSE`: Evaluates whether warehouse address is configured in onboarding state `step_data.warehouse` or marked complete.
    - Step 3 `INVITE_USERS`: Evaluates whether invitations exist or multiple users exist or step is completed/skipped.
-   - Step 4 `CARRIER_ACCOUNT`: Evaluates whether carrier accounts exist in DB or step is marked complete.
+   - Step 4 `CARRIER_ACCOUNT`: Requires a successful connection check for a current credential since the last onboarding reset (FEAT-CAR-02 D22).
    - Step 5 `OPERATING_DEFAULTS`: Evaluates whether operating defaults are configured or step is completed/skipped.
-   - Step 6 `TEST_ORDER`: Evaluates whether test order exists or step is marked complete.
+   - Step 6 `TEST_ORDER`: Requires the linked evidence above within the authenticated merchant and after its reset. With the current producer bindings the checklist returns `BLOCKED`, `is_blocking: true` and an evidence-pending reason. Other steps retain their own prerequisites.
 9. Blocking dependency computation:
    - Steps must be executed in order or dependencies respected:
      - `WAREHOUSE` requires `SHOP_PROFILE` to be completed.
@@ -135,8 +135,8 @@ The onboarding checklist is resumable, strictly tenant-isolated, RBAC-protected 
 | `AC-ONB-01-04` | Owner attempts to complete `WAREHOUSE` step before `SHOP_PROFILE` | 400 `STEP_BLOCKED` with blocking reasons referencing `SHOP_PROFILE` | PASS — Verified in `onboarding.supertest.spec.ts` (returns 400 STEP_BLOCKED when SHOP_PROFILE incomplete) |
 | `AC-ONB-01-05` | Owner skips optional step `INVITE_USERS` | 200 OK; step marked `SKIPPED`; audit `ONBOARDING_STEP_SKIPPED` logged | PASS — Verified in `onboarding.supertest.spec.ts` (returns 200, status SKIPPED, audit ONBOARDING_STEP_SKIPPED logged) |
 | `AC-ONB-01-06` | Owner attempts to skip required step `CARRIER_ACCOUNT` | 400 `CANNOT_SKIP_REQUIRED_STEP` canonical error; step remains uncompleted | PASS — Verified in `onboarding.supertest.spec.ts` (returns 400 CANNOT_SKIP_REQUIRED_STEP) |
-| `AC-ONB-01-07` | Owner completes `CARRIER_ACCOUNT` and `TEST_ORDER` steps fulfilling all required steps | 200 OK; overall status transitions to `COMPLETED`; `completed_at` populated | PASS — Verified in `onboarding.supertest.spec.ts` (returns 200, status COMPLETED, progress 100%, completed_at set) |
-| `AC-ONB-01-08` | Owner dismisses completed onboarding (`POST /api/v1/onboarding/dismiss`) | 200 OK; status transitions to `DISMISSED`; audit `ONBOARDING_DISMISSED` logged | PASS — Verified in `onboarding.supertest.spec.ts` (returns 200, status DISMISSED, audit ONBOARDING_DISMISSED logged) |
+| `AC-ONB-01-07` | Owner completes profile, warehouse and verified carrier setup, then requests manual test-order completion | 400 `STEP_BLOCKED` with field code `TEST_ORDER_EVIDENCE_REQUIRED`. GET reports 3/4 required steps, 75%, and a null completion time. | Unit and local HTTP tests pass. Producer-backed success is pending. |
+| `AC-ONB-01-08` | Owner attempts dismissal without the linked evidence, including after a legacy completion or dismissal | 400 `ONBOARDING_INCOMPLETE` identifies `TEST_ORDER`. Old completion flags, timestamps and step data cannot complete or hide onboarding. | Unit tests cover both historical statuses. Local HTTP test verifies dismissal denial. |
 | `AC-ONB-01-09` | Owner attempts to dismiss onboarding while required steps are incomplete | 400 `ONBOARDING_INCOMPLETE` with list of pending required steps | PASS — Verified in `onboarding.supertest.spec.ts` (returns 400 ONBOARDING_INCOMPLETE) |
 | `AC-ONB-01-10` | Owner resets onboarding state (`POST /api/v1/onboarding/reset`) | 200 OK; steps reset to initial; audit `ONBOARDING_RESET` logged | PASS — Verified in `onboarding.supertest.spec.ts` (returns 200, status IN_PROGRESS, audit ONBOARDING_RESET logged) |
 | `AC-ONB-01-11` | User lacking `iam:shop_config` (e.g. `WAREHOUSE`) attempts to update onboarding | 403 `FORBIDDEN` canonical error; state unmodified | PASS — Verified in `onboarding.supertest.spec.ts` (returns 403 FORBIDDEN for WAREHOUSE role) |
@@ -151,9 +151,32 @@ The onboarding checklist is resumable, strictly tenant-isolated, RBAC-protected 
 | `AC-ONB-01-20` | Server-authoritative view-only mode (`can_edit: false` from API) disables/suppresses mutations with clear warning banner without hardcoded role checks | Warning banner explains `iam:shop_config` requirement; mutations disabled | PASS — Verified in `onboarding-page-states.test.ts` (enforces view-only without hardcoded role checks) |
 | `AC-ONB-01-21` | Error state renders actionable retry button for recovery; success state renders role="status" feedback | Server errors render alert banner with retry; success renders dismissible status banner | PASS — Verified in `onboarding-page-states.test.ts` (error recovery and success alerts verified) |
 | `AC-ONB-01-22` | 100% completed status displays celebration banner with create order CTA and dismiss action; reset modal prompts confirmation | Celebration banner renders with order link & dismiss; reset modal requires confirmation | PASS — Verified in `onboarding-page-states.test.ts` (celebration banner and reset modal verified) |
-| `AC-ONB-01-23` | Slice B2 Chromium Playwright + Axe WCAG 2.1 AA interactions harness for `/onboarding` | Async `GET /api/v1/onboarding` hydration, optional step skip, 403 error banner + retry recovery, and 0 Axe WCAG 2.1 AA violations | PASS — Verified in `apps/web/e2e/onboarding.interactions.spec.ts` |
+| `AC-ONB-01-23` | Slice B2 Chromium Playwright + Axe WCAG 2.1 AA interactions harness for `/onboarding` | Async `GET /api/v1/onboarding` hydration, optional step skip, 403 error banner + retry recovery, and 0 Axe WCAG 2.1 AA violations | PASS — Verified in `apps/web/e2e/onboarding.interactions.spec.ts`, `apps/web/e2e/onboarding.responsive.spec.ts` |
+
+## Secure backend slice
+
+The operator assigned this correction in `feat/feat-onb-01-test-order-system-evidence` at `3a9e9e961d82a61b4565040425c6f5c420afaca5`. The control row above records the original merged delivery. PR-01 step 7 and SCR-ONB-01 step 6 supersede the earlier manual-completion acceptance. The API and browser ship together. The browser explains that system confirmation is pending and omits the manual completion and dashboard links for this step.
+
+**Verification.** The original service passed all 21 mocked tests, including manual completion and dismissal. On the original service five revised assertions failed for ordinary orders, ordinary shipments, manual completion, legacy completion and legacy dismissal. On the corrected service:
+
+- `bun test ./src/onboarding/onboarding.unit.spec.ts ./src/onboarding/onboarding-carrier-evidence.unit.spec.ts` in `apps/api` passes 24 tests. The ordinary-order and shipment fixtures are independent. A manual request cannot write a completion or success audit.
+- `TEST_DB=local bun src/onboarding/onboarding.supertest.spec.ts` in `apps/api` passes the 15 HTTP acceptance cases. The local PGlite harness reserves two concurrent transaction tests for PostgreSQL CI.
+- The same Supertest suite passed all 15 cases against a freshly migrated native PostgreSQL 16 fixture, including the concurrent onboarding and warehouse assertions. Carrier mode was disabled and fixture infrastructure addresses stayed on loopback.
+- The production Next build, official UI audit and four serial Chromium/Axe cases passed. The test covers keyboard and focus, recovery, reset confirmation, permissions, and the blocked test-order step. The controller inspected the 1440×900 and 390×844 captures under `shipde-ops/shots/20261207-onboarding-combined/` and verified the 12 UI-state assertions.
+- Direct execution of the four default ports returned `UNKNOWN_ERROR/CARRIER_CHECK_UNAVAILABLE`, `ADAPTER_UNAVAILABLE` for live quote and capture, and `NOT_SENT/CARRIER_UNSUPPORTED` for create. Lookup returned `UNKNOWN`.
+- API and spec typechecks, onboarding lint, Biome formatting, strict Work Item validation and `git diff --check` passed. Native Gitleaks found zero leaks in the working diff. The repository secret-scan wrapper and controller hardcode guard could not spawn Git in this sandbox.
+
+**Proposed producer contracts.** These are dependencies for a future positive completion test.
+
+1. **Serviceability (AVL-01).** Persist a server-observed `AVAILABLE` verdict for the test attempt, merchant, verified sandbox account and service. Bind it to the order/draft version, the existing route/parcel `inputHash` and observation time. Verify both endpoint mappings and warehouse scope. A failed or unavailable probe contributes no successful observation.
+2. **Quote (QTE-01/03).** Link that observation and exact inputs to an immutable `QuoteSnapshot` for the same merchant, order, account and service. Preserve the request/response hashes, integer VND total and receipt/expiry times. Require the selected quote to be valid when the approved create starts.
+3. **Approved create (SHP-02).** The operator must define who can authorize a sandbox test create and how the producer can verify that approval for this attempt before dispatch. Account environment, an ACTION ceiling and a passed credential check are prerequisites. Bind the selected snapshot to the same draft version and idempotent `ShipmentCreateCommand`. Require a confirmed `CREATED` outcome with the linked shipment and carrier-issued sandbox waybill. Reconcile an unknown outcome by stable client reference before any retry. Exclude test shipments from operational, billing and COD flows.
+
+The future onboarding reader must join all three outcomes within one merchant, attempt and reset epoch. The lack of a durable serviceability observation, full linkage and a defined approval source keeps positive completion pending.
 
 ## Verification commands
+
+The following results are from the original merged delivery. The secure slice has its own verification above.
 
 - `pnpm install --frozen-lockfile` — PASSED
 - `pnpm db:generate` — PASSED
@@ -189,4 +212,4 @@ The onboarding checklist is resumable, strictly tenant-isolated, RBAC-protected 
 
 ## Residual limitations
 
-None
+Positive completion awaits the three producer contracts above. Browser integration and production PostgreSQL concurrency verification are outside this local backend proof.

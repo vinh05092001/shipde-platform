@@ -658,25 +658,43 @@ async function runSearchSupertestSuite() {
     assert.ok(maskedItem.subtitle.includes('090****567'));
     assert.ok(!maskedItem.subtitle.includes('0901234567'));
 
+    for (const q of ['0901234567', 'Nguyễn Văn Alpha']) {
+      const contactSearch = await request(server)
+        .get('/api/v1/search')
+        .query({ q, type: 'ORDER' })
+        .set('Authorization', `Bearer ${warehouseTokenA}`)
+        .expect(200);
+
+      assert.strictEqual(contactSearch.body.data.total, 0);
+      assert.deepStrictEqual(contactSearch.body.data.items, []);
+    }
+
     // =========================================================================
-    // AC-COM-01-13: Audit log integrity & masked search query
+    // AC-COM-01-13: Audit log integrity and query omission
     // =========================================================================
+    const auditCorrelationId = randomUUID();
     const auditRes = await request(server)
       .get('/api/v1/search?q=0901234567&type=ORDER')
       .set('Authorization', `Bearer ${ownerTokenA}`)
+      .set('X-Correlation-ID', auditCorrelationId)
       .expect(200);
 
     assert.strictEqual(auditRes.body.success, true);
+    assert.ok(auditRes.body.data.items.some(({ id }: { id: string }) => id === orderIdA));
     const auditRecord = await prisma.auditLog.findFirst({
       where: {
         merchant_id: merchantIdA,
         action: 'GLOBAL_SEARCH_QUERY',
+        reason: `correlation_id:${auditCorrelationId}`,
       },
-      orderBy: { created_at: 'desc' },
     });
     assert.ok(auditRecord, 'Audit log must be created');
-    const logNewVal = auditRecord?.new_value as any;
-    assert.strictEqual(logNewVal.query, '090****567', 'Audit log query must mask phone number');
+    assert.deepStrictEqual(auditRecord.new_value, {
+      filter_type: 'ORDER',
+      limit: 20,
+      total_results: auditRes.body.data.total,
+      matched_types: ['ORDER'],
+    });
 
     // =========================================================================
     // AC-COM-01-14: Unauthenticated request -> 401
@@ -732,26 +750,29 @@ async function runSearchSupertestSuite() {
     assert.strictEqual(resEmptyScoped.body.data.items.length, 0);
 
     // =========================================================================
-    // AC-COM-01-30: Audit masking handles formatted phone numbers
+    // AC-COM-01-30: Audit omits formatted phone input
     // =========================================================================
-    await request(server)
+    const formattedCorrelationId = randomUUID();
+    const formattedPhoneSearch = await request(server)
       .get('/api/v1/search?q=090-123-4567&type=ORDER')
       .set('Authorization', `Bearer ${ownerTokenA}`)
+      .set('X-Correlation-ID', formattedCorrelationId)
       .expect(200);
 
     const formattedPhoneLog = await prisma.auditLog.findFirst({
       where: {
         merchant_id: merchantIdA,
         action: 'GLOBAL_SEARCH_QUERY',
+        reason: `correlation_id:${formattedCorrelationId}`,
       },
-      orderBy: { created_at: 'desc' },
     });
     assert.ok(formattedPhoneLog, 'Formatted phone audit log must exist');
-    assert.strictEqual(
-      (formattedPhoneLog.new_value as any).query,
-      '090****567',
-      'Formatted phone number must be masked in audit log'
-    );
+    assert.deepStrictEqual(formattedPhoneLog.new_value, {
+      filter_type: 'ORDER',
+      limit: 20,
+      total_results: formattedPhoneSearch.body.data.total,
+      matched_types: [],
+    });
 
     // =========================================================================
     // Wildcard scopes alone cannot authorize unassigned records

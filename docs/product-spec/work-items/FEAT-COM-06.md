@@ -483,6 +483,7 @@ Slice B4b (2026-12-06):
 Slice B4a (2026-12-06):
 
 - The global search result already emitted the canonical statement URL, but Next had no route for it.
+- The statement page uses a Next Link for the return to search. In the production fixture, Enter on the visible link reached `/search` at 1440×900 and 390×844. The focused header passed Axe A/AA with zero page overflow.
 - Serial Chromium verifies paginated keyboard access, exact UTF-8 CSV bytes, clearance, retry after a mismatched response, and clearing previously displayed files on a 403. Production Next checks list and empty states at 1440 and 390, including keyboard download, with zero axe violations and document overflow.
 Slice B7 (2026-12-06), AC-COM-06-47:
 

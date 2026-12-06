@@ -88,29 +88,21 @@ On base `78b65590e`, the native Next production build and official UI audit pass
 HEAVY_SLOTS=3 bash C:/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh bun x playwright test e2e/admin-shop-create.responsive.spec.ts --workers=1
 ```
 
-## Live AdminAuthGuard defensive follow-up
+## Live platform-admin session verification
 
-- Starts from base `bf01756ff` on branch `fix/feat-auth-02-live-admin-guard`, strictly within Allowed paths (`apps/api/src/auth/**`, `docs/product-spec/work-items/FEAT-AUTH-02.md`).
-- Hardens `apps/api/src/auth/admin-auth.guard.ts` to reject opaque non-`v1.` tokens, verify signed `v1.` access tokens before scope checks, reject `scope === 'setup'` MFA-setup tokens with `403 FORBIDDEN` without querying `device_sessions`, validate active sessions through `SessionService.validateSession` (strict SHA-256 `session_token_hash`, `user_id`, nullable `merchant_id`, `sid` match, 30-day inactivity and 90-day absolute expiry with DB `EXPIRED` persistence), re-read the live `deviceSession` + `user` with `is_revoked: false` and `isSessionUsable`, and require platform-only active `PLATFORM_ADMIN` status (`merchant_id === null`, `isUserActiveStatus(session.user.status)`).
-- Normal NestJS DI: `AuthModule` imports `PrismaModule` and `SessionModule` (which exports `SessionService`), so NestJS injects the container `SessionService` into `AdminAuthGuard`'s `@Optional() @Inject(SessionService)` parameter while keeping direct `new AdminAuthGuard(mockPrisma)` construction backward-compatible for unit tests.
-- Windows verification (reusing installed repository dependencies because `C:\ShipDeWorker\npm\bun.exe` returns `Access is denied` under the current Windows account; no build or browser run):
-  - `apps/api/src/auth/admin-shops.unit.spec.ts` via `tsx --tsconfig apps/api/tsconfig.json --test`: `34/34` passed (exit `0`), covering `AuthModule` DI injection, setup-token rejection without DB lookup, expired setup token (`401`), rotated token, `is_revoked=true`, DB `EXPIRED`, 30-day inactivity + exact boundary, absolute `expires_at`, suspended/disabled/pending/demoted users, tenant-bound `PLATFORM_ADMIN`, and opaque tokens.
-  - Related unit suites (`apps/api/src/auth/totp.util.spec.ts`, `apps/api/src/auth/default-verification-adapter.unit.spec.ts`, `apps/api/src/session/session.spec.ts`) via `tsx --tsconfig apps/api/tsconfig.json --test`: `62/62` passed (exit `0`).
-  - API typecheck via installed `tsgo` (`7.0.0-dev.20260707.2`) against `apps/api/tsconfig.json` and `apps/api/tsconfig.spec.json` (with scratch dependency path mapping to installed repo `node_modules`): `MAIN_EXIT=0` and `SPEC_EXIT=0`.
-  - Work Item validation: `node tools/ai-brain/validate-work-item.js --wi FEAT-AUTH-02 --file docs/product-spec/work-items/FEAT-AUTH-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict` passed (`ok: true`, `ready: true`, 0 errors, 0 warnings).
-- Unverified limits in this local Windows run: live PostgreSQL Supertest execution (`apps/api/src/auth/admin-shops.supertest.spec.ts`), `gitleaks` native CLI (`scripts/verify-secrets.ts` exited `2` because `gitleaks` is absent from PATH), `oxlint` type-aware binary (`oxlint-tsgolint`), and web build/browser checks (explicitly out of scope for this patch).
+The shop provisioning guard validates the current signed access token through the canonical session service. It checks the live row against the token's hash and session ID, rejects setup-only tokens and unusable sessions, and requires an active platform administrator without merchant scope.
+
+Native PostgreSQL Supertest passed AC-ADMIN-01–13 (including AC-ADMIN-01b), the list route and the defensive session/account cases. Bun passed 34 unit tests and API app/spec typechecks passed. The negative cases cover stale, revoked and rotated sessions, a suspended administrator, missing or wrong scope, and malformed or setup-only credentials.
 
 ## WHERE
 
-- `apps/api/src/auth/admin-auth.guard.ts:19` — live platform-admin session and account guard.
-- `apps/api/src/auth/admin-shops.unit.spec.ts:167` — offline unit tests for `AdminAuthGuard` and admin shop provisioning.
-- `apps/api/src/auth/admin-shops.supertest.spec.ts:482` — live database Supertest defense checks for `AdminAuthGuard`.
 - `apps/web/src/app/admin/shops/new/page.tsx:433` — session boundary for administrator provisioning.
 - `apps/web/src/app/api/admin/shops/route.ts:1` — provisioning endpoint.
 
 ## Verify & RED
 
-- From `apps/api`, run `bun test ./src/auth/admin-shops.unit.spec.ts` and `bun run typecheck` (or on Windows without Bun access, `tsx --tsconfig apps/api/tsconfig.json --test apps/api/src/auth/admin-shops.unit.spec.ts` and `tsgo --noEmit` against `apps/api/tsconfig.json` and `apps/api/tsconfig.spec.json`). Verify normal `AuthModule` DI injection, `403 FORBIDDEN` on `scope: 'setup'` without DB lookup, `401 SESSION_INVALID` on rotated/revoked/stale/expired/opaque tokens, and `403 FORBIDDEN` on non-active or tenant-scoped users.
+- `apps/web/e2e/feat-auth-02-admin-root-production.spec.ts` covers the production `/admin` entry, its announced redirect and the keyboard path from denial to sign-in at both 1440×900 and 390×844. The authorization fixture verifies that a shop owner stays on the denied screen.
+
 - From `apps/web`, run `bun src/tests/admin-shops.test.ts`. Verify authorization outcomes, safe handling of response errors, and fixture-preserving retries.
 - In a built browser preview, replace the active session while a create response is pending. The old form and result must clear, and the newer session must stay active.
 
