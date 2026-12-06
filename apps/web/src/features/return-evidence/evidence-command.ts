@@ -4,7 +4,11 @@ import type { components } from '@shipde/contracts';
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
 export const MAX_RETURN_REF_CODE_POINTS = 255;
 
-export type EvidenceMimeType = components['schemas']['UploadAttachmentRequest']['mime_type'];
+// RETURN and CLAIM uploads use only the image formats from the shared attachment contract.
+export type EvidenceMimeType = Extract<
+  components['schemas']['UploadAttachmentRequest']['mime_type'],
+  `image/${string}`
+>;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const WEBP_FIRST_CHUNKS = new Set(['VP8 ', 'VP8L', 'VP8X']);
