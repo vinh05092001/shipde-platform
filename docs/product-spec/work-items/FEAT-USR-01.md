@@ -6,16 +6,18 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-USR-01` |
 | Feature ID      | `FEAT-USR-01` |
-| Status          | `READY_FOR_AUTHOR` |
+| Status          | `MERGED` |
 | Delivery order  | 11 |
 | Dependencies    | `TASK-FOUND-04` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
 | Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/invitations/*`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-01.md`, `apps/web/src/components/forms/InviteUserModal.tsx`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/invite/accept/*`, `apps/api/package.json`, `apps/web/src/tests/comprehensive-rules.test.ts`, `apps/web/next.config.mjs` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-usr-01-user-invitations` |
-| Pull Request    | Pending |
+| Pull Request    | #448 |
 
 ## Business outcome
 
@@ -185,6 +187,16 @@ The invitations modal and list in `SCR-USR-01` (`/settings/users`) and public ac
   - `Tasks: 1 successful, 1 total`
   - `Cached: 0 cached, 1 total`
   - `Time: 3.39s`
+
+## WHERE
+
+- `apps/web/src/app/invite/accept/page.tsx:28` — password checklist status indicator.
+- `apps/web/e2e/invite-accept-a11y.spec.ts:4` — contrast and accessible alert dismissal.
+
+## Verify & RED
+
+- From `apps/web`, run `bun x playwright test --config=playwright.config.ts --workers=1 invite-accept-a11y.spec.ts`. The original muted checklist and confirmation link fail contrast, and the alert close button lacks an accessible name.
+- Inspect the invitation form and confirmation on a production build at 1440px and 390px. Check the password rules for readable text and announced pass or unmet states.
 
 ## Open questions
 
