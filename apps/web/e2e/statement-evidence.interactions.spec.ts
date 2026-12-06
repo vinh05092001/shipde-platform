@@ -11,9 +11,12 @@ import {
   STATEMENT_A,
   STATEMENT_B,
 } from './cod-ledger-harness';
+import { statementWorkbook } from './statement-evidence-xlsx.fixture';
 
 const PATH = `/api/v1/carrier-statements/${STATEMENT_A}/attachments`;
 const MATCH = new RegExp(`^http://cod-ledger[.]test${PATH}(?:[/?]|$)`);
+const uploadPath = '/api/v1/attachments/upload';
+const statementRoutes = new RegExp(`^http://cod-ledger[.]test(?:${PATH}(?:[/?]|$)|${uploadPath}$)`);
 const CONTENT = 'Mã vận đơn,Phí\r\nGHN-1,3000\r\n';
 const CHECKSUM = createHash('sha256').update(CONTENT).digest('hex');
 const first = {
@@ -134,8 +137,6 @@ test('clears rendered files when a download is forbidden without disclosing serv
 test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguous response', async ({
   page,
 }) => {
-  const uploadPath = '/api/v1/attachments/upload';
-  const routes = new RegExp(`^http://cod-ledger[.]test(?:${PATH}(?:[/?]|$)|${uploadPath}$)`);
   const attempts: { key: string | undefined; body: string | null }[] = [];
   allow(page, 503);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -163,10 +164,10 @@ test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguo
         json: { success: true, data: first, meta: { correlation_id: 'corr-upload' } },
       };
     },
-    { match: routes }
+    { match: statementRoutes }
   );
 
-  const input = page.getByLabel('Tệp đính kèm (CSV, PNG, JPEG, WebP)');
+  const input = page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)');
   await input.setInputFiles({
     name: first.file_name,
     mimeType: 'text/csv',
@@ -187,14 +188,13 @@ test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguo
 test('removes the file list and upload controls when current statement access is denied', async ({
   page,
 }) => {
-  const uploadPath = '/api/v1/attachments/upload';
   allow(page, 403);
   await serve(
     page,
     (url) => (url.pathname === uploadPath ? failure(403, 'SCOPE_FORBIDDEN') : list([first], 1)),
-    { match: new RegExp(`^http://cod-ledger[.]test(?:${PATH}(?:[/?]|$)|${uploadPath}$)`) }
+    { match: statementRoutes }
   );
-  const input = page.getByLabel('Tệp đính kèm (CSV, PNG, JPEG, WebP)');
+  const input = page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)');
   await input.setInputFiles({
     name: 'tep-moi.csv',
     mimeType: 'text/csv',
@@ -205,4 +205,208 @@ test('removes the file list and upload controls when current statement access is
   await expect(page.getByText(first.file_name)).toHaveCount(0);
   await expect(input).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('AC-COM-06-43 uploads and downloads the same statement workbook by keyboard', async ({
+  page,
+}) => {
+  const workbook = {
+    ...first,
+    file_name: 'bang-ke.xlsx',
+    mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    file_size: statementWorkbook.length,
+    checksum_sha256: createHash('sha256').update(statementWorkbook).digest('hex'),
+  };
+  let uploaded = false;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serve(
+    page,
+    (url, route) => {
+      if (url.pathname.endsWith('/download')) {
+        expect(url.pathname).toBe(`${PATH}/${workbook.id}/download`);
+        return {
+          body: statementWorkbook,
+          contentType: workbook.mime_type,
+          headers: {
+            'content-disposition': 'attachment; filename="bang-ke.xlsx"',
+            'x-checksum-sha256': workbook.checksum_sha256,
+          },
+        };
+      }
+      if (url.pathname !== uploadPath) return list(uploaded ? [workbook] : [], 1);
+      expect(route.request().method()).toBe('POST');
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({
+        entity_type: 'STATEMENT',
+        entity_id: STATEMENT_A,
+        file_name: workbook.file_name,
+        mime_type: workbook.mime_type,
+      });
+      expect(Buffer.from(body.content_base64, 'base64')).toEqual(statementWorkbook);
+      uploaded = true;
+      return {
+        status: 201,
+        json: { success: true, data: workbook, meta: { correlation_id: 'corr-xlsx' } },
+      };
+    },
+    { match: statementRoutes }
+  );
+  const input = page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)');
+  await expect(input).toHaveAttribute('accept', /[.]xlsx/);
+  await input.setInputFiles({
+    name: workbook.file_name,
+    mimeType: workbook.mime_type,
+    buffer: statementWorkbook,
+  });
+  await page.getByRole('button', { name: 'Tải tệp lên' }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu tệp' })).toContainText(
+    'bang-ke.xlsx'
+  );
+  const event = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải tệp bang-ke.xlsx' }).press('Enter');
+  const download = await event;
+  expect(download.suggestedFilename()).toBe(workbook.file_name);
+  expect(await readFile(await download.path())).toEqual(statementWorkbook);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+const csv = { name: first.file_name, mimeType: 'text/csv', buffer: Buffer.from(CONTENT) };
+
+test('revoked statement hides files and cancels older reads before rechecking a rejected XLSX', async ({
+  page,
+}) => {
+  allow(page, 400, 404);
+  let reads = 0;
+  let uploads = 0;
+  const stale = Promise.withResolvers<void>();
+  const recheck = Promise.withResolvers<void>();
+  const seen = await serve(
+    page,
+    async (url) => {
+      if (url.pathname === uploadPath) {
+        if (++uploads === 2) return failure(400, 'VALIDATION_ERROR');
+        return {
+          status: 201,
+          json: { success: true, data: first, meta: { correlation_id: 'corr-upload' } },
+        };
+      }
+      if (url.pathname.endsWith('/download')) {
+        await stale.promise;
+        return {
+          body: CONTENT,
+          contentType: 'text/csv',
+          headers: {
+            'x-checksum-sha256': CHECKSUM,
+            'content-disposition': 'attachment; filename="bang-ke-goc.csv"',
+          },
+        };
+      }
+      expect(url.pathname).toBe(PATH);
+      const pageRead = ++reads;
+      if (pageRead === 2) await stale.promise; // Background refresh after the first successful upload.
+      if (pageRead === 3) {
+        await recheck.promise;
+        return failure(404, 'RESOURCE_NOT_FOUND');
+      }
+      return list([first], 1);
+    },
+    { match: statementRoutes }
+  );
+  const input = page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)');
+  const submit = page.getByRole('button', { name: 'Tải tệp lên' });
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await expect(input).toBeVisible();
+  // Deliver the two older GET responses even after cancellation to exercise the consumer guards.
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    let gets = 0;
+    window.fetch = (url, options) => {
+      if (options?.method === 'GET' && ++gets <= 2) {
+        return fetch(url, { ...options, signal: undefined });
+      }
+      return fetch(url, options);
+    };
+  });
+  await input.setInputFiles(csv);
+  await submit.click();
+  await expect.poll(() => reads).toBe(2);
+  await page.getByRole('button', { name: `Tải tệp ${first.file_name}` }).click();
+  await expect.poll(() => seen.some((url) => url.pathname.endsWith('/download'))).toBe(true);
+  const name = 'thu-lai.xlsx';
+  await input.setInputFiles({
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: statementWorkbook,
+  });
+  await submit.click();
+  try {
+    await expect.poll(() => reads).toBe(3);
+    await expect(page.getByText(first.file_name, { exact: false })).toHaveCount(0);
+    await expect(page.getByText(name)).toHaveCount(0);
+    await expect(input).toHaveCount(0);
+    const finished = Promise.all([
+      page.waitForEvent('requestfinished', (req) => new URL(req.url()).pathname === PATH),
+      page.waitForEvent('requestfinished', (req) => req.url().endsWith('/download')),
+    ]);
+    stale.resolve();
+    await finished;
+    await expect(page.getByRole('status')).toContainText('Đang tải tệp đính kèm');
+  } finally {
+    stale.resolve();
+    recheck.resolve();
+  }
+  await expect(page.getByRole('alert')).toContainText('Không tìm thấy bảng kê');
+  expect(downloads).toEqual([]);
+  await expect(submit).toHaveCount(0);
+  await expect(page.getByText(first.file_name)).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('authorized statement can replace malformed CSV after the same validation refusal', async ({
+  page,
+}) => {
+  allow(page, 400);
+  const recheck = Promise.withResolvers<void>();
+  const keys: string[] = [];
+  let reads = 0;
+  await serve(
+    page,
+    async (url, route) => {
+      if (url.pathname === uploadPath) {
+        keys.push(route.request().headers()['idempotency-key']);
+        if (keys.length === 1) return failure(400, 'VALIDATION_ERROR');
+        expect(route.request().postDataJSON().content_base64).toBe(csv.buffer.toString('base64'));
+        return {
+          status: 201,
+          json: { success: true, data: first, meta: { correlation_id: 'corr-upload' } },
+        };
+      }
+      expect(url.pathname).toBe(PATH);
+      if (++reads === 2) await recheck.promise;
+      return list(reads === 2 ? [] : [first], 1);
+    },
+    { match: statementRoutes }
+  );
+  const input = page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)');
+  const submit = page.getByRole('button', { name: 'Tải tệp lên' });
+  await input.setInputFiles({ ...csv, name: 'loi.csv', buffer: Buffer.from('a,b\n"unterminated') });
+  await submit.click();
+  try {
+    await expect.poll(() => reads).toBe(2);
+    await expect(page.getByText(first.file_name)).toHaveCount(0);
+    await expect(input).toHaveCount(0);
+  } finally {
+    recheck.resolve();
+  }
+  await expect(page.getByText('Chưa có tệp đính kèm.')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Chọn lại tệp');
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(input).toHaveValue('');
+  await input.setInputFiles(csv);
+  await submit.press('Enter');
+  await expect(page.getByText('Đã lưu tệp', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Tải tệp ${first.file_name}` })).toBeVisible();
+  expect(new Set(keys).size).toBe(2);
 });

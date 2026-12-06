@@ -35,6 +35,25 @@ const WEBP_BYTES = makeWebp('VP8L');
 const ATTACHMENT_ID = '7f1d0a52-3b9e-4c11-9a0e-2f5b8c6d4e10';
 const ORIGINAL_FETCH = globalThis.fetch;
 
+test('AC-COM-06-43 sends XLSX bytes only for statement evidence', async () => {
+  const header = Uint8Array.of(0x50, 0x4b, 0x03, 0x04);
+  const workbook = makeFile('BANG-KE.XLSX', header);
+  const statement = await createEvidenceCommand(ATTACHMENT_ID, workbook, 'STATEMENT');
+  assert.ok('command' in statement);
+  const body = JSON.parse(statement.command.body);
+  assert.equal(body.mime_type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  assert.deepEqual(Buffer.from(body.content_base64, 'base64'), Buffer.from(header));
+  for (const entity of ['RETURN', 'CLAIM', 'DISCREPANCY'] as const) {
+    assert.deepEqual(await createEvidenceCommand(ATTACHMENT_ID, workbook, entity), {
+      problem: 'unsupported_format',
+    });
+  }
+  const wrongBytes = makeFile('bang-ke.xlsx', PNG_BYTES);
+  assert.deepEqual(await createEvidenceCommand(ATTACHMENT_ID, wrongBytes, 'STATEMENT'), {
+    problem: 'unsupported_format',
+  });
+});
+
 function makeFile(
   name: string,
   bytes: Uint8Array<ArrayBuffer>,
