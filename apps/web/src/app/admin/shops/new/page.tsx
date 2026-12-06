@@ -3,6 +3,9 @@
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { storedToken } from '@/features/admin-jobs/outbox-api';
+import { useStoredToken } from '@/features/admin-jobs/useOutboxEvents';
+import type { User } from '@/types/domain';
 import {
   Store,
   ArrowLeft,
@@ -39,6 +42,37 @@ export interface AdminNewShopViewProps {
   onSubmit?: (e: React.FormEvent) => void;
 }
 
+function AdminNewShopForbidden({ refreshSession = false }: { refreshSession?: boolean }) {
+  return (
+    <main className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div
+        data-testid="state-forbidden"
+        className="max-w-md w-full bg-white rounded-xl shadow-lg border border-red-200 p-8 text-center"
+      >
+        <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <h1 className="text-xl font-bold text-slate-900 mb-2">Truy cập bị từ chối (403)</h1>
+        <p className="text-slate-600 text-sm mb-6 leading-relaxed">
+          Đăng nhập bằng tài khoản quản trị viên nền tảng để khởi tạo cửa hàng.
+        </p>
+        <Link
+          href="/"
+          onNavigate={(event) => {
+            if (!refreshSession) return;
+            event.preventDefault();
+            window.location.assign('/');
+          }}
+          className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors text-sm"
+        >
+          Đăng nhập ngay
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      </div>
+    </main>
+  );
+}
+
 export function AdminNewShopView({
   isAuthenticated,
   user,
@@ -61,29 +95,7 @@ export function AdminNewShopView({
 }: AdminNewShopViewProps) {
   // AC-ADMIN-15: Signed-out or unauthorized users access admin routes must reach forbidden state immediately on first paint
   if (!isAuthenticated || !user || !isPlatformAdmin) {
-    return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div
-          data-testid="state-forbidden"
-          className="max-w-md w-full bg-white rounded-xl shadow-lg border border-red-200 p-8 text-center"
-        >
-          <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
-            <ShieldAlert className="w-8 h-8" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">Truy cập bị từ chối (403)</h1>
-          <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-            Đăng nhập bằng tài khoản quản trị viên nền tảng để khởi tạo cửa hàng.
-          </p>
-          <Link
-            href="/"
-            className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors text-sm"
-          >
-            Đăng nhập ngay
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-      </main>
-    );
+    return <AdminNewShopForbidden />;
   }
 
   return (
@@ -420,11 +432,32 @@ export function AdminNewShopView({
 
 export default function AdminNewShopPage() {
   const { user, token, isAuthenticated, logout } = useAuth();
+  const stored = useStoredToken();
+  // AuthProvider restores storage on mount. A different tab can end or replace this tab's session.
+  const refreshSession = token !== null && stored !== token;
+  if (
+    !isAuthenticated ||
+    !user ||
+    (user.role as string) !== 'PLATFORM_ADMIN' ||
+    !token ||
+    refreshSession
+  ) {
+    return <AdminNewShopForbidden refreshSession={refreshSession} />;
+  }
 
-  const [deniedToken, setDeniedToken] = useState<string | null>(null);
-  const isPlatformAdmin = Boolean(
-    user && (user.role as string) === 'PLATFORM_ADMIN' && token !== deniedToken
-  );
+  return <AdminNewShopSession key={token} token={token} user={user} logout={logout} />;
+}
+
+function AdminNewShopSession({
+  token,
+  user,
+  logout,
+}: {
+  token: string;
+  user: User;
+  logout: () => void;
+}) {
+  const [denied, setDenied] = useState(false);
   const submitting = useRef(false);
 
   const [merchantName, setMerchantName] = useState('');
@@ -439,7 +472,8 @@ export default function AdminNewShopPage() {
 
   const handleCreateShop = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting.current || !isPlatformAdmin || !token) return;
+    const ownsSession = () => storedToken() === token;
+    if (submitting.current || denied || !ownsSession()) return;
     setCreateError(null);
     setFormErrors({});
 
@@ -467,14 +501,16 @@ export default function AdminNewShopPage() {
           password: password || undefined,
         }),
       });
+      if (!ownsSession()) return;
 
       if (res.status === 401 || res.status === 403) {
-        setDeniedToken(token);
-        if (res.status === 401 && localStorage.getItem('shipde_token') === token) logout();
+        setDenied(true);
+        if (res.status === 401) logout();
         return;
       }
 
       const json = await res.json();
+      if (!ownsSession()) return;
       if (res.status === 201 && json?.success === true && json.data?.merchant && json.data?.user) {
         setPassword('');
         setCreatedSuccess(json.data);
@@ -501,18 +537,18 @@ export default function AdminNewShopPage() {
         setCreateError({ message: unknownCreateOutcome });
       }
     } catch {
-      setCreateError({ message: unknownCreateOutcome });
+      if (ownsSession()) setCreateError({ message: unknownCreateOutcome });
     } finally {
       submitting.current = false;
-      setIsSubmitting(false);
+      if (ownsSession()) setIsSubmitting(false);
     }
   };
 
   return (
     <AdminNewShopView
-      isAuthenticated={isAuthenticated}
+      isAuthenticated
       user={user}
-      isPlatformAdmin={isPlatformAdmin}
+      isPlatformAdmin={!denied}
       merchantName={merchantName}
       setMerchantName={setMerchantName}
       fullName={fullName}
