@@ -12,6 +12,76 @@ const SUBMIT = `${ORIGIN}/api/v1/claims/${CLAIM}/submit`;
 const SECRET = 'internal detail: relation claim_submissions on db-host-7';
 const TITLE = 'Xác nhận gửi khiếu nại';
 
+test('claim upload retries the frozen request and refreshes the claim files', async ({ page }) => {
+  const path = `${ORIGIN}/api/v1/claims/${CLAIM}/attachments`;
+  const bytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA8YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const file = {
+    id: 'bfe6a86c-ce0f-4d93-bd15-d891e6c7b689',
+    merchant_id: 'm1',
+    file_name: 'anh-kien-hang.png',
+    file_size: bytes.length,
+    mime_type: 'image/png',
+    checksum_sha256: createHash('sha256').update(bytes).digest('hex'),
+    storage_key: 'private-fixture-should-not-be-visible',
+    entity_type: 'CLAIM',
+    entity_id: CLAIM,
+    branch_id: null,
+    warehouse_id: null,
+    uploaded_by: 'u1',
+    status: 'ACTIVE',
+    retention_days: null,
+    expires_at: null,
+    metadata: { scan_status: 'CLEAN' },
+    created_at: '2026-12-04T03:15:00.000Z',
+    updated_at: '2026-12-04T03:15:00.000Z',
+  };
+  let listReads = 0;
+  const posts: { body: string | null; key: string | undefined }[] = [];
+  await page.route(`${path}?page=1&page_size=10`, (route) => {
+    listReads += 1;
+    const data = posts.length ? [file] : [];
+    return route.fulfill({
+      json: {
+        success: true,
+        data,
+        meta: { correlation_id: 'fixture-list', total: data.length, page: 1, page_size: 10 },
+      },
+    });
+  });
+  await page.route(`${ORIGIN}/api/v1/attachments/upload`, (route) => {
+    const req = route.request();
+    expect(req.headers().authorization).toBe('Bearer session-token');
+    expect(req.postDataJSON()).toMatchObject({
+      entity_type: 'CLAIM',
+      entity_id: CLAIM,
+      content_base64: bytes.toString('base64'),
+    });
+    posts.push({ body: req.postData(), key: req.headers()['idempotency-key'] });
+    if (posts.length === 1) return route.fulfill(failure(503, 'SERVICE_UNAVAILABLE'));
+    return route.fulfill({
+      status: 201,
+      json: { success: true, data: file, meta: { correlation_id: 'claim-uploaded' } },
+    });
+  });
+  await mount(page, []);
+  const section = page.getByRole('region', { name: 'Tệp đính kèm khiếu nại' });
+  const input = section.getByLabel('Ảnh đính kèm (PNG, JPEG, WebP)');
+  await input.setInputFiles({ name: file.file_name, mimeType: file.mime_type, buffer: bytes });
+  await section.getByRole('button', { name: 'Tải ảnh lên' }).click();
+  await expect(section.getByRole('alert')).toContainText('Chưa rõ ảnh đã được lưu');
+  await expect(input).toBeDisabled();
+  await section.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await expect(section.getByRole('status')).toContainText('Đã lưu ảnh');
+  await expect(section.getByRole('button', { name: `Tải tệp ${file.file_name}` })).toBeVisible();
+  expect(posts).toHaveLength(2);
+  expect(posts[0].key).toBeTruthy();
+  expect(posts[1]).toEqual(posts[0]);
+  expect(listReads).toBe(2);
+});
+
 test('claim file pagination retries the requested page with focus inside the section', async ({
   page,
 }) => {

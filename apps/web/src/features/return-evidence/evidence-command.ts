@@ -71,6 +71,7 @@ export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsup
  * instead of storing the photo twice.
  */
 export interface EvidenceCommand {
+  readonly entityType: 'RETURN' | 'CLAIM';
   readonly returnRef: string;
   readonly fileName: string;
   readonly mimeType: EvidenceMimeType;
@@ -147,7 +148,8 @@ export type CommandResult = { command: EvidenceCommand } | { problem: EvidenceUp
 /** Reads the file once and freezes the exact request; the file may change on disk afterwards. */
 export async function createEvidenceCommand(
   rawRef: string,
-  file: File | null
+  file: File | null,
+  entityType: EvidenceCommand['entityType'] = 'RETURN'
 ): Promise<CommandResult> {
   const refProblem = returnRefProblem(rawRef);
   if (refProblem) return { problem: refProblem };
@@ -160,18 +162,19 @@ export async function createEvidenceCommand(
   if (bytes.length > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
   const mimeType = detectEvidenceMime(file.name, bytes);
   if (!mimeType) return { problem: 'unsupported_format' };
-  const returnRef = rawRef.trim();
+  const returnRef = entityType === 'CLAIM' ? rawRef.trim().toLowerCase() : rawRef.trim();
   const checksum = await sha256(bytes);
   const body = JSON.stringify({
     file_name: file.name,
     mime_type: mimeType,
     content_base64: base64(bytes),
     ...(checksum ? { checksum_sha256: checksum } : {}),
-    entity_type: 'RETURN',
+    entity_type: entityType,
     entity_id: returnRef,
   });
   return {
     command: Object.freeze({
+      entityType,
       returnRef,
       fileName: file.name,
       mimeType,
