@@ -30,6 +30,7 @@ import {
   Layers,
   ArrowRight,
   Play,
+  X,
 } from 'lucide-react';
 import { AutomationBadge, Money } from './ui/OperationalComponents';
 
@@ -196,7 +197,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
       )
     );
     showToast(
-      `✓ [Webhook Simulator] Đã bắn thử nghiệm thành công sự kiện [${simEvent}] cho mã ${simTracking} (HTTP 200 OK).`
+      `[Webhook Simulator] Đã bắn thử nghiệm thành công sự kiện [${simEvent}] cho mã ${simTracking} (HTTP 200 OK).`
     );
   };
 
@@ -205,8 +206,13 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
       {toastMessage && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in">
           <span>{toastMessage}</span>
-          <button type="button" onClick={() => setToastMessage(null)} className="font-bold">
-            ✕
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            aria-label="Đóng thông báo"
+            className="font-bold"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -372,7 +378,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                 </button>
                 <button
                   type="button"
-                  onClick={() => showToast('✓ [GHN Express] Kết nối API thành công (Ping: 42ms).')}
+                  onClick={() => showToast('[GHN Express] Kết nối API thành công (Ping: 42ms).')}
                   className="btn-primary text-xs"
                 >
                   Ping Test & Lưu GHN
@@ -463,7 +469,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                 </span>
                 <button
                   type="button"
-                  onClick={() => showToast('✓ [GHTK Partner] Kết nối thành công (Ping: 65ms).')}
+                  onClick={() => showToast('[GHTK Partner] Kết nối thành công (Ping: 65ms).')}
                   className="btn-primary text-xs"
                 >
                   Ping Test & Lưu GHTK
@@ -554,7 +560,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => showToast('✓ [Viettel Post] Kết nối API thành công (Ping: 48ms).')}
+                  onClick={() => showToast('[Viettel Post] Kết nối API thành công (Ping: 48ms).')}
                   className="btn-primary text-xs"
                 >
                   Ping Test & Lưu VTP
@@ -645,7 +651,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => showToast('✓ [J&T Express] Kết nối API thành công (Ping: 52ms).')}
+                  onClick={() => showToast('[J&T Express] Kết nối API thành công (Ping: 52ms).')}
                   className="btn-primary text-xs"
                 >
                   Ping Test & Lưu J&T
@@ -700,9 +706,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() =>
-                    showToast('✓ [Pancake POS] Đồng bộ tức thì 24 đơn mới thành công.')
-                  }
+                  onClick={() => showToast('[Pancake POS] Đồng bộ tức thì 24 đơn mới thành công.')}
                   className="btn-primary text-xs"
                 >
                   Đồng Bộ Đơn Ngay
@@ -752,9 +756,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() =>
-                    showToast('✓ [KiotViet] Đã xác thực API Client Secret thành công.')
-                  }
+                  onClick={() => showToast('[KiotViet] Đã xác thực API Client Secret thành công.')}
                   className="btn-primary text-xs"
                 >
                   Lưu & Đồng Bộ KiotViet
@@ -804,7 +806,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => showToast('✓ [TikTok Shop] Kết nối API thành công.')}
+                  onClick={() => showToast('[TikTok Shop] Kết nối API thành công.')}
                   className="btn-primary text-xs"
                 >
                   Lưu TikTok Shop
@@ -841,7 +843,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
               <div className="flex justify-end pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => showToast('✓ Đã kích hoạt kết nối Haravan / Sapo.')}
+                  onClick={() => showToast('Đã kích hoạt kết nối Haravan / Sapo.')}
                   className="btn-secondary text-xs"
                 >
                   Kích Hoạt Kênh
@@ -1011,7 +1013,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
             </div>
             <button
               type="button"
-              onClick={() => showToast('✓ Đã làm mới nhật ký API.')}
+              onClick={() => showToast('Đã làm mới nhật ký API.')}
               className="btn-secondary text-xs"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -1073,7 +1075,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
             </div>
             <button
               type="button"
-              onClick={() => showToast('✓ Mở modal tạo thêm biểu giá hợp đồng mới.')}
+              onClick={() => showToast('Mở modal tạo thêm biểu giá hợp đồng mới.')}
               className="btn-primary text-xs"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1114,7 +1116,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                     <td className="text-right">
                       <button
                         type="button"
-                        onClick={() => showToast(`✓ Đang mở chỉnh sửa biểu giá ${rc.carrier}.`)}
+                        onClick={() => showToast(`Đang mở chỉnh sửa biểu giá ${rc.carrier}.`)}
                         className="btn-secondary text-[11px] py-1"
                       >
                         Chỉnh sửa

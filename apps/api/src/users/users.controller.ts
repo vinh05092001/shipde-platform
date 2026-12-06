@@ -238,6 +238,7 @@ export class UsersController {
    * Admin reset of target user's lost MFA factor (API-AUTH-MFA-ADMIN-RESET, FEAT-AUTH-05).
    */
   @Post(':user_id/mfa/reset')
+  @RequirePermissions('iam:manage_users')
   @HttpCode(HttpStatus.OK)
   async adminResetMfa(
     @Param('user_id') targetUserId: string,
@@ -251,9 +252,7 @@ export class UsersController {
     const actor = {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
-      role: req.userRole || req.jwtClaims?.role,
-      authAssurance: req.authAssurance || req.jwtClaims?.auth_assurance,
-      mfaVerifiedAt: req.mfaVerifiedAt || req.jwtClaims?.mfa_verified_at,
+      sessionId: req.sessionId as string | undefined,
     };
 
     return this.usersService.adminResetMfa(

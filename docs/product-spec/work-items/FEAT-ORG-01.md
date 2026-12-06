@@ -169,6 +169,19 @@ The shop profile interface in `SCR-SHOP-01` (`/settings/shop`) must implement:
 
 - Slice B3 RED: the production stylesheet produced axe color-contrast failures on the view labels and Edit button at 1440 and 390 px. GREEN: darkened the text and action fills. The production profile passes axe and preserves keyboard Edit/Save at both widths.
 
+## L4 shop profile read authorization follow-up
+
+The operator authorized local adoption of the interrupted agy03 changes in `20261206-roadmap-shop-role-ceiling`, on branch `fix/feat-org-03-shop-role-ceiling` at base `bf01756ffe72de8b44f9231df99f34a6a3e7cd7b`. The feature catalog, API contract and register assign the shop profile to FEAT-ORG-01. Strict validation found no FEAT-ORG-03 Work Item file, and recovery found no FEAT-ORG-01 checkpoint. The existing FEAT-ORG-01 record passed strict validation.
+
+- **AC-ORG-01-01, 09 and 12.** Profile, list and by-ID reads require an active user in the session shop with an effective `iam:shop_view` or `iam:shop_config` grant. A custom assignment supplies the permission ceiling. Role codes and display names confer no access on their own. This applies the backend authority in the [RBAC matrix](../docs/02-business/RBAC-APPROVAL-MATRIX.md) to the historical role wording above.
+- **AC-ORG-01-09 and 10.** The synthetic tests cover configured Owner, Ops/CSKH, Finance and delegated access, read-only and config-only grants, and canonical 403 responses for capped, stale, inactive or out-of-tenant actors. Both PATCH handlers still require `iam:shop_config`. The database-backed test fixture gives its Finance role an explicit view grant.
+- **RED.** Native Bun ran the 18 authorization tests against a temporary copy of the base controller with its original constructor. Ten tests failed as expected and eight passed. The failures included missing permission denials and an incorrect denial for a delegate with a view grant.
+- **GREEN.** `bun test --no-install --no-env-file --tsconfig-override=./.shop-focused-tsconfig.json ./apps/api/src/shops/shops.unit.spec.ts ./apps/api/src/rbac/rbac.unit.spec.ts` passed 124 tests with zero failures. The temporary config extended the root config and enabled legacy decorators and decorator metadata. The run reused local dependencies and the checkout's workspace package sources.
+- `git diff --check` and a redacted Gitleaks scan of the diff passed. The repository hardcode scanner reported zero findings across the three shops files with the current policy files, which match local `origin/main`. The full guard CLI hit `EPERM` when spawning Git inside the sandbox.
+- Database-backed Supertest, Playwright, the full build and CI remain unverified. This is local author evidence. The final diff still requires an independent review of its exact commit before delivery.
+
 ## Residual limitations
 
 None
+
+Native PostgreSQL 16 HTTP verification passed AC-ORG-01-01 through AC-ORG-01-14 on the finalized repair. AGY05 independently reviewed current capability and tenant ceilings with no P0/P1 findings.

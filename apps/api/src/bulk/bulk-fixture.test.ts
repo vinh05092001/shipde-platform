@@ -85,6 +85,7 @@ export function bulkFixture(permission = true) {
     auditLog: {
       create: ({ data }: { data: Prisma.AuditLogUncheckedCreateInput }) => audits.push(data),
     },
+    mfaChallenge: { updateMany: async () => ({ count: 0 }) },
     deviceSession: {
       updateMany: ({
         where,

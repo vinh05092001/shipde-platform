@@ -17,6 +17,24 @@
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-src-02-a3` |
 | Pull Request | A1 #734 (merged, branch `feat/feat-src-02-a1`). B #949 (merged, branch `feat/feat-src-02-b`). B2 #960 (merged, branch `feat/feat-src-02-b2`). B3 #966 (merged, branch `feat/feat-src-02-b3`). A3 #935, `[FEAT-SRC-02] Slice A3: ingest the order rows of a stored source file once per external id, with file, revision and row lineage`. |
+| Phase 2 dashboard repair | Isolated branch `feat/feat-src-02-dashboard-ingestion`, checkout `.worktrees/20261207-src02-real-ingestion`, base `dcde891c8c920da00d20b21f9164f0968d7d6b13` (RET-02 PR #1226). |
+| Phase 2 allowed paths | `apps/web/src/app/page.tsx`, `apps/web/src/app/api/shipments/route.ts`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/components/ControlTowerTab.tsx`, `apps/web/src/features/order-ingestion/OrderIngestionHandoffLink.tsx`, `apps/web/src/features/order-ingestion/OrderIngestionPage.tsx`, `apps/web/src/features/order-ingestion/OrderIngestionPanel.tsx`, `apps/web/src/tests/order-ingestion-handoff.test.ts`, `apps/web/e2e/order-ingestion-handoff.responsive.spec.ts`, and this Work Item. |
+
+## Phase 2 dashboard handoff
+
+At the repair base, `apps/web/src/app/page.tsx` rendered a fabricated `Pancake POS: Đã Kết Nối` badge and a `Đồng bộ POS` button that called `POST /api/shipments` (`{ action: 'SYNC_PANCAKE' }`). `apps/web/src/app/api/shipments/route.ts` fabricated a mock Pancake order and mutated the in-memory `db.orders` and `db.shipments` arrays instead of calling the real `FEAT-SRC-02` ingestion producer.
+
+The dashboard now replaces the fabricated POS sync controls with **Mở nhận đơn OMS/POS** (`OrderIngestionHandoffLink`), gated strictly by the server-resolved `ShellTargets` grant (`order-ingestions`, requiring `order:view_create` from `GET /api/v1/me` and `GET /api/v1/roles`). `GET /api/shipments` (used by `ShipmentListTab`) and the separate ledgers remain unchanged; only `POST /api/shipments` is retired, returning `410 ENDPOINT_RETIRED` with `Cache-Control: private, no-store` and `x-correlation-id` without reading the request body or touching any store.
+
+On `/orders/ingestions`, `AppShell` provides server-resolved `ShellPermissions` to `OrderIngestionWorkspace`. A creator with `order:view_create` retains the `Gửi lô đơn`, `Nhận từ tệp nguồn`, and `Lịch sử lô đã nhận` tabs; a view-only user (`order:view` without `order:view_create`) sees no dashboard handoff link and reads stored ingestion history (`OrderIngestionHistoryPanel`) without submit controls. Standalone interaction specs without `ShellPermissions` retain default tab rendering. RET-02 (`ReturnScanTab`) and COM-06 evidence/issue panels remain untouched.
+
+**Producer trace.** Dashboard (`OrderIngestionHandoffLink`) → `/orders/ingestions` → `OrderIngestionPage` → `OrderIngestionPanel` / `OrderFileIngestionPanel` / `OrderIngestionHistoryPanel` → `POST /api/v1/orders/ingestions`, `POST /api/v1/orders/ingestions/files`, `GET /api/v1/orders/ingestions`, `GET /api/v1/orders/ingestions/{batch_id}`, and `GET /api/v1/orders/{id}`.
+
+| Acceptance / verification | Local evidence on the repair base plus working diff |
+|---|---|
+| Causal RED → GREEN | Running `apps/web/src/tests/order-ingestion-handoff.test.ts` on the unmodified base failed `POST /api/shipments` (`200 !== 410`) and `OrderIngestionPage` view-only gating (`ShellPermissions` missing), while `GET /api/shipments` passed (1 pass / 2 fail). After the implementation, all 4 tests pass (4 pass / 0 fail). |
+| Scoped web & baseline regression | Focused `node --import tsx --test` passed for `order-ingestion-handoff.test.ts` (4/4), `order-ingestion.test.ts` (6/6), `order-ingestion-open.test.ts` (4/4), `order-ingestion-history.test.ts` (5/5), `order-ingestion-file.test.ts` (4/4), `navigation-routes.test.ts` (3/3), `app-shell.test.tsx`, `return-scan.test.ts`, and `return-evidence-read.test.ts`. `preservation-smoke.test.ts` passed 10/10 surfaces. |
+| Responsive browser proof | `apps/web/e2e/order-ingestion-handoff.responsive.spec.ts` delivered for coordinator execution through heavy (keyboard navigation at 1440px and 390px, zero horizontal overflow, full-document Axe, creator tabs, and view-only history without submit controls). Coordinator production build and 3 Chromium tests passed. At 1440px and 390px: keyboard handoff, zero horizontal overflow, zero Axe violations, Vietnamese file picker and filename, JSON preview, and disabled submit after a failed read. Visual inspection covered both widths. |
 
 ## Business outcome
 

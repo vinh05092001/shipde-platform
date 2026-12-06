@@ -14,12 +14,14 @@ import {
   ONBOARDING_STEPS_CATALOG,
   VALID_STEP_IDS,
   validateStepData,
-  StepDefinition,
 } from './onboarding.dto';
 import { WarehousesService } from '../warehouses/warehouses.service';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { auditCorrelationReason } from '../audit/audit-correlation';
 import { hasVerifiedConnection } from '../carrier-accounts/verified-connection';
+
+const TEST_ORDER_EVIDENCE_PENDING =
+  'Đang chờ hệ thống xác nhận khả năng phục vụ, báo giá và kết quả tạo đơn thử nghiệm đã được phê duyệt cho cùng một đơn.';
 
 export const SENSITIVE_ONBOARDING_FIELDS = new Set([
   'phone',
@@ -148,6 +150,8 @@ export class OnboardingService {
     const satisfied = new Set<string>(state?.completed_steps || []);
     // FEAT-CAR-02 D22: a stored or client completion of step 4 proves nothing on its own.
     satisfied.delete(OnboardingStepId.CARRIER_ACCOUNT);
+    // PR-01 / SCR-ONB-01: no producer currently attests the linked, approved test create.
+    satisfied.delete(OnboardingStepId.TEST_ORDER);
     const skippedSet = new Set<string>(state?.skipped_steps || []);
 
     const sinceReset = state.reset_at ? { created_at: { gt: state.reset_at } } : {};
@@ -157,8 +161,6 @@ export class OnboardingService {
         warehouses: { where: sinceReset, select: { id: true }, take: 1 },
         users: { where: sinceReset, select: { id: true }, take: 2 },
         invitations: { where: sinceReset, select: { id: true }, take: 1 },
-        orders: { where: sinceReset, select: { id: true }, take: 1 },
-        shipments: { where: sinceReset, select: { id: true }, take: 1 },
       },
     });
 
@@ -199,11 +201,6 @@ export class OnboardingService {
           satisfied.add(OnboardingStepId.OPERATING_DEFAULTS);
         }
       }
-
-      // Step 6: TEST_ORDER satisfied if order or shipment exists
-      if (merchant.orders.length > 0 || merchant.shipments.length > 0) {
-        satisfied.add(OnboardingStepId.TEST_ORDER);
-      }
     }
 
     return satisfied;
@@ -238,11 +235,9 @@ export class OnboardingService {
 
       // Evaluate prerequisites
       const blockingReasons: string[] = [];
-      let isBlocking = false;
 
       for (const prereqId of stepDef.prerequisites) {
         if (!liveSatisfied.has(prereqId)) {
-          isBlocking = true;
           const prereqDef = ONBOARDING_STEPS_CATALOG.find((s) => s.id === prereqId);
           blockingReasons.push(
             `Cần hoàn thành bước "${prereqDef?.title || prereqId}" trước khi thực hiện bước này`
@@ -250,6 +245,10 @@ export class OnboardingService {
         }
       }
 
+      if (stepDef.id === OnboardingStepId.TEST_ORDER && !isCompleted) {
+        blockingReasons.push(TEST_ORDER_EVIDENCE_PENDING);
+      }
+      const isBlocking = blockingReasons.length > 0;
       let status: OnboardingStepStatus = OnboardingStepStatus.PENDING;
       if (isCompleted) {
         status = OnboardingStepStatus.COMPLETED;
@@ -281,19 +280,26 @@ export class OnboardingService {
             ? new Date(state.completed_at).toISOString()
             : new Date().toISOString()
           : null,
-        data: stepData[stepDef.id.toLowerCase()] ?? null,
+        data:
+          stepDef.id === OnboardingStepId.TEST_ORDER
+            ? null
+            : (stepData[stepDef.id.toLowerCase()] ?? null),
       });
     }
 
     const progressPercentage = Math.round((completedRequiredCount / totalRequiredSteps) * 100);
 
-    let overallStatus: OnboardingOverallStatus = state.status as OnboardingOverallStatus;
-    if (state.status !== OnboardingOverallStatus.DISMISSED) {
-      if (completedRequiredCount === totalRequiredSteps) {
-        overallStatus = OnboardingOverallStatus.COMPLETED;
-      } else {
-        overallStatus = OnboardingOverallStatus.IN_PROGRESS;
-      }
+    const allRequiredCompleted = completedRequiredCount === totalRequiredSteps;
+    let overallStatus: OnboardingOverallStatus = OnboardingOverallStatus.IN_PROGRESS;
+    if (allRequiredCompleted) {
+      overallStatus =
+        state.status === OnboardingOverallStatus.DISMISSED
+          ? OnboardingOverallStatus.DISMISSED
+          : OnboardingOverallStatus.COMPLETED;
+    } else if (!foundCurrent) {
+      computedCurrentStep =
+        stepsDto.find((step) => step.status === OnboardingStepStatus.BLOCKED)?.id ??
+        computedCurrentStep;
     }
 
     return {
@@ -305,7 +311,10 @@ export class OnboardingService {
       total_required_steps: totalRequiredSteps,
       completed_required_steps: completedRequiredCount,
       steps: stepsDto,
-      completed_at: state.completed_at ? new Date(state.completed_at).toISOString() : null,
+      completed_at:
+        allRequiredCompleted && state.completed_at
+          ? new Date(state.completed_at).toISOString()
+          : null,
       updated_at: new Date(state.updated_at || Date.now()).toISOString(),
       can_edit: canEdit,
     };
@@ -445,6 +454,23 @@ export class OnboardingService {
         }
       }
 
+      if (stepDef.id === OnboardingStepId.TEST_ORDER && !liveSatisfiedPre.has(stepDef.id)) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'STEP_BLOCKED',
+          TEST_ORDER_EVIDENCE_PENDING,
+          false,
+          'Bạn có thể tiếp tục các bước thiết lập khác.',
+          [
+            {
+              field: 'stepId',
+              code: 'TEST_ORDER_EVIDENCE_REQUIRED',
+              message: TEST_ORDER_EVIDENCE_PENDING,
+            },
+          ]
+        );
+      }
+
       // FEAT-CAR-02 D22: explicit completion of step 4 needs the same verification evidence.
       if (
         stepDef.id === OnboardingStepId.CARRIER_ACCOUNT &&
@@ -552,7 +578,6 @@ export class OnboardingService {
       };
 
       const evaluatedLive = await this.evaluateLiveCompleteness(merchantId, tempState, tx);
-      evaluatedLive.add(stepDef.id);
       const requiredSteps = ONBOARDING_STEPS_CATALOG.filter((s) => s.required);
       const allRequiredCompleted = requiredSteps.every((s) => evaluatedLive.has(s.id));
 
@@ -565,9 +590,7 @@ export class OnboardingService {
           status: allRequiredCompleted
             ? OnboardingOverallStatus.COMPLETED
             : OnboardingOverallStatus.IN_PROGRESS,
-          completed_at: allRequiredCompleted
-            ? currentState.completed_at || new Date()
-            : currentState.completed_at,
+          completed_at: allRequiredCompleted ? currentState.completed_at || new Date() : null,
         },
       });
 

@@ -674,6 +674,12 @@ async function main() {
       workerProc = null;
     }
 
+    execSync('bun test ./src/dispatcher/smoke-claim.integration.spec.ts', {
+      cwd: path.join(ROOT_DIR, 'apps/worker'),
+      env: childEnv,
+      stdio: 'inherit',
+    });
+
     // FEAT-COM-09 Slice A: Notification worker DB + BullMQ/Redis integration (isolated test prefix)
     console.log('Running FEAT-COM-09 notification worker integration suite...');
     execSync('bun run --cwd apps/worker test:notifications-integration', {

@@ -1,8 +1,17 @@
+import 'reflect-metadata';
+import type { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Request, Response } from 'express';
+import type { PrismaService } from '../prisma/prisma.service';
+import { PermissionsGuard } from '../rbac/rbac.guard';
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
+import { ShopsController } from './shops.controller';
 import { ShopsService, maskAuditValue, SENSITIVE_AUDIT_FIELDS } from './shops.service';
 import { validateUpdateShopProfileDto, UpdateShopProfileDto, isValidTimeZone } from './shops.dto';
 import { CanonicalApiException } from '../auth/auth.service';
+import { RbacService } from '../rbac/rbac.service';
+import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import type { ActorContext } from '../rbac/rbac.dto';
 
 function createMockPrismaService() {
@@ -446,6 +455,254 @@ describe('FEAT-ORG-01: Shop Profile Unit Test Suite', () => {
       assert.strictEqual(maskAuditValue('bank_name', 'Vietcombank'), 'Vietcombank');
       assert.strictEqual(maskAuditValue('bank_account_number', null), null);
       assert.strictEqual(maskAuditValue('bank_account_number', undefined), undefined);
+    });
+  });
+
+  describe('Shop profile authorization', () => {
+    const merchantId = 'm-tenant-1';
+    const foreignMerchantId = 'm-tenant-2';
+    const userId = 'test-shop-reader';
+    const view = 'iam:shop_view';
+    const config = 'iam:shop_config';
+
+    interface CustomRole {
+      name?: string;
+      code?: string;
+      merchantId?: string;
+      permissions: string[];
+    }
+
+    function fixture({
+      role = 'ACCOUNTANT',
+      customRole,
+      customRoleId = customRole ? 'test-custom-role' : null,
+      userMerchantId = merchantId,
+      status = 'active',
+    }: {
+      role?: string;
+      customRole?: CustomRole;
+      customRoleId?: string | null;
+      userMerchantId?: string;
+      status?: string;
+    } = {}) {
+      const base = createMockPrismaService();
+      const merchantReads: string[] = [];
+      const user = {
+        id: userId,
+        role,
+        custom_role_id: customRoleId,
+        merchant_id: userMerchantId,
+        status,
+      };
+      const permissionRows = (codes: string[]) => codes.map((code) => ({ permission: { code } }));
+      const customRoleRow = customRole && {
+        id: 'test-custom-role',
+        merchant_id: customRole.merchantId ?? merchantId,
+        name: customRole.name,
+        code: customRole.code,
+        permissions: permissionRows(customRole.permissions),
+      };
+      const prisma = {
+        ...base,
+        user: {
+          findUnique: async ({ where }: { where: { id: string } }) =>
+            where.id === userId ? user : null,
+          findFirst: async ({ where }: { where: { id: string; merchant_id?: string } }) =>
+            where.id === userId &&
+            (where.merchant_id === undefined || where.merchant_id === userMerchantId)
+              ? user
+              : null,
+        },
+        role: {
+          findFirst: async ({
+            where,
+          }: {
+            where: { id?: string; merchant_id?: string; code?: string; is_system?: boolean };
+          }) => {
+            if (where.is_system) {
+              const systemRole = SYSTEM_ROLES.find((entry) => entry.code === where.code);
+              return systemRole ? { permissions: permissionRows(systemRole.permissions) } : null;
+            }
+            return customRoleRow &&
+              where.id === customRoleRow.id &&
+              (where.merchant_id === undefined || where.merchant_id === customRoleRow.merchant_id)
+              ? customRoleRow
+              : null;
+          },
+          findUnique: async ({ where }: { where: { id: string } }) =>
+            where.id === customRoleRow?.id ? customRoleRow : null,
+        },
+        merchant: {
+          findUnique: async ({ where }: { where: { id: string } }) => {
+            merchantReads.push(where.id);
+            return base.merchant.findUnique({ where });
+          },
+        },
+      } as unknown as PrismaService;
+      const rbac = new RbacService(prisma);
+      return {
+        controller: new ShopsController(new ShopsService(prisma), rbac),
+        merchantReads,
+        rbac,
+      };
+    }
+
+    const readRoutes = [
+      (controller: ShopsController, req: Request, res: Response) => controller.getProfile(req, res),
+      (controller: ShopsController, req: Request, res: Response) => controller.listShops(req, res),
+      (controller: ShopsController, req: Request, res: Response) =>
+        controller.getShopById(merchantId, req, res),
+    ];
+
+    type ShopBody = { data: { id: string } | { shops: { id: string }[] } };
+
+    function response() {
+      const result: { status?: number; body?: ShopBody } = {};
+      const res = {
+        status(status: number) {
+          result.status = status;
+          return {
+            json: (body: ShopBody) => {
+              result.body = body;
+            },
+          };
+        },
+      } as unknown as Response;
+      return { res, result };
+    }
+
+    function shopRequest(
+      context: { userId?: string; merchantId?: string; actorContext?: ActorContext } = {
+        userId,
+        merchantId,
+      }
+    ): Request {
+      return context as unknown as Request;
+    }
+
+    const forbidden = (error: unknown) =>
+      error instanceof CanonicalApiException &&
+      error.getStatus() === 403 &&
+      error.code === 'FORBIDDEN';
+
+    const denied: [string, Parameters<typeof fixture>[0]][] = [
+      [
+        'an owner capped by an order-only role',
+        { role: 'OWNER', customRole: { permissions: ['order:view'] } },
+      ],
+      [
+        'an Ops/CSKH user capped by an empty role',
+        { role: 'OPS_CSKH', customRole: { permissions: [] } },
+      ],
+      [
+        'a Finance display name without a grant',
+        { customRole: { name: 'Finance reviewer', permissions: [] } },
+      ],
+      [
+        'a Vietnamese finance display name without a grant',
+        { customRole: { name: 'Hỗ trợ Tài chính', permissions: [] } },
+      ],
+      ['a FINANCE role code without a grant', { customRole: { code: 'FINANCE', permissions: [] } }],
+      ['a missing assigned role', { role: 'OWNER', customRoleId: 'test-missing-role' }],
+      [
+        'a foreign assigned role with shop grants',
+        {
+          role: 'OWNER',
+          customRole: { merchantId: foreignMerchantId, permissions: [view, config] },
+        },
+      ],
+      ['a warehouse user with no shop grants', { role: 'WAREHOUSE' }],
+      ['an accountant with no shop grants', {}],
+      ['an inactive user', { role: 'OWNER', status: 'suspended' }],
+    ];
+    for (const [scenario, options] of denied) {
+      it(`denies all shop reads for ${scenario}`, async () => {
+        const { controller, merchantReads } = fixture(options);
+        for (const read of readRoutes) {
+          await assert.rejects(() => read(controller, shopRequest(), response().res), forbidden);
+        }
+        assert.deepStrictEqual(merchantReads, []);
+      });
+    }
+
+    const allowed: [string, Parameters<typeof fixture>[0]][] = [
+      ['an owner', { role: 'OWNER' }],
+      ['an Ops/CSKH user with the system view grant', { role: 'OPS_CSKH' }],
+      [
+        'a Finance role with a shop view grant',
+        { customRole: { name: 'Finance reviewer', permissions: [view] } },
+      ],
+      ['a delegate with only shop view', { customRole: { permissions: [view] } }],
+      [
+        'a delegate with only shop config',
+        { role: 'WAREHOUSE', customRole: { permissions: [config] } },
+      ],
+    ];
+    for (const [scenario, options] of allowed) {
+      it(`allows same-tenant shop reads for ${scenario}`, async () => {
+        const { controller, merchantReads } = fixture(options);
+        for (const read of readRoutes) {
+          const { res, result } = response();
+          await read(controller, shopRequest(), res);
+          assert.strictEqual(result.status, 200);
+          assert.ok(result.body);
+          const { data } = result.body;
+          assert.deepStrictEqual('shops' in data ? data.shops.map((shop) => shop.id) : [data.id], [
+            merchantId,
+          ]);
+        }
+
+        await assert.rejects(
+          () => controller.getShopById(foreignMerchantId, shopRequest(), response().res),
+          forbidden
+        );
+        assert.deepStrictEqual(merchantReads, [merchantId, merchantId, merchantId]);
+      });
+    }
+
+    it('denies shop reads without a matching active session membership', async () => {
+      const { controller, merchantReads } = fixture({ role: 'OWNER' });
+      const staleActor = { userId, merchantId: foreignMerchantId, role: 'OWNER' };
+      for (const req of [
+        shopRequest({ userId }),
+        shopRequest({ userId, merchantId: foreignMerchantId }),
+        shopRequest({ actorContext: staleActor }),
+        shopRequest({ actorContext: { ...staleActor, merchantId: '' } }),
+        shopRequest({ actorContext: { ...staleActor, userId: '' } }),
+      ]) {
+        await assert.rejects(() => controller.getProfile(req, response().res), forbidden);
+      }
+      assert.deepStrictEqual(merchantReads, []);
+    });
+
+    it('denies a pre-resolved owner whose membership is now inactive', async () => {
+      const { controller, merchantReads } = fixture({ role: 'OWNER', status: 'suspended' });
+      const req = shopRequest({ actorContext: { userId, merchantId, role: 'OWNER' } });
+      await assert.rejects(() => controller.getProfile(req, response().res), forbidden);
+      assert.deepStrictEqual(merchantReads, []);
+    });
+
+    it('keeps both PATCH handlers guarded by the shop config grant', async () => {
+      for (const permission of [view, config]) {
+        const { controller, rbac } = fixture({
+          role: 'OWNER',
+          customRole: { permissions: [permission] },
+        });
+        rbac.assertPlatformSeedReady = () => {};
+        const guard = new PermissionsGuard(new Reflector(), rbac);
+        for (const handler of [controller.updateProfile, controller.updateShopById]) {
+          const context = {
+            getHandler: () => handler,
+            getClass: () => ShopsController,
+            switchToHttp: () => ({ getRequest: () => shopRequest() }),
+          } as unknown as ExecutionContext;
+          if (permission === config) {
+            assert.strictEqual(await guard.canActivate(context), true);
+          } else {
+            await assert.rejects(() => guard.canActivate(context), forbidden);
+          }
+        }
+      }
     });
   });
 });

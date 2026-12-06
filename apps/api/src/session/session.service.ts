@@ -514,7 +514,7 @@ export class SessionService implements OnApplicationBootstrap {
   }
 
   /**
-   * Revoke all sessions for a specific target user in the tenant (FEAT-AUTH-05 Admin MFA Reset).
+   * Revoke a target user's sessions and outstanding MFA challenges on admin reset or suspension.
    * Ensures atomic revocation and audit log creation inside a Prisma transaction (BR-SESS-07).
    */
   async revokeTargetUserSessions(
@@ -528,6 +528,15 @@ export class SessionService implements OnApplicationBootstrap {
   ): Promise<number> {
     const executeInTransaction = async (prismaTx: any) => {
       const now = new Date();
+      await prismaTx.mfaChallenge.updateMany({
+        where: {
+          merchant_id: merchantId,
+          user_id: targetUserId,
+          consumed_at: null,
+          invalidated_at: null,
+        },
+        data: { invalidated_at: now },
+      });
       const updateResult = await prismaTx.deviceSession.updateMany({
         where: {
           merchant_id: merchantId,

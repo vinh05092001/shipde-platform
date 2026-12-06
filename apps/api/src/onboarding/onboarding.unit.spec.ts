@@ -395,6 +395,21 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
       );
     });
 
+    for (const relation of ['orders', 'shipments']) {
+      it(`ordinary ${relation} do not satisfy TEST_ORDER`, async () => {
+        const db = createMockPrismaService();
+        const merchant = db.merchants[1];
+        merchant[relation].push({ id: 'ordinary-record' });
+        const service = new OnboardingService(db as any);
+        const { data } = await service.getOnboardingState(merchant.id);
+        assert.strictEqual(data.completed_required_steps, 0);
+        assert.strictEqual(
+          data.steps.find((step) => step.id === OnboardingStepId.TEST_ORDER)?.status,
+          OnboardingStepStatus.BLOCKED
+        );
+      });
+    }
+
     it('AC-ONB-01-02: completes SHOP_PROFILE step and records audit ONBOARDING_STEP_COMPLETED', async () => {
       const mockPrisma = createMockPrismaService();
       const service = new OnboardingService(mockPrisma as any);
@@ -667,7 +682,7 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
       );
     });
 
-    it('AC-ONB-01-07: completes all required steps, transitioning status to COMPLETED', async () => {
+    it('AC-ONB-01-07: keeps independent steps working and rejects manual test order completion', async () => {
       const mockPrisma = createMockPrismaService();
       const service = new OnboardingService(mockPrisma as any);
 
@@ -707,80 +722,85 @@ describe('FEAT-ONB-01 Guided Onboarding Unit Tests', () => {
         'c4',
         '127.0.0.1'
       );
-      // Step 6: TEST_ORDER
-      const res = await service.completeStep(
-        'm-tenant-2',
-        OnboardingStepId.TEST_ORDER,
-        {},
-        actorOwner,
-        'c6',
-        '127.0.0.1'
+      const before = await service.getOnboardingState(actorOwner.merchantId);
+      const step = before.data.steps.find((s) => s.id === OnboardingStepId.TEST_ORDER)!;
+      assert.strictEqual(before.data.progress_percentage, 75);
+      for (const dto of [{}, { data: { order_id: 'ordinary-order' } }]) {
+        await assert.rejects(
+          service.completeStep(
+            actorOwner.merchantId,
+            OnboardingStepId.TEST_ORDER,
+            dto,
+            actorOwner,
+            'c6',
+            '::1'
+          ),
+          (err: CanonicalApiException) =>
+            err instanceof CanonicalApiException &&
+            err.getStatus() === 400 &&
+            err.code === 'STEP_BLOCKED' &&
+            err.fields?.[0]?.code === 'TEST_ORDER_EVIDENCE_REQUIRED'
+        );
+      }
+      assert.strictEqual(step.status, OnboardingStepStatus.BLOCKED);
+      assert.strictEqual(step.is_blocking, true);
+      assert.ok(step.blocking_reasons.length > 0);
+      assert.ok(
+        !mockPrisma.onboardingStates[0].completed_steps.includes(OnboardingStepId.TEST_ORDER)
       );
-
-      assert.strictEqual(res.data.status, OnboardingOverallStatus.COMPLETED);
-      assert.strictEqual(res.data.progress_percentage, 100);
-      assert.strictEqual(res.data.completed_required_steps, 4);
-      assert.ok(res.data.completed_at);
+      assert.ok(
+        !mockPrisma.auditLogs.some((a) => a.new_value?.step_id === OnboardingStepId.TEST_ORDER)
+      );
+      const defaults = await service.completeStep(
+        actorOwner.merchantId,
+        OnboardingStepId.OPERATING_DEFAULTS,
+        { data: { default_weight_unit: 'kg' } },
+        actorOwner,
+        'defaults',
+        '::1'
+      );
+      assert.strictEqual(
+        defaults.data.steps.find((s) => s.id === OnboardingStepId.OPERATING_DEFAULTS)?.status,
+        OnboardingStepStatus.COMPLETED
+      );
+      assert.strictEqual(defaults.data.progress_percentage, 75);
+      assert.strictEqual(defaults.data.completed_at, null);
     });
 
-    it('AC-ONB-01-08: dismisses completed onboarding', async () => {
-      const mockPrisma = createMockPrismaService();
-      const service = new OnboardingService(mockPrisma as any);
-
-      // Complete all 4 required steps
-      await service.completeStep(
-        'm-tenant-2',
-        OnboardingStepId.SHOP_PROFILE,
-        {},
-        actorOwner,
-        'c1',
-        '127.0.0.1'
-      );
-      await service.completeStep(
-        'm-tenant-2',
-        OnboardingStepId.WAREHOUSE,
-        {
-          data: {
-            name: 'Kho',
-            phone: '0901234567',
-            address: '123 Duong',
-            district: 'Tan Binh',
-            city: 'Ho Chi Minh',
-          },
-        },
-        actorOwner,
-        'c2',
-        '127.0.0.1'
-      );
-      mockPrisma.verifiedShops.add('m-tenant-2');
-      await service.completeStep(
-        'm-tenant-2',
-        OnboardingStepId.CARRIER_ACCOUNT,
-        {},
-        actorOwner,
-        'c4',
-        '127.0.0.1'
-      );
-      await service.completeStep(
-        'm-tenant-2',
-        OnboardingStepId.TEST_ORDER,
-        {},
-        actorOwner,
-        'c6',
-        '127.0.0.1'
-      );
-
-      const res = await service.dismissOnboarding(
-        'm-tenant-2',
-        actorOwner,
-        'corr-dismiss',
-        '127.0.0.1'
-      );
-      assert.strictEqual(res.data.status, OnboardingOverallStatus.DISMISSED);
-
-      const audit = mockPrisma.auditLogs.find((a) => a.action === 'ONBOARDING_DISMISSED');
-      assert.ok(audit);
-    });
+    for (const legacyStatus of [
+      OnboardingOverallStatus.COMPLETED,
+      OnboardingOverallStatus.DISMISSED,
+    ]) {
+      it(`AC-ONB-01-08: reopens stale ${legacyStatus} progress and refuses dismissal`, async () => {
+        const db = createMockPrismaService();
+        const service = new OnboardingService(db as any);
+        const merchantId = 'm-tenant-1';
+        const owner = { ...actorOwner, merchantId };
+        await service.getOnboardingState(merchantId);
+        Object.assign(db.onboardingStates[0], {
+          status: legacyStatus,
+          completed_steps: Object.values(OnboardingStepId),
+          completed_at: new Date(),
+          step_data: { test_order: { order_id: 'ord-1' } },
+        });
+        const { data } = await service.getOnboardingState(merchantId);
+        const step = data.steps.find((s) => s.id === OnboardingStepId.TEST_ORDER)!;
+        assert.strictEqual(data.status, OnboardingOverallStatus.IN_PROGRESS);
+        assert.strictEqual(data.current_step, OnboardingStepId.TEST_ORDER);
+        assert.strictEqual(data.completed_at, null);
+        assert.strictEqual(data.progress_percentage, 75);
+        assert.strictEqual(data.completed_count, 5);
+        assert.strictEqual(step.completed_at, null);
+        assert.strictEqual(step.data, null);
+        await assert.rejects(
+          service.dismissOnboarding(merchantId, owner, 'dismiss', '::1'),
+          (err: CanonicalApiException) =>
+            err.code === 'ONBOARDING_INCOMPLETE' &&
+            err.fields?.[0]?.field === OnboardingStepId.TEST_ORDER
+        );
+        assert.ok(!db.auditLogs.some((a) => a.action === 'ONBOARDING_DISMISSED'));
+      });
+    }
 
     it('AC-ONB-01-09: throws ONBOARDING_INCOMPLETE if attempting dismiss before required steps completed', async () => {
       const mockPrisma = createMockPrismaService();

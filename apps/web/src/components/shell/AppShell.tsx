@@ -33,6 +33,9 @@ import {
   type ShellProfile,
 } from './navigation';
 
+export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
+export const ShellPermissions = React.createContext<readonly string[] | null>(null);
+
 export function ShellSkeleton() {
   return (
     <div role="status" aria-label="Đang tải ứng dụng" aria-busy="true" className="shell-skeleton">
@@ -249,6 +252,7 @@ export function AppShell({
   const pathname = usePathname();
   const [navigation, setNavigation] = useState<{
     token: string;
+    permissions: string[];
     targets: NavTarget[];
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
@@ -272,7 +276,7 @@ export function AppShell({
     }
     if (!isAuthenticated) {
       // Setup-scoped session (MFA enrollment): live APIs answer 403 until setup completes.
-      setNavigation({ token, targets: [], setupOnly: true });
+      setNavigation({ token, permissions: [], targets: [], setupOnly: true });
       return;
     }
     const abort = new AbortController();
@@ -288,6 +292,7 @@ export function AppShell({
           if (!abort.signal.aborted)
             setNavigation({
               token,
+              permissions: [],
               targets: [],
               error: [profileResponse.status, rolesResponse.status].some(
                 (status) => status === 401 || status === 403
@@ -300,13 +305,16 @@ export function AppShell({
         const profile = (await profileResponse.json()).data as ShellProfile;
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
+        const permissions = resolveRolePermissions(profile, roles);
         if (!abort.signal.aborted)
           setNavigation({
             token,
-            targets: getNavigation(resolveRolePermissions(profile, roles), profile.role),
+            permissions,
+            targets: getNavigation(permissions, profile.role),
           });
       } catch {
-        if (!abort.signal.aborted) setNavigation({ token, targets: [], error: 'error' });
+        if (!abort.signal.aborted)
+          setNavigation({ token, permissions: [], targets: [], error: 'error' });
       }
     };
     void load();
@@ -360,7 +368,11 @@ export function AppShell({
             </Link>
           </section>
         )}
-        {children}
+        <ShellPermissions.Provider value={navigation.token === token ? navigation.permissions : []}>
+          <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
+            {children}
+          </ShellTargets.Provider>
+        </ShellPermissions.Provider>
       </ShellChrome>
     </SidebarProvider>
   );

@@ -915,6 +915,7 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
             transactionExecuted = true;
             return fn(mockPrisma);
           },
+          mfaChallenge: { updateMany: async () => ({ count: 0 }) },
           deviceSession: {
             findMany: async () => {
               findManyCalled = true;
@@ -967,8 +968,15 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
 
     it('returns 0 and skips audit log when no active sessions exist for target user', async () => {
       let auditCreated = false;
+      let challengeScope: object | undefined;
       const mockPrisma: any = {
         $transaction: async (fn: any) => fn(mockPrisma),
+        mfaChallenge: {
+          updateMany: async ({ where }: { where: object }) => {
+            challengeScope = where;
+            return { count: 1 };
+          },
+        },
         deviceSession: {
           updateMany: async () => ({ count: 0 }),
         },
@@ -990,6 +998,12 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
       );
 
       assert.strictEqual(count, 0);
+      assert.deepEqual(challengeScope, {
+        merchant_id: 'merchant-1',
+        user_id: 'user-no-sessions',
+        consumed_at: null,
+        invalidated_at: null,
+      });
       assert.strictEqual(
         auditCreated,
         false,
@@ -1008,6 +1022,7 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
             throw err;
           }
         },
+        mfaChallenge: { updateMany: async () => ({ count: 0 }) },
         deviceSession: {
           updateMany: async () => ({ count: 1 }),
         },
@@ -1050,6 +1065,7 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
         let txAuditCreateCalled = false;
         const mockPrisma: any = {
           $transaction: async (fn: any) => fn(mockPrisma),
+          mfaChallenge: { updateMany: async () => ({ count: 0 }) },
           deviceSession: {
             updateMany: async () => {
               txUpdateManyCalled = true;
@@ -1114,6 +1130,7 @@ describe('FEAT-AUTH-06 Session Management Unit & Concurrency Suite', () => {
       try {
         const mockPrisma: any = {
           $transaction: async (fn: any) => fn(mockPrisma),
+          mfaChallenge: { updateMany: async () => ({ count: 0 }) },
           deviceSession: {
             updateMany: async () => ({ count: 2 }),
           },
