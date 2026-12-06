@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 85, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on `FEAT-RATE-02` A1 (branch `feat/feat-rate-02-a1`, PR #794, base `fcd1b38d5`): it reads RATE-02's `rate_contract_versions`/`rate_rules`, reuses its read service, filter and path guard, and implements its golden examples. Merge after #794. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; Slice B2, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The calculation becomes the expected-freight basis of FEAT-AUD-01: a wrong rounding, bracket or VAT step would call a correct carrier charge wrong; a leak would expose another shop's negotiated contract. |
 | Allowed paths | A1: `apps/api/src/rate-versions/rate-calculation.ts`, `rate-simulation-input.ts`, `rate-simulation.{unit,supertest}.spec.ts`, the simulation route in `rate-versions.controller.ts`, the path-guard pattern in `rate-version-body-parser.ts`, `apps/api/test-manifest/1470-rate-simulation.txt`. A2: `apps/api/src/rate-versions/rate-test-example*.ts` (input, check, service, unit and supertest specs), the example routes in `rate-versions.controller.ts`, the example target in `rate-version-body-parser.ts`, the approve gate in `rate-version-review.service.ts` (and its unit harness), `rate-versions.module.ts`, `prisma/schema.prisma`, one new migration `prisma/migrations/*_feat_rate_05_test_examples`, `apps/api/test-manifest/1475-rate-test-examples.txt`. B1: `apps/web/src/features/rate-simulation/**`, `apps/web/src/app/reconciliation/rates/simulator/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, `apps/web/src/tests/rate-simulation-*.ts`, `apps/web/e2e/rate-simulation.interactions.spec.ts` and a page-path parameter in `apps/web/e2e/rate-versions-harness.ts` (default unchanged). All: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-05-b1` |
-| Pull Request | A1 #862 and A2 #898 (merged); B1 pending, proposed title `[FEAT-RATE-05] Slice B1: price a test parcel on a rate version from the rates screen and see every calculation step` |
+| Branch | `feat/feat-rate-05-b2-test-examples-ui` |
+| Pull Request | A1 #862, A2 #898 and B1 merged; B2 pending, proposed title `[FEAT-RATE-05] Slice B2: saved rate test examples list and authoring UI (/reconciliation/rates/versions/[id]/examples)` |
 
 ## Business outcome
 
@@ -141,6 +141,7 @@ A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `Rat
 | AC-RATE-05-12 | (Slice B1) A viewer fills the simulator form: a non-UUID id, a missing zone, weights `3e2`, `300.0`, `+300`, `0300`, blank, 1,000,001, a side 0 or 1,001, two of three sides; then a valid example; then opens its link. | Each invalid form names the field and sends nothing; the valid example sends one GET with only the checked values and is written to the URL; the link runs the same example on open. | unit (form check) + e2e interactions |
 | AC-RATE-05-13 | (Slice B1) GX-03 answers `CALCULATED`; GX-04 answers `DATA_INCOMPLETE`; a 200 with an extra key, another example's input, a reason on `CALCULATED` or an amount on `DATA_INCOMPLETE`. | GX-03 shows the version used, rounded 3,500 g, bracket, 3 extra steps, fee 29,500, VAT 2,360, total 31,860 VND; GX-04 shows the reason and no amount; the malformed answers are an error, never partial data. | unit (decoder, step rows) + e2e interactions |
 | AC-RATE-05-14 | (Slice B1) Answers 400, 404, 403, 401, 5xx, a network failure; another tab replaces the session; a second run while the first is in flight. | Invalid-example, not-found, forbidden, signed-out, error-with-retry and replaced states with a correlation id and no server text; the first answer is dropped and only the second shown. | unit (failure kinds) + e2e interactions |
+| AC-RATE-05-15 | (Slice B2) A viewer or author opens `/reconciliation/rates/versions/[id]/examples`, reviews re-run examples and pass/fail summary, adds a CALCULATED or DATA_INCOMPLETE example, and meets 409 conflicts, 403, or 401. | Closed decoder enforces `version_id` identity and summary consistency; partial boxes rejected locally; 409 conflict codes map to fixed Vietnamese copy without raw text; 403/401 handled cleanly; 0 axe violations. | unit (`rate-test-examples.test.ts`); Playwright + axe (`rate-test-examples.interactions.spec.ts`) |
 
 ## Task breakdown
 
@@ -154,7 +155,8 @@ A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `Rat
 - [ ] `T08` A2: HTTP + PostgreSQL suite (AC-07…11) written and type-checked; run in the isolated gate.
 - [x] `T09` B1: record D14–D17 and AC-RATE-05-12…14.
 - [x] `T10` B1: implement the simulator tab; unit rows GREEN.
-- [ ] `T11` B1: run the interaction spec in CI.
+- [x] `T11` B1: run the interaction spec in CI.
+- [x] `T12` B2: saved rate test examples UI (`/reconciliation/rates/versions/[id]/examples`) with unit tests (`rate-test-examples.test.ts`) and Playwright + axe (`rate-test-examples.interactions.spec.ts`).
 
 ## Author checklist
 
