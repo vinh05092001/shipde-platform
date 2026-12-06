@@ -29684,11 +29684,11 @@ components:
           type: string
         entity_type:
           type: string
-          enum: [RETURN, CLAIM, STATEMENT]
+          enum: [RETURN, CLAIM, STATEMENT, DISCREPANCY]
           description: Compared after trimming and upper-casing; stored in canonical form.
         entity_id:
           type: string
-          description: Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT.
+          description: Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT, or finding UUID for DISCREPANCY.
         branch_id:
           type: string
         warehouse_id:

@@ -449,3 +449,75 @@ test('AC-COM-06-A2c1 preserves RETURN idempotency when same actor presents same 
     assert.equal(revConflict.body.error.code, 'IDEMPOTENCY_CONFLICT');
   });
 });
+
+test('AC-COM-06-35 discrepancy images follow the finding and shipment write scope', async () => {
+  await withUpload(
+    process.env.DATABASE_URL,
+    async ({ db, storage, merchant, token, secondToken, server, upload }) => {
+      const warehouse = await createWarehouse(db, merchant, 'WH-FINDING');
+      const branch = await createBranch(db, merchant, 'BR-FINDING');
+      const otherBranch = await createBranch(db, merchant, 'BR-ELSEWHERE');
+      const { shipmentId } = await createClaimFixture(db, merchant, {
+        shipmentWarehouseId: warehouse,
+        shipmentBranchId: branch,
+      });
+      const finding = await db.discrepancy.create({
+        data: {
+          merchant_id: merchant,
+          warehouse_id: null,
+          branch_id: null,
+          shipment_id: shipmentId,
+          tracking_code: 'GHN-FINDING-FIXTURE',
+          type: 'D1_WEIGHT',
+        },
+      });
+      const accountant = await createActorSession(
+        db,
+        merchant,
+        'ACCOUNTANT',
+        [warehouse],
+        [branch]
+      );
+      const wrongBranch = await createActorSession(
+        db,
+        merchant,
+        'ACCOUNTANT',
+        [warehouse],
+        [otherBranch]
+      );
+      const noPermission = await createActorSession(db, merchant, 'WAREHOUSE', ['*'], ['*']);
+      const input = {
+        file_name: 'phat-hien.png',
+        entity_type: 'DISCREPANCY',
+        entity_id: finding.id,
+      };
+      const key = 'finding-evidence';
+      const requestFor = (accessToken: string) => upload(input, accessToken, key);
+
+      await requestFor(noPermission.token).expect(403);
+      const missing = await upload({ ...input, entity_id: randomUUID() }, token, key).expect(404);
+      for (const accessToken of [secondToken, wrongBranch.token]) {
+        const hidden = await requestFor(accessToken).expect(404);
+        assert.equal(hidden.body.error.message, missing.body.error.message);
+      }
+      await upload({ ...input, branch_id: otherBranch }, accountant.token, key).expect(400);
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 0);
+
+      const result = await requestFor(accountant.token).expect(201);
+      const file = result.body.data;
+      assert.equal(file.entity_type, 'DISCREPANCY');
+      assert.equal(file.entity_id, finding.id);
+      assert.equal(file.warehouse_id, warehouse);
+      assert.equal(file.branch_id, branch);
+      assert.equal((await storage.headObject(file.storage_key)).exists, true);
+      assert.deepEqual((await requestFor(accountant.token).expect(201)).body.data, file);
+      await request(server)
+        .get('/api/v1/attachments/' + file.id)
+        .set('Authorization', 'Bearer ' + token)
+        .expect(404);
+      await db.discrepancy.update({ where: { id: finding.id }, data: { branch_id: otherBranch } });
+      await requestFor(accountant.token).expect(404);
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 1);
+    }
+  );
+});
