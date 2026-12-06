@@ -78,6 +78,7 @@ async function openCreate(page: Page, baseURL: string, role: 'PLATFORM_ADMIN' | 
 async function audit(page: Page, state: string) {
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .options({ preload: { assets: ['media'] } })
     .analyze();
   expect(
     result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map((n) => n.target) })),
