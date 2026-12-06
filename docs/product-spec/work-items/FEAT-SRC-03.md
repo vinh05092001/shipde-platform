@@ -16,7 +16,7 @@
 | Allowed paths | Slice B: `apps/web/src/features/order-validation/**`, `apps/web/src/app/orders/validate/**`, `apps/web/src/tests/order-validate.test.ts`, `apps/web/e2e/order-validate.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. A1/A2 (merged): `apps/api/src/orders/**`, `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `prisma/schema.prisma`, `prisma/migrations/**`, `apps/api/test-manifest/970-order-ack.txt`. |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
 | Branch | `feat/feat-src-03-b-validate-ui` |
-| Pull Request | A1 #750, A2 merged. Slice B pending; proposed title `[FEAT-SRC-03] Slice B: source order pre-save validation and prohibited-goods acknowledgment UI (SCR-ORD-02)`. |
+| Pull Request | A1 #750 and A2 merged. Slice B #1066 merged. This follow-up verifies localized validation, preservation of input, and denial behavior at desktop and mobile.|
 
 ## Business outcome
 
@@ -142,6 +142,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 | AC-SRC-03-07, 08 (round 1 fixes) | `apps/api/src/orders/orders.ack.unit.spec.ts` | RED (Claude, 2026-12-03): with the scope filter dropped from the query, the `pii:unmask` gate removed and the acknowledgement thrown before the origin errors, 1 pass / 3 fail. GREEN: 4 pass / 0 fail; all orders unit specs 17/17. |
 | AC-SRC-03-07, 08 | `apps/api/src/orders/orders.ack.supertest.spec.ts` | Written and type-checked, not run by the author (no local database by rule). |
 | AC-SRC-03-09 | `apps/web/src/tests/order-validate.test.ts`, `apps/web/e2e/order-validate.interactions.spec.ts` | Unit tests verify payload builder and closed-schema `OrderValidation` decoding (`valid === (blocking.length === 0)`); Playwright Chromium + axe suite verifies blocking & warning display without clearing entered values or leaking raw server text, prohibited-goods acknowledgement toggle, axe 0 violations, `403 SCOPE_FORBIDDEN`, and `401` session end. |
+
+Slice B follow-up on AC-SRC-03-09. Five serial Playwright tests and eight states per width on the production Next build verified at 1440 and 390. Verified retained input, Vietnamese fallback without raw payload text, stale success cleared on edit, and safe scope, role and expired-session states.
 
 ## Verification commands
 
