@@ -5,13 +5,15 @@ import { isUuid } from '../branches/branches.service';
 import { scanPolyglotMalware } from './png-content';
 import { checkEvidenceContent, evidenceMimeType, extensionMatches } from './evidence-formats';
 
-export type UploadAttachmentEntityType = 'RETURN' | 'CLAIM' | 'STATEMENT';
+export type UploadAttachmentEntityType = 'RETURN' | 'CLAIM' | 'STATEMENT' | 'DISCREPANCY';
 
 /** Supported evidence parents on the shared image-upload route. */
 export function normalizeUploadEntityType(raw: unknown): UploadAttachmentEntityType | undefined {
   if (typeof raw !== 'string') return undefined;
   const upper = raw.trim().toUpperCase();
-  return upper === 'RETURN' || upper === 'CLAIM' || upper === 'STATEMENT' ? upper : undefined;
+  return upper === 'RETURN' || upper === 'CLAIM' || upper === 'STATEMENT' || upper === 'DISCREPANCY'
+    ? upper
+    : undefined;
 }
 
 export interface UploadAttachmentDto {
@@ -243,16 +245,17 @@ export function validateUploadAttachmentDto(
     fields.push({
       field: 'entity_type',
       code: 'INVALID_ENTITY_TYPE',
-      message: 'Chỉ chấp nhận bằng chứng hàng hoàn, khiếu nại hoặc bảng kê.',
+      message: 'Chỉ chấp nhận bằng chứng hàng hoàn, khiếu nại, bảng kê hoặc phát hiện đối soát.',
     });
   }
   const entityId = typeof body.entity_id === 'string' ? body.entity_id.trim() : '';
-  const uuidRequired = entityType === 'CLAIM' || entityType === 'STATEMENT';
+  const uuidRequired = entityType !== undefined && entityType !== 'RETURN';
   if (!entityId || entityId.length > 255 || (uuidRequired && !isUuid(entityId))) {
     const messages = {
       RETURN: 'Cần mã hồ sơ hàng hoàn hợp lệ.',
       CLAIM: 'Cần mã hồ sơ khiếu nại hợp lệ (UUID).',
       STATEMENT: 'Cần mã bảng kê hợp lệ (UUID).',
+      DISCREPANCY: 'Cần mã phát hiện đối soát hợp lệ (UUID).',
     };
     fields.push({
       field: 'entity_id',
