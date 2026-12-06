@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
 
 type Field = { field: string; code: string; message?: string };
 type Payload = {
@@ -9,6 +10,7 @@ type Payload = {
   retryable: boolean;
   next_action?: string;
   fields?: Field[];
+  cooldown_seconds?: number;
 };
 
 function isField(value: unknown): value is Field {
@@ -31,7 +33,7 @@ function canonical(payload: unknown): Payload | null {
     | Record<string, unknown>
     | undefined;
   if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action, fields } = error;
+  const { code, message, retryable, next_action, fields, cooldown_seconds } = error;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean') {
     return null;
   }
@@ -45,6 +47,9 @@ function canonical(payload: unknown): Payload | null {
       code: f.code,
       ...(f.message === undefined ? {} : { message: f.message }),
     }));
+  }
+  if (typeof cooldown_seconds === 'number' && Number.isFinite(cooldown_seconds)) {
+    rebuilt.cooldown_seconds = cooldown_seconds;
   }
   return rebuilt;
 }
@@ -72,6 +77,9 @@ export class CarrierWebhooksErrorFilter implements ExceptionFilter {
     const correlationId = req.correlationId ?? normalizeCorrelationId();
     res.setHeader(CORRELATION_ID_HEADER, correlationId);
     res.setHeader('Cache-Control', 'private, no-store');
+    if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined) {
+      res.setHeader('Retry-After', exception.retryAfterSeconds.toString());
+    }
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
     const payload = exception instanceof HttpException ? canonical(exception.getResponse()) : null;
     if (payload) return send(res, status, payload, correlationId);
