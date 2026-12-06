@@ -21,7 +21,8 @@ import {
 import { type StatusView, useStatusList } from './useStatusList';
 
 const TH = 'px-3 py-2 text-left font-medium';
-const TD = 'px-3 py-2 align-top';
+const TD = 'align-top sm:px-3 sm:py-2';
+const MOBILE_LABEL = 'block font-sans text-xs font-normal text-(--text-secondary) sm:hidden';
 
 /** SCR-IMPORT-01 processing statuses of one statement (FEAT-MAT-04 Slice B1, D12–D16). */
 export function ProcessingStatusPanel(props: {
@@ -66,30 +67,30 @@ export function StatusBody(props: {
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table role="table" className="w-full text-sm max-sm:block">
             <caption className="sr-only">
               Một trạng thái xử lý cho mỗi mã vận đơn của bảng kê
             </caption>
-            <thead>
-              <tr>
-                <th scope="col" className={TH}>
+            <thead role="rowgroup" className="max-sm:sr-only">
+              <tr role="row">
+                <th role="columnheader" scope="col" className={TH}>
                   Mã vận đơn
                 </th>
-                <th scope="col" className={TH}>
+                <th role="columnheader" scope="col" className={TH}>
                   Trạng thái xử lý
                 </th>
-                <th scope="col" className={TH}>
+                <th role="columnheader" scope="col" className={TH}>
                   Dòng đầu
                 </th>
-                <th scope="col" className={TH}>
+                <th role="columnheader" scope="col" className={TH}>
                   Số dòng
                 </th>
-                <th scope="col" className={TH}>
+                <th role="columnheader" scope="col" className={TH}>
                   Vận đơn Ship Dễ
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className="max-sm:block">
               {view.items.map((item) => (
                 <Row key={item.normalized_waybill} item={item} />
               ))}
@@ -124,21 +125,42 @@ function Row({ item }: { item: StatementWaybillProcessingStatus }) {
   const shipment = item.matched_shipment;
   return (
     <tr
-      className="border-t border-(--border-subtle)"
+      role="row"
+      className="border-t border-(--border-subtle) max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-4 max-sm:gap-y-2 max-sm:py-3"
       data-testid={`status-row-${item.first_row_number}`}
     >
-      <th scope="row" className={`${TD} font-mono font-normal break-all`}>
-        {item.normalized_waybill}
+      <th
+        role="rowheader"
+        scope="row"
+        className={`${TD} font-mono font-normal break-all max-sm:col-span-2 max-sm:text-left`}
+      >
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Mã vận đơn
+        </span>
+        <span>{item.normalized_waybill}</span>
       </th>
-      <td className={TD}>
+      <td role="cell" className={`${TD} max-sm:col-span-2`}>
         <span className="font-medium" data-testid="status-label">
           {text.label}
         </span>
         <p className="text-xs text-(--text-secondary)">{text.hint}</p>
       </td>
-      <td className={TD}>{item.first_row_number}</td>
-      <td className={TD}>{item.line_count}</td>
-      <td className={TD}>
+      <td role="cell" className={TD}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Dòng đầu
+        </span>
+        {item.first_row_number}
+      </td>
+      <td role="cell" className={TD}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Số dòng
+        </span>
+        {item.line_count}
+      </td>
+      <td role="cell" className={`${TD} max-sm:col-span-2`}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Vận đơn Ship Dễ
+        </span>
         {shipment === null ? (
           '—'
         ) : shipment.id ? (

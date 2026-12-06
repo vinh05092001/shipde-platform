@@ -206,3 +206,15 @@ A1 answers one waybill at a time and stores nothing; "per waybill snapshot" is t
 A2 lists statuses per statement only: SOURCE_ONLY (shipments of a period no statement billed) and per-audit-run persistence are A3. A2 is proved by unit tests over the query shape and a stand-in transaction; the grouping SQL has no HTTP + PostgreSQL test yet. Lines of a BLOCKED statement without a waybill are not listed.
 
 B1 shows statuses one statement at a time and cannot filter them by status yet (B2); no screen links to it yet, it is opened by its address like the other statement screens. The web rows run render and decode functions; the browser interaction is not exercised by an e2e spec in B1.
+
+### Slice B mobile readability follow-up
+
+The processing status table retains its five desktop columns. At 390 px, each
+row groups the waybill, status explanation, first row, row count, and Ship Dễ
+shipment under readable labels. Screen readers retain the table headers and row
+associations. This covers AC-MAT-04-10 through AC-MAT-04-13.
+
+Five focused Bun tests and two serial Chromium interaction tests passed. In the
+production build, Chromium exercised pagination with Enter and verified the
+409 recovery link. The status list and 409 state were inspected at 1440 and 390
+px. Axe reported zero violations and neither viewport had horizontal overflow.
