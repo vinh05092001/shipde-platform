@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 43, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 uses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01` capabilities and the `FEAT-CAR-01` carrier codes. It consumes the canonical codes defined by `FEAT-ADR-01` (PR #713) by format only and imports none of its code. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `MIMI` (Slice B UI, 2026-12-06; Slices A1–A3 by `CLAUDE`) |
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, CanonicalApiException, CorrelationMiddleware, the `CarrierCodeEnum` and the module filter pattern. No new dependency. |
 | Risk | MEDIUM. A wrong or guessed carrier identifier routes and prices a parcel to the wrong place. |
-| Allowed paths | `apps/api/src/carrier-address-mapping/**`, `apps/api/test-manifest/670-carrier-address-mapping-import.txt` (Slice A2), Slice A3: `apps/api/src/quotes/{live-quotes.service,quote-fanout,quote-address,carrier-quote-client,quotes.module}.ts`, `apps/api/src/quotes/{live-quotes,quote-comparison,routing-decision}.supertest.spec.ts` (reader stub only), `apps/api/src/quotes/{quotes,quote-comparison,quote-address}.unit.spec.ts`, `apps/api/src/shipment-create/{shipment-create.service,shipment-create-account,shipment-create-address,carrier-create-gateway,shipment-create.module}.ts`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-create/*address*.spec.ts`, `apps/api/src/shipment-create/shipment-create.unit.spec.ts`, `apps/api/test-manifest/1720-carrier-address-gate.txt`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/carrier-address-mapping/**`, `apps/api/test-manifest/670-carrier-address-mapping-import.txt` (Slice A2), Slice A3: `apps/api/src/quotes/{live-quotes.service,quote-fanout,quote-address,carrier-quote-client,quotes.module}.ts`, `apps/api/src/quotes/{live-quotes,quote-comparison,routing-decision}.supertest.spec.ts` (reader stub only), `apps/api/src/quotes/{quotes,quote-comparison,quote-address}.unit.spec.ts`, `apps/api/src/shipment-create/{shipment-create.service,shipment-create-account,shipment-create-address,carrier-create-gateway,shipment-create.module}.ts`, `apps/api/src/shipment-create/shipment-create-fixture.test.ts`, `apps/api/src/shipment-create/*address*.spec.ts`, `apps/api/src/shipment-create/shipment-create.unit.spec.ts`, `apps/api/test-manifest/1720-carrier-address-gate.txt`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261202150000_feat_adr_02_carrier_address_mappings/**`, `apps/web/src/features/carrier-address-mappings/**`, `apps/web/src/app/settings/address-mappings/page.tsx`, `apps/web/src/tests/carrier-address-mappings.test.ts`, `apps/web/e2e/carrier-address-mappings.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-adr-02-a3` |
-| Pull Request | A1 #741 and A2 #757 merged. A3 pending, proposed title `[FEAT-ADR-02] Slice A3: quotes and shipment create stop before the carrier when the confirmed address has no carrier mapping`. |
+| Branch | `feat/feat-adr-02-b-address-mappings-ui` |
+| Pull Request | A1 #741, A2 #757, A3 merged. Slice B pending (`[FEAT-ADR-02] Slice B: carrier address mapping resolver UI (/settings/address-mappings)`). |
 
 ## Business outcome
 
@@ -83,6 +83,7 @@ Fetching or converting raw carrier master data, real carrier adapters, resolving
 | AC-ADR-02-07 | A1. The query is invalid, or an unexpected failure occurs. | 400 VALIDATION_ERROR with field reasons and a corrected request succeeds; an unexpected failure is 500 INTERNAL_ERROR with no detail. Both are private no-store with meta.correlation_id. | unit + integration, HTTP |
 | AC-ADR-02-08 | A2. A pinned carrier master-data snapshot is imported, including one with a malformed row, a duplicate code, an overlapping range or a checksum mismatch. | A valid snapshot becomes a new version with source and evidence; an invalid one is rejected whole and resolution is unchanged. | integration, import + PostgreSQL |
 | AC-ADR-02-09 | A3. A quote or shipment for a carrier resolves the confirmed address and gets NOT_MAPPED. | The carrier option is unavailable with the unmapped level as reason and no carrier request is sent. | integration, adapter + PostgreSQL |
+| AC-ADR-02-10 | B. A shop operator checks canonical GSO codes (including two-tier province+ward without district) on `/settings/address-mappings`; forbidden and unauthenticated calls are handled safely. | Renders `MAPPED` per-level carrier identifiers with version provenance, `NOT_MAPPED` with exact `reason` and `unmapped_level` without guessing, passes AxeBuilder; 403/401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
 
 ## WHERE (key files)
 
@@ -101,7 +102,8 @@ Fetching or converting raw carrier master data, real carrier adapters, resolving
 |---|---|
 | A1 — Versioned store and resolution read (this PR) | Two additive tables, one guarded read-only endpoint, OpenAPI and generated types. About 280 hand-written TypeScript lines, 85 schema and SQL lines and 80 OpenAPI lines. AC-01 to AC-07. |
 | A2 — Carrier snapshot import (this branch) | Provenance-checked, all-or-nothing import of a pinned snapshot as a new version, rejecting overlaps (D9). Operator CLI, no route. About 425 hand-written production lines. AC-08. |
-| A3 — Adapter consumption (this branch) | Quote and create paths resolve the confirmed address before any carrier call and stop on NOT_MAPPED with the level as reason (D10). About 250 hand-written production lines. AC-09. |
+| A3 — Adapter consumption (merged) | Quote and create paths resolve the confirmed address before any carrier call and stop on NOT_MAPPED with the level as reason (D10). About 250 hand-written production lines. AC-09. |
+| B — Carrier address mapping resolver UI (this branch) | `/settings/address-mappings` point-in-time GSO-to-carrier identifier lookup, strict closed-schema decoder, unit + Chromium/AxeBuilder specs (AC-ADR-02-10). |
 
 - [x] T01 — Record decisions D1–D8 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
