@@ -181,7 +181,10 @@ export function buildAttachmentListUrl(params: {
   return url.toString();
 }
 
-function parseAttachmentItem(raw: unknown): ReturnEvidenceItem | null {
+function parseAttachmentItem(
+  raw: unknown,
+  claim?: { id: string; merchantId: string }
+): ReturnEvidenceItem | null {
   if (!hasExactly(raw, ATTACHMENT_KEYS)) return null;
   const checksum = raw.checksum_sha256;
   const valid =
@@ -197,7 +200,11 @@ function parseAttachmentItem(raw: unknown): ReturnEvidenceItem | null {
     typeof checksum === 'string' &&
     SHA256.test(checksum) &&
     typeof raw.storage_key === 'string' &&
-    raw.entity_type === 'RETURN' &&
+    (claim
+      ? raw.entity_type === 'CLAIM' &&
+        raw.entity_id === claim.id &&
+        raw.merchant_id === claim.merchantId
+      : raw.entity_type === 'RETURN') &&
     isNullableString(raw.entity_id) &&
     isNullableString(raw.branch_id) &&
     isNullableString(raw.warehouse_id) &&
@@ -262,10 +269,34 @@ export async function listReturnEvidence(
   params: { entityId?: string; page: number; pageSize: number },
   signal: AbortSignal
 ): Promise<ReturnEvidenceListPage> {
+  return listEvidence(buildAttachmentListUrl(params), token, params, signal);
+}
+
+export async function listClaimAttachments(
+  owner: { token: string; merchantId: string },
+  id: string,
+  params: { page: number; pageSize: number },
+  signal: AbortSignal
+): Promise<ReturnEvidenceListPage> {
+  if (!UUID.test(id)) throw new EvidenceReadError('rejected', clientFallbackId());
+  const claim = { id: id.toLowerCase(), merchantId: owner.merchantId };
+  const url = new URL(`${API_BASE}/api/v1/claims/${claim.id}/attachments`);
+  url.searchParams.set('page', String(params.page));
+  url.searchParams.set('page_size', String(params.pageSize));
+  return listEvidence(url.toString(), owner.token, params, signal, claim);
+}
+
+async function listEvidence(
+  url: string,
+  token: string,
+  params: { page: number; pageSize: number },
+  signal: AbortSignal,
+  claim?: { id: string; merchantId: string }
+): Promise<ReturnEvidenceListPage> {
   const fallback = clientFallbackId();
   let response: Response;
   try {
-    response = await fetch(buildAttachmentListUrl(params), {
+    response = await fetch(url, {
       method: 'GET',
       cache: 'no-store',
       signal,
@@ -300,7 +331,7 @@ export async function listReturnEvidence(
   }
   const items: ReturnEvidenceItem[] = [];
   for (const rawItem of data) {
-    const parsed = parseAttachmentItem(rawItem);
+    const parsed = parseAttachmentItem(rawItem, claim);
     if (!parsed) throw new EvidenceReadError('unavailable', meta.correlation_id);
     items.push(parsed);
   }
@@ -368,19 +399,44 @@ export async function downloadReturnEvidence(
   item: ReturnEvidenceItem,
   signal: AbortSignal
 ): Promise<ReturnEvidenceDownload> {
+  return downloadEvidence('/api/v1/attachments', token, item, signal);
+}
+
+export async function downloadClaimAttachment(
+  token: string,
+  claimId: string,
+  item: ReturnEvidenceItem,
+  signal: AbortSignal
+): Promise<ReturnEvidenceDownload> {
+  if (!UUID.test(claimId) || item.entityId !== claimId.toLowerCase()) {
+    throw new EvidenceReadError('rejected', clientFallbackId());
+  }
+  return downloadEvidence(
+    `/api/v1/claims/${claimId.toLowerCase()}/attachments`,
+    token,
+    item,
+    signal,
+    true
+  );
+}
+
+async function downloadEvidence(
+  path: string,
+  token: string,
+  item: ReturnEvidenceItem,
+  signal: AbortSignal,
+  verifyContentType = false
+): Promise<ReturnEvidenceDownload> {
   const fallback = clientFallbackId();
   if (!UUID.test(item.id)) throw new EvidenceReadError('rejected', fallback);
   let response: Response;
   try {
-    response = await fetch(
-      `${API_BASE}/api/v1/attachments/${encodeURIComponent(item.id)}/download`,
-      {
-        method: 'GET',
-        cache: 'no-store',
-        signal,
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    );
+    response = await fetch(`${API_BASE}${path}/${encodeURIComponent(item.id)}/download`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+      headers: { Authorization: `Bearer ${token}` },
+    });
   } catch (error) {
     if (signal.aborted) throw error;
     throw new EvidenceReadError('unavailable', fallback);
@@ -407,7 +463,10 @@ export async function downloadReturnEvidence(
   }
 
   const headerCorrelation = correlationOf(null, response, fallback);
-  if (!ALLOWED_BINARY_MIMES.has(contentType)) {
+  if (
+    !ALLOWED_BINARY_MIMES.has(contentType) ||
+    (verifyContentType && contentType !== item.mimeType)
+  ) {
     throw new EvidenceReadError('unavailable', headerCorrelation);
   }
 

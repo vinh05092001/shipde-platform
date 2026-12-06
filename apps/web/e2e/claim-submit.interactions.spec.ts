@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Route } from '@playwright/test';
 
@@ -10,6 +11,122 @@ const CLAIM = '11111111-1111-4111-8111-111111111111';
 const SUBMIT = `${ORIGIN}/api/v1/claims/${CLAIM}/submit`;
 const SECRET = 'internal detail: relation claim_submissions on db-host-7';
 const TITLE = 'Xác nhận gửi khiếu nại';
+
+test('claim file pagination retries the requested page with focus inside the section', async ({
+  page,
+}) => {
+  const path = `${ORIGIN}/api/v1/claims/${CLAIM}/attachments`;
+  const responses: number[] = [];
+  let nextAttempts = 0;
+  await page.route(`${path}?*`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const number = Number(params.get('page'));
+    expect(params.get('page_size')).toBe('10');
+    responses.push(number);
+    if (number === 2 && ++nextAttempts === 1) return route.fulfill(failure(503, 'UNAVAILABLE'));
+    return route.fulfill({
+      json: {
+        success: true,
+        data: [],
+        meta: { correlation_id: 'fixture-paging', total: 11, page: number, page_size: 10 },
+      },
+    });
+  });
+  await mount(page, []);
+  const section = page.getByRole('region', { name: 'Tệp đính kèm khiếu nại' });
+  const next = section.getByRole('button', { name: 'Trang sau' });
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(section.getByRole('heading')).toBeFocused();
+  await expect(section.getByRole('alert')).toContainText('corr-UNAVAILABLE');
+  await section.getByRole('button', { name: 'Thử tải lại danh sách tệp' }).click();
+  await expect(section.getByText('Trang 2')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await section.getByRole('button', { name: 'Trang trước' }).click();
+  await expect(section.getByText('Trang 1')).toBeVisible();
+  expect(responses).toEqual([1, 2, 2, 1]);
+});
+
+test('claim files list and download only scoped, cleared attachments', async ({ page }) => {
+  const path = `${ORIGIN}/api/v1/claims/${CLAIM}/attachments`;
+  const id = 'bfe6a86c-ce0f-4d93-bd15-d891e6c7b689';
+  const bytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA8YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const checksum = createHash('sha256').update(bytes).digest('hex');
+  const item = {
+    id,
+    merchant_id: 'm1',
+    file_name: 'anh-kien-hang.png',
+    file_size: bytes.length,
+    mime_type: 'image/png',
+    checksum_sha256: checksum,
+    storage_key: 'private-fixture-should-not-be-visible',
+    entity_type: 'CLAIM',
+    entity_id: CLAIM,
+    branch_id: null,
+    warehouse_id: null,
+    uploaded_by: 'u1',
+    status: 'ACTIVE',
+    retention_days: null,
+    expires_at: null,
+    metadata: { scan_status: 'CLEAN' },
+    created_at: '2026-12-04T03:15:00.000Z',
+    updated_at: '2026-12-04T03:15:00.000Z',
+  };
+  let listReads = 0;
+  await page.route(`${path}?page=1&page_size=10`, (route) => {
+    listReads += 1;
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    return route.fulfill({
+      json: {
+        success: true,
+        data: [
+          item,
+          {
+            ...item,
+            id: 'ef472f3c-4deb-43b6-8cf4-4522e9d4fd24',
+            file_name: 'dang-kiem-tra.png',
+            metadata: { scan_status: 'PENDING' },
+          },
+        ],
+        meta: { correlation_id: 'fixture-list', total: 2, page: 1, page_size: 10 },
+      },
+    });
+  });
+  await page.route(`${path}/${id}/download`, (route) => {
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    return route.fulfill({
+      contentType: 'image/png',
+      headers: { 'content-disposition': 'attachment; filename="anh-kien-hang.png"' },
+      body: bytes,
+    });
+  });
+  await mount(page, []);
+  const section = page.getByRole('region', { name: 'Tệp đính kèm khiếu nại' });
+  await expect(section.getByText('anh-kien-hang.png', { exact: true })).toBeVisible();
+  await expect(section.getByText('Chưa được phép tải')).toBeVisible();
+  await expect(section.getByText(item.storage_key)).toHaveCount(0);
+  const download = section.getByRole('button', { name: 'Tải tệp anh-kien-hang.png' });
+  await download.focus();
+  const saved = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  expect((await saved).suggestedFilename()).toBe(item.file_name);
+  expect(listReads).toBe(1);
+  await page.evaluate(() => {
+    localStorage.removeItem('shipde_token');
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'shipde_token',
+        oldValue: 'session-token',
+        newValue: null,
+      })
+    );
+  });
+  await expect(section.getByText('Phiên làm việc đã thay đổi.')).toBeVisible();
+  await expect(section.getByText(item.file_name)).toHaveCount(0);
+});
 
 const submitted = (replayed = false, correlation = 'corr-200') => ({
   status: 200,
