@@ -28,6 +28,7 @@ export interface RateLimitResult {
 export class RateLimitService {
   private readonly memoryStore = new Map<string, number[]>();
   private readonly cooldownStore = new Map<string, number>();
+  private redisConnection?: Promise<void>;
 
   constructor(@Optional() @Inject(RedisService) private readonly redisService?: RedisService) {}
 
@@ -485,48 +486,87 @@ export class RateLimitService {
     this.memoryStore.delete(key);
   }
 
-  // --- FEAT-AUTH-05: MFA challenge rate limits (BR-AUTH-16 / AC-AUTH-05-08 / AC-AUTH-05-24) ---
-
-  /** MFA challenge IP gate: max 10 failed attempts per 15 minutes across any user. */
-  async checkMfaIpLimit(ip: string): Promise<RateLimitResult> {
-    const windowSeconds = 900;
-    const check = await this.getAttempts(`ratelimit:mfa:ip:${ip}`, windowSeconds);
-    if (check.count >= 10) {
-      return {
-        allowed: false,
-        retryAfterSeconds: check.retryAfterSeconds,
-        reason: 'Quá nhiều lần thử xác thực hai yếu tố từ địa chỉ IP này. Vui lòng thử lại sau.',
-      };
+  private async connectedRedisClient(redisService: RedisService) {
+    const client = redisService.getClient();
+    if (client.status === 'wait' || client.status === 'end') {
+      // Share the bounded connection attempt across requests. A subsequent request can
+      // reconnect after an outage without replaying a Redis command.
+      this.redisConnection ??= Promise.resolve()
+        .then(() => this.connectRedis(client))
+        .finally(() => {
+          this.redisConnection = undefined;
+        });
     }
-    return { allowed: true };
+    await this.redisConnection;
+    if (client.status !== 'ready') throw new Error('Rate limiter Redis is unavailable');
+    return client;
   }
 
-  async recordMfaIpFailure(ip: string): Promise<void> {
-    await this.recordAttemptKey(`ratelimit:mfa:ip:${ip}`, 900);
-  }
-
-  /** MFA challenge failure gate: max 5 failures per challenge / user in 15 minutes. */
-  async checkMfaChallengeLimit(challengeHash: string): Promise<RateLimitResult> {
-    const windowSeconds = 900;
-    const check = await this.getAttempts(`ratelimit:mfa:challenge:${challengeHash}`, windowSeconds);
-    if (check.count >= 5) {
-      return {
-        allowed: false,
-        retryAfterSeconds: check.retryAfterSeconds,
-        reason: 'Mã xác thực không chính xác hoặc đã vượt quá số lần thử cho phép.',
-      };
+  private async connectRedis(client: ReturnType<RedisService['getClient']>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        client.connect(),
+        new Promise<never>((_, reject) => {
+          // ioredis' socket connect timeout ends before the server readiness check.
+          timer = setTimeout(() => {
+            reject(new Error('Rate limiter Redis readiness timed out'));
+            client.disconnect();
+          }, client.options?.connectTimeout ?? 2000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
     }
-    return { allowed: true };
   }
 
-  async recordMfaChallengeFailure(challengeHash: string): Promise<number> {
-    await this.recordAttemptKey(`ratelimit:mfa:challenge:${challengeHash}`, 900);
-    const check = await this.getAttempts(`ratelimit:mfa:challenge:${challengeHash}`, 900);
-    return check.count;
+  private async withRedisCommandDeadline<T>(
+    client: ReturnType<RedisService['getClient']>,
+    command: Promise<T>
+  ): Promise<T> {
+    const configured = client.options?.commandTimeout ?? 2000;
+    const deadline = configured > 0 ? Math.min(configured, 2000) : 2000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        command,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Rate limiter Redis command timed out')),
+            deadline
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  async resetMfaChallengeFailures(challengeHash: string): Promise<void> {
-    await this.resetKey(`ratelimit:mfa:challenge:${challengeHash}`);
+  // BR-AUTH-16: reserve a slot before checking a proof. Only a committed success
+  // refunds it, so parallel requests and API replicas share the same failure budget.
+  reserveMfaIpAttempt(ip: string) {
+    return this.reserveMfaAttempt(`ratelimit:mfa:ip:${ip}`, 10);
+  }
+
+  reserveMfaUserAttempt(userId: string) {
+    return this.reserveMfaAttempt(`ratelimit:mfa:user:${userId}`, 5);
+  }
+
+  async refundMfaAttempt({ key, member, timestamp, backend }: AttemptReservation): Promise<void> {
+    await this.revertAttemptKey(key, member, timestamp, backend);
+  }
+
+  private async reserveMfaAttempt(
+    key: string,
+    limit: number
+  ): Promise<
+    | { allowed: true; reservation: AttemptReservation }
+    | { allowed: false; retryAfterSeconds: number }
+  > {
+    if (!this.redisService) return { allowed: false, retryAfterSeconds: 60 };
+    const result = await this.consumeAttemptKey(key, limit, 900);
+    if (result.reservation) return { allowed: true, reservation: result.reservation };
+    return { allowed: false, retryAfterSeconds: result.retryAfterSeconds ?? 60 };
   }
 
   // --- FEAT-USR-01: invitation rate limits (SECURITY-NFR / BR-INV-09) ---
@@ -623,32 +663,10 @@ export class RateLimitService {
     const member = `${now}:${Math.random().toString(36).substring(2, 8)}`;
 
     if (this.redisService) {
-      let client: any = null;
       try {
-        client = this.redisService.getClient();
-      } catch {
-        client = null;
-      }
-      if (!client) {
-        // Redis is configured but client cannot be obtained: fail closed across instances (SECURITY-NFR / Round 10 Finding 2)
-        return {
-          allowed: false,
-          retryAfterSeconds: 60,
-          count: limit,
-          reason: 'Dịch vụ kiểm soát tần suất gặp sự cố. Vui lòng thử lại sau.',
-        };
-      }
-      if (client.status === 'wait') {
-        try {
-          await client.connect();
-        } catch {
-          // connection failed
-        }
-      }
-      if (client.status === 'ready') {
-        try {
-          const clearBefore = now - windowMs;
-          const lua = `
+        const client = await this.connectedRedisClient(this.redisService);
+        const clearBefore = now - windowMs;
+        const lua = `
               local key = KEYS[1]
               local now = tonumber(ARGV[1])
               local clearBefore = tonumber(ARGV[2])
@@ -667,7 +685,9 @@ export class RateLimitService {
               redis.call('expire', key, windowSeconds + 60)
               return {1, count + 1, now}
             `;
-          const res = (await client.eval(
+        const res = (await this.withRedisCommandDeadline(
+          client,
+          client.eval(
             lua,
             1,
             key,
@@ -676,30 +696,22 @@ export class RateLimitService {
             limit.toString(),
             windowSeconds.toString(),
             member
-          )) as [number, number, number];
-          const allowed = res[0] === 1;
-          const count = res[1];
-          const earliest = Number(res[2]);
-          const retryAfter = Math.max(1, Math.ceil((earliest + windowMs - now) / 1000));
-          return {
-            allowed,
-            retryAfterSeconds: retryAfter,
-            count,
-            member,
-            timestamp: now,
-            reservation: allowed ? { key, member, timestamp: now, backend: 'redis' } : undefined,
-          };
-        } catch {
-          // Redis execution error while ready: fail closed across instances (SECURITY-NFR / Round 8 Finding 4)
-          return {
-            allowed: false,
-            retryAfterSeconds: 60,
-            count: limit,
-            reason: 'Dịch vụ kiểm soát tần suất gặp sự cố. Vui lòng thử lại sau.',
-          };
-        }
-      } else {
-        // Redis is configured but not usable (e.g. status !== 'ready'): fail closed across instances (Round 9 Finding 2)
+          )
+        )) as [number, number, number];
+        const allowed = res[0] === 1;
+        const count = res[1];
+        const earliest = Number(res[2]);
+        const retryAfter = Math.max(1, Math.ceil((earliest + windowMs - now) / 1000));
+        return {
+          allowed,
+          retryAfterSeconds: retryAfter,
+          count,
+          member,
+          timestamp: now,
+          reservation: allowed ? { key, member, timestamp: now, backend: 'redis' } : undefined,
+        };
+      } catch {
+        // Redis is configured. Connection and command failures both deny across replicas.
         return {
           allowed: false,
           retryAfterSeconds: 60,
@@ -757,7 +769,7 @@ export class RateLimitService {
       try {
         const client = this.redisService.getClient();
         if (client.status === 'ready') {
-          await client.zrem(key, member);
+          await this.withRedisCommandDeadline(client, client.zrem(key, member));
         }
       } catch {
         // Fallback ignore

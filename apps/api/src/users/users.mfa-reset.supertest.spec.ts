@@ -5,11 +5,13 @@ import {
   isLocalTestDb,
 } from '../../test-support/test-module';
 import * as assert from 'node:assert';
+import { randomUUID } from 'node:crypto';
 import { TestingModule } from '@nestjs/testing';
 import { RoleEnum } from '@prisma/client';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionService } from '../session/session.service';
+import { RbacService } from '../rbac/rbac.service';
 import { UsersService } from './users.service';
 import { APP_CONFIG } from '../config.token';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
@@ -109,9 +111,16 @@ async function main() {
   const actor = {
     userId: ADMIN_ID,
     merchantId: SEED_MERCHANT_ID,
-    role: 'OWNER',
-    authAssurance: 'MFA',
+    sessionId: randomUUID(),
   };
+  await app.get(SessionService).create({
+    sessionId: actor.sessionId,
+    userId: ADMIN_ID,
+    merchantId: SEED_MERCHANT_ID,
+    token: randomUUID(),
+    authAssurance: 'MFA',
+    mfaVerifiedAt: new Date(),
+  });
   const factor = (user_id: string, status: string) =>
     prisma.mfaFactor.create({
       data: { user_id, merchant_id: SEED_MERCHANT_ID, status, secret_ciphertext: 'v1:test' },
@@ -131,11 +140,27 @@ async function main() {
   const auditBefore = await countResets();
   const svc1 = app.get(UsersService);
   const dto = { reason: 'Lost phone, verified by video call' };
+  const assertCode = (code: string) => (error: unknown) => {
+    return error instanceof Error && 'code' in error && error.code === code;
+  };
+  await prisma.deviceSession.update({
+    where: { id: actor.sessionId },
+    data: { mfa_verified_at: new Date(Date.now() - 31 * 60 * 1000) },
+  });
+  await assert.rejects(
+    svc1.adminResetMfa(TARGET_ID, dto, actor, 'idem-key-05-a', '10.0.0.1', 'c1'),
+    assertCode('MFA_FRESH_AUTH_REQUIRED')
+  );
+  assert.strictEqual(await countResets(), auditBefore);
+  await prisma.deviceSession.update({
+    where: { id: actor.sessionId },
+    data: { mfa_verified_at: new Date() },
+  });
   const first = await svc1.adminResetMfa(TARGET_ID, dto, actor, 'idem-key-05-a', '10.0.0.1', 'c1');
   assert.strictEqual(first.data.reset, true);
 
   // A brand-new service instance (simulated restart / second API node) shares no memory.
-  const svc2 = new UsersService(prisma, app.get(SessionService));
+  const svc2 = new UsersService(prisma, app.get(SessionService), app.get(RbacService));
   const replay = await svc2.adminResetMfa(TARGET_ID, dto, actor, 'idem-key-05-a', '10.0.0.1', 'c2');
   assert.deepStrictEqual(replay, first);
   assert.strictEqual(
@@ -144,6 +169,18 @@ async function main() {
     'replay must not repeat the effect (exactly one audit row for two calls)'
   );
   console.log('PASS: same key replays the stored result from the database across instances');
+  await prisma.deviceSession.update({
+    where: { id: actor.sessionId },
+    data: { is_revoked: true },
+  });
+  await assert.rejects(
+    svc2.adminResetMfa(TARGET_ID, dto, actor, 'idem-key-05-a', '10.0.0.1', 'c2'),
+    assertCode('MFA_FRESH_AUTH_REQUIRED')
+  );
+  await prisma.deviceSession.update({
+    where: { id: actor.sessionId },
+    data: { is_revoked: false },
+  });
 
   await assert.rejects(
     svc2.adminResetMfa(
