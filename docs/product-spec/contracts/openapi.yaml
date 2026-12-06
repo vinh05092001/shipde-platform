@@ -3527,6 +3527,57 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions/{revision}/publish:
+    post:
+      tags: [Carrier Catalog]
+      operationId: publishAdminCarrierCatalogDraft
+      summary: Công bố phiên bản nháp danh mục (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A3. Publishes a complete draft whose source is still live. The draft becomes
+        immutable, tenant reads switch atomically, and one platform audit records the change.
+        Repeating the command for a published draft returns its original publication, even after a
+        successor is live. 404 RESOURCE_NOT_FOUND for a malformed or unregistered revision. 409
+        CATALOG_DRAFT_STALE when another revision replaced its source, or CATALOG_DRAFT_INCOMPLETE
+        when the draft does not contain a complete and consistent copy of the source row set.
+        The UTF-8 JSON body is an empty object of at most 4096 bytes.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^CATALOG-[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: The committed publication, or its original result on replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogPublishResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -12151,6 +12202,162 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/opening-carry:
+    get:
+      tags: [Reconciliation]
+      operationId: getCurrentSettlementOpeningCarry
+      description: >-
+        Recovers the current opening carry ID for one carrier account after a lost draft or
+        replacement response. Requires reconciliation:author_rate_policy or
+        reconciliation:approve_rate_policy and access to the carrier account. The response contains
+        the ID and status. The saved evidence is available separately to the checker.
+        A missing record or unknown, foreign or out-of-grant account returns 404.
+        Unknown or repeated parameters or a request body return 400.
+      parameters:
+        - in: query
+          name: carrier_account_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Current opening carry
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementOpeningCarryDiscoveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Reconciliation]
+      operationId: draftSettlementOpeningCarry
+      description: >-
+        Records the opening carry and source reference for the account's first scheduled cutoff.
+        Requires reconciliation:author_rate_policy and a carrier-account grant. PRIOR_CARRIER_CLOSE
+        or an omitted source kind requires an explicit amount. CARRIER_NEW_ACCOUNT_CONFIRMATION
+        accepts omitted or explicit zero VND and requires a reference to provider-issued evidence of
+        no prior balance for this account and first cutoff. A distinct checker reviews the saved
+        evidence before the draft becomes effective. To correct the current
+        unapproved draft for the account, submit the full evidence with its supersedes_draft_id. This
+        retires the old ID and returns a fresh draft ID for review. An approved record cannot be replaced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementOpeningCarryInput'
+      responses:
+        '201':
+          description: Opening carry drafted, with a fresh ID when replacing a draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementOpeningCarryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/opening-carry/{id}:
+    get:
+      tags: [Reconciliation]
+      operationId: getSettlementOpeningCarry
+      description: >-
+        Reads the saved opening carry amount, source kind and source reference by draft ID before approval.
+        Requires reconciliation:approve_rate_policy in the session tenant and access to the carrier account.
+        A foreign, out-of-grant, unknown or malformed id returns 404. The response is private and no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Opening carry evidence for review
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementOpeningCarryDetailResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /policies/settlement-thresholds/opening-carry/{id}/approve:
+    post:
+      tags: [Reconciliation]
+      operationId: approveSettlementOpeningCarry
+      description: >-
+        Approves a draft under reconciliation:approve_rate_policy and a carrier-account grant.
+        The record becomes immutable. The author receives 403 SELF_REVIEW_FORBIDDEN.
+        A foreign, out-of-grant or unknown id returns 404. Omit the body or submit an empty object.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementThresholdEmptyActionInput'
+      responses:
+        '200':
+          description: Opening carry approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementOpeningCarryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /policies/settlement-thresholds/effective:
     get:
       tags: [Reconciliation]
@@ -16834,6 +17041,30 @@ components:
           $ref: '#/components/schemas/CarrierCatalogDraft'
         meta:
           type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    CarrierCatalogPublishResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [catalog_revision, previous_live_revision, status]
+          properties:
+            catalog_revision:
+              type: string
+            previous_live_revision:
+              type: string
+            status:
+              type: string
+              enum: [PUBLISHED]
+        meta:
+          type: object
+          additionalProperties: false
           required: [correlation_id]
           properties:
             correlation_id:
@@ -24747,6 +24978,151 @@ components:
           $ref: '#/components/schemas/RateVersion'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementOpeningCarrySourceKind:
+      type: string
+      enum: [PRIOR_CARRIER_CLOSE, CARRIER_NEW_ACCOUNT_CONFIRMATION]
+    SettlementOpeningCarryDiscoveryResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [DRAFT, APPROVED]
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementOpeningCarryInput:
+      type: object
+      additionalProperties: false
+      required: [carrier_account_id, first_cutoff, source_reference]
+      if:
+        required: [source_kind]
+        properties:
+          source_kind:
+            const: CARRIER_NEW_ACCOUNT_CONFIRMATION
+      then:
+        properties:
+          opening_carry_vnd:
+            const: 0
+      else:
+        required: [opening_carry_vnd]
+      properties:
+        carrier_account_id:
+          type: string
+          format: uuid
+        first_cutoff:
+          type: string
+          format: date-time
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$'
+        opening_carry_vnd:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        source_kind:
+          $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
+        supersedes_draft_id:
+          type: string
+          format: uuid
+          description: Current unapproved draft for this account, when submitting a correction.
+        source_reference:
+          type: string
+          minLength: 1
+          maxLength: 512
+          pattern: '^[^\x00-\x1F\x7F-\x9F]*[^\s\x00-\x1F\x7F-\x9F][^\x00-\x1F\x7F-\x9F]*$'
+    SettlementOpeningCarryResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, source_kind, status, created_by, created_at, approved_by, approved_at]
+          properties:
+            id:
+              type: string
+              format: uuid
+            carrier_account_id:
+              type: string
+              format: uuid
+            first_cutoff:
+              type: string
+              format: date-time
+            opening_carry_vnd:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            source_kind:
+              $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
+            status:
+              type: string
+              enum: [DRAFT, APPROVED]
+            created_by:
+              type: string
+              format: uuid
+            created_at:
+              type: string
+              format: date-time
+            approved_by:
+              type: [string, 'null']
+              format: uuid
+            approved_at:
+              type: [string, 'null']
+              format: date-time
+        meta:
+          $ref: '#/components/schemas/Meta'
+    SettlementOpeningCarryDetailResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, source_kind, status, created_by, created_at, approved_by, approved_at, source_reference]
+          properties:
+            id:
+              type: string
+              format: uuid
+            carrier_account_id:
+              type: string
+              format: uuid
+            first_cutoff:
+              type: string
+              format: date-time
+            opening_carry_vnd:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+            source_kind:
+              $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
+            status:
+              type: string
+              enum: [DRAFT, APPROVED]
+            created_by:
+              type: string
+              format: uuid
+            created_at:
+              type: string
+              format: date-time
+            approved_by:
+              type: [string, 'null']
+              format: uuid
+            approved_at:
+              type: [string, 'null']
+              format: date-time
+            source_reference:
+              $ref: '#/components/schemas/SettlementOpeningCarryInput/properties/source_reference'
+        meta:
+          $ref: '#/components/schemas/Meta'
     SettlementThresholdInput:
       type: object
       additionalProperties: false
@@ -29163,7 +29539,7 @@ components:
           description: Set only for DATA_INCOMPLETE.
           type: [string, 'null']
           # prettier-ignore
-          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, null]
+          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, NO_LOCKED_REMITTANCE, null]
         policy_version_id:
           type: [string, 'null']
           format: uuid
@@ -29214,7 +29590,7 @@ components:
         reason_code:
           type: [string, 'null']
           # prettier-ignore
-          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, null]
+          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, NO_LOCKED_REMITTANCE, null]
         policy_version_id:
           type: [string, 'null']
           maxLength: 128

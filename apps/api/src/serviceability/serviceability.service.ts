@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
-import { CATALOG_REVISION, type CarrierCode } from '@shipde/contracts';
+import type { CarrierCode } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { readLiveCatalogRevision } from '../carrier-catalog/live-revision';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService, isUserActiveStatus } from '../rbac/rbac.service';
@@ -24,6 +25,8 @@ import {
 export const SERVICEABILITY_PERMISSION = 'shipment:quote_carrier';
 /** Bounds the carrier calls one request can start. */
 export const MAX_ACCOUNTS = 20;
+
+type CatalogCandidates = { revision: string; candidates: Candidate[] };
 
 function sessionInvalid(): never {
   throw new CanonicalApiException(
@@ -53,7 +56,7 @@ export class ServiceabilityService {
     // Hashes bind the submitted input and are taken before any adapter runs (D7); every probe
     // gets its own frozen copy (probeWithDeadline), so none can change another's input.
     const input = frozenCopy(submitted);
-    const candidates = await this.candidates(actor, correlationId);
+    const { revision, candidates } = await this.candidates(actor, correlationId);
     const hashes = candidates.map((candidate) => inputHash(candidate, input));
     const now = new Date();
     // Carriers are asked after the snapshot commits, in parallel, each within its own deadline.
@@ -75,11 +78,11 @@ export class ServiceabilityService {
         };
       })
     );
-    return { rules_version: RULES_VERSION, catalog_revision: CATALOG_REVISION, options };
+    return { rules_version: RULES_VERSION, catalog_revision: revision, options };
   }
 
   /** Permission, grants, accounts and services come from one RepeatableRead snapshot. */
-  private async candidates(actor: ActorContext, correlationId: string): Promise<Candidate[]> {
+  private async candidates(actor: ActorContext, correlationId: string): Promise<CatalogCandidates> {
     try {
       return await this.db.$transaction((tx) => this.load(tx, actor), {
         isolationLevel: 'RepeatableRead',
@@ -113,7 +116,10 @@ export class ServiceabilityService {
    * every shop on the system roles and can deadlock with role deletion. The snapshot still
    * re-checks the session with the guard's own rules.
    */
-  private async load(tx: Prisma.TransactionClient, actor: ActorContext): Promise<Candidate[]> {
+  private async load(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext
+  ): Promise<CatalogCandidates> {
     const merchantId = actor.merchantId;
     if (!merchantId || !actor.userId) forbidden();
     const session = actor.sessionId
@@ -151,17 +157,18 @@ export class ServiceabilityService {
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
       take: MAX_ACCOUNTS,
     });
-    if (!accounts.length) return [];
+    const revision = await readLiveCatalogRevision(tx);
+    if (!accounts.length) return { revision, candidates: [] };
     const services = await tx.carrierService.findMany({
       where: {
-        catalogRevision: CATALOG_REVISION,
+        catalogRevision: revision,
         isActive: true,
         carrierCode: { in: [...new Set(accounts.map((a) => a.carrier_code))] },
       },
       select: { carrierCode: true, code: true, serviceType: true, evidenceLevel: true },
       orderBy: [{ code: 'asc' }],
     });
-    return accounts.flatMap((a) =>
+    const candidates = accounts.flatMap((a) =>
       services
         .filter((s) => s.carrierCode === a.carrier_code)
         .map((s) => ({
@@ -175,5 +182,6 @@ export class ServiceabilityService {
           service: { code: s.code, service_type: s.serviceType, evidence_level: s.evidenceLevel },
         }))
     );
+    return { revision, candidates };
   }
 }

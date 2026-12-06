@@ -62,9 +62,11 @@ function world(candidates: Cand[]) {
     $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const c = candidates.find((x) => x.shipment_id === values[0] && x.merchant_id === values[1]);
       if (c?.failLock) throw new RangeError('lock failed');
-      if (sql[0].includes('missing_statement_is_delivered')) return c ? [{ delivered: true }] : [];
+      if (sql[0].includes('missing_statement_is_delivered'))
+        return c ? [{ ...c, delivered: true }] : [];
       return c ? [{ delivered_at: c.delivered_at }] : [];
     },
+    settlementCutoffMember: { findMany: async () => [] },
     missingStatementEvaluation: {
       findFirst: async ({ where }: any) =>
         history.get(key(where.merchant_id, where.shipment_id))?.at(-1) ?? null,
@@ -195,6 +197,7 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
     let rowsLeft = 11 * 200;
     const id = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const db = {
+      settlementOpeningCarry: { findMany: async () => [] },
       $queryRaw: async (sql: { values: unknown[] }) => {
         reads.push(sql.values);
         const size = Math.min(200, rowsLeft);
@@ -250,6 +253,7 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
       release = r;
     });
     const slow = {
+      settlementOpeningCarry: { findMany: async () => [] },
       $queryRaw: async () => {
         reads += 1;
         await gate;
@@ -270,6 +274,7 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
     console.error = (line: string) => logs.push(line);
     try {
       const broken = {
+        settlementOpeningCarry: { findMany: async () => [] },
         $queryRaw: async () => {
           throw new RangeError('secret-argument');
         },

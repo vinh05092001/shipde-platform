@@ -34,20 +34,23 @@ export const SearchPageContent: React.FC<SearchPageProps> = ({
   onNavigate,
 }) => {
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 selection:bg-[#c23807] selection:text-white p-4 sm:p-8">
+    <main className="min-h-screen bg-[#FDFCFB] text-slate-900 selection:bg-[#c23807] selection:text-white p-4 sm:p-8">
       <div className="max-w-3xl mx-auto space-y-6">
         {/* Navigation Breadcrumb & Header */}
-        <header className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#EAE7E4] gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#EAE7E4] gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-[#c23807] text-white flex items-center justify-center font-black text-xs shadow-2xs">
+              <span
+                aria-hidden="true"
+                className="w-7 h-7 rounded-lg bg-[#c23807] text-white flex items-center justify-center font-black text-xs shadow-2xs"
+              >
                 S
               </span>
               <h1 className="text-lg font-black text-slate-900 tracking-tight">
-                Tìm Kiếm Toàn Hệ Thống (FEAT-COM-01)
+                Tìm Kiếm Toàn Hệ Thống
               </h1>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-slate-600 mt-1">
               Tra cứu đồng thời đơn hàng, vận đơn, bảng kê đối soát, khiếu nại ngoại lệ và lệch cước
               tài chính
             </p>
@@ -60,31 +63,29 @@ export const SearchPageContent: React.FC<SearchPageProps> = ({
           >
             ← Trở về Bảng Điều Khiển
           </button>
-        </header>
+        </div>
 
         {/* Global Search Component in Standalone Mode */}
-        <main>
-          <GlobalSearchContent
-            standalone={true}
-            initialQuery={initialQuery}
-            initialType={initialType}
-            initialLoading={initialLoading}
-            initialError={initialError}
-            initialForbidden={initialForbidden}
-            initialItems={initialItems}
-            initialTotal={initialTotal}
-            initialValidationMessage={initialValidationMessage}
-            initialIsPartial={initialIsPartial}
-            initialHasSearched={initialHasSearched}
-            onSelectResult={(item) => {
-              if (item.url) {
-                onNavigate?.(item.url);
-              }
-            }}
-          />
-        </main>
+        <GlobalSearchContent
+          standalone={true}
+          initialQuery={initialQuery}
+          initialType={initialType}
+          initialLoading={initialLoading}
+          initialError={initialError}
+          initialForbidden={initialForbidden}
+          initialItems={initialItems}
+          initialTotal={initialTotal}
+          initialValidationMessage={initialValidationMessage}
+          initialIsPartial={initialIsPartial}
+          initialHasSearched={initialHasSearched}
+          onSelectResult={(item) => {
+            if (item.url) {
+              onNavigate?.(item.url);
+            }
+          }}
+        />
       </div>
-    </div>
+    </main>
   );
 };
 
@@ -93,8 +94,11 @@ export const SearchPageInner: React.FC<SearchPageProps> = (props) => {
   const router = useRouter();
 
   const queryFromUrl = searchParams ? searchParams.get('q') || '' : '';
-  const typeFromUrl =
-    (searchParams ? (searchParams.get('type') as SearchEntityType) : null) || 'ALL';
+  const rawTypeFromUrl = searchParams ? searchParams.get('type')?.trim().toUpperCase() : null;
+  const typeFromUrl: SearchEntityType =
+    rawTypeFromUrl && rawTypeFromUrl in SearchEntityType
+      ? (rawTypeFromUrl as SearchEntityType)
+      : 'ALL';
 
   return (
     <SearchPageContent
@@ -110,9 +114,9 @@ export const SearchPage: React.FC<SearchPageProps> = (props = {}) => {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#FDFCFB] flex items-center justify-center p-8 text-xs text-slate-400">
+        <div className="min-h-screen bg-[#FDFCFB] flex items-center justify-center p-8 text-xs text-slate-600">
           <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-[#c23807] animate-pulse" />
+            <Search className="w-4 h-4 text-[#c23807] animate-pulse" aria-hidden="true" />
             <span>Đang chuẩn bị trang tìm kiếm...</span>
           </div>
         </div>

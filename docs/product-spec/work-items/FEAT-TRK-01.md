@@ -6,7 +6,7 @@
 |---|---|
 | Work Item ID | `FEAT-TRK-01` |
 | Feature ID | `FEAT-TRK-01` |
-| Status | `READY_FOR_CODEX` |
+| Status | `IN_PROGRESS` |
 | Delivery order | 64, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 also uses the merged `FEAT-CAR-02` carrier account rows and `CarrierVault`. It does not depend on shipments (`FEAT-SHP-*`) or canonical mapping (`FEAT-TRK-03`). |
 | Assigned author | Codex (Slice B handover from AGY02); `GEMINI` (Slices A2a, A2b API); `CLAUDE` (Slice A1) |
@@ -16,7 +16,7 @@
 | Allowed paths | Slice B: `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx`, `apps/web/src/features/carriers/webhook-secret/**`, `apps/web/src/tests/carrier-webhook-secret.test.ts`, `apps/web/e2e/carrier-webhook-secret.interactions.spec.ts`, this Work Item and its trace/register rows. Prior slices: `apps/api/src/carrier-webhooks/**`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/carrier-accounts/carrier-vault.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
 | Reviewer | Independent high-tier cross-family reviewer of the exact Slice B head |
 | Branch | `feat/feat-trk-01-b-webhook-secret-ui` |
-| Pull Request | Slice B local handoff. API #1160 merged at `e0f78d68024393c7e7deeb210787b243b79ec2cf`. |
+| Pull Request | Slice B owner UI [#1184](https://github.com/vinh05092001/shipde-platform/pull/1184) merged at `0dd6f26cbca1274445c083d463445d86dafe90d0`. Slice A2b API #1160 merged at `e0f78d68024393c7e7deeb210787b243b79ec2cf`. |
 
 ## Business outcome
 
@@ -82,7 +82,7 @@ Slice A2b adds metadata-only webhook secret columns to `carrier_accounts` (`webh
 | AC-TRK-01-04 | A1. A delivery signed more than 300 seconds before or after server time. | 401 WEBHOOK_SIGNATURE_INVALID and no row. Exactly 300 seconds either way still verifies. | unit, signature; integration, HTTP |
 | AC-TRK-01-05 | A1. Over-64 KiB body, gzip encoding, non-JSON media type, a signed non-object or invalid UTF-8 body, or an event id with `:`. | 413 PAYLOAD_TOO_LARGE or 400 VALIDATION_ERROR in the canonical envelope with `meta.correlation_id`. Nothing is stored. | unit, service; integration, HTTP + PostgreSQL |
 | AC-TRK-01-06 | A1. A stored delivery is updated directly in the database. | The update fails and the stored bytes are unchanged. | integration, PostgreSQL |
-| AC-TRK-01-07 | A2b. The shop owner reveals and rotates the webhook secret after step-up. | Non-owners and missing/stale MFA get 403 at both operations; cross-merchant access gets 404 without leaking foreign IDs; reveal/rotate return `Cache-Control: private, no-store`; new `v2` verifies, previous `v1` verifies only during bounded overlap and is denied after expiry; concurrent/retried rotations preserve original expiry; no secret appears in audit, logs, errors, DB or list/read models. | unit (vault, signature, service); isolated Nest HTTP; integration, HTTP + PostgreSQL |
+| AC-TRK-01-07 | The shop owner reveals and rotates the webhook secret after step-up from carrier settings. | Non-owners and missing/stale MFA get 403 at both operations; cross-merchant access gets 404 without leaking foreign IDs; reveal/rotate return `Cache-Control: private, no-store`; new `v2` verifies, previous `v1` verifies only during bounded overlap and is denied after expiry; concurrent/retried rotations preserve original expiry; no secret appears in audit, logs, errors, DB or list/read models. | A2b API #1160 has vault, signature, service and isolated Nest HTTP tests. The isolated PostgreSQL receipt is outstanding. [Slice B owner UI evidence](#slice-b-owner-ui-ac-trk-01-07) from #1184 covers reveal and confirmed rotation with web unit tests and synthetic browser responses. |
 | AC-TRK-01-08 | A2a. A sender floods the route with unsigned requests (across one or more account IDs). | Requests beyond 120/60s per client IP (respecting trusted-proxy settings) get 429 `RATE_LIMITED` with `Retry-After` and `meta.correlation_id`, without running signature verification or a database read; another IP remains independent, and limiter keys/logs exclude account IDs and raw request data. | isolated Nest HTTP + Redis Lua/fail-closed unit coverage |
 
 ## UI states
@@ -103,8 +103,8 @@ None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate contro
 |---|---|
 | A1 — merged (#760) | Receiver, raw reader, signature, ledger, contract and AC-01 to AC-06. About 570 hand-written production lines including OpenAPI and schema. |
 | A2a — stacked base (`387126446`) | Defensive per-client-IP webhook rate limit (`120/60s`, atomic `RateLimitService` Redis Lua path via `AuthModule`, `extractClientIp`, canonical 429 `RATE_LIMITED` + `Retry-After`, OpenAPI regeneration, isolated Nest HTTP coverage). AC-TRK-01-08 only. |
-| A2b API — this branch (stacked on `387126446`) | Merchant-scoped owner reveal/rotate with fresh MFA, versioned vault derivation (`v1`/`v2`+), explicit bounded overlap metadata + atomic idempotent receipts, audit/log/read-model redaction, OpenAPI regeneration, and causal tests. AC-TRK-01-07 API only. |
-| Slice B — separate slice | Carrier account UI controls for webhook secret reveal and rotation. |
+| A2b API — merged (#1160) | Merchant-scoped owner reveal/rotate with fresh MFA, versioned vault derivation (`v1`/`v2`+), explicit bounded overlap metadata + atomic idempotent receipts, audit/log/read-model redaction, OpenAPI regeneration, and causal tests. AC-TRK-01-07 API only. |
+| Slice B — merged (#1184) | Carrier account UI controls for webhook secret reveal and rotation. |
 | Adapter slices | Each carrier's own callback format and signature maps onto the same ledger. |
 
 - [x] T01 — Record D1 to D6 and the matrix (Slice A1).

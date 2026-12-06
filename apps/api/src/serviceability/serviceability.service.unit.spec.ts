@@ -48,6 +48,7 @@ const parsed = parseServiceabilityInput({
 assert.ok(parsed.input);
 const input = parsed.input;
 const later = new Date(Date.now() + 3_600_000);
+const liveRevision = 'CATALOG-2027-01-01';
 
 function harness(perms: string[], answer: (r: ProbeRequest) => Promise<ProbeOutcome>, role = '') {
   const calls: string[] = [];
@@ -60,7 +61,16 @@ function harness(perms: string[], answer: (r: ProbeRequest) => Promise<ProbeOutc
     },
     user: { findFirst: async () => (calls.push('user'), { ...owner, role: role || 'OWNER' }) },
     carrierAccount: { findMany: async () => (calls.push('accounts'), accounts) },
-    carrierService: { findMany: async () => (calls.push('services'), services) },
+    carrierCatalogLive: {
+      findUniqueOrThrow: async () => (calls.push('catalog'), { catalogRevision: liveRevision }),
+    },
+    carrierService: {
+      findMany: async ({ where }: { where: { catalogRevision: string } }) => {
+        calls.push('services');
+        assert.equal(where.catalogRevision, liveRevision);
+        return services;
+      },
+    },
   };
   const db = {
     $transaction: async (
@@ -99,17 +109,18 @@ test('AC-AVL-01-07: permission, scope and rows come from one snapshot; carriers 
     r.service.code === 'GHN_FAST' ? Promise.reject(new Error('ECONNRESET')) : { kind: 'SUPPORTED' }
   );
   const result = await service.check(actor, input, 'corr-1');
-  assert.deepEqual(calls.slice(0, 7), [
+  assert.deepEqual(calls.slice(0, 8), [
     'tx:RepeatableRead',
     'session',
     'user',
     'authorize',
     'accounts',
+    'catalog',
     'services',
     'commit',
   ]);
   // The TESTING account is decided locally, so its carrier is never asked.
-  assert.deepEqual(calls.slice(7).sort(), ['probe:GHN_FAST', 'probe:GHN_STANDARD']);
+  assert.deepEqual(calls.slice(8).sort(), ['probe:GHN_FAST', 'probe:GHN_STANDARD']);
   assert.deepEqual(
     result.options.map((o) => [o.carrier_account_id, o.service_code, o.availability]),
     [
@@ -119,6 +130,7 @@ test('AC-AVL-01-07: permission, scope and rows come from one snapshot; carriers 
     ]
   );
   assert.equal(result.rules_version, 'AVL-A1-RULES-1');
+  assert.equal(result.catalog_revision, liveRevision);
 });
 
 test('AC-AVL-01-08: a missing capability or a platform admin is refused before any row is read', async () => {

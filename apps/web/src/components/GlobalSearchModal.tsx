@@ -16,6 +16,14 @@ import {
   CornerDownLeft,
 } from 'lucide-react';
 import { SearchEntityType, SearchResultItem, SearchResponse } from '@shipde/contracts';
+import { CATEGORY_LABEL as claimTypes } from '@/features/claim-policies/labels';
+import { STATUS_LABEL as claimStatuses } from '@/features/claim-tracking/tracking-view';
+import {
+  STATUS_LABEL as exceptionStatuses,
+  TYPE_LABEL as exceptionTypes,
+} from '@/features/exceptions/labels';
+import { FINDING_STATUS_LABEL, FINDING_TYPE_LABEL } from '@/features/finding-cases/case-labels';
+import { SOURCE_LABEL } from '@/features/order-ingestion/labels';
 import { StatusBadge } from './ui/OperationalComponents';
 
 export interface GlobalSearchProps {
@@ -68,6 +76,64 @@ function getItemIcon(type: string) {
   }
 }
 
+const statementStatuses: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  OPEN: 'Đang mở',
+  RECONCILED: 'Đã đối soát',
+  CLOSED: 'Đã đóng',
+};
+
+function lookup(labels: Record<string, string>, value: unknown) {
+  return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
+}
+
+function resultCopy(item: SearchResultItem) {
+  let { title, subtitle } = item;
+  let label: string | undefined;
+  const meta = item.metadata;
+  const statusSuffix = ` | Trạng thái: ${item.status}`;
+  // Keep order contact text exactly as returned, including server-side masking.
+  if (item.type !== 'ORDER' && subtitle.endsWith(statusSuffix)) {
+    subtitle = subtitle.slice(0, -statusSuffix.length);
+  }
+  switch (item.type) {
+    case 'ORDER':
+      label =
+        item.status === 'MANUAL'
+          ? 'Tạo thủ công'
+          : (lookup(SOURCE_LABEL, item.status) ?? 'Nguồn khác');
+      break;
+    case 'BATCH':
+      label = lookup(statementStatuses, item.status);
+      break;
+    case 'CASE': {
+      const claim = meta?.case_kind === 'CLAIM' || item.url.startsWith('/claims/');
+      const kind = claim
+        ? lookup(claimTypes, meta?.claim_type)
+        : lookup(exceptionTypes, meta?.exception_type);
+      title = kind
+        ? `${claim ? 'Hồ sơ khiếu nại' : 'Ngoại lệ giao hàng'} · ${kind}`
+        : title.replace(/ \([A-Z][A-Z0-9_]*\)$/, '');
+      if (claim) subtitle = subtitle.replace(/^Ticket: /, 'Mã khiếu nại của hãng: ');
+      label = lookup(claim ? claimStatuses : exceptionStatuses, item.status);
+      break;
+    }
+    case 'TRANSACTION': {
+      const kind = lookup(FINDING_TYPE_LABEL, meta?.discrepancy_type);
+      title = kind ? `Lệch đối soát · ${kind}` : title.replace(/ \([A-Z][A-Z0-9_]*\)$/, '');
+      label = lookup(FINDING_STATUS_LABEL, item.status);
+      break;
+    }
+  }
+  // Shipment statuses already have Vietnamese text in StatusBadge.
+  if (!label && item.type !== 'WAYBILL') {
+    label =
+      lookup({ UNDER_REVIEW: 'Đang xem xét', PENDING_REVIEW: 'Chờ duyệt' }, item.status) ??
+      'Trạng thái khác';
+  }
+  return { title, subtitle, label };
+}
+
 export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
   onClose,
   onSelectResult,
@@ -106,17 +172,26 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const skipNextDebounceRef = useRef<boolean>(false);
 
   const resolvedApiBase =
     apiBase ||
     (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_API_URL) ||
     'http://localhost:3001';
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   // Execute search API request
   const executeSearch = useCallback(
     async (searchTerm: string, filterType: SearchEntityType) => {
       const trimmed = searchTerm.trim();
       if (!trimmed) {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
         setItems([]);
         setTotal(0);
         setValidationError(null);
@@ -128,6 +203,8 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       }
 
       if (trimmed.length < 2) {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
         setValidationError('Vui lòng nhập ít nhất 2 ký tự để bắt đầu tìm kiếm');
         setItems([]);
         setTotal(0);
@@ -213,7 +290,9 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
         setTotal(0);
         setHasSearched(true);
       } finally {
-        setLoading(false);
+        if (abortControllerRef.current === controller) {
+          setLoading(false);
+        }
       }
     },
     [resolvedApiBase]
@@ -226,22 +305,33 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       return;
     }
 
+    if (skipNextDebounceRef.current) {
+      skipNextDebounceRef.current = false;
+      return;
+    }
+
     const timeout = setTimeout(() => {
       const trimmed = query.trim();
       if (!trimmed) {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
         setItems([]);
         setTotal(0);
         setValidationError(null);
         setErrorMsg(null);
         setIsForbidden(false);
         setHasSearched(false);
+        setLoading(false);
         return;
       }
 
       if (trimmed.length < 2) {
+        abortControllerRef.current?.abort();
+        abortControllerRef.current = null;
         setValidationError('Vui lòng nhập ít nhất 2 ký tự để bắt đầu tìm kiếm');
         setItems([]);
         setTotal(0);
+        setLoading(false);
         return;
       }
 
@@ -263,6 +353,13 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && onClose) {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    if (e.target !== inputRef.current) return;
+
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setSelectedIndex((prev) => (items.length > 0 ? (prev + 1) % items.length : 0));
@@ -276,9 +373,6 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       } else if (query.trim().length >= 2) {
         executeSearch(query, activeType);
       }
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose?.();
     }
   };
 
@@ -299,6 +393,9 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
 
   // Handle forbidden recovery action (reset to ALL)
   const handleResetToAll = () => {
+    if (activeType !== 'ALL') {
+      skipNextDebounceRef.current = true;
+    }
     setActiveType('ALL');
     setIsForbidden(false);
     setForbiddenMsg(null);
@@ -307,6 +404,8 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
 
   // Handle clear query
   const handleClearQuery = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setQuery('');
     setValidationError(null);
     setErrorMsg(null);
@@ -314,6 +413,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     setItems([]);
     setTotal(0);
     setHasSearched(false);
+    setLoading(false);
     inputRef.current?.focus();
   };
 
@@ -326,14 +426,17 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
           : 'rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full'
       }`}
       onKeyDown={handleKeyDown}
-      role="dialog"
+      role={standalone ? 'region' : 'dialog'}
       aria-modal={!standalone ? 'true' : undefined}
       aria-label="Tìm kiếm toàn hệ thống"
     >
       {/* Search Header & Input */}
       <div className="p-4 border-b border-slate-100 bg-slate-50/70">
         <div className="relative flex items-center">
-          <Search className="w-4 h-4 text-[#c23807] absolute left-3.5 top-1/2 -translate-y-1/2 shrink-0 pointer-events-none" />
+          <Search
+            className="w-4 h-4 text-[#c23807] absolute left-3.5 top-1/2 -translate-y-1/2 shrink-0 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             ref={inputRef}
             data-testid="search-input"
@@ -342,7 +445,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             aria-label="Từ khóa tìm kiếm toàn hệ thống"
             aria-invalid={validationError ? 'true' : 'false'}
             aria-autocomplete="list"
-            aria-controls="search-results-list"
+            aria-controls={items.length > 0 ? 'search-results-list' : undefined}
             aria-activedescendant={
               items.length > 0 && selectedIndex >= 0
                 ? `search-item-${items[selectedIndex]?.id}`
@@ -351,7 +454,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Tìm theo mã đơn hàng, mã vận đơn, bảng kê, ngoại lệ, khách hàng..."
-            className="w-full pl-10 pr-20 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#c23807]/20 focus:border-[#c23807] text-xs font-medium transition shadow-2xs"
+            className="w-full pl-10 pr-20 py-2.5 bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#c23807]/20 focus:border-[#c23807] text-xs font-medium transition shadow-2xs"
             autoFocus
           />
 
@@ -362,9 +465,9 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                 data-testid="search-clear-button"
                 onClick={handleClearQuery}
                 aria-label="Xóa từ khóa tìm kiếm"
-                className="w-5 h-5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition cursor-pointer"
+                className="w-5 h-5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition cursor-pointer"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
 
@@ -374,7 +477,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                 data-testid="search-close-button"
                 onClick={() => onClose?.()}
                 aria-label="Đóng hộp thoại tìm kiếm"
-                className="px-2 py-1 text-[11px] font-mono text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200 transition cursor-pointer"
+                className="px-2 py-1 text-[11px] font-mono text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded border border-slate-200 transition cursor-pointer"
               >
                 Esc
               </button>
@@ -387,18 +490,20 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
           <div
             data-testid="search-validation-error"
             role="alert"
-            className="mt-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-medium flex items-center justify-between animate-in fade-in duration-100"
+            className="mt-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-medium flex items-center justify-between gap-2 animate-in fade-in duration-100"
           >
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
               <span>{validationError}</span>
             </div>
-            <span className="text-[10px] text-amber-600 font-normal">Tối thiểu 2 ký tự</span>
+            <span className="text-[10px] text-amber-800 font-medium shrink-0">
+              Tối thiểu 2 ký tự
+            </span>
           </div>
         )}
 
         {/* Entity Category Filter Tabs */}
-        <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex items-center gap-1.5 mt-3 flex-wrap pb-1">
           {FILTER_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeType === tab.id;
@@ -409,18 +514,21 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                 data-testid={`type-filter-${tab.id}`}
                 aria-pressed={isActive}
                 onClick={() => {
+                  if (tab.id !== activeType && query.trim().length >= 2) {
+                    skipNextDebounceRef.current = true;
+                  }
                   setActiveType(tab.id);
                   if (query.trim().length >= 2) {
                     executeSearch(query, tab.id);
                   }
                 }}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-shadow whitespace-nowrap cursor-pointer ${
                   isActive
                     ? 'bg-[#c23807] text-white shadow-2xs'
-                    : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-200'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -429,7 +537,13 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       </div>
 
       {/* Main Content Area: Driven by Current UI State */}
-      <div className="p-4 max-h-[460px] overflow-y-auto" aria-busy={loading ? 'true' : 'false'}>
+      <div
+        className="p-4 max-h-[460px] overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2"
+        role="region"
+        aria-label="Kết quả tìm kiếm"
+        aria-busy={loading ? 'true' : 'false'}
+        tabIndex={0}
+      >
         {/* 1. LOADING STATE */}
         {loading && (
           <div
@@ -468,7 +582,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-xs">Quyền Truy Cập Bị Từ Chối (403)</h3>
+              <h2 className="font-bold text-slate-900 text-xs">Quyền Truy Cập Bị Từ Chối (403)</h2>
               <p className="text-[11px] text-slate-600 mt-1 max-w-md mx-auto">
                 {forbiddenMsg ||
                   'Bạn không có quyền truy cập dữ liệu đối soát bảng kê hoặc lệch cước tài chính (yêu cầu quyền reconciliation:view_contract_rates hoặc reconciliation:run_review_audit).'}
@@ -499,7 +613,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-xs">Lỗi Truy Vấn Dữ Liệu</h3>
+              <h2 className="font-bold text-slate-900 text-xs">Lỗi Truy Vấn Dữ Liệu</h2>
               <p className="text-[11px] text-slate-600 mt-1 max-w-md mx-auto">{errorMsg}</p>
             </div>
             {/* Recovery Action: Retry Button */}
@@ -524,8 +638,8 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               <Search className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="font-bold text-slate-900 text-sm">Tra Cứu Nhanh Toàn Hệ Thống</h3>
-              <p className="text-slate-500 text-xs max-w-md mx-auto">
+              <h2 className="font-bold text-slate-900 text-sm">Tra Cứu Nhanh Toàn Hệ Thống</h2>
+              <p className="text-slate-600 text-xs max-w-md mx-auto">
                 Nhập ít nhất 2 ký tự để tìm kiếm tức thì theo mã đơn, mã vận đơn hãng, bảng kê đối
                 soát, ngoại lệ giao hàng và lệch cước tài chính.
               </p>
@@ -533,7 +647,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
 
             {/* Quick Suggestions / Sample Tags */}
             <div className="pt-2">
-              <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider block mb-2">
+              <span className="text-[11px] text-slate-600 font-bold uppercase tracking-wider block mb-2">
                 Gợi ý tra cứu nhanh:
               </span>
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -554,24 +668,24 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             </div>
 
             {/* Keyboard Guide */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-center gap-4 text-[11px] text-slate-400">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-600">
               <span className="flex items-center gap-1">
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-700">
                   ↑
                 </kbd>
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-700">
                   ↓
                 </kbd>
                 <span>chọn kết quả</span>
               </span>
               <span className="flex items-center gap-1">
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-700">
                   Enter
                 </kbd>
                 <span>mở hồ sơ</span>
               </span>
               <span className="flex items-center gap-1">
-                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px]">
+                <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[10px] text-slate-700">
                   Esc
                 </kbd>
                 <span>đóng</span>
@@ -588,24 +702,25 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
           items.length === 0 &&
           !validationError && (
             <div data-testid="search-no-results-state" className="py-8 px-4 text-center space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                <Search className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mx-auto">
+                <Search className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-xs">
+                <h2 className="font-bold text-slate-900 text-xs">
                   Không tìm thấy kết quả phù hợp cho &quot;{query}&quot;
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-1 max-w-sm mx-auto">
+                </h2>
+                <p className="text-[11px] text-slate-600 mt-1 max-w-sm mx-auto">
                   Kiểm tra lại chính tả từ khóa hoặc thử chuyển bộ lọc sang danh mục khác.
                 </p>
               </div>
 
               {/* Recovery Action: Clear Filter or Query */}
-              <div className="flex items-center justify-center gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                 {activeType !== 'ALL' && (
                   <button
                     type="button"
                     onClick={() => {
+                      skipNextDebounceRef.current = true;
                       setActiveType('ALL');
                       executeSearch(query, 'ALL');
                     }}
@@ -632,8 +747,8 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             className="space-y-3 animate-in fade-in duration-100"
           >
             {/* Results Header with Counts & Partial Indicator */}
-            <div className="flex items-center justify-between pb-1 text-slate-500 text-[11px] font-medium border-b border-slate-100">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1 text-slate-600 text-[11px] font-medium border-b border-slate-100">
+              <div className="flex flex-wrap items-center gap-2">
                 <span>
                   Tìm thấy <strong className="text-slate-900">{total}</strong> kết quả cho &quot;
                   {query}&quot;
@@ -650,7 +765,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-400">Dùng ↑ ↓ để duyệt</span>
+              <span className="text-[10px] text-slate-600">Dùng ↑ ↓ để duyệt</span>
             </div>
 
             {/* Results List */}
@@ -665,6 +780,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               {items.map((item, index) => {
                 const { icon: ItemIcon, color: iconStyle } = getItemIcon(item.type);
                 const isSelected = index === selectedIndex;
+                const copy = resultCopy(item);
 
                 return (
                   <div
@@ -675,7 +791,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                     aria-selected={isSelected}
                     onClick={() => handleSelectItem(item)}
                     onMouseEnter={() => setSelectedIndex(index)}
-                    className={`p-3 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer select-none ${
+                    className={`p-3 rounded-xl border transition flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-x-3 gap-y-1.5 cursor-pointer select-none ${
                       isSelected
                         ? 'bg-[#FFF5F0] border-[#c23807] ring-1 ring-[#c23807]'
                         : 'bg-white hover:bg-slate-50 border-slate-100'
@@ -689,23 +805,29 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
                     </div>
 
                     {/* Middle Details */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 truncate text-xs">
-                          {item.title}
-                        </span>
-                        <span className="font-mono text-[11px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                    <div className="min-w-0 flex-1 wrap-anywhere">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-bold text-slate-900 text-xs">{copy.title}</span>
+                        <span className="font-mono text-[11px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded max-w-full">
                           {item.code}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {item.subtitle}
-                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">{copy.subtitle}</div>
                     </div>
 
                     {/* Right Status & Action */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <StatusBadge status={item.status} />
+                    <div className="basis-full pl-12 sm:basis-auto sm:pl-0 shrink-0 flex items-center justify-between gap-2">
+                      {copy.label ? (
+                        <span className="badge-info">
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-slate-400"
+                            aria-hidden="true"
+                          />
+                          <span>{copy.label}</span>
+                        </span>
+                      ) : (
+                        <StatusBadge status={item.status} />
+                      )}
                       <div className="text-slate-400">
                         {isSelected ? (
                           <CornerDownLeft className="w-3.5 h-3.5 text-[#c23807]" />
@@ -723,13 +845,13 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       </div>
 
       {/* Footer Status & Recovery Guide */}
-      <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+      <div className="px-4 py-2.5 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span>Cách ly đa người thuê: Tự động lọc theo Shop đang đăng nhập</span>
+          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+          <span>Chỉ tìm trong phạm vi cửa hàng đang đăng nhập</span>
         </div>
         <div className="flex items-center gap-3">
-          <span>Bảo vệ PII</span>
+          <span>Bảo vệ thông tin cá nhân</span>
           <span>Kiểm soát phân quyền</span>
         </div>
       </div>

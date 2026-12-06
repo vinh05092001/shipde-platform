@@ -34,6 +34,7 @@ export const REASON_TEXT: Record<MissingReason, string> = {
   NO_SETTLEMENT_POLICY: 'Tài khoản hãng chưa có chính sách đối soát được duyệt',
   INVALID_SETTLEMENT_POLICY: 'Chính sách đối soát không hợp lệ hoặc có hai phiên bản cùng hiệu lực',
   NO_BATCH_CLOSE: 'Chính sách không có ngày chốt kỳ nào',
+  NO_LOCKED_REMITTANCE: 'Chưa có kết quả chốt chuyển tiền cho vận đơn',
 };
 
 /** Fixed text per failure (D17); the server message is never shown. */

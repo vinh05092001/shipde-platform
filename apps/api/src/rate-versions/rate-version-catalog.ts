@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { CATALOG_REVISION } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { readLiveCatalogRevision } from '../carrier-catalog/live-revision';
 
 /** The version fields the catalog check needs, read under the version row lock. */
 export type CatalogTarget = { carrier_account_id: string; service_code: string };
@@ -30,7 +30,7 @@ export async function assertServiceInCatalog(
   if (!account) return notInCatalog();
   const service = await tx.carrierService.findFirst({
     where: {
-      catalogRevision: CATALOG_REVISION,
+      catalogRevision: await readLiveCatalogRevision(tx),
       carrierCode: account.carrier_code,
       code: target.service_code,
       isActive: true,

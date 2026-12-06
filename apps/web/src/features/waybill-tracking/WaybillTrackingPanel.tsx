@@ -494,7 +494,7 @@ export function WaybillTrackingPanel({ initialWaybill }: { initialWaybill?: stri
   return (
     <SessionScreen
       title="Tra cứu hành trình theo mã vận đơn"
-      intro="Xem trạng thái hiện tại, độ mới thông tin và toàn bộ lịch sử sự kiện từ hãng vận chuyển theo mã vận đơn của cửa hàng (SCR-TRACK-01)."
+      intro="Xem trạng thái hiện tại, thời điểm cập nhật và lịch sử sự kiện từ hãng vận chuyển theo mã vận đơn của cửa hàng."
     >
       {(token, onSessionInvalid) => (
         <WaybillTrackingContent

@@ -1,8 +1,9 @@
 import { Injectable, HttpStatus, Inject } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CarrierCodeEnum } from '@prisma/client';
-import { CATALOG_REVISION, CARRIER_BOUNDARY_ALIASES, CarrierCode } from '@shipde/contracts';
+import { CARRIER_BOUNDARY_ALIASES, CarrierCode } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { readLiveCatalogRevision } from './live-revision';
 import {
   CarrierResponse,
   CarrierDetailResponse,
@@ -39,13 +40,14 @@ export class CarrierCatalogService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   /**
-   * List platform carriers in canonical revision CATALOG-2026-10-31.
+   * List platform carriers in the live revision.
    * Optional is_active filter. Order matches the approved pinned dataset.
    */
   async listCarriers(isActive?: boolean): Promise<CarrierListResponse> {
+    const revision = await readLiveCatalogRevision(this.prisma);
     const carriers = await this.prisma.carrier.findMany({
       where: {
-        catalogRevision: CATALOG_REVISION,
+        catalogRevision: revision,
         ...(isActive !== undefined ? { isActive } : {}),
       },
     });
@@ -66,7 +68,7 @@ export class CarrierCatalogService {
     }));
 
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       data,
     };
   }
@@ -95,15 +97,16 @@ export class CarrierCatalogService {
       );
     }
 
+    const revision = await readLiveCatalogRevision(this.prisma);
     const carrier = await this.prisma.carrier.findUnique({
       where: {
         catalogRevision_code: {
-          catalogRevision: CATALOG_REVISION,
+          catalogRevision: revision,
           code: canonicalCode as CarrierCodeEnum,
         },
       },
       include: {
-        services: true,
+        services: { where: { catalogRevision: revision } },
       },
     });
 
@@ -145,7 +148,7 @@ export class CarrierCatalogService {
     };
 
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       data: detail,
     };
   }
@@ -155,8 +158,9 @@ export class CarrierCatalogService {
    * Sorted strictly by stage_order ASC.
    */
   async listStatuses(): Promise<CanonicalStatusListResponse> {
+    const revision = await readLiveCatalogRevision(this.prisma);
     const statuses = await this.prisma.canonicalStatusReference.findMany({
-      where: { catalogRevision: CATALOG_REVISION },
+      where: { catalogRevision: revision },
       orderBy: { stageOrder: 'asc' },
     });
 
@@ -170,7 +174,7 @@ export class CarrierCatalogService {
     }));
 
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       data,
     };
   }
@@ -180,8 +184,9 @@ export class CarrierCatalogService {
    * Sorted by the pinned table order.
    */
   async listFeeComponents(): Promise<FeeComponentListResponse> {
+    const revision = await readLiveCatalogRevision(this.prisma);
     const feeComponents = await this.prisma.feeComponentReference.findMany({
-      where: { catalogRevision: CATALOG_REVISION },
+      where: { catalogRevision: revision },
     });
 
     const sorted = [...feeComponents].sort(
@@ -199,7 +204,7 @@ export class CarrierCatalogService {
     }));
 
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       data,
     };
   }
@@ -213,6 +218,7 @@ export class CarrierCatalogService {
     carrierCode?: string,
     rawKey?: string
   ): Promise<CompatibilityMappingListResponse> {
+    const revision = await readLiveCatalogRevision(this.prisma);
     let normalizedCarrierCode: CarrierCodeEnum | null | undefined = undefined;
     if (carrierCode !== undefined) {
       const canonical = CARRIER_BOUNDARY_ALIASES[carrierCode];
@@ -223,7 +229,7 @@ export class CarrierCatalogService {
 
     const mappings = await this.prisma.catalogCompatibilityMapping.findMany({
       where: {
-        catalogRevision: CATALOG_REVISION,
+        catalogRevision: revision,
         ...(domain ? { domain } : {}),
         ...(carrierCode !== undefined ? { carrierCode: normalizedCarrierCode } : {}),
         ...(rawKey ? { rawKey } : {}),
@@ -241,7 +247,7 @@ export class CarrierCatalogService {
     }));
 
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       data,
     };
   }
@@ -258,6 +264,7 @@ export class CarrierCatalogService {
     rawKey: string,
     carrierCode?: string | null
   ): Promise<CompatibilityMappingResponse> {
+    const revision = await readLiveCatalogRevision(this.prisma);
     let canonicalCarrier: CarrierCodeEnum | null = null;
     if (carrierCode) {
       const mapped = CARRIER_BOUNDARY_ALIASES[carrierCode];
@@ -269,7 +276,7 @@ export class CarrierCatalogService {
       const carrierMatch = await this.prisma.catalogCompatibilityMapping.findUnique({
         where: {
           catalogRevision_carrierCode_domain_rawKey: {
-            catalogRevision: CATALOG_REVISION,
+            catalogRevision: revision,
             carrierCode: canonicalCarrier,
             domain,
             rawKey,
@@ -279,7 +286,7 @@ export class CarrierCatalogService {
 
       if (carrierMatch) {
         return {
-          catalog_revision: CATALOG_REVISION,
+          catalog_revision: revision,
           carrier_code: carrierMatch.carrierCode as string | null,
           domain: carrierMatch.domain,
           raw_key: carrierMatch.rawKey,
@@ -293,7 +300,7 @@ export class CarrierCatalogService {
     // Note: composite unique with carrierCode null in Prisma can be found via findFirst
     const globalMatch = await this.prisma.catalogCompatibilityMapping.findFirst({
       where: {
-        catalogRevision: CATALOG_REVISION,
+        catalogRevision: revision,
         carrierCode: null,
         domain,
         rawKey,
@@ -302,7 +309,7 @@ export class CarrierCatalogService {
 
     if (globalMatch) {
       return {
-        catalog_revision: CATALOG_REVISION,
+        catalog_revision: revision,
         carrier_code: null,
         domain: globalMatch.domain,
         raw_key: globalMatch.rawKey,
@@ -313,7 +320,7 @@ export class CarrierCatalogService {
 
     // 3. Fallback to unmapped: explicit null, never default to IN_TRANSIT or 0
     return {
-      catalog_revision: CATALOG_REVISION,
+      catalog_revision: revision,
       carrier_code: canonicalCarrier,
       domain,
       raw_key: rawKey,

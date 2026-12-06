@@ -183,3 +183,22 @@ test('AC-MIS-01-05 any milestone that cannot be calculated is DATA_INCOMPLETE, n
   }
   assert.throws(() => classifyMissingStatement(input({ now: new Date(Number.NaN) })), TypeError);
 });
+test('a closed cutoff without committed remittance evidence is incomplete', () => {
+  const result = classifyMissingStatement({
+    delivered_at: new Date('2026-12-01T00:00:00Z'),
+    terms: {
+      policy_version_id: 'approved-policy',
+      eligibility_days_after_delivery: 0,
+      batch_weekdays: [1, 2, 3, 4, 5, 6, 7],
+      batch_cutoff_time: '17:00',
+      transfer_lag_business_days: 0,
+      holidays: [],
+    },
+    now: new Date('2026-12-03T00:00:00Z'),
+    has_statement_line: false,
+    valid_exclusion: false,
+    remittance: null,
+  });
+  assert.equal(result?.state, 'DATA_INCOMPLETE');
+  assert.equal(result?.reason_code, 'NO_LOCKED_REMITTANCE');
+});
