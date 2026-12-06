@@ -205,7 +205,7 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
                   <div className="text-xs text-slate-600 font-medium">
                     {exc.carrier_reason || 'Khách không nghe máy (Lần 1)'}
                   </div>
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-(--text-secondary)">
                     Người nhận: <strong>{exc.recipient_name}</strong> · COD:{' '}
                     <Money amount={exc.cod_amount} state="pending" className="inline text-xs" />
                   </div>
