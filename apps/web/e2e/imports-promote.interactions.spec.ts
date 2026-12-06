@@ -99,6 +99,79 @@ async function openRev2Detail(page: Page, token = 'promote-token'): Promise<void
   await expect(page.getByTestId('import-detail')).toBeVisible();
 }
 
+test('AC-COM-04-12b: warehouse scope denial stays local and confirmation applies the selected revision', async ({
+  page,
+}) => {
+  allowStatuses(page, 403);
+  const staged = { ...stagedRev2, template_type: 'warehouses' as const, file_name: 'kho.csv' };
+  const prior = { ...priorPromotedRev1, template_type: 'warehouses' as const };
+  let applied = false;
+  const current = () =>
+    applied ? { ...staged, status: 'PROMOTED' as const, promoted_at: PROMOTED_AT } : staged;
+  const revisions = () => [
+    current(),
+    applied ? { ...prior, status: 'SUPERSEDED' as const } : prior,
+  ];
+  await stubHistory(page, () => ({ status: 200, json: historyEnvelope([]) }));
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/imports' && url.searchParams.get('template_type') === 'warehouses',
+    (route) => route.fulfill({ json: historyEnvelope(revisions()) })
+  );
+  await stubDetail(page, REV2_ID, () => detailEnvelope(current(), revisions()));
+  await stubRows(page, REV2_ID, () => ({ status: 200, json: rowsEnvelope([]) }));
+  const calls = await stubPromote(page, REV2_ID, async (route, count) => {
+    if (count === 1) {
+      await route.fulfill(
+        errorEnvelope(403, 'SCOPE_UNAUTHORIZED', 'corr-warehouse-scope', {
+          fields: [
+            {
+              field: 'rows[2].scope_identifier',
+              code: 'SCOPE_UNAUTHORIZED',
+              message: 'BACKEND_ROW_SECRET',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    applied = true;
+    await route.fulfill({ status: 200, json: promoteOkBody() });
+  });
+
+  await mountScreen(page, 'warehouse-token');
+  await page.getByLabel('Loại dữ liệu').selectOption('warehouses');
+  await page.getByTestId('import-history-open').first().click();
+  const confirm = async () => {
+    await page.getByTestId('import-promote-open').click();
+    await expect(
+      page.getByRole('dialog', { name: 'Xác nhận áp dụng danh sách kho hàng' })
+    ).toBeVisible();
+    await expect(page.getByTestId('import-promote-dialog')).toContainText(
+      'kho hàng mặc định bị thay thế'
+    );
+    await page.getByTestId('promote-confirm-checkbox').check();
+    await page.getByTestId('promote-confirm-submit').click();
+  };
+  await confirm();
+  const error = page.getByTestId('import-promote-error');
+  await expect(error).toContainText('ngoài phạm vi kho hàng');
+  await expect(error).toContainText('dòng 2');
+  await expect(error).toContainText('corr-warehouse-scope');
+  await expect(error).not.toContainText('BACKEND_ROW_SECRET');
+  await expect(page.getByTestId('imports-forbidden')).toHaveCount(0);
+
+  await confirm();
+  await expect(page.getByTestId('import-promote-success')).toContainText(
+    'Đã áp dụng 10 dòng kho hàng'
+  );
+  await expect(page.getByTestId('import-history')).toContainText('Đã thay thế');
+  expect(calls).toEqual([
+    { auth: 'Bearer warehouse-token', method: 'POST' },
+    { auth: 'Bearer warehouse-token', method: 'POST' },
+  ]);
+});
+
 test('AC-COM-04-10f: explicit confirmation, pending lock, promoted state, refresh and superseded history', async ({
   page,
 }) => {

@@ -229,7 +229,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'imports',
-    label: 'Nhập dữ liệu chi nhánh',
+    label: 'Nhập dữ liệu',
     href: '/settings/imports',
     group: 'Cấu hình',
     icon: FileText,

@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useId, useRef, useState } from 'react';
+import type { ImportTemplateType } from '@shipde/contracts';
 import { Upload } from 'lucide-react';
 import {
   arrayBufferToBase64,
   createFrozenUploadCommand,
+  IMPORT_TEMPLATE_LABEL,
   newIdempotencyKey,
   settlesUpload,
   uploadErrorMessage,
@@ -20,7 +22,8 @@ import {
   useUploadSnapshot,
 } from './upload-store';
 
-export function ImportUploadForm() {
+export function ImportUploadForm({ templateType }: { templateType: ImportTemplateType }) {
+  const label = IMPORT_TEMPLATE_LABEL[templateType];
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const {
@@ -53,7 +56,10 @@ export function ImportUploadForm() {
     try {
       const base64 = arrayBufferToBase64(await file.arrayBuffer());
       const key = newIdempotencyKey();
-      finishFileRead(ticket, createFrozenUploadCommand(file.name, base64, key, ticket.owner));
+      finishFileRead(
+        ticket,
+        createFrozenUploadCommand(file.name, base64, key, ticket.owner, templateType)
+      );
     } catch {
       if (finishFileRead(ticket, null))
         setClientError('Không thể đọc tệp CSV đã chọn. Hãy chọn lại.');
@@ -74,12 +80,11 @@ export function ImportUploadForm() {
     <section aria-labelledby="import-upload-heading" className="space-y-4">
       <div>
         <h2 id="import-upload-heading" className="text-base font-semibold">
-          Tải lên danh sách chi nhánh (CSV)
+          Tải lên danh sách {label} (CSV)
         </h2>
         <p className="text-sm text-[var(--text-secondary)]">
-          Chỉ hỗ trợ mẫu chi nhánh (<span className="font-mono">branches</span>) với tệp{' '}
-          <span className="font-mono">.csv</span>. Tải lên chỉ kiểm tra dữ liệu, chưa thay đổi chi
-          nhánh nào.
+          Dùng mẫu {label} với tệp <span className="font-mono">.csv</span>. Tải lên chỉ kiểm tra dữ
+          liệu, chưa thay đổi {label} nào.
         </p>
       </div>
       <form
@@ -91,7 +96,7 @@ export function ImportUploadForm() {
       >
         <div className="min-w-0 flex-1 space-y-1">
           <label htmlFor={inputId} className="block text-sm font-medium">
-            Chọn tệp CSV chi nhánh
+            Chọn tệp CSV {label}
           </label>
           <input
             id={inputId}
@@ -143,7 +148,7 @@ export function ImportUploadForm() {
           />
         )}
       </div>
-      {outcome && !locked && <ImportResultSummary {...outcome} />}
+      {outcome && !locked && <ImportResultSummary {...outcome} templateType={templateType} />}
     </section>
   );
 }
