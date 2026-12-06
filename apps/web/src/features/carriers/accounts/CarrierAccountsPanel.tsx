@@ -11,7 +11,7 @@ import {
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { PermissionProfileControl } from '@/features/carriers/permission-profile';
 import { AccountHealthCell, AccountHealthNotice, useAccountHealth } from './AccountHealth';
-import { listAccounts, type Failure } from './api';
+import { ACCOUNT_PAGE_SIZE, type Failure, LAST_ACCOUNT_PAGE, listAccounts } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
 import { ENVIRONMENT_LABEL, type ListState, settleList, statusLabel } from './form';
 
@@ -37,34 +37,40 @@ interface Props {
 export function CarrierAccountsPanel(props: Props) {
   const { hydrating, token, shopId, shopName, onOpenCatalog, onSignIn, revision } = props;
   const [state, setState] = useState<ListState>({ phase: 'loading' });
+  const [page, setPage] = useState(1);
+  const [reading, setReading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const request = useRef(0);
+  const requestedPage = useRef(1);
   // FEAT-CAR-05 B: the token whose rotate or revoke got 403 FORBIDDEN; every row stays locked.
   const [credentialLockedFor, setCredentialLockedFor] = useState<string | null>();
 
   const read = useCallback(
-    async (silent: boolean) => {
+    async (target: number, silent: boolean) => {
       const id = ++request.current;
+      requestedPage.current = target;
+      setReading(true);
       // A refresh keeps the current rows (and the Connect button that owns focus) on screen.
       setState((s) => (s.phase === 'ready' ? s : { phase: 'loading' }));
-      const result = await listAccounts(token);
+      const result = await listAccounts(token, target);
       // A superseded read cannot vouch for the rows on screen.
       if (id !== request.current) return false;
+      setReading(false);
+      if (result.ok) setPage(target);
       setState((s) => settleList(s, result, { silent }));
       return result.ok;
     },
     [token]
   );
-  const load = useCallback(() => read(false), [read]);
-  // FEAT-CAR-04 B decision 8: after a connection test a failed re-read keeps the old list,
+  const load = useCallback(() => read(requestedPage.current, false), [read]);
+  // FEAT-CAR-04 B decision 8: after a connection test a transient failure keeps the old list,
   // so each row keeps its test result and cooldown. FEAT-CAR-03 B reads the outcome (D-B2).
-  const refreshSilently = useCallback(() => read(true), [read]);
+  const refreshSilently = useCallback(() => read(requestedPage.current, true), [read]);
   // FEAT-CAR-07 B: health and last successful call follow each settled list.
   const health = useAccountHealth(token, state.phase === 'ready' ? state.accounts : null);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial accounts fetch
     if (!hydrating) load();
   }, [load, hydrating, revision]);
 
@@ -83,6 +89,15 @@ export function CarrierAccountsPanel(props: Props) {
 
   // The list is only readable with the connect permission (D2), so a readable list permits Connect.
   const canConnect = state.phase === 'ready' && Boolean(shopId);
+  const canGoBack = page > 1;
+  const canGoForward =
+    state.phase === 'ready' &&
+    page < LAST_ACCOUNT_PAGE &&
+    state.accounts.length === ACCOUNT_PAGE_SIZE;
+  const changePage = (offset: -1 | 1) => {
+    if (reading || (offset === -1 ? !canGoBack : !canGoForward)) return;
+    void read(page + offset, false);
+  };
   const connectButton = canConnect && (
     <button
       type="button"
@@ -129,7 +144,35 @@ export function CarrierAccountsPanel(props: Props) {
       {state.phase === 'failed' && (
         <ListFailure failure={state.failure} onRetry={load} onSignIn={onSignIn} />
       )}
-      {state.phase === 'ready' && state.accounts.length === 0 && (
+      {state.phase === 'ready' && (canGoBack || canGoForward) && (
+        <nav aria-label="Phân trang tài khoản hãng" className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary aria-disabled:opacity-50"
+            aria-disabled={reading || !canGoBack}
+            onClick={() => changePage(-1)}
+          >
+            Trang trước
+          </button>
+          <button
+            type="button"
+            className="btn-secondary aria-disabled:opacity-50"
+            aria-disabled={reading || !canGoForward}
+            onClick={() => changePage(1)}
+          >
+            Trang sau
+          </button>
+          <p role="status" className="text-sm text-(--text-muted)">
+            {reading ? 'Đang tải danh sách…' : `Trang ${page}`}
+          </p>
+        </nav>
+      )}
+      {state.phase === 'ready' && state.accounts.length === 0 && page > 1 && (
+        <p role="status" className="py-8 text-center text-sm text-(--text-muted)">
+          Không còn tài khoản hãng ở trang này.
+        </p>
+      )}
+      {state.phase === 'ready' && state.accounts.length === 0 && page === 1 && (
         <div className="py-8 text-center space-y-3" data-testid="accounts-empty">
           <p className="text-sm font-semibold text-(--text-primary)">Chưa có tài khoản hãng nào.</p>
           <p className="text-sm text-(--text-muted)">

@@ -133,8 +133,8 @@ export type ListState =
 
 /**
  * Next list state after GET /carrier-accounts answers. A silent refresh (after a connection
- * test, FEAT-CAR-04 B decision 8) keeps the current rows on failure, so each row keeps its
- * test result and cooldown; a normal load shows the failure.
+ * test, FEAT-CAR-04 B decision 8) keeps the current rows and their test cooldown on transient
+ * failure. An expired session or denied permission clears the rows even during a silent read.
  */
 export function settleList(
   prev: ListState,
@@ -142,6 +142,12 @@ export function settleList(
   opts: { silent: boolean }
 ): ListState {
   if (result.ok) return { phase: 'ready', accounts: result.data };
-  if (opts.silent && prev.phase === 'ready') return prev;
+  if (
+    opts.silent &&
+    prev.phase === 'ready' &&
+    result.kind !== 'expired' &&
+    result.kind !== 'forbidden'
+  )
+    return prev;
   return { phase: 'failed', failure: result };
 }

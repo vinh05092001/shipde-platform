@@ -118,9 +118,12 @@ export function headers(token: string | null, extra: Record<string, string> = {}
   };
 }
 
-export function listAccounts(token: string | null) {
+export const ACCOUNT_PAGE_SIZE = 50;
+export const LAST_ACCOUNT_PAGE = 100_000;
+
+export function listAccounts(token: string | null, page = 1) {
   return send<CarrierAccountSummary[]>(
-    URL_PATH,
+    page === 1 ? URL_PATH : `${URL_PATH}?page=${page}&page_size=${ACCOUNT_PAGE_SIZE}`,
     { headers: headers(token) },
     200,
     (data) => Array.isArray(data) && data.every(isAccount)
