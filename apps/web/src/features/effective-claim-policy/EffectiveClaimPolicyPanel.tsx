@@ -3,6 +3,7 @@
 import type { ClaimPolicy } from '@shipde/contracts';
 import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
+import { RatesTabs } from '@/components/rates/RatesTabs';
 import {
   CorrelationId,
   ErrorPanel,
@@ -402,6 +403,7 @@ export function EffectiveClaimPolicyPanel() {
     <SessionScreen
       title="Tra cứu chính sách khiếu nại hiệu lực"
       intro="Xác định chính xác một phiên bản chính sách khiếu nại APPROVED theo hãng vận chuyển, loại khiếu nại và ngày nghiệp vụ Việt Nam (SCR-RATE-01)."
+      navigation={<RatesTabs current="effective-claims" />}
     >
       {(token, onSessionInvalid) => (
         <EffectiveClaimPolicyContent token={token} onSessionInvalid={onSessionInvalid} />
