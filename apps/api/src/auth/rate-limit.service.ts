@@ -375,6 +375,16 @@ export class RateLimitService {
 
   // --- FEAT-AUTH-03: login rate limits (BR-AUTH-11 / CD-9) ---
 
+  /** Attempt shared readiness once per login request, before its first counter read. */
+  async prepareLoginRateLimits(): Promise<void> {
+    if (!this.redisService) return;
+    try {
+      await this.connectedRedisClient(this.redisService);
+    } catch {
+      // Login and login OTP keep their per-process limits during a Redis outage.
+    }
+  }
+
   /** Password login IP gate: max 10 attempts per 15 minutes per IP. */
   async checkLoginIpLimit(ip: string): Promise<RateLimitResult> {
     const windowSeconds = 900;

@@ -1,6 +1,7 @@
 # Auth, login, sessions, MFA reset, TOTP and admin shops
 bun src/auth/auth.supertest.spec.ts
 bun src/auth/auth.login.supertest.spec.ts
+bun test ./src/auth/login-rate-limit.unit.spec.ts
 bun src/session/session.supertest.spec.ts
 bun src/users/users.mfa-reset.supertest.spec.ts
 bun test ./src/auth/totp.util.spec.ts
