@@ -344,7 +344,7 @@ function AcceptInvitationContent() {
               <div className="pt-4 border-t border-slate-100">
                 <Link
                   href="/"
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
+                  className="w-full py-2.5 px-4 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
                 >
                   <span>Đăng Nhập Ngay</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -400,6 +400,7 @@ function AcceptInvitationContent() {
                   <div className="flex-1 font-medium">{submitError}</div>
                   <button
                     type="button"
+                    aria-label="Đóng thông báo lỗi"
                     onClick={() => setSubmitError(null)}
                     className="font-bold text-red-500 hover:text-red-700"
                   >
@@ -468,27 +469,27 @@ function AcceptInvitationContent() {
                       Tiêu chuẩn mật khẩu an toàn:
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.length ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.length ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
                       <span>{rules.length ? '✓' : '○'}</span> Tối thiểu 8 ký tự
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.upper ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.upper ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
                       <span>{rules.upper ? '✓' : '○'}</span> Chứa ít nhất 1 chữ in hoa (A-Z)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.lower ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.lower ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
                       <span>{rules.lower ? '✓' : '○'}</span> Chứa ít nhất 1 chữ in thường (a-z)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.digit ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.digit ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
                       <span>{rules.digit ? '✓' : '○'}</span> Chứa ít nhất 1 chữ số (0-9)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.special ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.special ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
                       <span>{rules.special ? '✓' : '○'}</span> Chứa ít nhất 1 ký tự đặc biệt
                       (!@#$%...)
