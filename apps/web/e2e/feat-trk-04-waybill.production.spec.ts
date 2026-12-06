@@ -1,7 +1,8 @@
-﻿import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 const waybill = 'TEST-TRK-04';
+const indexPath = '/tracking';
 const path = '/tracking/test-trk-04';
 const shipment = '11111111-1111-4111-8111-111111111111';
 const newest = {
@@ -45,6 +46,35 @@ function timeline(empty: boolean) {
   };
 }
 
+function terminalTimeline() {
+  const delivered = {
+    ...newest,
+    normalized_status: 'DELIVERED',
+    raw_status: 'delivered',
+  };
+  return {
+    meta: { ...meta, evaluated_at: '2026-12-06T02:00:00Z' },
+    data: {
+      shipment_id: shipment,
+      order_id: '22222222-2222-4222-8222-222222222222',
+      carrier_code: 'GHN',
+      tracking_code: waybill,
+      current_status: 'DELIVERED',
+      current_status_source: 'EVENT',
+      current_status_at: delivered.occurred_at,
+      recorded_status: 'DELIVERED',
+      freshness: {
+        state: 'FINAL',
+        last_received_at: delivered.received_at,
+        stale_after_hours: 24,
+      },
+      events: [delivered],
+      events_total: 1,
+      events_truncated: false,
+    },
+  };
+}
+
 type Reply = { status?: number; json: unknown };
 
 async function intercept(page: Page, origin: string, lookup: (url: URL) => Promise<Reply>) {
@@ -67,7 +97,10 @@ async function intercept(page: Page, origin: string, lookup: (url: URL) => Promi
     const req = route.request();
     const url = new URL(req.url());
     if (!url.pathname.startsWith('/api/')) {
-      if (url.origin === origin) return route.continue();
+      if (url.origin === origin) {
+        expect(['GET', 'HEAD']).toContain(req.method());
+        return route.continue();
+      }
       if (url.origin === 'https://fonts.googleapis.com')
         return route.fulfill({ contentType: 'text/css', body: '' });
       return route.abort();
@@ -133,6 +166,7 @@ async function capture(page: Page, info: TestInfo, state: string, focus?: Locato
   await page.screenshot({ path: screenshot });
   await info.attach(state, { path: screenshot, contentType: 'image/png' });
   const result = await new AxeBuilder({ page })
+    .options({ preload: { assets: ['media'] } })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   expect(result.violations).toEqual([]);
@@ -152,6 +186,62 @@ for (const viewport of [
 ]) {
   test.describe(`FEAT-TRK-04 production ${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport, serviceWorkers: 'block' });
+
+    test('index route /tracking idle, empty and terminal results', async ({
+      page,
+      baseURL,
+    }, info) => {
+      test.setTimeout(90_000);
+      let calls = 0;
+      await intercept(page, new URL(baseURL!).origin, async () => {
+        calls++;
+        return calls === 1 ? { json: timeline(true) } : { json: terminalTimeline() };
+      });
+
+      await page.goto(indexPath, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Tra cứu hành trình theo mã vận đơn' })
+      ).toBeVisible();
+      await expect(page.getByText(/SCR-TRACK-01/)).toHaveCount(0);
+      await expect(page.getByTestId('waybill-tracking-result')).toHaveCount(0);
+      await enterForm(page);
+      const input = page.getByRole('textbox', { name: 'Mã vận đơn', exact: true });
+      await expect(input).toHaveValue('');
+      expect(calls).toBe(0);
+      await capture(page, info, 'tracking-index-idle', input);
+
+      await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'Vui lòng nhập mã vận đơn cần tra cứu.' })
+      ).toBeVisible();
+      expect(calls).toBe(0);
+
+      await input.fill(' test-trk-04 ');
+      await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+      await expect(page.getByTestId('waybill-tracking-code')).toHaveText(waybill);
+      await expect(page.getByTestId('waybill-freshness-badge')).toHaveText('Chưa có tin từ hãng');
+      await expect(page.getByTestId('tracking-empty')).toContainText(
+        'Chưa có sự kiện hành trình nào'
+      );
+      await expect(page.getByTestId('waybill-tracking-summary')).toContainText('Chưa nhận');
+      await expect(page.getByTestId('waybill-load-more')).toHaveCount(0);
+      await capture(page, info, 'tracking-index-empty');
+
+      await page.getByRole('button', { name: 'Làm mới' }).click();
+      await expect(page.getByTestId('waybill-freshness-badge')).toHaveText(
+        'Đã kết thúc hành trình'
+      );
+      await expect(page.getByTestId('waybill-tracking-summary')).toContainText('Đã giao');
+      await expect(page.getByTestId('waybill-tracking-summary')).toContainText(
+        'Vận đơn đã ở trạng thái cuối, không chờ thêm cập nhật hành trình.'
+      );
+      await expect(page.getByTestId('tracking-events').getByRole('listitem')).toHaveCount(1);
+      await expect(page.getByTestId('waybill-load-more')).toHaveCount(0);
+      await capture(page, info, 'tracking-index-terminal');
+      expect(calls).toBe(2);
+    });
+
     test('deep link, keyboard carrier lookup and older events', async ({ page, baseURL }, info) => {
       test.setTimeout(90_000);
       let release!: () => void;
@@ -220,18 +310,20 @@ for (const viewport of [
       ['FINAL', 'Đã kết thúc hành trình'],
     ] as const) {
       test(`timeline freshness ${state}`, async ({ page, baseURL }, info) => {
-        const reply = timeline(false);
-        reply.data.freshness.state = state;
-        if (state === 'STALE') reply.meta.evaluated_at = '2026-12-08T02:00:00Z';
-        else {
-          reply.data.current_status = 'DELIVERED';
-          reply.data.events = [
-            { ...newest, normalized_status: 'DELIVERED', raw_status: 'delivered' },
-          ];
+        const reply = state === 'FINAL' ? terminalTimeline() : timeline(false);
+        if (state === 'STALE') {
+          reply.data.freshness.state = 'STALE';
+          reply.meta.evaluated_at = '2026-12-08T02:00:00Z';
         }
         await intercept(page, new URL(baseURL!).origin, async () => ({ json: reply }));
         await page.goto(path);
         await expect(page.getByTestId('waybill-freshness-badge')).toHaveText(label);
+        if (state === 'FINAL') {
+          await expect(page.getByTestId('waybill-tracking-summary')).toContainText('Đã giao');
+          await expect(page.getByTestId('waybill-tracking-summary')).toContainText(
+            'Vận đơn đã ở trạng thái cuối, không chờ thêm cập nhật hành trình.'
+          );
+        }
         await enterForm(page);
         await capture(
           page,
