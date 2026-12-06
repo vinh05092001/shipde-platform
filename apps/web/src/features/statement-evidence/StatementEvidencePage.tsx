@@ -123,8 +123,12 @@ function EvidenceList({
       if (ownerChangeIn(event)) replaced();
     };
     window.addEventListener('storage', onStorage);
-    void read(1);
+    let subscribed = true;
+    queueMicrotask(() => {
+      if (subscribed) void read(1);
+    });
     return () => {
+      subscribed = false;
       window.removeEventListener('storage', onStorage);
       current.current?.abort();
     };
