@@ -104,10 +104,16 @@ export function SettlementPolicyList({
       <div
         key={group}
         data-testid={`account-${group}`}
-        className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)"
+        role="region"
+        aria-labelledby={`settlement-account-${group}`}
+        tabIndex={0}
+        className="relative overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)"
       >
         <table className="modern-table">
-          <caption className="p-3 text-left text-sm font-semibold">
+          <caption
+            id={`settlement-account-${group}`}
+            className="p-3 text-left text-sm font-semibold"
+          >
             Tài khoản hãng{' '}
             {accounts.get(group.toLowerCase()) !== group.toLowerCase() ? (
               <span data-testid="account-name">{accounts.get(group.toLowerCase())}</span>
@@ -156,7 +162,7 @@ export function SettlementPolicyList({
         <label htmlFor="settlement-account-filter">Tài khoản hãng</label>
         <select
           id="settlement-account-filter"
-          className="input max-w-md"
+          className="modern-input w-full max-w-md rounded-lg px-3 py-2 sm:w-auto"
           value={account ?? ''}
           onChange={(event) => setAccount(event.target.value || null)}
         >

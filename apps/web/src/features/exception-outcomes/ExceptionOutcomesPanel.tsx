@@ -131,7 +131,13 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
         <h2 id="outcomes-by-type-heading" className="mb-3 font-semibold">
           Chi tiết theo loại ngoại lệ
         </h2>
-        <div className="overflow-x-auto">
+        <div
+          role="region"
+          aria-label="Bảng chi tiết theo loại ngoại lệ"
+          tabIndex={0}
+          data-testid="outcomes-by-type-scroll"
+          className="overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+        >
           <table aria-labelledby="outcomes-by-type-heading" className="w-full min-w-max text-sm">
             <thead className="text-(--text-secondary)">
               <tr>

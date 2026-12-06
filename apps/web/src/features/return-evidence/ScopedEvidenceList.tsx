@@ -19,6 +19,7 @@ import {
 } from './evidence-read-api';
 
 import { ScopedEvidenceUpload } from './ScopedEvidenceUpload';
+import type { EvidenceError } from './evidence-api';
 
 const PAGE_SIZE = 10;
 const scopeCopy = {
@@ -42,7 +43,7 @@ type State =
   | { kind: 'loading' }
   | { kind: 'replaced' }
   | { kind: 'failed'; page: number; error: EvidenceReadError }
-  | { kind: 'ready'; listing: ReturnEvidenceListPage };
+  | { kind: 'ready'; listing: ReturnEvidenceListPage; uploadError?: EvidenceError };
 
 const evidenceFailure = (error: unknown) =>
   error instanceof EvidenceReadError ? error : new EvidenceReadError('unavailable', '');
@@ -78,13 +79,18 @@ export function ScopedEvidenceList({
   }, []);
 
   const read = useCallback(
-    async (page: number, showLoading = true) => {
+    async (page: number, options: { background?: boolean; uploadError?: EvidenceError } = {}) => {
       const since = ownerEpoch();
       if (!owner || !stillOwns(owner, since)) return replaced();
       currentList.current?.abort();
       const request = new AbortController();
       currentList.current = request;
-      if (showLoading) setState({ kind: 'loading' });
+      if (!options.background) {
+        currentDownload.current?.abort();
+        currentDownload.current = null;
+        setDownloading(null);
+        setState({ kind: 'loading' });
+      }
       setDownloadError(null);
       try {
         const listing = await listScopedEvidence(
@@ -96,7 +102,7 @@ export function ScopedEvidenceList({
         );
         if (request.signal.aborted) return;
         if (!stillOwns(owner, since)) return replaced();
-        setState({ kind: 'ready', listing });
+        setState({ kind: 'ready', listing, uploadError: options.uploadError });
       } catch (error) {
         if (request.signal.aborted) return;
         if (!stillOwns(owner, since)) return replaced();
@@ -266,7 +272,7 @@ export function ScopedEvidenceList({
           )}
         </>
       )}
-      {listing && owner && (
+      {state.kind === 'ready' && owner && (
         <ScopedEvidenceUpload
           owner={owner}
           entityType={entityType}
@@ -274,7 +280,11 @@ export function ScopedEvidenceList({
           allowed
           onSessionInvalid={(correlationId) => invalidateList('unauthenticated', correlationId)}
           onScopeForbidden={(correlationId) => invalidateList('forbidden', correlationId)}
-          onUploaded={() => void read(1, false)}
+          onAmbiguousRejection={
+            entityType === 'STATEMENT' ? (uploadError) => void read(1, { uploadError }) : undefined
+          }
+          initialError={state.uploadError}
+          onUploaded={() => void read(1, { background: true })}
         />
       )}
     </section>

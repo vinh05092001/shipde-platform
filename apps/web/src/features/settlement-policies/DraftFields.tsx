@@ -22,6 +22,8 @@ const WEEKDAYS: [number, string][] = [
 ];
 
 /** The D20 inputs; each named field carries its fixed message and `aria-invalid`. */
+const INPUT = 'modern-input block min-w-0 w-full rounded-lg px-3 py-2';
+
 export function DraftFields({
   values,
   setValues,
@@ -72,11 +74,11 @@ export function DraftFields({
   };
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
         <label htmlFor={id('carrier_account_id')}>Tài khoản hãng</label>
         {names && names.length > 0 ? (
-          <select className="input" {...text('carrier_account_id')}>
+          <select className={INPUT} {...text('carrier_account_id')}>
             <option value="">Chọn tài khoản</option>
             {names.map((account) => (
               <option key={account.id} value={account.id}>
@@ -86,7 +88,7 @@ export function DraftFields({
           </select>
         ) : (
           <input
-            className="input font-mono"
+            className={INPUT + ' font-mono'}
             placeholder="Mã tài khoản hãng (UUID)"
             autoComplete="off"
             {...text('carrier_account_id')}
@@ -96,14 +98,14 @@ export function DraftFields({
       </div>
       <div className="space-y-1">
         <label htmlFor={id('eligibility_days_after_delivery')}>Đủ điều kiện sau giao (ngày)</label>
-        <input className="input" inputMode="numeric" {...text('eligibility_days_after_delivery')} />
+        <input className={INPUT} inputMode="numeric" {...text('eligibility_days_after_delivery')} />
         {error('eligibility_days_after_delivery')}
       </div>
       <div className="space-y-1">
         <label htmlFor={id('transfer_lag_business_days')}>
           Chuyển tiền sau chốt (ngày làm việc)
         </label>
-        <input className="input" inputMode="numeric" {...text('transfer_lag_business_days')} />
+        <input className={INPUT} inputMode="numeric" {...text('transfer_lag_business_days')} />
         {error('transfer_lag_business_days')}
       </div>
       <fieldset
@@ -128,20 +130,25 @@ export function DraftFields({
       </fieldset>
       <div className="space-y-1">
         <label htmlFor={id('batch_cutoff_time')}>Giờ chốt phiên (giờ Việt Nam)</label>
-        <input className="input" type="time" {...text('batch_cutoff_time')} />
+        <input className={INPUT} type="time" {...text('batch_cutoff_time')} />
         {error('batch_cutoff_time')}
       </div>
       <div className="space-y-1">
         <label htmlFor={id('holidays')}>Ngày nghỉ (tối đa {HOLIDAY_MAX})</label>
         <div className="flex gap-2">
           <input
-            className="input"
+            className={INPUT}
             type="date"
             {...props('holidays')}
             value={holiday}
             onChange={(event) => setHoliday(event.target.value)}
           />
-          <button type="button" className="btn-secondary" disabled={disabled} onClick={addHoliday}>
+          <button
+            type="button"
+            className="btn-secondary shrink-0"
+            disabled={disabled}
+            onClick={addHoliday}
+          >
             Thêm ngày nghỉ
           </button>
         </div>
@@ -172,17 +179,17 @@ export function DraftFields({
       </div>
       <div className="space-y-1 sm:col-span-2">
         <label htmlFor={id('source_reference')}>Nguồn hợp đồng (tối đa {SOURCE_MAX} ký tự)</label>
-        <input className="input" autoComplete="off" {...text('source_reference')} />
+        <input className={INPUT} autoComplete="off" {...text('source_reference')} />
         {error('source_reference')}
       </div>
       <div className="space-y-1">
         <label htmlFor={id('effective_from')}>Hiệu lực từ ngày</label>
-        <input className="input" type="date" {...text('effective_from')} />
+        <input className={INPUT} type="date" {...text('effective_from')} />
         {error('effective_from')}
       </div>
       <div className="space-y-1">
         <label htmlFor={id('effective_to')}>Hiệu lực đến ngày (để trống nếu không thời hạn)</label>
-        <input className="input" type="date" {...text('effective_to')} />
+        <input className={INPUT} type="date" {...text('effective_to')} />
         {error('effective_to')}
       </div>
     </div>
