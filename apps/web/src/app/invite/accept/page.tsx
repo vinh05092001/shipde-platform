@@ -4,7 +4,9 @@ import React, { useState, useEffect, Suspense, useCallback, useRef } from 'react
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
+  Check,
   CheckCircle2,
+  Circle,
   AlertCircle,
   Loader2,
   Lock,
@@ -17,9 +19,20 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  X,
 } from 'lucide-react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+function PasswordRuleIcon({ met }: { met: boolean }) {
+  const Icon = met ? Check : Circle;
+  return (
+    <>
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
+      <span className="sr-only">{met ? 'Đạt' : 'Chưa đạt'}: </span>
+    </>
+  );
+}
 
 export interface PasswordValidationRules {
   length: boolean;
@@ -344,7 +357,7 @@ function AcceptInvitationContent() {
               <div className="pt-4 border-t border-slate-100">
                 <Link
                   href="/"
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
+                  className="w-full py-2.5 px-4 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
                 >
                   <span>Đăng Nhập Ngay</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -400,10 +413,11 @@ function AcceptInvitationContent() {
                   <div className="flex-1 font-medium">{submitError}</div>
                   <button
                     type="button"
+                    aria-label="Đóng thông báo lỗi"
                     onClick={() => setSubmitError(null)}
                     className="font-bold text-red-500 hover:text-red-700"
                   >
-                    ✕
+                    <X aria-hidden="true" className="size-3.5" />
                   </button>
                 </div>
               )}
@@ -468,29 +482,29 @@ function AcceptInvitationContent() {
                       Tiêu chuẩn mật khẩu an toàn:
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.length ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.length ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <span>{rules.length ? '✓' : '○'}</span> Tối thiểu 8 ký tự
+                      <PasswordRuleIcon met={rules.length} /> Tối thiểu 8 ký tự
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.upper ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.upper ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <span>{rules.upper ? '✓' : '○'}</span> Chứa ít nhất 1 chữ in hoa (A-Z)
+                      <PasswordRuleIcon met={rules.upper} /> Chứa ít nhất 1 chữ in hoa (A-Z)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.lower ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.lower ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <span>{rules.lower ? '✓' : '○'}</span> Chứa ít nhất 1 chữ in thường (a-z)
+                      <PasswordRuleIcon met={rules.lower} /> Chứa ít nhất 1 chữ in thường (a-z)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.digit ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.digit ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <span>{rules.digit ? '✓' : '○'}</span> Chứa ít nhất 1 chữ số (0-9)
+                      <PasswordRuleIcon met={rules.digit} /> Chứa ít nhất 1 chữ số (0-9)
                     </div>
                     <div
-                      className={`flex items-center gap-1.5 ${rules.special ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}
+                      className={`flex items-center gap-1.5 ${rules.special ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <span>{rules.special ? '✓' : '○'}</span> Chứa ít nhất 1 ký tự đặc biệt
+                      <PasswordRuleIcon met={rules.special} /> Chứa ít nhất 1 ký tự đặc biệt
                       (!@#$%...)
                     </div>
                   </div>
@@ -521,7 +535,8 @@ function AcceptInvitationContent() {
                   )}
                   {passwordConfirm && rules.match && (
                     <p className="text-emerald-600 text-[11px] mt-1 flex items-center gap-1">
-                      <span>✓</span> Mật khẩu xác nhận khớp
+                      <Check aria-hidden="true" className="size-3 shrink-0" /> Mật khẩu xác nhận
+                      khớp
                     </p>
                   )}
                 </div>
