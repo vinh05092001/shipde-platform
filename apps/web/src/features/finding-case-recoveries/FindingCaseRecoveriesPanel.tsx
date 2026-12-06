@@ -1,17 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import {
+  type CaseRecoveriesApiResult,
   type FindingCaseRecoveries,
+  type FindingCaseRecoveryRequest,
+  includesRecovery,
   listFindingCaseRecoveries,
   recordFindingCaseRecovery,
   validateRecoveryInput,
 } from './finding-case-recoveries-api';
+
+type RecoveryCommand = { caseId: string; body: FindingCaseRecoveryRequest };
 
 type LoadState =
   | { kind: 'loading' }
@@ -45,10 +50,7 @@ function describeRecoveryFailure(kind: string, code: string | null): string {
   if (kind === 'validation') {
     return 'Dữ liệu đợt thu hồi không hợp lệ.';
   }
-  if (kind === 'network') {
-    return 'Mất kết nối mạng khi gửi đợt thu hồi — gửi lại cùng dòng sao kê và số tiền sẽ phát lại an toàn.';
-  }
-  return 'Máy chủ tạm thời không ghi nhận được đợt thu hồi.';
+  return 'Không thể ghi nhận đợt thu hồi. Hồ sơ không thay đổi. Kiểm tra dòng sao kê và số tiền.';
 }
 
 function FindingCaseRecoveriesWorkspace({
@@ -65,6 +67,9 @@ function FindingCaseRecoveriesWorkspace({
   const [bankLineId, setBankLineId] = useState('');
   const [amountText, setAmountText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [pending, setPending] = useState<RecoveryCommand | null>(null);
+  const [writeForbidden, setWriteForbidden] = useState(false);
+  const action = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState<{
     tone: 'success' | 'error';
     message: string;
@@ -79,6 +84,8 @@ function FindingCaseRecoveriesWorkspace({
     { href: '/reconciliation/bank-statements', label: 'Sao kê ngân hàng' },
     { href: '/reconciliation/bank-allocations', label: 'Phân bổ ngân hàng' },
   ];
+
+  useEffect(() => () => action.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,54 +130,120 @@ function FindingCaseRecoveriesWorkspace({
     return () => controller.abort();
   }, [findingId, onSessionInvalid, reloadNonce, token]);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function performRecovery(command: RecoveryCommand, checkOnly = false) {
+    if (action.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const session = beginLedgerSession(token);
+    action.current = controller;
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      if (!checkOnly) {
+        const result = await recordFindingCaseRecovery(
+          token,
+          findingId,
+          command.caseId,
+          command.body,
+          signal
+        );
+        if (signal.aborted || !isCurrentSession(session)) return;
+        if (result.ok) {
+          showRecorded(
+            result,
+            result.replayed
+              ? `Đợt thu hồi ${formatVnd(command.body.amount_vnd)} từ dòng sao kê này đã được ghi nhận trước đó.`
+              : `Đã ghi nhận đợt thu hồi ${formatVnd(command.body.amount_vnd)}.`
+          );
+          return;
+        }
+        if (result.kind === 'unauthorized') {
+          onSessionInvalid(session, result.correlationId);
+          return;
+        }
+        if (result.kind === 'forbidden') {
+          setWriteForbidden(true);
+          setNotice({
+            tone: 'error',
+            message:
+              'Tài khoản thiếu quyền ghi nhận đợt thu hồi. Hồ sơ không thay đổi. Liên hệ quản trị viên để kiểm tra quyền.',
+            correlationId: result.correlationId,
+          });
+          return;
+        }
+        if (result.kind !== 'network' && result.kind !== 'server') {
+          setNotice({
+            tone: 'error',
+            message: describeRecoveryFailure(result.kind, result.code),
+            correlationId: result.correlationId,
+          });
+          return;
+        }
+        setPending(command);
+      }
+
+      const read = await listFindingCaseRecoveries(token, findingId, signal);
+      if (signal.aborted || !isCurrentSession(session)) return;
+      if (!read.ok && read.kind === 'unauthorized') {
+        onSessionInvalid(session, read.correlationId);
+        return;
+      }
+      if (!read.ok && read.kind === 'forbidden') {
+        setState({ kind: 'forbidden', correlationId: read.correlationId });
+        return;
+      }
+      if (!read.ok || read.data.case.id.toLowerCase() !== command.caseId.toLowerCase()) {
+        setNotice({
+          tone: 'error',
+          message: 'Chưa xác minh được đợt thu hồi. Hãy kiểm tra lại lịch sử trước khi gửi thêm.',
+          correlationId: read.correlationId,
+        });
+        return;
+      }
+      if (includesRecovery(read.data, command.body)) {
+        showRecorded(
+          read,
+          `Đã kiểm tra và thấy đợt thu hồi ${formatVnd(command.body.amount_vnd)} trong lịch sử.`
+        );
+        return;
+      }
+      setState({ kind: 'ready', data: read.data, correlationId: read.correlationId });
+      setPending(null);
+      setNotice({
+        tone: 'error',
+        message:
+          'Chưa thấy đợt thu hồi này trong lịch sử vừa tải. Đối chiếu dòng sao kê và số tiền trước khi gửi lại.',
+        correlationId: read.correlationId,
+      });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    } finally {
+      action.current = null;
+      if (!signal.aborted && isCurrentSession(session)) setSubmitting(false);
+    }
+  }
+
+  function showRecorded(result: Extract<CaseRecoveriesApiResult, { ok: true }>, message: string) {
+    setState({ kind: 'ready', data: result.data, correlationId: result.correlationId });
+    setPending(null);
+    setBankLineId('');
+    setAmountText('');
+    setNotice({
+      tone: 'success',
+      message: `${message} Trạng thái hồ sơ: ${result.data.case.status}.`,
+      correlationId: result.correlationId,
+    });
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (action.current || pending || writeForbidden || state.kind !== 'ready') return;
     const validated = validateRecoveryInput({ bankLineId, amountText });
     if (!validated.ok) {
       setNotice({ tone: 'error', message: validated.error, correlationId: null });
       return;
     }
-
-    const session = beginLedgerSession(token);
-    setSubmitting(true);
-    setNotice(null);
-    try {
-      const res = await recordFindingCaseRecovery(token, findingId, validated.body);
-      if (!isCurrentSession(session)) return;
-      if (!res.ok) {
-        if (res.kind === 'unauthorized') {
-          onSessionInvalid(session, res.correlationId);
-          return;
-        }
-        if (res.kind === 'forbidden') {
-          setNotice({
-            tone: 'error',
-            message:
-              'Ghi nhận đợt thu hồi yêu cầu đủ 3 quyền: reconciliation:run_review_audit, claim:verify_submit và reconciliation:allocate_bank_receipt.',
-            correlationId: res.correlationId,
-          });
-          return;
-        }
-        setNotice({
-          tone: 'error',
-          message: describeRecoveryFailure(res.kind, res.code),
-          correlationId: res.correlationId,
-        });
-        return;
-      }
-      setState({ kind: 'ready', data: res.data, correlationId: res.correlationId });
-      setBankLineId('');
-      setAmountText('');
-      setNotice({
-        tone: 'success',
-        message: res.replayed
-          ? `Đợt thu hồi ${formatVnd(validated.body.amount_vnd)} từ dòng sao kê này đã được ghi nhận trước đó (phát lại idempotent). Trạng thái hồ sơ: ${res.data.case.status}.`
-          : `Đã ghi nhận đợt thu hồi ${formatVnd(validated.body.amount_vnd)}. Tổng đã nhận: ${formatVnd(res.data.case.received_vnd ?? 0)} · Trạng thái hồ sơ: ${res.data.case.status}.`,
-        correlationId: res.correlationId,
-      });
-    } finally {
-      if (isCurrentSession(session)) setSubmitting(false);
-    }
+    void performRecovery({ caseId: state.data.case.id, body: validated.body });
   }
 
   if (state.kind === 'loading') {
@@ -299,7 +372,7 @@ function FindingCaseRecoveriesWorkspace({
             hoặc <span className="font-mono">PARTIALLY_RECOVERED</span>.
           </p>
         ) : (
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label
@@ -312,6 +385,7 @@ function FindingCaseRecoveriesWorkspace({
                   id="cas03-bank-line-id"
                   type="text"
                   value={bankLineId}
+                  disabled={submitting || pending !== null || writeForbidden}
                   onChange={(e) => setBankLineId(e.target.value)}
                   placeholder="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
@@ -329,6 +403,7 @@ function FindingCaseRecoveriesWorkspace({
                   type="text"
                   inputMode="numeric"
                   value={amountText}
+                  disabled={submitting || pending !== null || writeForbidden}
                   onChange={(e) => setAmountText(e.target.value)}
                   placeholder="VD: 150000"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
@@ -337,13 +412,24 @@ function FindingCaseRecoveriesWorkspace({
             </div>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || pending !== null || writeForbidden}
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {submitting ? 'Đang ghi nhận đợt thu hồi...' : 'Ghi nhận đợt thu hồi'}
             </button>
           </form>
         )}
+
+        {pending ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={submitting}
+            onClick={() => void performRecovery(pending, true)}
+          >
+            {submitting ? 'Đang kiểm tra lịch sử…' : 'Kiểm tra lại đợt thu hồi'}
+          </button>
+        ) : null}
 
         {notice ? (
           <div
@@ -371,7 +457,12 @@ function FindingCaseRecoveriesWorkspace({
         {recoveries.length === 0 ? (
           <p className="text-sm text-slate-600">Chưa có đợt thu hồi nào được ghi nhận.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            aria-label="Lịch sử các đợt thu hồi"
+            tabIndex={0}
+            className="overflow-x-auto"
+          >
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -414,6 +505,7 @@ export function FindingCaseRecoveriesPanel({ findingId }: { findingId: string })
     >
       {(token, onSessionInvalid) => (
         <FindingCaseRecoveriesWorkspace
+          key={JSON.stringify([findingId, token])}
           findingId={findingId}
           token={token}
           onSessionInvalid={onSessionInvalid}
