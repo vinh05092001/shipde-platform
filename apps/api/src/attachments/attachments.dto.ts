@@ -107,6 +107,7 @@ export function validateUploadAttachmentDto(
     );
   }
 
+  const entityType = normalizeUploadEntityType(body.entity_type);
   if (typeof body.file_name !== 'string' || body.file_name.trim().length === 0) {
     fields.push({ field: 'file_name', code: 'REQUIRED', message: 'Tên tệp không được để trống.' });
   } else if (body.file_name.length > 255) {
@@ -136,14 +137,16 @@ export function validateUploadAttachmentDto(
       message: 'MIME type không được để trống.',
     });
   } else {
-    mime = evidenceMimeType(body.mime_type);
+    mime = evidenceMimeType(body.mime_type, entityType);
     if (!mime) {
       return rejected(
         'INVALID_FILE_TYPE',
-        `Loại tệp MIME '${body.mime_type}' không được hỗ trợ. Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.`,
+        entityType === 'STATEMENT'
+          ? 'Chỉ chấp nhận PNG, JPEG, WebP hoặc CSV cho bảng kê.'
+          : 'Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.',
         'mime_type',
         'INVALID_MIME_TYPE',
-        `MIME type '${body.mime_type}' is not allowed.`
+        'MIME type is not allowed for this attachment.'
       );
     }
     if (!extensionMatches(mime, extension)) {
@@ -236,7 +239,6 @@ export function validateUploadAttachmentDto(
     }
   }
 
-  const entityType = normalizeUploadEntityType(body.entity_type);
   if (!entityType) {
     fields.push({
       field: 'entity_type',
