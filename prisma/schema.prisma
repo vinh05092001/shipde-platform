@@ -1120,6 +1120,7 @@ model CarrierAccount {
   waybill_links     ShipmentWaybillLink[]
   outage_incidents  CarrierOutageIncident[]
   settlement_threshold_versions SettlementThresholdVersion[]
+  settlement_opening_carry SettlementOpeningCarry?
 
   // FEAT-CAR-02: connected accounts keep only a vault version id in encrypted_credentials.
   environment          String?    @db.VarChar(16)
@@ -1944,6 +1945,7 @@ model Shipment {
   @@unique([merchant_id, id]) // FEAT-MIS-02: target of tenant-pinned composite foreign keys
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
+  @@index([merchant_id, carrier_account_id, id], map: "shipments_settlement_cohort_idx")
   @@map("shipments")
 }
 
@@ -2828,7 +2830,93 @@ model SettlementThresholdVersion {
   // D11: the partial unique index on (merchant_id, carrier_account_id, effective_from) WHERE
   // status = 'APPROVED' lives in the migration SQL; Prisma cannot express a partial index.
   @@unique([merchant_id, carrier_account_id, version])
+  @@unique([merchant_id, carrier_account_id, id], map: "settlement_threshold_scope_id_key")
+  cutoff_decisions SettlementCutoff[]
   @@map("settlement_threshold_versions")
+}
+
+// FEAT-SET-02 A3: the source-backed opening balance that anchors one account's cutoff chain.
+enum SettlementOpeningCarrySourceKind {
+  PRIOR_CARRIER_CLOSE
+  CARRIER_NEW_ACCOUNT_CONFIRMATION
+}
+
+model SettlementOpeningCarry {
+  id                 String                           @id @default(uuid()) @db.Uuid
+  merchant_id        String                           @db.Uuid
+  carrier_account_id String                           @db.Uuid
+  first_cutoff       DateTime                         @db.Timestamptz
+  opening_carry_vnd  BigInt
+  source_kind        SettlementOpeningCarrySourceKind @default(PRIOR_CARRIER_CLOSE)
+  source_reference   String                           @db.VarChar(512)
+  created_by         String                           @db.Uuid
+  created_at         DateTime                         @default(now()) @db.Timestamptz
+  approved_by        String?                          @db.Uuid
+  approved_at        DateTime?                        @db.Timestamptz
+
+  carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+  cutoffs SettlementCutoff[]
+  invalidation SettlementCutoffInvalidation?
+
+  @@unique([merchant_id, carrier_account_id])
+  @@map("settlement_opening_carries")
+}
+
+model SettlementCutoffInvalidation {
+  merchant_id        String   @db.Uuid
+  carrier_account_id String   @db.Uuid
+  invalid_from       DateTime @db.Timestamptz
+  detected_at        DateTime @default(now()) @db.Timestamptz
+
+  opening SettlementOpeningCarry @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, carrier_account_id], onDelete: Cascade, map: "settlement_cutoff_invalidations_scope_fkey")
+
+  @@id([merchant_id, carrier_account_id])
+  @@map("settlement_cutoff_invalidations")
+}
+
+// One immutable account-level expected remittance decision per cutoff B.
+model SettlementCutoff {
+  merchant_id           String   @db.Uuid
+  carrier_account_id    String   @db.Uuid
+  cutoff                DateTime @db.Timestamptz
+  predecessor_cutoff    DateTime? @db.Timestamptz
+  threshold_version_id  String   @db.Uuid
+  minimum_remittance_vnd BigInt
+  opening_carry_vnd      BigInt
+  expected_cod_vnd       BigInt
+  closing_carry_vnd      BigInt
+  held                  Boolean
+  locked_at             DateTime @default(now()) @db.Timestamptz
+
+  opening SettlementOpeningCarry @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, carrier_account_id], onDelete: Cascade)
+  threshold SettlementThresholdVersion @relation(fields: [merchant_id, carrier_account_id, threshold_version_id], references: [merchant_id, carrier_account_id, id], onDelete: NoAction)
+  predecessor SettlementCutoff? @relation("SettlementCutoffPredecessor", fields: [merchant_id, carrier_account_id, predecessor_cutoff], references: [merchant_id, carrier_account_id, cutoff], onDelete: NoAction, onUpdate: NoAction, map: "settlement_cutoffs_scope_predecessor_fkey")
+  successors SettlementCutoff[] @relation("SettlementCutoffPredecessor")
+  members SettlementCutoffMember[]
+
+  @@id([merchant_id, carrier_account_id, cutoff])
+  @@unique([merchant_id, carrier_account_id, predecessor_cutoff], map: "settlement_cutoffs_scope_predecessor_key")
+  @@map("settlement_cutoffs")
+}
+
+// Frozen internal shipment membership and its FEAT-SET-01 prediction (also for matched waybills).
+model SettlementCutoffMember {
+  merchant_id              String    @db.Uuid
+  carrier_account_id       String    @db.Uuid
+  shipment_id              String    @db.Uuid
+  cutoff                   DateTime  @db.Timestamptz
+  policy_version_id        String    @db.Uuid
+  eligible_at              DateTime  @db.Timestamptz
+  transfer_due_at          DateTime  @db.Timestamptz
+  expected_cod_vnd         BigInt
+  delivered_at             DateTime? @db.Timestamptz
+  delivery_status_event_id String?   @db.Uuid
+
+  decision SettlementCutoff @relation(fields: [merchant_id, carrier_account_id, cutoff], references: [merchant_id, carrier_account_id, cutoff], onDelete: Cascade)
+
+  @@id([merchant_id, carrier_account_id, shipment_id])
+  @@index([merchant_id, carrier_account_id, cutoff], map: "settlement_cutoff_members_scope_cutoff_idx")
+  @@map("settlement_cutoff_members")
 }
 
 // FEAT-SEC-01 A1: one retention period per shop and data class; null = no automatic deletion.

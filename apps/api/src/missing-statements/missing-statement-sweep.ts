@@ -188,7 +188,9 @@ export async function sweepMissingStatements(
           merchant_id: c.merchant_id,
           shipment_id: c.shipment_id,
           now,
-          terms: termsFor(policies, c),
+          terms: null,
+          resolveTerms: (carrier_account_id, delivered_at) =>
+            termsFor(policies, { ...c, carrier_account_id, delivered_at }),
           has_statement_line: c.has_statement_line,
           valid_exclusion: false,
         });

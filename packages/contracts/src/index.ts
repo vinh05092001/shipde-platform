@@ -1526,6 +1526,12 @@ export type SettlementThresholdEffectiveResponse =
   components['schemas']['SettlementThresholdEffectiveResponse'];
 export type SettlementThresholdEmptyActionInput =
   components['schemas']['SettlementThresholdEmptyActionInput'];
+export type SettlementOpeningCarryResponse =
+  components['schemas']['SettlementOpeningCarryResponse'];
+export type SettlementOpeningCarryDetailResponse =
+  components['schemas']['SettlementOpeningCarryDetailResponse'];
+export type SettlementOpeningCarryDiscoveryResponse =
+  components['schemas']['SettlementOpeningCarryDiscoveryResponse'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =

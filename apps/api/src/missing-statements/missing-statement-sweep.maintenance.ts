@@ -1,6 +1,7 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { formatStructuredLog } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { advanceSettlementCutoffPage } from '../settlement-thresholds/settlement-cutoffs';
 import { type SweepCursor, sweepMissingStatements } from './missing-statement-sweep';
 
 /** D9: every 5 minutes; milestones are whole days apart, so a state change is seen in time. */
@@ -13,6 +14,7 @@ export const SWEEP_BATCHES_PER_PASS = 10;
 export class MissingStatementSweepMaintenance implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
+  private cutoffCursor: { merchant_id: string; carrier_account_id: string } | null = null;
   /** Where the next batch starts; null starts from the first candidate. */
   cursor: SweepCursor | null = null;
 
@@ -33,6 +35,13 @@ export class MissingStatementSweepMaintenance implements OnModuleInit, OnModuleD
     this.running = true;
     const total = { appended: 0, unchanged: 0, failed: 0 };
     try {
+      try {
+        this.cutoffCursor = await advanceSettlementCutoffPage(this.db, now, this.cutoffCursor);
+      } catch (err) {
+        this.log('settlement cutoff scan failed', {
+          error: (err as object)?.constructor?.name ?? 'unknown',
+        });
+      }
       for (let batch = 0; batch < SWEEP_BATCHES_PER_PASS; batch += 1) {
         const result = await sweepMissingStatements(this.db, { now, after: this.cursor });
         total.appended += result.appended;

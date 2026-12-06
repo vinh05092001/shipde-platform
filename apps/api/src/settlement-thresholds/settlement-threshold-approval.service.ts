@@ -158,7 +158,11 @@ export class SettlementThresholdApprovalService {
    * unique index keeps at most one approved version per start date, so the answer is unique. The
    * A3 classifier calls this inside its own transaction with the scope it already holds.
    */
-  static async effectiveIn(tx: Prisma.TransactionClient, scope: ThresholdScope, q: EffectiveInput) {
+  static async effectiveIn(
+    tx: Prisma.TransactionClient,
+    scope: Pick<ThresholdScope, 'merchantId' | 'accounts'>,
+    q: EffectiveInput
+  ) {
     const row = await tx.settlementThresholdVersion.findFirst({
       where: {
         merchant_id: scope.merchantId,

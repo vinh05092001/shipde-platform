@@ -64,7 +64,7 @@ async function statusOf(run: () => Promise<unknown>) {
 
 test('AC-SET-02-02 a shopless session is 403 before its body is judged; a repeated key is named', async () => {
   const service = { create: async () => assert.fail('no write'), list: async () => [] };
-  const controller = new SettlementThresholdsController(service as never, {} as never);
+  const controller = new SettlementThresholdsController(service as never, {} as never, {} as never);
   const res = {} as never;
   const shopless = readBody('POST', '{"a":', { userId: 'u', merchantId: null });
   assert.equal(shopless.answered, false, 'the reader leaves the answer to the guards');

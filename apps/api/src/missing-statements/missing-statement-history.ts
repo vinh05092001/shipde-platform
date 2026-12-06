@@ -9,6 +9,7 @@ import {
   type EvaluationOutcome,
   type ReevaluationCause,
 } from './missing-statement-reevaluation';
+import { readFrozenRemittances } from './missing-statement-remittance';
 import type { MilestoneGap, SettlementTerms } from './settlement-milestones';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -21,6 +22,10 @@ export interface ReevaluateRequest {
   readonly terms: SettlementTerms | null;
   readonly has_statement_line: boolean;
   readonly valid_exclusion: boolean;
+  readonly resolveTerms?: (
+    carrierAccountId: string,
+    deliveredAt: Date | null
+  ) => SettlementTerms | null;
 }
 
 export type ReevaluateResult =
@@ -88,8 +93,15 @@ export async function reevaluateMissingStatement(
         orderBy: { sequence: 'desc' },
       });
       const previous = last ? toEntry(last) : null;
-      const [state] = await tx.$queryRaw<{ delivered: boolean }[]>`
-        SELECT missing_statement_is_delivered(s.id, s.current_status) AS delivered
+      const [state] = await tx.$queryRaw<
+        {
+          delivered: boolean;
+          carrier_account_id: string;
+          delivered_at: Date | null;
+        }[]
+      >`
+        SELECT missing_statement_is_delivered(s.id, s.current_status) AS delivered,
+          s.carrier_account_id, missing_statement_delivery_time(s.id, s.delivered_at) AS delivered_at
         FROM shipments s
         WHERE s.id = ${key.shipment_id}::uuid AND s.merchant_id = ${key.merchant_id}::uuid`;
       if (!state.delivered) {
@@ -103,12 +115,25 @@ export async function reevaluateMissingStatement(
           ? { status: 'APPENDED' as const, latest: toEntry(exit) }
           : { status: 'UNCHANGED' as const, latest: previous };
       }
+      const remittance = request.resolveTerms
+        ? ((
+            await readFrozenRemittances(tx, key.merchant_id, [
+              {
+                id: key.shipment_id,
+                carrier_account_id: state.carrier_account_id,
+              },
+            ])
+          ).get(key.shipment_id) ?? null)
+        : undefined;
       const decision = decideReevaluation(previous, {
         now: request.now,
-        delivered_at: shipment[0].delivered_at,
-        terms: request.terms,
+        delivered_at: request.resolveTerms ? state.delivered_at : shipment[0].delivered_at,
+        terms: request.resolveTerms
+          ? request.resolveTerms(state.carrier_account_id, state.delivered_at)
+          : request.terms,
         has_statement_line: request.has_statement_line,
         valid_exclusion: request.valid_exclusion,
+        remittance,
       });
       if (decision.kind !== 'APPEND') return { status: decision.kind, latest: previous };
       const e = decision.entry;

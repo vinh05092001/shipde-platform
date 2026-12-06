@@ -42,7 +42,7 @@ function scopeSql(scope: ShipmentScopeRefs): Prisma.Sql {
 export function missingPageSql(q: MissingPageQuery): Prisma.Sql {
   return Prisma.sql`
     SELECT s.id::text AS id, s.tracking_code, s.carrier_account_id::text AS carrier_account_id,
-           s.delivered_at
+           missing_statement_delivery_time(s.id, s.delivered_at) AS delivered_at
     FROM shipments s
     WHERE s.merchant_id = ${q.merchantId}::uuid
       AND missing_statement_is_delivered(s.id, s.current_status)
@@ -54,7 +54,7 @@ export function missingPageSql(q: MissingPageQuery): Prisma.Sql {
       AND NOT EXISTS (
         SELECT 1 FROM carrier_statement_line_matches l
         WHERE l.merchant_id = s.merchant_id AND l.shipment_id = s.id AND l.status = 'LINKED')
-    ORDER BY s.delivered_at ASC NULLS FIRST, s.id ASC
+    ORDER BY delivered_at ASC NULLS FIRST, s.id ASC
     LIMIT ${q.pageSize + 1} OFFSET ${(q.page - 1) * q.pageSize}`;
 }
 
