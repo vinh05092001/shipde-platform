@@ -187,3 +187,16 @@ test('AC-SET-01-22: forbidden names keep ids and never block the list', async ({
   await expect(page.getByTestId('account-name')).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('AC-SET-01-20: the mobile schedule table is reachable by keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await grant(page, AUTHOR);
+  await serveNames(page, NAMED);
+  await serveAll(page, () => ({ json: { data: created } }));
+
+  const tableRegion = page.getByRole('region', { name: /Tài khoản hãng .*Kho Hà Nội/ });
+  await expect(tableRegion.getByRole('table')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Tài khoản hãng', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(tableRegion).toBeFocused();
+});
