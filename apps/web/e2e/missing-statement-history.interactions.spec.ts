@@ -25,15 +25,16 @@ function entry(
 ): MissingStatementHistoryEntry {
   const received = outcome === 'STATEMENT_RECEIVED';
   const incomplete = outcome === 'DATA_INCOMPLETE';
+  const hasMilestones = !received && !incomplete && outcome !== 'SHIPMENT_NOT_DELIVERED';
   return {
     sequence,
     evaluated_at: '2026-11-12T08:05:00.000Z',
     outcome,
     reason_code: incomplete ? 'NO_SETTLEMENT_POLICY' : null,
     policy_version_id: incomplete ? null : 'policy-2026-11',
-    milestone_a: received || incomplete ? null : '2026-11-03T03:00:00.000Z',
-    milestone_b: received || incomplete ? null : '2026-11-06T10:00:00.000Z',
-    milestone_c: received || incomplete ? null : '2026-11-11T17:00:00.000Z',
+    milestone_a: hasMilestones ? '2026-11-03T03:00:00.000Z' : null,
+    milestone_b: hasMilestones ? '2026-11-06T10:00:00.000Z' : null,
+    milestone_c: hasMilestones ? '2026-11-11T17:00:00.000Z' : null,
     delivered_at: '2026-11-01T03:00:00.000Z',
     has_statement_line: received,
     valid_exclusion: false,
@@ -100,7 +101,8 @@ test('AC-MIS-02-13 rejects a valid-shaped history for a different waybill and re
   let attempts = 0;
   const evidence = await start(page, (route, id) =>
     history(route, ++attempts === 1 ? second.shipment_id : id, [
-      entry(2, 'STATEMENT_RECEIVED'),
+      entry(3, 'STATEMENT_RECEIVED'),
+      entry(2, 'SHIPMENT_NOT_DELIVERED'),
       entry(1, 'OVERDUE_MISSING_COD_SUSPECTED', { causes: ['INITIAL'] }),
     ])
   );
@@ -110,8 +112,13 @@ test('AC-MIS-02-13 rejects a valid-shaped history for a different waybill and re
   await expect(dialog.getByText('Đã nhận bảng kê')).toHaveCount(0);
 
   await dialog.getByRole('button', { name: 'Tải lại lịch sử' }).click();
-  await expect(dialog.getByTestId('history-entry')).toHaveCount(2);
+  await expect(dialog.getByTestId('history-entry')).toHaveCount(3);
   await expect(dialog.getByText('Đã nhận bảng kê')).toBeVisible();
+  const exit = dialog
+    .getByTestId('history-entry')
+    .filter({ hasText: 'Vận đơn rời trạng thái Đã giao' });
+  await expect(exit).toBeVisible();
+  await expect(exit.getByText('Đủ điều kiện (A)')).toHaveCount(0);
   await expect(dialog.getByText('Quá hạn, nghi thiếu COD')).toBeVisible();
   await expect(dialog.getByText('Đã có dòng bảng kê')).toBeVisible();
   await expect(dialog.getByText('policy-2026-11').first()).toBeVisible();

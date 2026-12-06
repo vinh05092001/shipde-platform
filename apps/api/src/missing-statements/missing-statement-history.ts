@@ -88,6 +88,21 @@ export async function reevaluateMissingStatement(
         orderBy: { sequence: 'desc' },
       });
       const previous = last ? toEntry(last) : null;
+      const [state] = await tx.$queryRaw<{ delivered: boolean }[]>`
+        SELECT missing_statement_is_delivered(s.id, s.current_status) AS delivered
+        FROM shipments s
+        WHERE s.id = ${key.shipment_id}::uuid AND s.merchant_id = ${key.merchant_id}::uuid`;
+      if (!state.delivered) {
+        if (!previous || previous.outcome === 'SHIPMENT_NOT_DELIVERED')
+          return { status: 'UNCHANGED' as const, latest: previous };
+        const [exit] = await tx.$queryRaw<Row[]>`
+          SELECT * FROM append_missing_statement_delivery_exit(
+            ${key.merchant_id}::uuid, ${key.shipment_id}::uuid
+          )`;
+        return exit
+          ? { status: 'APPENDED' as const, latest: toEntry(exit) }
+          : { status: 'UNCHANGED' as const, latest: previous };
+      }
       const decision = decideReevaluation(previous, {
         now: request.now,
         delivered_at: shipment[0].delivered_at,
