@@ -181,6 +181,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-02-12, 13 (Slice B2) | `apps/web/src/tests/exception-workbox-filters.test.ts`, `apps/web/e2e/exception-workbox-filters.interactions.spec.ts` | From `apps/web`: `bun test ./src/tests/exception-workbox-filters.test.ts` 6 of 6 pass; `bun test ./src/tests/exception-*.test.ts` 126 of 126; `bun scripts/run-unit-tests.mjs` exit 0. RED by mutation: the D19 row check removed from the decoder fails 2 of 6; the inverted-pair check disabled fails 1 of 6; `carrier_code` left out of the query fails 2 of 6. Web typecheck (`tsgo --noEmit`), oxlint and Biome on the touched files clean. The interaction spec is written and type-checked, not run locally (no Playwright by rule); it runs on CI. |
 | AC-EXC-02-09, 10 (Slice A2) | `apps/api/src/exceptions/exceptions-a2.supertest.spec.ts` | Written and type-checked against the GHN golden crosswalk of FEAT-TRK-03 A2, not run locally (no database by rule). Listed in `apps/api/test-manifest/650-exception-workbox.txt`. |
 
+| AC-EXC-02-06..08 (browser proof) | x60apps/web/e2e/exception-workbox.responsive.spec.tsx60, x60apps/web/src/tests/exception-workbox-scroll.test.tsxx60 | Production Chromium against synthetic API responses passed eight tests across 1440 and 390 px. The focusable table region preserves table semantics, enables mobile keyboard scrolling, and shows a visible focus ring. Interaction suite 15/15, unit checks 2/2, UI audit passed. |
+
 ## Verification commands
 
 ```sh
