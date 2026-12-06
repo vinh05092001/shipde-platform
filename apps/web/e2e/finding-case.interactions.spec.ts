@@ -321,3 +321,52 @@ test('AC-CAS-01-11: 409, then a network error, then retry of the same open settl
   expect(posts).toHaveLength(3);
   expect(posts.every((r) => r.body === null)).toBe(true);
 });
+
+test('clears discrepancy evidence after the server denies access', async ({ page }) => {
+  const path = `${ORIGIN}/api/v1/findings/${FINDING}/attachments`;
+  const attachmentId = '55555555-5555-4555-8555-555555555555';
+  const calls: string[] = [];
+  await page.route(`${path}?**`, (route) => {
+    calls.push(route.request().headers().authorization ?? '');
+    return route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            id: attachmentId,
+            merchant_id: 'm1',
+            entity_type: 'DISCREPANCY',
+            entity_id: FINDING,
+            file_name: 'bang-chung.png',
+            file_size: 68,
+            mime_type: 'image/png',
+            checksum_sha256: '0'.repeat(64),
+            storage_key: 'fixture-store',
+            uploaded_by: 'u1',
+            branch_id: null,
+            warehouse_id: null,
+            status: 'ACTIVE',
+            retention_days: 30,
+            expires_at: null,
+            created_at: '2026-12-04T03:15:00Z',
+            updated_at: '2026-12-04T03:15:00Z',
+            metadata: { scan_status: 'CLEAN' },
+          },
+        ],
+        meta: { correlation_id: 'corr-evidence', page: 1, page_size: 10, total: 1 },
+      },
+    });
+  });
+  await page.route(`${path}/${attachmentId}/download`, (route) =>
+    route.fulfill(failure(403, 'SCOPE_FORBIDDEN'))
+  );
+  await mount(page, [() => theCase(200)]);
+  const panel = page.getByRole('region', { name: 'Tệp đính kèm của phát hiện' });
+  await expect(panel.getByText('bang-chung.png')).toBeVisible();
+  expect(calls).toEqual(['Bearer session-token']);
+  await panel.getByRole('button', { name: 'Tải tệp bang-chung.png' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Phát hiện nằm ngoài phạm vi được cấp.');
+  await expect(panel.getByText('bang-chung.png')).toHaveCount(0);
+  await expect(panel.getByText(SECRET)).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Tải ảnh lên' })).toHaveCount(0);
+});

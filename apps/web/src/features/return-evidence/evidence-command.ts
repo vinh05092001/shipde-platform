@@ -4,7 +4,7 @@ import type { components } from '@shipde/contracts';
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
 export const MAX_RETURN_REF_CODE_POINTS = 255;
 
-// RETURN and CLAIM uploads use only the image formats from the shared attachment contract.
+// Image formats from the shared attachment contract.
 export type EvidenceMimeType = Extract<
   components['schemas']['UploadAttachmentRequest']['mime_type'],
   `image/${string}`
@@ -78,7 +78,7 @@ export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsup
  * instead of storing the photo twice.
  */
 export interface EvidenceCommand {
-  readonly entityType: 'RETURN' | 'CLAIM' | 'STATEMENT';
+  readonly entityType: 'RETURN' | 'CLAIM' | 'STATEMENT' | 'DISCREPANCY';
   readonly returnRef: string;
   readonly fileName: string;
   readonly mimeType: AttachmentEvidenceMimeType;
