@@ -12,7 +12,23 @@ export const DRAFT_FORMS: Record<string, { permission: string; fields: Record<st
 };
 
 export type DraftForm = (typeof DRAFT_FORMS)[string] & { key: string };
-export type DraftSave = { version: number | null; fields: Record<string, string> };
+export type DraftSave = {
+  version: number | null;
+  fields: Record<string, string>;
+  /** The form instance saving (D8), so the ticket it creates discards its own saves. */
+  writer: string | null;
+};
+
+/**
+ * What a create knows about the form's draft (D8); null when the create names no draft. `createId`
+ * is the client's id for this create, recorded on the tombstone it writes and returned with
+ * DRAFT_DISCARDED, so only the form that sent this create treats the tombstone as its own ticket.
+ */
+export type DraftClaim = { version: number | null; writer: string | null; createId: string | null };
+
+export const DRAFT_WRITER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isDraftVersion = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 1;
 
 function invalid(field: string, message: string): never {
   throw new CanonicalApiException(
@@ -37,13 +53,16 @@ export function draftSave(form: DraftForm, raw: unknown): DraftSave {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     return invalid('body', 'Thiếu nội dung');
   const body = raw as Record<string, unknown>;
-  const extra = Object.keys(body).find((key) => key !== 'version' && key !== 'fields');
+  const extra = Object.keys(body).find((key) => !['version', 'fields', 'writer'].includes(key));
   if (extra !== undefined) return invalid(extra || 'body', 'Trường không được hỗ trợ');
   // D4: every save states the version it was based on; omitting it is not the same as null.
   if (!Object.hasOwn(body, 'version')) return invalid('version', 'Thiếu phiên bản');
   const version = body.version;
-  if (version !== null && (!Number.isSafeInteger(version) || (version as number) < 1)) {
+  if (version !== null && !isDraftVersion(version))
     return invalid('version', 'Phiên bản không hợp lệ');
+  const writer = body.writer ?? null;
+  if (writer !== null && (typeof writer !== 'string' || !DRAFT_WRITER.test(writer))) {
+    return invalid('writer', 'Mã biểu mẫu không hợp lệ');
   }
   const fields = body.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
@@ -56,5 +75,23 @@ export function draftSave(form: DraftForm, raw: unknown): DraftSave {
       return invalid(`fields.${name}`, `Tối đa ${max} ký tự`);
     }
   }
-  return { version: version as number | null, fields: fields as Record<string, string> };
+  return {
+    version: version as number | null,
+    fields: fields as Record<string, string>,
+    writer: writer as string | null,
+  };
+}
+
+/**
+ * The version a DELETE discards (D8): `?version=N` for the draft the client last saw, absent when
+ * it knows no live draft. A decimal 1..2^53-1 without leading zeros; a repeated key is refused.
+ */
+export function draftDiscardVersion(query: unknown): number | null {
+  const raw =
+    query && typeof query === 'object' ? (query as Record<string, unknown>).version : undefined;
+  if (raw === undefined) return null;
+  const version = typeof raw === 'string' && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : 0;
+  return Number.isSafeInteger(version) && version >= 1
+    ? version
+    : invalid('version', 'Phiên bản không hợp lệ');
 }

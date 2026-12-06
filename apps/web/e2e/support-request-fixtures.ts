@@ -5,6 +5,7 @@ import type { Page, Route } from '@playwright/test';
 // FEAT-SUP-01 Slice B1 fixtures for support-request.interactions.spec.ts.
 export const ORIGIN = 'http://support.test';
 export const CREATE = '/api/v1/support/requests';
+export const DRAFT = '/api/v1/drafts/support_request';
 // Seeded and PostgreSQL ids are any canonical 8-4-4-4-12 hex UUID.
 export const TICKET = 'c0000000-0000-0000-0000-00000000000a';
 export const OTHER = 'c0000000-0000-0000-0000-00000000000b';
@@ -83,8 +84,13 @@ export async function buildSupportBundle(): Promise<string> {
         import { NewSupportRequest, SupportList, SupportRequestPage } from './src/features/support';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
+        import { getDraftSnapshot } from './src/features/support/draft-store';
+        // Read-only view of the draft store, to wait for a leave to settle.
+        window.draftText = () => getDraftSnapshot().values.subject;
         function SessionProbe() { window.endSession = useAuth().logout; return null; }
-        const root = createRoot(document.getElementById('root'));
+        let root = createRoot(document.getElementById('root'));
+        // A fresh AuthProvider reads the stored session again, as after signing in on '/'.
+        window.remountApp = () => { root.unmount(); root = createRoot(document.getElementById('root')); };
         const show = (path, page) => {
           window.history.replaceState(null, '', path);
           root.render(<AuthProvider><SessionProbe /><AppShell defaultOpen>{page}</AppShell></AuthProvider>);
@@ -124,10 +130,39 @@ export async function buildSupportBundle(): Promise<string> {
 }
 
 export type Handler = (route: Route) => Promise<void>;
-/** Per-test transport: swap a handler to answer; `problems` must stay empty. */
+
+/** FEAT-COM-08 FormDraftResponse for `support_request`. */
+export const serverDraft = (version: number, fields: Record<string, string>, savedAt: string) => ({
+  data: {
+    form_key: 'support_request',
+    version,
+    fields,
+    saved_at: savedAt,
+    expires_at: '2026-12-10T03:04:05.000Z',
+  },
+  meta: { correlation_id: `corr-draft-${version}` },
+});
+
+/** No stored draft: a read is 404, a save echoes the next version, a discard is 204. */
+export const noDraft: Handler = (route) => {
+  const request = route.request();
+  if (request.method() === 'GET') return reply(route, 404, failure('RESOURCE_NOT_FOUND'));
+  if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
+  const body = request.postDataJSON() as { version: number | null; fields: Record<string, string> };
+  return reply(
+    route,
+    200,
+    serverDraft((body.version ?? 0) + 1, body.fields, new Date().toISOString())
+  );
+};
+/** Per-test transport: swap `create`/`detail` to answer; `problems` must stay empty. */
 export interface SupportHarness {
   create: Handler;
   detail: Handler;
+  /** GET, PUT and DELETE /api/v1/drafts/support_request (FEAT-COM-08). */
+  draft: Handler;
+  /** `body` without `writer`; `writer` is the form instance id each PUT sends (D8). */
+  drafts: { method: string; body: unknown; token: string; writer?: unknown }[];
   /** Slice B2: the list, the thread read and the reply send. */
   list: Handler;
   thread: Handler;
@@ -145,6 +180,8 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
   const h: SupportHarness = {
     create: (route) => created(route),
     detail: (route) => reply(route, 200, ticket()),
+    draft: noDraft,
+    drafts: [],
     list: (route) => reply(route, 200, { data: [] }),
     thread: (route) =>
       reply(route, 200, { data: [], meta: { correlation_id: 'c', limit: 100, offset: 0 } }),
@@ -168,7 +205,8 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
   });
   page.on('response', (response) => {
     const status = response.status();
-    if (status >= 400 && !h.allowed.includes(status)) {
+    const draftMiss = status === 404 && new URL(response.url()).pathname === DRAFT;
+    if (status >= 400 && !draftMiss && !h.allowed.includes(status)) {
       seen.push(`HTTP ${status}: ${new URL(response.url()).pathname}`);
     }
   });
@@ -194,6 +232,13 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
     if (path.startsWith(`${CREATE}/`) && request.method() === 'GET') {
       h.reads.push(path.slice(CREATE.length + 1));
       return h.detail(route);
+    }
+    if (path === DRAFT) {
+      const raw = request.method() === 'PUT' ? request.postDataJSON() : null;
+      const { writer, ...body } = (raw ?? {}) as Record<string, unknown>;
+      const token = (request.headers().authorization ?? '').replace('Bearer ', '');
+      h.drafts.push({ method: request.method(), body: raw === null ? null : body, token, writer });
+      return h.draft(route);
     }
     if (path === '/api/v1/me') return reply(route, 200, shellProfile);
     if (path === '/api/v1/roles') return reply(route, 200, shellRoles);

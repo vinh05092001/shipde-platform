@@ -10,6 +10,8 @@ import {
   type FieldProblems,
   type SupportField,
 } from './support-command';
+import { DraftPrompt, DraftStatus } from './DraftPrompt';
+import { chooseDraft, draftClaim, editDraft, type DraftOwner } from './draft-store';
 import { SupportProblem } from './SupportProblem';
 import { useSupportDraft } from './useSupportDraft';
 import type { useSupportCreate } from './useSupportCreate';
@@ -20,18 +22,25 @@ const count = (value: string) => Array.from(value.trim()).length;
 /**
  * SCR-SUP-02 without context, files or consent (later slices). Text stays as typed on every
  * failure; while a ticket may exist the text is locked so a retry cannot become a second ticket.
+ * FEAT-COM-08 B: the text is autosaved as a server draft and offered back after sign-in.
  */
 export function SupportRequestForm({
   create,
-  disabled = false,
+  owner,
+  onSignedOut,
 }: {
   create: ReturnType<typeof useSupportCreate>;
-  disabled?: boolean;
+  /** The signed-in session; null while signed out (the form is then locked). */
+  owner: DraftOwner | null;
+  onSignedOut: () => void;
 }) {
-  const [values, setValues] = useSupportDraft();
+  const sendFrozen = !owner || create.sending || create.uncertain || create.locked !== null;
+  const draft = useSupportDraft(owner, onSignedOut, sendFrozen);
+  const values = draft.values;
   const [problems, setProblems] = useState<FieldProblems>({});
   const inputs = useRef<Partial<Record<SupportField, HTMLInputElement | HTMLTextAreaElement>>>({});
-  const frozen = disabled || create.sending || create.uncertain || create.locked !== null;
+  // A recovery or conflict choice comes first, so neither text is overwritten unseen.
+  const frozen = sendFrozen || draft.offer !== null;
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -43,13 +52,15 @@ export function SupportRequestForm({
       inputs.current[first]?.focus();
       return;
     }
-    const command = createSupportCommand(values.subject, values.description);
+    // The create discards this form's draft on the server (D8); no request follows it here.
+    const claim = owner ? draftClaim(owner) : null;
+    const command = createSupportCommand(values.subject, values.description, claim);
     if (command) create.submit(command);
   };
 
   const edit = (field: SupportField, value: string) => {
     if (frozen) return;
-    setValues((prev) => ({ ...prev, [field]: value }));
+    editDraft({ ...values, [field]: value });
     if (problems[field]) setProblems((prev) => ({ ...prev, [field]: undefined }));
   };
 
@@ -91,6 +102,9 @@ export function SupportRequestForm({
 
   return (
     <form noValidate onSubmit={submit} className="max-w-3xl space-y-4" aria-busy={create.sending}>
+      {draft.offer && owner && (
+        <DraftPrompt draft={{ ...draft, offer: draft.offer }} onChoose={chooseDraft} />
+      )}
       {listed.length > 0 && (
         <div
           role="alert"
@@ -109,6 +123,7 @@ export function SupportRequestForm({
       )}
       {field('subject', SUBJECT_LIMITS.max)}
       {field('description', DESCRIPTION_LIMITS.max)}
+      <DraftStatus draft={draft} signedIn={owner !== null} />
       <p className="text-sm text-[var(--text-muted)]">
         Yêu cầu này không cấp cho đội ngũ Ship Dễ quyền xem dữ liệu đơn hàng của shop.
       </p>

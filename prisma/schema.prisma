@@ -422,6 +422,12 @@ model FormDraft {
   fields      Json     @db.JsonB
   version     Int
   expires_at  DateTime @db.Timestamptz
+  /// FEAT-COM-08 D8: after a discard, only a save based on this tombstone's version until then.
+  discarded_until DateTime? @db.Timestamptz
+  /// FEAT-COM-08 D8: the form instance (client id) whose save wrote this version; null on tombstones.
+  writer      String?   @db.Uuid
+  /// FEAT-COM-08 D8: the create id whose transaction wrote this tombstone; null otherwise.
+  discarded_by_create String? @db.Uuid
   created_at  DateTime @default(now()) @db.Timestamptz
   updated_at  DateTime @updatedAt @db.Timestamptz
   merchant    Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
