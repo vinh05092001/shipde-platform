@@ -101,23 +101,96 @@ test('surfaces blocking issues & warnings without clearing form inputs, then suc
   await page.getByLabel(/Cam kết không gửi hàng cấm/).check();
   await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
 
-  await expect(page.getByTestId('order-validate-result')).toContainText('Đơn hàng hợp lệ');
+  const success = page.getByRole('region', { name: /Đơn hàng hợp lệ/ });
+  await expect(success).toBeVisible();
   await expect(page.getByTestId('order-validate-warnings')).toContainText('24 giờ qua');
   expect(calls[0]?.prohibited_goods_acknowledged).toBe(false);
   expect(calls[1]?.prohibited_goods_acknowledged).toBe(true);
+
+  await page.getByLabel('Mã đơn hàng nguồn').fill('DH-002');
+  await expect(success).toHaveCount(0);
+  await expect(page.getByLabel(/Cam kết không gửi hàng cấm/)).toBeChecked();
+  expect(calls).toHaveLength(2);
+});
+
+test('lists localized fields and issues without echoing unknown fields, codes or messages', async ({
+  page,
+}) => {
+  const entered = 'DH-AC09-TEST';
+  await serve(
+    page,
+    () => ({
+      json: {
+        data: {
+          valid: false,
+          blocking: [
+            { field: 'source_order_code', code: 'DUPLICATE_ORDER_CODE', message: entered },
+            { field: `body.${entered}`, code: entered, message: SECRET },
+          ],
+          warnings: [{ field: 'parcels[0]', code: 'DIMENSIONS_MISSING', message: entered }],
+        },
+      },
+    }),
+    options
+  );
+  await page.getByLabel('Mã đơn hàng nguồn').fill(entered);
+  await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
+  const result = page.getByRole('region', { name: /2 lỗi chặn/ });
+  await expect(result.getByRole('listitem')).toHaveText([
+    'Mã đơn hàng nguồn: Mã đơn hàng đã tồn tại trong cửa hàng',
+    'Thông tin đơn hàng: Cần kiểm tra lại thông tin',
+    'Kiện hàng: Chưa nhập kích thước kiện hàng (có thể ảnh hưởng cước quy đổi)',
+  ]);
+  await expect(result).not.toContainText(entered);
+  await expect(result).not.toContainText(SECRET);
+  await expect(page.getByLabel('Mã đơn hàng nguồn')).toHaveValue(entered);
+});
+
+test('keeps a role denial across edits and prevents implicit form submission', async ({ page }) => {
+  allow(page, 403);
+  const calls = await serve(page, () => failure(403, 'FORBIDDEN_PERMISSION_REQUIRED'), options);
+  const submit = page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' });
+  await submit.click();
+  const denial = page.getByRole('alert').filter({ hasText: 'không có quyền kiểm tra' });
+  await expect(denial).toBeVisible();
+  const code = page.getByLabel('Mã đơn hàng nguồn');
+  await code.fill('DH-EDIT');
+  await expect(denial).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  await code.press('Enter');
+  const attempted = await page.getByRole('form').evaluate((form: HTMLFormElement) => {
+    const original = window.fetch;
+    let requests = 0;
+    window.fetch = (...args) => {
+      requests++;
+      return original(...args);
+    };
+    try {
+      form.requestSubmit();
+      return requests;
+    } finally {
+      window.fetch = original;
+    }
+  });
+  expect(attempted).toBe(0);
+  await expect(denial).toBeVisible();
+  expect(calls).toHaveLength(1);
 });
 
 test('shows SCOPE_FORBIDDEN warning on 403 without leaking raw server text', async ({ page }) => {
   allow(page, 403);
-  await serve(
+  const calls = await serve(
     page,
-    () => ({
-      status: 403,
-      json: {
-        error: { code: 'SCOPE_FORBIDDEN', message: SECRET, retryable: false },
-        meta: { correlation_id: 'corr-src03-403' },
-      },
-    }),
+    (_url, route) =>
+      route.request().postDataJSON().warehouse_id === 'W1'
+        ? { json: { data: { valid: true, blocking: [], warnings: [] } } }
+        : {
+            status: 403,
+            json: {
+              error: { code: 'SCOPE_FORBIDDEN', message: SECRET, retryable: false },
+              meta: { correlation_id: 'corr-src03-403' },
+            },
+          },
     options
   );
 
@@ -126,6 +199,10 @@ test('shows SCOPE_FORBIDDEN warning on 403 without leaking raw server text', asy
   await expect(warn).toContainText('ngoài phạm vi ghi');
   await expect(warn).toContainText('corr-src03-403');
   await expect(page.locator('body')).not.toContainText(SECRET);
+  await page.getByLabel('Mã kho gửi (ID/Code)').fill('W1');
+  await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
+  await expect(page.getByRole('region', { name: /Đơn hàng hợp lệ/ })).toBeVisible();
+  expect(calls).toHaveLength(2);
 });
 
 test('401 ends session cleanly', async ({ page }) => {
