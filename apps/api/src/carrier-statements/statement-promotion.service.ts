@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { CarrierStatementPromotion } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { sweepMissingStatementsAfterCommit } from '../missing-statements/missing-statement-sweep';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { bankStatusFor, toVnd } from '../settlement-batches/batch-input';
@@ -37,11 +38,16 @@ export class StatementPromotionService {
 
   async promote(actor: StatementActor, importId: string, periodId: string, corr: string) {
     try {
-      return await this.db.$transaction((tx) => this.run(tx, actor, importId, periodId, corr), {
-        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-        maxWait: 10_000,
-        timeout: 120_000,
-      });
+      const result = await this.db.$transaction(
+        (tx) => this.run(tx, actor, importId, periodId, corr),
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+          maxWait: 10_000,
+          timeout: 120_000,
+        }
+      );
+      if (result.sweepScope) void sweepMissingStatementsAfterCommit(this.db, result.sweepScope);
+      return { created: result.created, data: result.data };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new CanonicalApiException(
@@ -197,7 +203,11 @@ export class StatementPromotionService {
         reason: UUID.test(corr) ? `correlation_id:${corr}` : null,
       },
     });
-    return { created: true, data };
+    return {
+      created: true,
+      data,
+      sweepScope: { merchant_id: merchantId, carrier_account_id: statement.carrier_account_id },
+    };
   }
 
   /** D23: unknown, malformed, foreign and out-of-grant imports are the same 404. */
