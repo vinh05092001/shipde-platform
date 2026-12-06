@@ -12789,6 +12789,138 @@ paths:
           $ref: '#/components/responses/Error'
           description: ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure
         '503': { $ref: '#/components/responses/Error' }
+  /claims/{claim_id}/attachments:
+    parameters:
+      - in: path
+        name: claim_id
+        required: true
+        description: Canonical UUID of the claim parent in the current merchant and actor location scopes.
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Attachments, Claims]
+      operationId: listClaimAttachments
+      summary: List scoped claim attachments (FEAT-COM-06)
+      description: >-
+        Lists active CLAIM attachments linked to the named canonical claim UUID. Requires a live
+        merchant session, live tenant-pinned claim:verify_submit, the current claim and its
+        shipment in the session tenant and actor warehouse/branch scopes, and filters stored rows
+        by current location grants in SQL before count and pagination. search:tenant_wide never
+        bypasses claim or attachment location grants. Responses are private, no-store.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 } }
+        - { in: query, name: page_size, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentListResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          $ref: '#/components/responses/Error'
+          description: FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim or its shipment is outside the actor's warehouse or branch scope
+        '404':
+          $ref: '#/components/responses/Error'
+          description: RESOURCE_NOT_FOUND for unknown or foreign-tenant claims
+        '500':
+          $ref: '#/components/responses/Error'
+          description: INTERNAL_ERROR for an unexpected failure
+        '503':
+          $ref: '#/components/responses/Error'
+          description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /claims/{claim_id}/attachments/{id}:
+    parameters:
+      - in: path
+        name: claim_id
+        required: true
+        description: Canonical UUID of the claim parent in the current merchant and actor location scopes.
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Attachments, Claims]
+      operationId: getClaimAttachment
+      summary: Read scoped claim attachment metadata (FEAT-COM-06)
+      description: >-
+        Returns metadata for one active CLAIM attachment linked to the named claim UUID. Enforces
+        the same live merchant session, tenant-pinned claim:verify_submit, parent claim/shipment
+        scope and stored row location scope checks as downloadClaimAttachment without writing an
+        access audit or reading storage. Responses are private, no-store.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Claim attachment metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentSingleResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          $ref: '#/components/responses/Error'
+          description: FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim, shipment or stored attachment row is outside the actor's warehouse or branch scope
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND for unknown, inactive, wrong-claim, wrong-entity or foreign-tenant rows
+        '500':
+          $ref: '#/components/responses/Error'
+          description: INTERNAL_ERROR for an unexpected failure
+        '503':
+          $ref: '#/components/responses/Error'
+          description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /claims/{claim_id}/attachments/{id}/download:
+    parameters:
+      - in: path
+        name: claim_id
+        required: true
+        description: Canonical UUID of the claim parent in the current merchant and actor location scopes.
+        schema: { type: string, format: uuid }
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Attachments, Claims]
+      operationId: downloadClaimAttachment
+      summary: Download scoped private claim attachment content (FEAT-COM-06)
+      description: >-
+        Authorizes live merchant session, live tenant-pinned claim:verify_submit, current claim and
+        shipment location scopes, and stored attachment row scope before verifying object
+        ownership, clearance status, bounded private bytes and stored SHA-256, then writes
+        ATTACHMENT_ACCESSED before releasing bytes. search:tenant_wide never bypasses location
+        grants. Objects are never public.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Claim attachment content
+          headers:
+            Content-Disposition:
+              description: attachment with an ASCII filename fallback and an RFC 5987 filename*
+              schema: { type: string }
+            Content-Length: { schema: { type: integer } }
+            X-Checksum-Sha256: { schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+            x-correlation-id: { schema: { type: string } }
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          $ref: '#/components/responses/Error'
+          description: FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim, shipment or stored attachment row is outside the actor's warehouse or branch scope
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND for unknown, inactive, wrong-claim, foreign-tenant or unowned storage rows
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_CLEARED when the content scan does not allow release
+        '500':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure
+        '503':
+          $ref: '#/components/responses/Error'
+          description: STORAGE_UNAVAILABLE on storage read failure or SERVICE_UNAVAILABLE
   /returns/{return_id}/direct-evidence:
     get:
       tags: [Attachments]

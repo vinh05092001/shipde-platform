@@ -4,7 +4,7 @@ import { CanonicalPermissionCode as Permission } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { writable } from '../claim-tracking/claim-tracking-scope';
-import { orderOrigin, orderScopes, type ScopeGrant } from '../orders/order-scope';
+import { orderOrigin, orderScopes, type OrderScopes, type ScopeGrant } from '../orders/order-scope';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
@@ -12,8 +12,12 @@ import { assertLiveSession } from '../tracking/tracking-actor';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { canonicalEntityId } from './read-query';
 
-/** COM-06 / CLM-02..04 capability for claim evidence upload. */
+/** COM-06 / CLM-02..04 capability for claim evidence upload and scoped reads. */
 export const CLAIM_UPLOAD_PERMISSION = Permission.CLAIM_VERIFY_SUBMIT;
+export const CLAIM_ATTACHMENT_PERMISSION = CLAIM_UPLOAD_PERMISSION;
+
+/** Canonical lowercase UUID matching `orderOrigin` id-before-code disambiguation. */
+const CANONICAL_UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 
 function invalid(message: string): never {
   throw new CanonicalApiException(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', message);
@@ -212,4 +216,196 @@ export async function resolveClaimUploadScope(
     },
     { isolationLevel: 'RepeatableRead' }
   );
+}
+
+/** Canonical safe scope error omitting claim/shipment/location identifiers. */
+export function claimScopeForbidden(): CanonicalApiException {
+  return new CanonicalApiException(
+    HttpStatus.FORBIDDEN,
+    'SCOPE_FORBIDDEN',
+    'Tệp đính kèm khiếu nại thuộc kho hoặc chi nhánh ngoài phạm vi của bạn.'
+  );
+}
+
+export interface AuthorizedClaimReadActor {
+  merchantId: string;
+  liveActor: ActorContext;
+  permissions: Set<string>;
+  scopes: OrderScopes;
+}
+
+/**
+ * FEAT-COM-06 Slice A2c2: verify live merchant session, active non-platform-admin shop user,
+ * live tenant-pinned `claim:verify_submit`, and FEAT-RBAC-02 location scopes inside the caller's
+ * RepeatableRead snapshot.
+ */
+export async function authorizeClaimReadActor(
+  tx: Prisma.TransactionClient,
+  rbac: RbacService,
+  actor: ActorContext
+): Promise<AuthorizedClaimReadActor> {
+  if (!actor.merchantId || !actor.userId) {
+    forbidden('FORBIDDEN', 'Cần phiên làm việc của cửa hàng.');
+  }
+  const merchantId = actor.merchantId;
+  await assertLiveSession(tx, actor);
+
+  const user = await tx.user.findFirst({
+    where: { id: actor.userId, merchant_id: merchantId },
+    select: { status: true, role: true, custom_role_id: true },
+  });
+  if (!user || !isUserActiveStatus(user.status) || user.role === 'PLATFORM_ADMIN') {
+    forbidden('FORBIDDEN', 'Bạn không có quyền xem bằng chứng khiếu nại.');
+  }
+
+  const liveActor: ActorContext = {
+    ...actor,
+    role: user.role,
+    customRoleId: user.custom_role_id ?? undefined,
+  };
+  const permissions = new Set(
+    await rbac.getActorPermissions(liveActor, tx, { tenantPinned: true })
+  );
+  if (!permissions.has(CLAIM_ATTACHMENT_PERMISSION)) {
+    forbidden('FORBIDDEN', 'Bạn không có quyền xem bằng chứng khiếu nại.');
+  }
+
+  const scopes = await orderScopes(tx, liveActor, permissions);
+  return { merchantId, liveActor, permissions, scopes };
+}
+
+/**
+ * Verifies the named canonical claim and its shipment belong to `merchantId` and lie inside the
+ * actor's current location scopes (reusing CLM-04 `writable` so `search:tenant_wide` never
+ * bypasses warehouse or branch grants).
+ */
+export async function authorizeClaimParent(
+  tx: Prisma.TransactionClient,
+  merchantId: string,
+  scopes: OrderScopes,
+  claimId: string,
+  notFoundError: () => CanonicalApiException
+): Promise<{ claimId: string }> {
+  const claim = await tx.claim.findFirst({
+    where: {
+      id: claimId,
+      merchant_id: merchantId,
+      shipment: { merchant_id: merchantId },
+    },
+    select: {
+      id: true,
+      branch_id: true,
+      warehouse_id: true,
+      shipment: {
+        select: {
+          id: true,
+          merchant_id: true,
+          branch_id: true,
+          warehouse_id: true,
+        },
+      },
+    },
+  });
+  if (!claim || claim.shipment.merchant_id !== merchantId) {
+    throw notFoundError();
+  }
+
+  const shipmentOrigin = await orderOrigin(tx, merchantId, {
+    branch_id: claim.shipment.branch_id,
+    warehouse_id: claim.shipment.warehouse_id,
+  });
+  if (!writable(scopes, shipmentOrigin)) {
+    throw claimScopeForbidden();
+  }
+
+  if (claim.branch_id !== null || claim.warehouse_id !== null) {
+    const claimOrigin = await orderOrigin(tx, merchantId, {
+      branch_id: claim.branch_id,
+      warehouse_id: claim.warehouse_id,
+    });
+    if (!writable(scopes, claimOrigin)) {
+      throw claimScopeForbidden();
+    }
+  }
+
+  return { claimId: claim.id.toLowerCase() };
+}
+
+/**
+ * Single-row attachment scope check (BR-COM06-05): resolves stored warehouse/branch (id or code)
+ * in `merchantId` and requires explicit location grants (`search:tenant_wide` never widens access).
+ */
+export async function claimAttachmentRowInScope(
+  tx: Prisma.TransactionClient,
+  merchantId: string,
+  scopes: OrderScopes,
+  row: { warehouse_id: string | null; branch_id: string | null }
+): Promise<boolean> {
+  if (scopes.branches.all && scopes.warehouses.all) return true;
+  const origin = await orderOrigin(tx, merchantId, {
+    branch_id: row.branch_id,
+    warehouse_id: row.warehouse_id,
+  });
+  return writable(scopes, origin);
+}
+
+/**
+ * Resolves the stored values (canonical UUID id or non-colliding code) that `orderOrigin` maps to
+ * a granted shop row. Matches `claim-evidence-scope.ts` id-before-code disambiguation.
+ */
+async function grantedLocationRefs(
+  tx: Prisma.TransactionClient,
+  kind: 'branch' | 'warehouse',
+  merchantId: string,
+  grant: ScopeGrant
+): Promise<string[]> {
+  if (grant.ids.length === 0) return [];
+  const find = (ids: string[]) => {
+    const args = {
+      where: { merchant_id: merchantId, id: { in: ids } },
+      select: { id: true, code: true },
+    };
+    return kind === 'branch' ? tx.branch.findMany(args) : tx.warehouse.findMany(args);
+  };
+  const rows = await find(grant.ids);
+  const uuidCodes = rows.map((r) => r.code).filter((code) => CANONICAL_UUID.test(code));
+  const taken = new Set(uuidCodes.length ? (await find(uuidCodes)).map((r) => r.id) : []);
+  const refs = rows.flatMap((r) => (taken.has(r.code) ? [r.id] : [r.id, r.code]));
+  return [...new Set(refs)];
+}
+
+/**
+ * SQL / Prisma equivalent of `claimAttachmentRowInScope`, applied before `count` and pagination
+ * on claim attachment lists. `search:tenant_wide` never bypasses warehouse or branch grants.
+ */
+export async function claimAttachmentRowScopeWhere(
+  tx: Prisma.TransactionClient,
+  merchantId: string,
+  scopes: OrderScopes
+): Promise<Prisma.AttachmentWhereInput[]> {
+  if (scopes.branches.all && scopes.warehouses.all) return [];
+
+  const clauses: Prisma.AttachmentWhereInput[] = [
+    { OR: [{ warehouse_id: { not: null } }, { branch_id: { not: null } }] },
+  ];
+
+  if (!scopes.branches.all) {
+    const branchRefs = await grantedLocationRefs(tx, 'branch', merchantId, scopes.branches);
+    clauses.push(
+      branchRefs.length === 0
+        ? { branch_id: null }
+        : { OR: [{ branch_id: null }, { branch_id: { in: branchRefs } }] }
+    );
+  }
+
+  if (!scopes.warehouses.all) {
+    const warehouseRefs = await grantedLocationRefs(tx, 'warehouse', merchantId, scopes.warehouses);
+    clauses.push(
+      warehouseRefs.length === 0
+        ? { warehouse_id: null }
+        : { OR: [{ warehouse_id: null }, { warehouse_id: { in: warehouseRefs } }] }
+    );
+  }
+
+  return clauses;
 }

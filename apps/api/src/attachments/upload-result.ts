@@ -1,5 +1,7 @@
 import type { Attachment } from '@prisma/client';
 import type { FormattedAttachment } from '@shipde/contracts';
+import type { Response } from 'express';
+
 export function formatAttachment(att: Attachment): FormattedAttachment {
   return {
     id: att.id,
@@ -21,4 +23,23 @@ export function formatAttachment(att: Attachment): FormattedAttachment {
     created_at: att.created_at.toISOString(),
     updated_at: att.updated_at.toISOString(),
   };
+}
+
+/** Shared hardened binary response headers for audited attachment downloads. */
+export function writeAttachmentDownloadResponse(
+  res: Response,
+  payload: { attachment: FormattedAttachment; bytes: Buffer; disposition: string },
+  correlationId: string
+): void {
+  res.set({
+    'Content-Type': payload.attachment.mime_type,
+    'Content-Length': String(payload.bytes.length),
+    'Content-Disposition': payload.disposition,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Checksum-Sha256': payload.attachment.checksum_sha256,
+    'x-correlation-id': correlationId,
+  });
+  res.status(200).end(payload.bytes);
 }

@@ -12,8 +12,20 @@ import type { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { assertLiveSession } from '../tracking/tracking-actor';
 import { contentDisposition } from './attachments.dto';
+import {
+  authorizeClaimParent,
+  authorizeClaimReadActor,
+  claimAttachmentRowInScope,
+  claimAttachmentRowScopeWhere,
+  claimScopeForbidden,
+} from './claim-scope';
 import { returnScopes, rowInScope, scopeFilter, type ReturnScopes } from './return-scope';
-import { attachmentId, type AttachmentListQuery } from './read-query';
+import {
+  attachmentId,
+  claimAttachmentListQuery,
+  claimIdParam,
+  type AttachmentListQuery,
+} from './read-query';
 import { writeAttachmentAudit } from './upload-audit';
 import { formatAttachment } from './upload-result';
 
@@ -38,6 +50,8 @@ const fail = (status: number, code: string, message: string, retryable = false) 
   new CanonicalApiException(status, code, message, retryable);
 export const attachmentNotFound = () =>
   fail(HttpStatus.NOT_FOUND, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy tệp đính kèm.');
+export const claimNotFound = () =>
+  fail(HttpStatus.NOT_FOUND, 'RESOURCE_NOT_FOUND', 'Không tìm thấy hồ sơ khiếu nại.');
 
 @Injectable()
 export class AttachmentReadService {
@@ -105,6 +119,83 @@ export class AttachmentReadService {
   /** Reads private bytes, verifies the stored SHA-256 and audits the access before release. */
   async download(actor: ActorContext, id: string, ipAddress: string, correlationId: string) {
     const row = await this.authorized(actor, id);
+    return this.releaseDownload(actor, row, ipAddress, correlationId);
+  }
+
+  /**
+   * FEAT-COM-06 Slice A2c2: list active CLAIM attachments for one canonical claim UUID.
+   * Authorizes live session, live tenant-pinned `claim:verify_submit`, parent claim + shipment
+   * scope, and filters scoped active rows in SQL before count and pagination in one snapshot.
+   */
+  async listClaimAttachments(
+    actor: ActorContext,
+    rawClaimId: string,
+    rawQuery: Record<string, unknown>
+  ): Promise<{ data: FormattedAttachment[]; total: number; page: number; page_size: number }> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { merchantId, scopes } = await authorizeClaimReadActor(tx, this.rbacService, actor);
+        const claimId = claimIdParam(rawClaimId);
+        const query = claimAttachmentListQuery(rawQuery);
+        const parent = await authorizeClaimParent(tx, merchantId, scopes, claimId, claimNotFound);
+        const rowScope = await claimAttachmentRowScopeWhere(tx, merchantId, scopes);
+        const where: Prisma.AttachmentWhereInput = {
+          merchant_id: merchantId,
+          entity_type: 'CLAIM',
+          entity_id: parent.claimId,
+          status: 'ACTIVE',
+          deleted_at: null,
+          ...(rowScope.length ? { AND: rowScope } : {}),
+        };
+        const total = await tx.attachment.count({ where });
+        const rows = await tx.attachment.findMany({
+          where,
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.page_size,
+          take: query.page_size,
+        });
+        return {
+          data: rows.map(formatAttachment),
+          total,
+          page: query.page,
+          page_size: query.page_size,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  /** FEAT-COM-06 Slice A2c2: metadata read for one active scoped CLAIM attachment. */
+  async getClaimAttachment(
+    actor: ActorContext,
+    rawClaimId: string,
+    rawId: string
+  ): Promise<FormattedAttachment> {
+    return formatAttachment(await this.authorizedClaimAttachment(actor, rawClaimId, rawId));
+  }
+
+  /**
+   * FEAT-COM-06 Slice A2c2: audited binary download for one active scoped CLAIM attachment,
+   * reusing the verified storage owner, clearance, bounded read, SHA-256 and audit path.
+   */
+  async downloadClaimAttachment(
+    actor: ActorContext,
+    rawClaimId: string,
+    rawId: string,
+    ipAddress: string,
+    correlationId: string
+  ) {
+    const row = await this.authorizedClaimAttachment(actor, rawClaimId, rawId);
+    return this.releaseDownload(actor, row, ipAddress, correlationId);
+  }
+
+  /** Shared verified storage owner, clearance, SHA-256 and ATTACHMENT_ACCESSED release path. */
+  private async releaseDownload(
+    actor: ActorContext,
+    row: Attachment,
+    ipAddress: string,
+    correlationId: string
+  ) {
     // A row whose object lies outside this tenant's A1 prefix or bucket is never read.
     if (!ownsObject(row, actor.merchantId, this.config.S3_BUCKET)) throw attachmentNotFound();
     const scan = (row.metadata as Record<string, unknown> | null)?.scan_status;
@@ -141,6 +232,44 @@ export class AttachmentReadService {
       'ATTACHMENT_ACCESSED'
     );
     return { attachment: formatAttachment(row), bytes, disposition };
+  }
+
+  /** Identical RepeatableRead authorization for CLAIM metadata and binary download. */
+  private async authorizedClaimAttachment(
+    actor: ActorContext,
+    rawClaimId: string,
+    rawId: string
+  ): Promise<Attachment> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { merchantId, scopes } = await authorizeClaimReadActor(tx, this.rbacService, actor);
+        const claimId = claimIdParam(rawClaimId);
+        const id = attachmentId(rawId);
+        const parent = await authorizeClaimParent(
+          tx,
+          merchantId,
+          scopes,
+          claimId,
+          attachmentNotFound
+        );
+        const row = await tx.attachment.findFirst({
+          where: {
+            id,
+            merchant_id: merchantId,
+            entity_type: 'CLAIM',
+            entity_id: parent.claimId,
+            status: 'ACTIVE',
+            deleted_at: null,
+          },
+        });
+        if (!row) throw attachmentNotFound();
+        if (!(await claimAttachmentRowInScope(tx, merchantId, scopes, row))) {
+          throw claimScopeForbidden();
+        }
+        return row;
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
   }
 
   /** Storage I/O and the access audit stay outside the read snapshot. */
