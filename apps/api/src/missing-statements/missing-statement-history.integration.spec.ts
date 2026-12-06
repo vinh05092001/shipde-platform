@@ -121,7 +121,7 @@ test('AC-MIS-02-20 only a canonical exit appends once, and a new delivery reopen
     readMissingPage(db, {
       merchantId: tracked.merchant,
       accountIds: [tracked.accountId],
-      scope: { tenantWide: true, branches: null, warehouses: null },
+      scope: { tenantWide: true },
       page: 1,
       pageSize: 25,
     });
