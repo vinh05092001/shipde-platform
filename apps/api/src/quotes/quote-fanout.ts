@@ -1,16 +1,13 @@
 import {
   AdapterUnavailableError,
   type CarrierQuoteClient,
-  type CarrierQuoteOption,
   type CarrierQuoteOutcome,
   type QuoteAccount,
   type QuotedOption,
-  type SlaDays,
 } from './carrier-quote-client';
-import { MAX_SLA_DAYS } from '../quote-normalization/quote-normalizer';
-import { readCount, readRecord } from '../quote-normalization/quote-wire';
 import type { QuoteAddress, QuoteAddressIds, QuoteAddressRefusal } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
+import { OPTION_SERVICE_CODE, readQuoteOptions } from './quote-options';
 
 /** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
 export type Availability =
@@ -39,82 +36,9 @@ export const DEFAULT_LIMITS: FanoutLimits = { accountTimeoutMs: 6000, budgetMs: 
 
 type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'>;
 
-const CODE = /^[A-Za-z0-9_-]{1,32}$/;
-const MAX_FEE_VND = 1_000_000_000;
-/** RFC 3339 date-time: full date, time and offset; any number of fractional-second digits. */
-const DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
-
-/**
- * A date-only value is not an expiry, and an impossible date (2026-02-30) is malformed: the parsed
- * components must round-trip. Second 60 is accepted only where a leap second can sit: 23:59:60 UTC
- * (after applying the offset) on June 30 or December 31.
- */
-function dateTime(value: unknown): boolean {
-  const m = typeof value === 'string' ? DATE_TIME.exec(value) : null;
-  if (!m) return false;
-  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
-  const sign = m[7] === '-' ? -1 : 1;
-  const [oh, om] = [Number(m[8] ?? 0), Number(m[9] ?? 0)];
-  if (s > 60 || oh > 23 || om > 59) return false;
-  const t = new Date(0);
-  t.setUTCFullYear(y, mo - 1, d);
-  t.setUTCHours(h, mi, 0);
-  const real =
-    t.getUTCFullYear() === y &&
-    t.getUTCMonth() === mo - 1 &&
-    t.getUTCDate() === d &&
-    t.getUTCHours() === h &&
-    t.getUTCMinutes() === mi;
-  if (!real || s < 60) return real;
-  const utc = new Date(t.getTime() - sign * (oh * 60 + om) * 60_000);
-  const month = utc.getUTCMonth();
-  return (
-    utc.getUTCHours() === 23 &&
-    utc.getUTCMinutes() === 59 &&
-    ((month === 5 && utc.getUTCDate() === 30) || (month === 11 && utc.getUTCDate() === 31))
-  );
-}
-
 /** A carrier reason is a string in the declared code set; anything else is malformed. */
 function reasonCode(value: unknown): value is string {
-  return typeof value === 'string' && CODE.test(value);
-}
-
-/**
- * Absent or null is "no SLA stated"; anything else must be the QTE-02 `sla_days` shape: exactly
- * `min_days` and `max_days`, whole days 0..60, min <= max. `undefined` marks a malformed value.
- */
-function slaDays(value: unknown): SlaDays | null | undefined {
-  if (value === undefined || value === null) return null;
-  try {
-    const sla = readRecord(value, 'sla_days', ['min_days', 'max_days']);
-    const min_days = readCount(sla.get('min_days'), 'sla_days.min_days', MAX_SLA_DAYS);
-    const max_days = readCount(sla.get('max_days'), 'sla_days.max_days', MAX_SLA_DAYS);
-    return min_days <= max_days ? { min_days, max_days } : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Untrusted adapter output: reads every field exactly once (a getter cannot pass validation and
- * then hand back something else) and returns the copy that was checked. An option that is not a
- * known code, a whole bounded VND fee, a strict expiry and a valid SLA is undefined.
- */
-function readOption(o: CarrierQuoteOption): QuotedOption | undefined {
-  if (typeof o !== 'object' || o === null) return undefined;
-  const { service_code, total_fee_vnd, expires_at } = o;
-  const sla_days = slaDays(o.sla_days);
-  const ok =
-    typeof service_code === 'string' &&
-    CODE.test(service_code) &&
-    Number.isSafeInteger(total_fee_vnd) &&
-    total_fee_vnd >= 0 &&
-    total_fee_vnd <= MAX_FEE_VND &&
-    (expires_at === null || dateTime(expires_at)) &&
-    sla_days !== undefined;
-  return ok ? { service_code, total_fee_vnd, expires_at, sla_days } : undefined;
+  return typeof value === 'string' && OPTION_SERVICE_CODE.test(value);
 }
 
 /** Any malformed field makes the whole account INVALID_RESPONSE; nothing is passed through. */
@@ -124,7 +48,11 @@ const invalid = (): Settled => ({
   options: [],
 });
 
-function classifyOnce(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
+function classifyOnce(
+  outcome: CarrierQuoteOutcome,
+  services: string[] | null,
+  receivedAtMs: number
+): Settled {
   if (typeof outcome !== 'object' || outcome === null) return invalid();
   const kind = outcome.kind;
   if (kind === 'UNSUPPORTED' || kind === 'ACCOUNT_ACTION_REQUIRED') {
@@ -134,14 +62,8 @@ function classifyOnce(outcome: CarrierQuoteOutcome, services: string[] | null): 
       : invalid();
   }
   if (kind !== 'QUOTED') return invalid();
-  const raw: unknown = outcome.options;
-  if (!Array.isArray(raw)) return invalid();
-  const read: QuotedOption[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const option = readOption(raw[i] as CarrierQuoteOption);
-    if (!option) return invalid();
-    read.push(option);
-  }
+  const read = readQuoteOptions(outcome.options, receivedAtMs);
+  if (!read) return invalid();
   const options = read.filter((o) => !services || services.includes(o.service_code));
   if (!options.length)
     return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };
@@ -149,9 +71,13 @@ function classifyOnce(outcome: CarrierQuoteOutcome, services: string[] | null): 
 }
 
 /** D6 error boundary: whatever the adapter's answer does when read, only its own account fails. */
-function classify(outcome: CarrierQuoteOutcome, services: string[] | null): Settled {
+function classify(
+  outcome: CarrierQuoteOutcome,
+  services: string[] | null,
+  receivedAtMs: number
+): Settled {
   try {
-    return classifyOnce(outcome, services);
+    return classifyOnce(outcome, services, receivedAtMs);
   } catch {
     return invalid();
   }
@@ -183,7 +109,7 @@ async function quoteOne(
       ? Promise.resolve()
           .then(() => client.quote(account, request, controller.signal, address))
           .then(
-            (outcome) => classify(outcome, request.service_codes),
+            (outcome) => classify(outcome, request.service_codes, Date.now()),
             (err: unknown): Settled => ({
               availability: 'UNKNOWN_ERROR',
               reason_code:

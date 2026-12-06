@@ -1,3 +1,4 @@
+import { quoteState } from '../quote-normalization/quote-normalizer';
 import type { SlaDays } from './carrier-quote-client';
 import type { AccountQuoteResult } from './quote-fanout';
 
@@ -94,8 +95,12 @@ export function compareQuotes(
   for (const r of results) {
     if (r.availability !== 'AVAILABLE') continue;
     for (const o of r.options) {
-      // D2: an expired price cannot be booked, so it is never compared (NaN fails closed).
-      if (o.expires_at !== null && !expiresAfter(o.expires_at, nowMs)) continue;
+      // D2 / FEAT-QTE-02: an expired price cannot be booked, so it is never compared (NaN fails closed).
+      if (o.normalized) {
+        if (quoteState(o.normalized, nowMs) === 'EXPIRED') continue;
+      } else if (o.expires_at !== null && !expiresAfter(o.expires_at, nowMs)) {
+        continue;
+      }
       candidates.push({
         carrier_account_id: r.carrier_account_id,
         carrier_code: r.carrier_code,

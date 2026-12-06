@@ -210,3 +210,68 @@ test('AC-QTE-01-09 invalid input is rejected before any carrier is asked', async
   assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
   assert.deepEqual(asked, []);
 });
+
+test('AC-QTE-02-11 normalized D2 live-quote options expose breakdown, VAT, SLA, window and real expiry over HTTP', async () => {
+  const s = await shop();
+  const [normId, badId] = [await account(s.id), await account(s.id)];
+  answers.set(normId, {
+    kind: 'QUOTED',
+    options: [
+      {
+        service_code: 'GHN_STANDARD',
+        fees: [
+          { code: 'COD_FEE', amount_vnd: 5000 },
+          { code: 'BASE_FREIGHT', amount_vnd: 25000 },
+          { code: 'VAT', amount_vnd: 3000 },
+        ],
+        total_fee_vnd: 33000,
+        sla_days: { min_days: 1, max_days: 2 },
+        pickup_window: {
+          start_at: '2026-12-06T14:00:00+07:00',
+          end_at: '2026-12-06T18:00:00+07:00',
+        },
+      },
+    ],
+  });
+  answers.set(badId, {
+    kind: 'QUOTED',
+    options: [
+      {
+        service_code: 'GHN_BROKEN',
+        fees: [{ code: 'BASE_FREIGHT', amount_vnd: 10000 }],
+        total_fee_vnd: 10001,
+      },
+    ],
+  });
+
+  const res = await post(s.owner).expect(200);
+  const byId = (id: string) =>
+    res.body.data.results.find((r: { carrier_account_id: string }) => r.carrier_account_id === id);
+
+  const ok = byId(normId);
+  assert.equal(ok.availability, 'AVAILABLE');
+  assert.equal(ok.options[0].total_fee_vnd, 33000);
+  assert.deepEqual(ok.options[0].sla_days, { min_days: 1, max_days: 2 });
+  assert.deepEqual(
+    ok.options[0].normalized.components.map((c: { code: string; amount_vnd: number }) => [
+      c.code,
+      c.amount_vnd,
+    ]),
+    [
+      ['BASE_FREIGHT', 25000],
+      ['COD_FEE', 5000],
+      ['VAT', 3000],
+    ]
+  );
+  assert.equal(ok.options[0].normalized.subtotal_excl_vat_vnd, 30000);
+  assert.deepEqual(ok.options[0].normalized.vat, { state: 'SEPARATE', amount_vnd: 3000 });
+  assert.equal(ok.options[0].normalized.expiry_source, 'PLATFORM_POLICY');
+  assert.equal(ok.options[0].normalized.state, 'AVAILABLE');
+  assert.equal(ok.options[0].expires_at, ok.options[0].normalized.expires_at);
+
+  const bad = byId(badId);
+  assert.deepEqual(
+    [bad.availability, bad.reason_code, bad.options],
+    ['UNKNOWN_ERROR', 'INVALID_RESPONSE', []]
+  );
+});
