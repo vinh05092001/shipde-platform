@@ -17,7 +17,7 @@
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
 | Branch | `feat/feat-aud-05-b-duplicate-deductions-ui` |
 | Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `df4f481e1`. A1: `.worktrees/aud05`. |
-| Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-AUD-05] Slice B: duplicate deductions review UI (/reconciliation/imports/[id]/duplicate-deductions)`. |
+| Pull Request | A1 merged (`a4cc2c94c`, #803). Slice B merged (`dc4e465ca`, #1089); Slice B acceptance closure hardening on `e8cc20ada`. |
 
 ## Business outcome
 
@@ -148,6 +148,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-05-02 | same | GREEN: 200 findings and 20 lines listed, counts and totals over all. |
 | AC-AUD-05-03 | same | GREEN: unsafe amounts fail closed non-retryable; `%FF` rewritten; GET body answered 400; `Content-Length: 00` is no body. |
 | AC-AUD-05-01, 03 | `apps/api/src/carrier-statements/duplicate-deductions.supertest.spec.ts` | Written and type-checked with a temporary tsconfig; not run locally (no database by rule). Run in the isolated gate with an injected `DATABASE_URL`. |
+| AC-AUD-05-04 | `apps/web/src/tests/duplicate-deductions.test.ts`, `apps/web/e2e/duplicate-deductions.interactions.spec.ts` | RED observed on `e8cc20ada`: production Chromium + Axe at `390×844` failed `scrollable-region-focusable` (`impact: serious`, 2 scrollable ledger containers without `tabIndex={0}`); `decodeDuplicateDeductions`/`fetchDuplicateDeductions` accepted synthetic cross-import and count/sum/hash contradictions; invalid-UUID error Retry trapped user in infinite loading. GREEN after narrow Slice B closure fix: unit tests 3/3 pass (`tsx --test`), official UI audit (`node C:/ShipDeWorker/npm/ui-audit.mjs . HEAD`) PASS (2 changed web/ui files, 0 craft issues, 677 style-money findings / 0 violations), production Next (`next build --webpack --experimental-build-mode compile` + `generate-env` + `next start`) visually verified in headless Chrome across 9 scenarios at `1440×900` and `390×844` (normal, empty, 403, 503, 401, loading, synthetic fail-closed, filter-reset) with `overflowX=0`, `unlabeledButtons=0`, `0` Axe violations, `0` console/page errors. |
 
 ## Codex review record
 

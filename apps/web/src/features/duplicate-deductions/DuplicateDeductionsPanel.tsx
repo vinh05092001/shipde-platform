@@ -45,6 +45,20 @@ const KIND_BADGE: Record<FindingKind, { label: string; className: string }> = {
   },
 };
 
+const IMPORT_STATUS_BADGE: Record<
+  CarrierStatementDuplicateDeductions['import_status'],
+  { label: string; className: string }
+> = {
+  STAGED: {
+    label: 'Đã tiếp nhận (STAGED)',
+    className: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  },
+  BLOCKED: {
+    label: 'Bị chặn (BLOCKED)',
+    className: 'border-rose-200 bg-rose-50 text-rose-800',
+  },
+};
+
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng vận chuyển' },
   { href: '/dashboard', label: 'Về trang tổng quan' },
@@ -81,9 +95,10 @@ function DuplicateDeductionsContent({
   const abortRef = useRef<AbortController | null>(null);
 
   const handleRetry = useCallback(() => {
+    if (!validId) return;
     setView({ kind: 'loading' });
     setReloadTick((n) => n + 1);
-  }, []);
+  }, [validId]);
 
   useEffect(() => {
     if (!validId) return;
@@ -176,11 +191,21 @@ function DuplicateDeductionsContent({
       ) : null}
 
       {view.kind === 'error' ? (
-        <ErrorPanel
-          title="Không thể tải kết quả phát hiện khấu trừ lặp"
-          error={{ message: view.message, correlationId: view.correlationId }}
-          onRetry={handleRetry}
-        />
+        validId ? (
+          <ErrorPanel
+            title="Không thể tải kết quả phát hiện khấu trừ lặp"
+            error={{ message: view.message, correlationId: view.correlationId }}
+            onRetry={handleRetry}
+          />
+        ) : (
+          <section role="alert" data-testid="state-error" className="modern-card space-y-3 p-6">
+            <h2 className="font-semibold">Không tìm thấy bản nhập bảng kê</h2>
+            <p className="text-sm text-(--text-secondary)">{view.message}</p>
+            <Link href="/reconciliation/carrier-statements" className="btn-secondary inline-flex">
+              Về danh sách bảng kê hãng
+            </Link>
+          </section>
+        )
       ) : null}
 
       {view.kind === 'ready' ? (
@@ -207,20 +232,16 @@ function DuplicateDeductionsContent({
                     Bản nhập phiên bản #{view.report.revision}
                   </h2>
                   <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                      view.report.import_status === 'STAGED'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-rose-200 bg-rose-50 text-rose-800'
-                    }`}
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${IMPORT_STATUS_BADGE[view.report.import_status].className}`}
                   >
-                    {view.report.import_status}
+                    {IMPORT_STATUS_BADGE[view.report.import_status].label}
                   </span>
                   <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-mono text-xs text-slate-700">
-                    Rule v{view.report.rule_version}
+                    Quy tắc v{view.report.rule_version}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  Import ID:{' '}
+                  Mã bản nhập:{' '}
                   <span className="font-mono text-slate-800">{view.report.import_id}</span>
                 </p>
               </div>
@@ -228,31 +249,53 @@ function DuplicateDeductionsContent({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-lg border border-rose-200 bg-rose-50 p-4">
-                <p className="text-xs font-medium text-rose-800">Tổng nghi ngờ khấu trừ lặp</p>
-                <p className="mt-1 text-xl font-semibold text-rose-900">
+              <div
+                className={`rounded-lg border p-4 ${
+                  view.report.finding_count > 0
+                    ? 'border-rose-200 bg-rose-50'
+                    : 'border-emerald-200 bg-emerald-50'
+                }`}
+              >
+                <p
+                  className={`text-xs font-medium ${
+                    view.report.finding_count > 0 ? 'text-rose-800' : 'text-emerald-800'
+                  }`}
+                >
+                  Tổng nghi ngờ khấu trừ lặp
+                </p>
+                <p
+                  className={`mt-1 text-xl font-semibold tabular-nums ${
+                    view.report.finding_count > 0 ? 'text-rose-900' : 'text-emerald-900'
+                  }`}
+                >
                   {formatVnd(view.report.suspected_repeat_total_vnd)}
                 </p>
-                <p className="mt-1 text-xs text-rose-800">{view.report.finding_count} phát hiện</p>
+                <p
+                  className={`mt-1 text-xs tabular-nums ${
+                    view.report.finding_count > 0 ? 'text-rose-800' : 'text-emerald-800'
+                  }`}
+                >
+                  {view.report.finding_count} phát hiện
+                </p>
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-600">Tổng số dòng bảng kê</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">
+                <p className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
                   {view.report.line_count.toLocaleString('vi-VN')}
                 </p>
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-600">Dòng hợp lệ đã quét</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">
+                <p className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
                   {view.report.scanned_line_count.toLocaleString('vi-VN')}
                 </p>
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-600">Dòng ERROR bị loại trừ</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">
+                <p className="text-xs font-medium text-slate-600">Dòng lỗi bị loại trừ</p>
+                <p className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
                   {view.report.excluded_line_count.toLocaleString('vi-VN')}
                 </p>
               </div>
@@ -319,100 +362,122 @@ function DuplicateDeductionsContent({
                   </select>
                 </div>
 
-                <p className="ml-auto text-xs text-slate-600">
+                <p className="ml-auto text-xs text-slate-600 tabular-nums">
                   Hiển thị {filteredFindings.length} / {view.report.findings.length} phát hiện
                 </p>
               </div>
 
-              {filteredFindings.map((finding) => (
-                <article
-                  key={`${finding.waybill}-${finding.fee_component}`}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold text-slate-900">
-                          {finding.waybill} · {COMPONENT_LABELS[finding.fee_component]}
-                        </h3>
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${KIND_BADGE[finding.kind].className}`}
-                        >
-                          {KIND_BADGE[finding.kind].label}
-                        </span>
+              {filteredFindings.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-xs">
+                  <p>Không có phát hiện nào khớp với bộ lọc đang chọn.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComponentFilter('ALL');
+                      setKindFilter('ALL');
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    Xóa bộ lọc
+                  </button>
+                </div>
+              ) : (
+                filteredFindings.map((finding) => (
+                  <article
+                    key={`${finding.waybill}-${finding.fee_component}`}
+                    className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base font-semibold text-slate-900">
+                            <span className="font-mono">{finding.waybill}</span> ·{' '}
+                            {COMPONENT_LABELS[finding.fee_component]}
+                          </h3>
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${KIND_BADGE[finding.kind].className}`}
+                          >
+                            {KIND_BADGE[finding.kind].label}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600 tabular-nums">
+                          Số lần xuất hiện: {finding.occurrence_count} · Tổng HVC thu:{' '}
+                          <span className="font-semibold text-slate-900 tabular-nums">
+                            {formatVnd(finding.charged_total_vnd)}
+                          </span>
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Số lần xuất hiện: {finding.occurrence_count} · Tổng HVC thu:{' '}
-                        <span className="font-semibold text-slate-900">
-                          {formatVnd(finding.charged_total_vnd)}
-                        </span>
-                      </p>
+                      <div className="text-right">
+                        <p className="text-xs text-slate-600">Nghi ngờ thu lặp</p>
+                        <p className="text-base font-semibold text-rose-800 tabular-nums">
+                          {formatVnd(finding.suspected_repeat_vnd)}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xs text-slate-600">Nghi ngờ thu lặp</p>
-                      <p className="text-base font-semibold text-rose-800">
-                        {formatVnd(finding.suspected_repeat_vnd)}
+
+                    {finding.entries_truncated ? (
+                      <p className="mt-3 text-xs text-amber-800">
+                        Chỉ hiển thị 20 dòng đầu tiên trong sổ dòng; số lần xuất hiện và tổng tiền
+                        vẫn tính trên toàn bộ {finding.occurrence_count} dòng.
                       </p>
-                    </div>
-                  </div>
+                    ) : null}
 
-                  {finding.entries_truncated ? (
-                    <p className="mt-3 text-xs text-amber-800">
-                      Chỉ hiển thị 20 dòng đầu tiên trong sổ dòng; số lần xuất hiện và tổng tiền vẫn
-                      tính trên toàn bộ {finding.occurrence_count} dòng.
-                    </p>
-                  ) : null}
-
-                  <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
-                    <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
-                      <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-                        <tr>
-                          <th className="px-3 py-2">Dòng #</th>
-                          <th className="px-3 py-2">Lần xuất hiện</th>
-                          <th className="px-3 py-2">Số tiền</th>
-                          <th className="px-3 py-2">Mã đợt (Batch)</th>
-                          <th className="px-3 py-2">Ngày báo cáo</th>
-                          <th className="px-3 py-2">Băm dòng gốc (SHA-256)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 bg-white">
-                        {finding.entries.map((entry) => (
-                          <tr key={entry.line_id}>
-                            <td className="px-3 py-2 font-mono text-xs text-slate-900">
-                              #{entry.row_number}
-                            </td>
-                            <td className="px-3 py-2">
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
-                                  entry.occurrence === 'FIRST'
-                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                    : 'border-rose-200 bg-rose-50 text-rose-800'
-                                }`}
-                              >
-                                {entry.occurrence === 'FIRST'
-                                  ? 'Lần đầu (kỳ vọng)'
-                                  : 'Nghi ngờ lặp'}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2 font-semibold text-slate-900">
-                              {formatVnd(entry.amount_vnd)}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                              {entry.batch_ref ?? '—'}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                              {entry.reported_on ?? '—'}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                              {entry.raw_sha256}
-                            </td>
+                    <div
+                      role="region"
+                      tabIndex={0}
+                      aria-label={`Sổ dòng bảng kê của vận đơn ${finding.waybill} - ${COMPONENT_LABELS[finding.fee_component]}`}
+                      className="mt-3 overflow-x-auto rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-(--primary)"
+                    >
+                      <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
+                        <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
+                          <tr>
+                            <th className="px-3 py-2">Dòng #</th>
+                            <th className="px-3 py-2">Lần xuất hiện</th>
+                            <th className="px-3 py-2">Số tiền</th>
+                            <th className="px-3 py-2">Mã đợt (Batch)</th>
+                            <th className="px-3 py-2">Ngày báo cáo</th>
+                            <th className="px-3 py-2">Băm dòng gốc (SHA-256)</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </article>
-              ))}
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 bg-white">
+                          {finding.entries.map((entry) => (
+                            <tr key={entry.line_id}>
+                              <td className="px-3 py-2 font-mono text-xs text-slate-900">
+                                #{entry.row_number}
+                              </td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
+                                    entry.occurrence === 'FIRST'
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                                  }`}
+                                >
+                                  {entry.occurrence === 'FIRST'
+                                    ? 'Lần đầu (kỳ vọng)'
+                                    : 'Nghi ngờ lặp'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-slate-900 tabular-nums">
+                                {formatVnd(entry.amount_vnd)}
+                              </td>
+                              <td className="px-3 py-2 font-mono text-xs text-slate-700">
+                                {entry.batch_ref ?? '—'}
+                              </td>
+                              <td className="px-3 py-2 font-mono text-xs text-slate-700">
+                                {entry.reported_on ?? '—'}
+                              </td>
+                              <td className="px-3 py-2 font-mono text-xs text-slate-700">
+                                {entry.raw_sha256}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </article>
+                ))
+              )}
             </section>
           )}
         </>
