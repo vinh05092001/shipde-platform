@@ -14,7 +14,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import { Request, type Response } from 'express';
-import type { operations } from '@shipde/contracts';
+import { CanonicalPermissionCode as Permission, type operations } from '@shipde/contracts';
 import { AttachmentsService } from './attachments.service';
 import { AttachmentReadService } from './attachment-read.service';
 import { AttachmentDeleteService } from './attachment-delete.service';
@@ -22,7 +22,7 @@ import { readDeleteConfirmation } from './delete-confirmation';
 import { attachmentListQuery } from './read-query';
 import { type UploadAttachmentDto, validateUploadAttachmentDto } from './attachments.dto';
 import { SessionGuard } from '../session/session.guard';
-import { RbacSeedGuard, PermissionsGuard } from '../rbac/rbac.guard';
+import { RbacSeedGuard, PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
 import { AttachmentsExceptionFilter } from './attachments-exception.filter';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -143,6 +143,27 @@ export class AttachmentsController {
       .set('Cache-Control', 'private, no-store')
       .type('application/json')
       .end(JSON.stringify(result));
+  }
+
+  @Post(':id/quarantine')
+  @RequirePermissions(Permission.IAM_SHOP_CONFIG)
+  async quarantineAttachment(
+    @Param('id') id: string,
+    @Req() req: UploadRequest,
+    @Res() res: Response
+  ): Promise<Response> {
+    const { actor, correlationId } = await this.context(req);
+    const data = await this.deletes.quarantine(
+      actor,
+      id,
+      await readDeleteConfirmation(req),
+      extractClientIp(req),
+      correlationId
+    );
+    return res
+      .status(HttpStatus.OK)
+      .set('Cache-Control', 'private, no-store')
+      .json({ success: true, data, meta: { correlation_id: correlationId } });
   }
 
   @Delete(':id')

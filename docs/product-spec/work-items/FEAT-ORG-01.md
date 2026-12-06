@@ -6,13 +6,15 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-ORG-01` |
 | Feature ID      | `FEAT-ORG-01` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 15 |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `database ownership`, `auth`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-ORG-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/app.module.ts`, `apps/api/src/shops/*`, `apps/api/package.json`, `apps/web/src/app/settings/shop/*`, `apps/web/src/components/ShopProfileForm.tsx`, `apps/web/src/tests/shop-profile.test.ts`, `apps/web/package.json` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-ORG-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/app.module.ts`, `apps/api/src/shops/*`, `apps/api/package.json`, `apps/web/src/app/settings/shop/*`, `apps/web/src/components/ShopProfileForm.tsx`, `apps/web/src/tests/shop-profile.test.ts`, `apps/web/e2e/shop-settings.interactions.spec.ts`, `apps/web/package.json` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-org-01-shop-profile` |
 | Pull Request    | Pending |
@@ -128,6 +130,8 @@ The shop profile interface in `SCR-SHOP-01` (`/settings/shop`) must implement:
 | `AC-ORG-01-12` | List shops query (`GET /api/v1/shops`) | 200 OK with list containing caller's shop profile | PASS — Verified in `shops.supertest.spec.ts` (returns 200 with single-tenant list of 1 shop) |
 | `AC-ORG-01-13` | UI state contract on `/settings/shop` (loading, view, edit, validation errors, server error retry, forbidden banner, success toast) | All mandatory states verified in component test harness | PASS — Verified in `apps/web/src/tests/shop-profile.test.ts` (all 8 states rendered and asserted via `renderToStaticMarkup`) |
 | `AC-ORG-01-14` | Audit log security inspection & masking | No plaintext secrets logged, sensitive fields (full bank account numbers, phone, email) masked in old/new values | PASS — Verified in `shops.supertest.spec.ts` & `shops.unit.spec.ts` (sensitive fields like `bank_account_number: '007****567'` masked in audit diffs; full plaintext account numbers never logged) |
+| `AC-ORG-01-15` | Slice B2 browser interaction & prop-sync fix on `/settings/shop` | Async `GET /api/v1/shops/profile` hydrates `ShopProfileForm` (profile, loading, error, canEdit), supports edit + `PATCH /api/v1/shops/profile` persistence, surfaces 403 error banner with retry, and passes Axe WCAG 2.1 AA with 0 violations | PASS — Verified in `apps/web/e2e/shop-settings.interactions.spec.ts` |
+| `AC-ORG-01-16` | Slice B3. Read and save the shop profile on desktop and mobile. | Text labels and profile action buttons meet WCAG 2.1 AA contrast. Keyboard edit and save persist the name without horizontal overflow. | Production Next with axe and screenshots at 1440 and 390 px. |
 
 ## Verification commands
 
@@ -150,6 +154,20 @@ The shop profile interface in `SCR-SHOP-01` (`/settings/shop`) must implement:
 | 1 | `9aa1a1fdaf56d527db6a1dab61f756c8260b3219` | `CHANGES_REQUIRED` | Resolved in Round 2: (1) P0 Blocker: Added missing `operating_notes VARCHAR(1000)` column to `migration.sql`; (2) P2 Medium: Validated `timezone` against IANA standard list (`isValidTimeZone`) rejecting invalid formats/zones; (3) P2 Medium: Validated `currency` strictly to `VND` in `validateUpdateShopProfileDto` and web form; (4) P2 Low: Aligned `operating_notes` column to `@db.VarChar(1000)` in `prisma/schema.prisma` matching DTO and specification constraints. Merged `origin/main` (FEAT-USR-02). |
 | 2 | `6c401a8d1024d9000ffc2e9e623f546713871b83` | `CHANGES_REQUIRED` | Resolved in Round 3: (1) P1: Added supertest coverage for FINANCE user GET shop profile (view-only) and mutation rejection (403) per RBAC matrix, with custom role resolution in ShopsController; (2) P2: Audit logs mask sensitive fields such as bank account number, phone, email, and bank account name using maskIdentifier in before/after diffs; (3) P2: Aligned timezone validation between API and web using single source list SUPPORTED_TIMEZONES and isValidTimeZone from @shipde/contracts. |
 | 3 | Pending | Pending | Ready for independent Codex review |
+
+## WHERE
+
+- `apps/web/src/components/ShopProfileForm.tsx:147` — syncs `initialProfile`, `initialLoading`, `initialCanEdit`, and `initialError` props into form state when async `GET /api/v1/shops/profile` or `PATCH /api/v1/shops/profile` resolves.
+- `apps/web/src/app/settings/shop/page.tsx:130` — mounts `ShopProfileForm` at `SCR-SHOP-01` (`/settings/shop`).
+- `apps/web/e2e/shop-settings.interactions.spec.ts:104` — Chromium Playwright + Axe WCAG 2.1 AA interactions harness for `/settings/shop`.
+
+## Verify & RED
+
+- RED: Before Slice B2, `ShopProfileForm` initialized `useState(initialProfile)` / `useState(initialError)` once on mount and ignored async `fetchProfile()` updates from `ShopSettingsPage`, leaving `/settings/shop` showing `"—"` on 200 and suppressing 403 banners.
+- Command: `bunx playwright test -c playwright.interactions.config.ts e2e/shop-settings.interactions.spec.ts --workers=1`
+- GREEN: `ShopProfileForm` now syncs prop updates via `useEffect` and passes both `bun test apps/web/src/tests/shop-profile.test.ts` and `bunx playwright test -c playwright.interactions.config.ts e2e/shop-settings.interactions.spec.ts --workers=1` (2/2 Playwright tests, 0 Axe WCAG 2.1 AA violations).
+
+- Slice B3 RED: the production stylesheet produced axe color-contrast failures on the view labels and Edit button at 1440 and 390 px. GREEN: darkened the text and action fills. The production profile passes axe and preserves keyboard Edit/Save at both widths.
 
 ## Residual limitations
 

@@ -605,10 +605,12 @@ paths:
         Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes
         from the account. A per-client-IP rate limit (120 requests per 60 seconds across account IDs) runs before
         signature verification or database reads and returns 429 RATE_LIMITED with Retry-After when exceeded. The
-        signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored
-        unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's
-        SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event,
-        and the same event id with other bytes is 409.
+        signature covers `v<version>:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are
+        stored unchanged. Initial accounts verify `v1`; after rotation, the current version (e.g. `v2`) verifies
+        while the single previous version remains accepted only until its bounded overlap expiry. A delivery signed
+        more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the
+        per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with
+        other bytes is 409.
       security: []
       parameters:
         - in: path
@@ -623,8 +625,8 @@ paths:
         - in: header
           name: X-ShipDe-Webhook-Signature
           required: true
-          description: Lowercase hex HMAC-SHA256 with the account's webhook secret.
-          schema: { type: string, pattern: '^v1=[0-9a-f]{64}$' }
+          description: Versioned lowercase hex HMAC-SHA256 with the account's derived webhook secret (e.g. `v1=<hex>`, `v2=<hex>`).
+          schema: { type: string, pattern: '^v[1-9][0-9]{0,5}=[0-9a-f]{64}$' }
         - in: header
           name: X-ShipDe-Webhook-Id
           required: false
@@ -3311,6 +3313,95 @@ paths:
         '413':
           $ref: '#/components/responses/Error'
         '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/webhook-secret/reveal:
+    post:
+      tags: [Tracking]
+      operationId: revealCarrierWebhookSecret
+      summary: Reveal the current derived webhook signing secret for a carrier account (FEAT-TRK-01 A2b)
+      description: >-
+        FEAT-TRK-01 Slice A2b (AC-TRK-01-07). Derives on demand and returns the current versioned
+        HMAC-SHA256 webhook signing secret (64 lowercase hex chars = 32 raw bytes) for a
+        merchant-scoped carrier account. Requires a live built-in shop OWNER session with connect
+        permission and fresh MFA step-up. Responds with `Cache-Control: private, no-store` and no
+        ETag; never stores plaintext secrets and never writes secret material to logs, errors,
+        audits or list/read models. Cross-merchant or unknown IDs return 404
+        CARRIER_ACCOUNT_NOT_FOUND without leaking foreign IDs in audit logs. Revoked or draft
+        accounts return 409 CARRIER_ACCOUNT_STATE_CONFLICT.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Current derived webhook signing secret and active overlap metadata
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierWebhookSecretResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/webhook-secret/rotate:
+    post:
+      tags: [Tracking]
+      operationId: rotateCarrierWebhookSecret
+      summary: Rotate a carrier account's webhook signing secret with bounded overlap (FEAT-TRK-01 A2b)
+      description: >-
+        FEAT-TRK-01 Slice A2b (AC-TRK-01-07). Atomically advances the account's webhook secret
+        version (e.g. `v1` to `v2`), records bounded previous-key overlap expiry (0 to 86400 seconds,
+        default 3600; 0 immediately invalidates the previous key), writes an idempotency receipt and
+        redacted audit log, and derives the new secret on demand from the vault without storing
+        plaintext. Requires a live built-in shop OWNER session with connect permission, fresh MFA
+        step-up and an Idempotency-Key header. Retrying with the same Idempotency-Key and body
+        replays the committed result without advancing the version or extending old validity; a
+        different body or account returns 409 IDEMPOTENCY_CONFLICT, and replaying a key superseded
+        by a newer rotation returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. Responds with
+        `Cache-Control: private, no-store` and no ETag.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarrierWebhookSecretRotateInput'
+      responses:
+        '200':
+          description: Newly active webhook signing secret and bounded overlap metadata
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: ['private, no-store'] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierWebhookSecretResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
@@ -12567,7 +12658,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Upload attachment (FEAT-COM-06)
-      description: Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 CSV with a .csv file name. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
+      description: Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 .csv file or a bounded .xlsx workbook with supported literal worksheet data. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -12801,6 +12892,42 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /attachments/{id}/quarantine:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Attachments]
+      operationId: quarantineReturnAttachment
+      summary: Confirm quarantine of private return evidence
+      description: Requires iam:shop_config and return-evidence access at both linked locations. Keeps the object private and blocks downloads.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Quarantined return attachment metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentSingleResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+          description: CONFIRMATION_REQUIRED or VALIDATION_ERROR
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /attachments/{id}/download:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -13113,6 +13240,8 @@ paths:
             image/webp:
               schema: { type: string, format: binary }
             text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
@@ -14501,6 +14630,45 @@ components:
       required: [data, meta]
       properties:
         data: { $ref: '#/components/schemas/CarrierWebhookReceipt' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    CarrierWebhookSecretRotateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        overlap_seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          default: 3600
+          description: Explicit bounded overlap in seconds during which the immediate previous key remains accepted (0 = immediate cutoff, max 86400).
+    CarrierWebhookSecret:
+      type: object
+      required:
+        - account_id
+        - key_version
+        - signature_prefix
+        - secret
+        - secret_encoding
+        - previous_key_version
+        - previous_expires_at
+        - rotated_at
+      properties:
+        account_id: { type: string, format: uuid }
+        key_version: { type: integer, minimum: 1 }
+        signature_prefix: { type: string, pattern: '^v[1-9][0-9]{0,5}$' }
+        secret:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: 64-character lowercase hex encoding of the 32-byte HMAC-SHA256 webhook signing key; decode from hex to 32 raw bytes when signing.
+        secret_encoding: { type: string, enum: [hex] }
+        previous_key_version: { type: [integer, 'null'], minimum: 1 }
+        previous_expires_at: { type: [string, 'null'], format: date-time }
+        rotated_at: { type: [string, 'null'], format: date-time }
+    CarrierWebhookSecretResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/CarrierWebhookSecret' }
         meta: { $ref: '#/components/schemas/Meta' }
     SupportRequestCreate:
       type: object
@@ -29869,10 +30037,11 @@ components:
           type: string
         mime_type:
           type: string
-          enum: [image/png, image/jpeg, image/webp, text/csv, application/pdf]
+          enum: [image/png, image/jpeg, image/webp, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
           description: >-
             Compared after trimming and lower-casing and stored in canonical form. text/csv
-            requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values.
+            requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values. XLSX
+            also requires STATEMENT, uses a .xlsx file name, and is inspected as a bounded archive.
             application/pdf requires entity_type RETURN, a .pdf file name, and a passive document
             with a single classic cross-reference table and inspectable inline streams. Active
             or uninspectable content gives INVALID_FILE_TYPE with PDF_ACTIVE_CONTENT or

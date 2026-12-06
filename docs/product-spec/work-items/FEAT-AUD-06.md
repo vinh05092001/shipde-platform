@@ -13,9 +13,9 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and delivery times; a wrong outcome could make Finance ask a carrier to waive a fee it may keep. The only writes are the stored results and one audit row; no carrier call. |
-| Allowed paths | `apps/api/src/carrier-statements/late-delivery*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205030000_feat_aud_06_late_delivery_findings/**`, `apps/api/test-manifest/1370-late-delivery-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/reconciliation/imports/[id]/late-delivery/page.tsx`, `apps/web/src/features/late-delivery/**`, `apps/web/src/tests/late-delivery*.test.ts(x)` and one `export` keyword on `correlationOf` in `apps/web/src/features/waybill-matching/api.ts` (reused, not copied). |
+| Allowed paths | `apps/api/src/carrier-statements/late-delivery*.ts`, the module registration in `apps/api/src/carrier-statements/carrier-statements.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261205030000_feat_aud_06_late_delivery_findings/**`, `apps/api/test-manifest/1370-late-delivery-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/reconciliation/imports/[id]/late-delivery/page.tsx`, `apps/web/src/features/late-delivery/**`, `apps/web/src/tests/late-delivery*.test.ts(x)`, `apps/web/e2e/late-delivery.interactions.spec.ts` and one `export` keyword on `correlationOf` in `apps/web/src/features/waybill-matching/api.ts` (reused, not copied). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-06-a1` (A1, merged #815); `feat/feat-aud-06-b` (Slice B) |
+| Branch | `feat/feat-aud-06-b` |
 | Implementation checkout | A1: `.worktrees/aud06` from main `138796bc`. B: `.worktrees/aud06b` from main `61b5d187`. |
 | Pull Request | A1: #815 (merged). B: pending, proposed title `[FEAT-AUD-06] Slice B: Finance checks a staged statement for late deliveries on screen and sees each candidate as a suspicion only`. |
 
@@ -146,6 +146,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-06-01…05 | both unit specs | GREEN: 10 of 10 pass (outcomes, unverifiable lines, view and fail-closed rows, migration outcome CHECK pinned to `LATE_OUTCOMES`, reference hours, body/path guard, first run, replay and refusals, scope). |
 | AC-AUD-06-03…05 | `apps/api/src/carrier-statements/late-delivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1370-late-delivery-findings.txt` for the isolated gate. |
 | AC-AUD-06-06…08 | `apps/web/src/tests/late-delivery-decode.test.ts`, `apps/web/src/tests/late-delivery-screen.test.tsx` | Slice B. RED with the decoder's `over_minutes = transit − reference × 60` check removed: an answer with broken arithmetic decoded (AC-AUD-06-07 failed). GREEN: 10 of 10 pass (`bun test` from `apps/web`). |
+
+Slice B follow-up on AC-AUD-06-06. Production Chrome at 390 previously reported an Axe keyboard-scroll violation. The named findings region now receives Tab focus and scrolls with ArrowRight. Production captures at 1440 and 390 passed Axe with no page-level overflow; both interaction tests and five screen tests passed.
 
 ## Verification commands
 

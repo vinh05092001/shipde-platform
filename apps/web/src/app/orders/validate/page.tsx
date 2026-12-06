@@ -10,7 +10,7 @@ export default function OrderValidatePage() {
       intro="Kiểm tra trước các lỗi chặn, cam kết hàng cấm, trùng mã đơn và cảnh báo trùng lặp 24 giờ mà không lưu dữ liệu hay xóa nội dung đang nhập."
     >
       {(token, onSessionInvalid) => (
-        <OrderValidatePanel token={token} onSessionInvalid={onSessionInvalid} />
+        <OrderValidatePanel key={token} token={token} onSessionInvalid={onSessionInvalid} />
       )}
     </SessionScreen>
   );

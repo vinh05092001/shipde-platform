@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A closed period is the frozen scope of a settlement; a close that can be undone without approval, or a reopen that leaks across shops, would let settled money be re-counted. |
-| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-periods/closed-period-guard*.ts`, the guard call, line row lock and their unit fakes in `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.service.ts` and `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.unit.spec.ts`, `apps/api/src/settlement-batches/settlement-batches.service.ts`, its `settlement-batches.closed.unit.spec.ts`, `apps/api/src/carrier-statements/statement-promotion{.service,.unit.spec}.ts`, `apps/api/test-manifest/1175-settlement-period-guard.txt`, the two allocation 409 descriptions in `docs/product-spec/contracts/openapi.yaml` and their generated text in `packages/contracts/src/openapi.ts`; no migration. |
+| Allowed paths | `apps/api/src/settlement-periods/**`, `apps/api/test-manifest/1170-settlement-period-close.txt`, `prisma/schema.prisma` (the `AuditPeriod` model and one new model), `prisma/migrations/20261204070000_feat_bat_03_period_close/`, `packages/testkit/src/period-close-migration.test.ts` and its line in `packages/testkit/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds: `apps/api/src/settlement-periods/closed-period-guard*.ts`, the guard call, line row lock and their unit fakes in `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.service.ts` and `apps/api/src/bank-allocations/{bank-allocations,allocation-reversal}.unit.spec.ts`, `apps/api/src/settlement-batches/settlement-batches.service.ts`, its `settlement-batches.closed.unit.spec.ts`, `apps/api/src/carrier-statements/statement-promotion{.service,.unit.spec}.ts`, `apps/api/test-manifest/1175-settlement-period-guard.txt`, the two allocation 409 descriptions in `docs/product-spec/contracts/openapi.yaml` and their generated text in `packages/contracts/src/openapi.ts`; no migration. Slice B2 adds: `apps/web/e2e/settlement-periods.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-bat-03-a2` |
 | Implementation checkout | `.worktrees/bat03a2`, from `origin/main` `489e49c0` |
@@ -122,6 +122,13 @@ Slice B evidence, from `apps/web`: `bun test ./src/tests/settlement-periods-api.
 b` note was accepted (AC-BAT-03-10). Full `oxlint`, `biome lint --diagnostic-level=error .` and `tsgo --noEmit` in `apps/web` pass. Not run in a browser (no local Node).
 
 Deferred from Slice B: the link from SCR-BATCH-01 and the navigation entry (after FEAT-BAT-01 Slice B merges), the transition history (no history endpoint yet) and a two-person reopen (D3).
+
+## Slice B3 — Responsive period actions
+
+The period list keeps the account, status and closing time next to each date range below the desktop breakpoint. Close and reopen remain visible at 390 px. Confirmation dialogs fit the viewport and restore background scrolling on dismissal. The route and permission handling follow D13.
+
+B3 adds `apps/web/e2e/settlement-periods-fixtures.ts` and `apps/web/e2e/settlement-periods.responsive.spec.ts` to the Slice B and B2 paths. Serial interaction coverage exercises close and reopen, an uncertain outcome and permission denial. Two production-build cases with a synthetic API verify both actions, reason submission, denial, viewport fit, scroll restoration and zero Axe violations at 1440 and 390 px. The list, close dialog, reopen dialog and forbidden state are captured at both widths.
+
 
 ## Slice plan and task breakdown
 

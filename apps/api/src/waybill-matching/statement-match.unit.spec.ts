@@ -118,13 +118,17 @@ type Fixture = {
   status?: string;
   stored?: any[];
   candidates?: LineCandidate[];
+  lines?: { row_number: number; waybill: string }[];
   race?: number;
+  raceReplay?: boolean;
+  sweepError?: Error;
 };
 
 function harness(f: Fixture) {
-  const calls: Record<string, any[]> = { created: [], audit: [], sql: [] };
+  const calls: Record<string, any[]> = { created: [], audit: [], sql: [], sweeps: [] };
   let saved: any[] = [];
   let races = f.race ?? 0;
+  let committed = false;
   const tx = {
     user: {
       findFirst: async () => ({
@@ -144,16 +148,21 @@ function harness(f: Fixture) {
     waybillMatchResult: {
       findMany: async () => (calls.created.length ? saved : (f.stored ?? [])),
       createMany: async ({ data }: any) => {
-        if (races-- > 0)
+        if (races-- > 0) {
+          if (f.raceReplay) {
+            saved = data.map((d: any) => ({ ...d, created_at: new Date('2026-12-04T09:00:00Z') }));
+            f.stored = saved;
+          }
           throw new Prisma.PrismaClientKnownRequestError('unique', {
             code: 'P2002',
             clientVersion: 'test',
           });
+        }
         calls.created.push(...data);
         saved = data.map((d: any) => ({ ...d, created_at: new Date('2026-12-04T09:00:00Z') }));
       },
     },
-    carrierStatementImportLine: { findMany: async () => LINES },
+    carrierStatementImportLine: { findMany: async () => f.lines ?? LINES },
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const q = Prisma.sql(strings, ...values);
       calls.sql.push({ text: q.sql, values: q.values });
@@ -172,7 +181,19 @@ function harness(f: Fixture) {
     branch: { findMany: async () => [] },
     auditLog: { create: async (q: any) => calls.audit.push(q.data) },
   };
-  const db = { $transaction: async (fn: any) => fn(tx) } as unknown as PrismaService;
+  const db = {
+    $transaction: async (fn: any) => {
+      committed = false;
+      const result = await fn(tx);
+      committed = true;
+      return result;
+    },
+    $queryRaw: async ({ values }: { values: unknown[] }) => {
+      calls.sweeps.push({ afterCommit: committed, parameters: values });
+      if (f.sweepError) throw f.sweepError;
+      return [];
+    },
+  } as unknown as PrismaService;
   const actor = { userId: USER, merchantId: SHOP, role: 'ACCOUNTANT' as any };
   const rbac = {
     lockAndAuthorizeActor: async () => ({
@@ -270,4 +291,72 @@ test('AC-MAT-01-07 the view refuses a corrupt stored status', () => {
   assert.throws(() =>
     statementMatchView({ id: IMPORT, carrier_account_id: ACCOUNT }, [{ ...row, status: 'X' }])
   );
+});
+
+test('AC-MIS-02-21 a committed automatic match with persisted MATCHED rows sweeps that shop and account after commit', async () => {
+  const first = harness({});
+  const done = await first.run();
+  assert.equal(done.created, true);
+  assert.equal(done.data.counts.MATCHED, 1);
+  assert.deepEqual(first.calls.sweeps, [{ afterCommit: true, parameters: [SHOP, ACCOUNT, 200] }]);
+
+  // Stored replay: no new persisted facts, no sweep.
+  const replay = harness({
+    stored: first.calls.created.map((c) => ({ ...c, created_at: new Date(done.data.matched_at) })),
+  });
+  assert.equal((await replay.run()).created, false);
+  assert.deepEqual(replay.calls.sweeps, []);
+
+  // Committed run with only NO_MATCH / AMBIGUOUS rows creates no evidence read by MIS-02: no sweep.
+  const unmatchedOnly = harness({
+    lines: [LINES[1], LINES[2]],
+    candidates: [cand(3, 'GH3'), cand(4, 'gh3')],
+  });
+  const noFacts = await unmatchedOnly.run();
+  assert.equal(noFacts.created, true);
+  assert.equal(noFacts.data.counts.MATCHED, 0);
+  assert.deepEqual(unmatchedOnly.calls.sweeps, []);
+
+  // Retry succeeds on second attempt -> exactly one sweep after commit; lost race -> stored replay -> no sweep.
+  const retried = harness({ race: 1 });
+  assert.equal((await retried.run()).created, true);
+  assert.deepEqual(retried.calls.sweeps, [{ afterCommit: true, parameters: [SHOP, ACCOUNT, 200] }]);
+
+  const lostRace = harness({ race: 1, raceReplay: true });
+  assert.equal((await lostRace.run()).created, false);
+  assert.deepEqual(lostRace.calls.sweeps, []);
+
+  // Rollbacks and failures never sweep.
+  const conflict = harness({ race: 3 });
+  assert.deepEqual(await failure(conflict.run()), [409, 'CONFLICT']);
+  assert.deepEqual(conflict.calls.sweeps, []);
+
+  const blocked = harness({ status: 'BLOCKED' });
+  assert.deepEqual(await failure(blocked.run()), [409, 'IMPORT_NOT_STAGED']);
+  assert.deepEqual(blocked.calls.sweeps, []);
+
+  const forbidden = harness({ warehouses: ['WH-B'], candidates: [cand(1, 'GH1', 'WH-A')] });
+  assert.deepEqual(await failure(forbidden.run()), [403, 'FORBIDDEN']);
+  assert.deepEqual(forbidden.calls.sweeps, []);
+
+  // Sweep failure preserves API outcome and logs no sensitive data.
+  const logs: string[] = [];
+  const originalError = console.error;
+  console.error = (line: string) => logs.push(String(line));
+  try {
+    const failedSweep = harness({
+      sweepError: new Error(`secret-waybill GH1 phone 0901234567 ${SHOP}`),
+    });
+    const preserved = await failedSweep.run();
+    assert.equal(preserved.created, true);
+    assert.equal(preserved.data.counts.MATCHED, 1);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(failedSweep.calls.sweeps.length, 1);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /Scoped missing statement sweep failed/);
+    assert.doesNotMatch(logs[0], /secret-waybill|GH1|0901234567/);
+    assert.ok(!logs[0].includes(SHOP));
+  } finally {
+    console.error = originalError;
+  }
 });

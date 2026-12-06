@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Lock, RefreshCw, Warehouse as WarehouseIcon } from 'lucide-react';
 import type { CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { useAuth } from '@/context/AuthContext';
@@ -47,6 +47,24 @@ function Reference({ id }: { id: string | null }) {
   );
 }
 
+function WarehousePageHeader() {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+          <WarehouseIcon aria-hidden className="w-5 h-5" />
+        </div>
+        <div>
+          <h1 className="text-base font-bold text-slate-800">Quản lý Chi nhánh &amp; Kho hàng</h1>
+          <p className="text-xs text-slate-500">
+            Thiết lập địa chỉ lấy hàng, địa chỉ hoàn, lịch lấy hàng và cấu hình in nhãn bưu gửi
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * SCR-WH-01 warehouse list driven by the server (FEAT-COM-02 B1, AC-COM-02-11): status filter,
  * sort, page size and page steps each send a request; rows and the total come from the answer.
@@ -71,19 +89,22 @@ export function WarehouseListPanel({
 
   if (view.kind === 'forbidden') {
     return (
-      <section data-testid="warehouse-list-forbidden" role="alert" className={PANEL}>
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-          <Lock aria-hidden className="h-4 w-4" />
-          Bạn không có quyền xem danh sách kho hàng
-        </h2>
-        <SavedNote saved={view.saved} />
-        <p className="text-sm text-[var(--text-secondary)]">
-          {view.saved
-            ? 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi kho hàng.'
-            : 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi kho hàng. Không có dữ liệu nào bị thay đổi.'}
-        </p>
-        <Reference id={view.correlationId} />
-      </section>
+      <div className="space-y-6">
+        <WarehousePageHeader />
+        <section data-testid="warehouse-list-forbidden" role="alert" className={PANEL}>
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+            <Lock aria-hidden className="h-4 w-4" />
+            Bạn không có quyền xem danh sách kho hàng
+          </h2>
+          <SavedNote saved={view.saved} />
+          <p className="text-sm text-[var(--text-secondary)]">
+            {view.saved
+              ? 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi kho hàng.'
+              : 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi kho hàng. Không có dữ liệu nào bị thay đổi.'}
+          </p>
+          <Reference id={view.correlationId} />
+        </section>
+      </div>
     );
   }
 
@@ -106,34 +127,37 @@ export function WarehouseListPanel({
           ? 'Chưa tải lại được danh sách kho hàng sau thay đổi. Kiểm tra kết nối rồi tải lại danh sách.'
           : 'Danh sách kho hàng không bị thay đổi. Kiểm tra kết nối rồi thử lại.';
     return (
-      <section data-testid="warehouse-list-error" role="alert" className={PANEL}>
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
-        <SavedNote saved={view.saved} />
-        <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
-        <Reference id={view.correlationId} />
-        {session ? (
-          // The 401 already signed out; signing out again keeps `/` on the login form whatever happened since.
-          <Link href="/" data-testid="warehouse-list-sign-in" onClick={logout} className={ACTION}>
-            Đăng nhập
-          </Link>
-        ) : switched ? (
-          // A plain full-page load of this URL picks up the newer login; it never signs out.
-          <a href="" data-testid="warehouse-list-reload-page" className={ACTION}>
-            <RefreshCw aria-hidden className="h-4 w-4" />
-            Tải lại trang
-          </a>
-        ) : (
-          <button
-            type="button"
-            data-testid="warehouse-list-retry"
-            onClick={() => reload()}
-            className={ACTION}
-          >
-            <RefreshCw aria-hidden className="h-4 w-4" />
-            {view.saved ? 'Tải lại danh sách' : 'Thử lại'}
-          </button>
-        )}
-      </section>
+      <div className="space-y-6">
+        <WarehousePageHeader />
+        <section data-testid="warehouse-list-error" role="alert" className={PANEL}>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h2>
+          <SavedNote saved={view.saved} />
+          <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
+          <Reference id={view.correlationId} />
+          {session ? (
+            // The 401 already signed out; signing out again keeps `/` on the login form whatever happened since.
+            <Link href="/" data-testid="warehouse-list-sign-in" onClick={logout} className={ACTION}>
+              Đăng nhập
+            </Link>
+          ) : switched ? (
+            // A plain full-page load of this URL picks up the newer login; it never signs out.
+            <a href="" data-testid="warehouse-list-reload-page" className={ACTION}>
+              <RefreshCw aria-hidden className="h-4 w-4" />
+              Tải lại trang
+            </a>
+          ) : (
+            <button
+              type="button"
+              data-testid="warehouse-list-retry"
+              onClick={() => reload()}
+              className={ACTION}
+            >
+              <RefreshCw aria-hidden className="h-4 w-4" />
+              {view.saved ? 'Tải lại danh sách' : 'Thử lại'}
+            </button>
+          )}
+        </section>
+      </div>
     );
   }
 

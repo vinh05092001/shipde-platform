@@ -6,17 +6,13 @@ export class DefaultVerificationAdapter implements IVerificationDeliveryAdapter 
   private readonly logger = new Logger(DefaultVerificationAdapter.name);
 
   async sendVerification(
-    message: Omit<VerificationMessage, 'sentAt'>
+    _message: Omit<VerificationMessage, 'sentAt'>
   ): Promise<{ success: boolean; messageId: string }> {
     const isProd = process.env.NODE_ENV === 'production';
     if (isProd) {
-      this.logger.warn(
-        `[PRODUCTION] External SMS/Email provider not wired. Mock dispatch to ${message.recipient} on channel ${message.channel}.`
-      );
+      this.logger.warn('[PRODUCTION] Verification provider unavailable. Delivery simulated.');
     } else {
-      this.logger.log(
-        `[DEV/FALLBACK] Verification dispatch to ${message.recipient} via ${message.channel}. Token: ${message.token || 'N/A'}, OTP: ${message.otp || 'N/A'}`
-      );
+      this.logger.log('[DEV/FALLBACK] Verification delivery simulated.');
     }
 
     return {

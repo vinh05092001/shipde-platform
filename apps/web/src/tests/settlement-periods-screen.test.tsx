@@ -71,6 +71,15 @@ test('AC-BAT-03-08/11: each list failure is its own state; a 401 promises no loo
   assert.match(down, />Thử lại</);
 });
 
+test('compact period metadata pairs each value with its own label and keeps one action per period', () => {
+  const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
+  assert.match(out, /<dt[^>]*>Tài khoản hãng<\/dt><dd[^>]*>33333333<\/dd>/);
+  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>Đang mở<\/dd>/);
+  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>Đã đóng<\/dd>/);
+  assert.match(out, /<dt[^>]*>Đóng lúc<\/dt><dd[^>]*>—<\/dd>/);
+  assert.equal(out.match(/<button /g)?.length, 2);
+});
+
 test('AC-BAT-03-09: the close dialog confirms; an unknown outcome offers the same command again', () => {
   const first = body(open);
   assert.match(first, /Đóng kỳ đối soát 01\/11\/2026 – 30\/11\/2026/);

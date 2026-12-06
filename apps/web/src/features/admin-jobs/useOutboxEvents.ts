@@ -53,7 +53,34 @@ export function useOutboxEvents(token: string, onSessionInvalid: () => void) {
     sessionInvalid.current = onSessionInvalid;
   }, [onSessionInvalid]);
 
+  /**
+   * Shared B2/B3 denial lock for both list reads and dead-letter commands (D1 guards both by the
+   * same current PLATFORM_ADMIN role). Sets lock + epoch synchronously so no in-flight 200 can
+   * repopulate counts or rows, and signs out only when the stored token still matches this tab.
+   */
+  const applyDenial = useCallback(
+    (error: OutboxApiError) => {
+      locked.current = true;
+      epoch.current += 1;
+      setDenied(error);
+      setCounts(null);
+      setResult(null);
+      if (error.kind === 'session' && storedToken() === token) {
+        sessionInvalid.current();
+      }
+    },
+    [token]
+  );
+
+  const deny = useCallback(
+    (kind: 'session' | 'forbidden', correlationId: string | null = null) => {
+      applyDenial(new OutboxApiError(kind, correlationId));
+    },
+    [applyDenial]
+  );
+
   useEffect(() => {
+    if (locked.current) return;
     const abort = new AbortController();
     const started = epoch.current;
     const mine = () => storedToken() === token;
@@ -65,24 +92,18 @@ export function useOutboxEvents(token: string, onSessionInvalid: () => void) {
         setCounts(page.counts);
       },
       (caught: unknown) => {
-        if (!mine()) return;
         const error = caught instanceof OutboxApiError ? caught : null;
         if (error?.kind === 'session' || error?.kind === 'forbidden') {
           // Access is gone: no queue data may stay visible, whichever request learned it.
-          locked.current = true;
-          epoch.current += 1;
-          setDenied(error);
-          setCounts(null);
-          setResult(null);
-          if (error.kind === 'session') sessionInvalid.current();
+          applyDenial(error);
           return;
         }
-        if (!open()) return;
+        if (!open() || !mine()) return;
         setResult({ query, page: null, error: error ?? new OutboxApiError('unavailable') });
       }
     );
     return () => abort.abort();
-  }, [token, query]);
+  }, [token, query, applyDenial]);
 
   const current = result?.query === query ? result : null;
   const showStatus = useCallback((status: OutboxStatus) => setQuery({ status, page: 1 }), []);
@@ -96,6 +117,12 @@ export function useOutboxEvents(token: string, onSessionInvalid: () => void) {
     setDenied(null);
     setQuery((prev) => ({ ...prev }));
   }, []);
+  const isLocked = useCallback(() => locked.current, []);
+  const currentEpoch = useCallback(() => epoch.current, []);
+  const isEpochOpen = useCallback(
+    (started: number) => !locked.current && epoch.current === started,
+    []
+  );
 
   return {
     status: query.status,
@@ -110,5 +137,9 @@ export function useOutboxEvents(token: string, onSessionInvalid: () => void) {
     reload,
     reset,
     recheck,
+    deny,
+    isLocked,
+    currentEpoch,
+    isEpochOpen,
   };
 }

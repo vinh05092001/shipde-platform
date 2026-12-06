@@ -456,7 +456,7 @@ export function OnboardingFlow({
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
             <div className="text-xs space-y-1">
-              <div className="font-bold">Thao tác thành công</div>
+              <div className="font-bold">Đã cập nhật tiến độ thiết lập cửa hàng</div>
               <div>{successMessage}</div>
             </div>
           </div>
@@ -474,13 +474,13 @@ export function OnboardingFlow({
       {/* Overall Completed Celebration Banner */}
       {isCompletedOverall && !isDismissed && (
         <div
-          className="p-6 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-lg space-y-4"
+          className="p-6 rounded-2xl bg-emerald-700 text-white shadow-lg space-y-4"
           data-testid="onboarding-completed-banner"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center font-bold text-lg">
-                🎉
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
                 <h2 className="text-base font-bold">Chúc Mừng! Cửa Hàng Đã Sẵn Sàng Vận Hành</h2>
@@ -703,7 +703,7 @@ export function OnboardingFlow({
                       type="button"
                       onClick={() => setWarehouseFormOpen(!warehouseFormOpen)}
                       className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 transition"
-                      aria-label="Nhập thông tin kho hàng nhanh"
+                      aria-expanded={warehouseFormOpen}
                     >
                       {warehouseFormOpen ? (
                         <>
@@ -944,7 +944,7 @@ export function OnboardingFlow({
       {/* Reset Confirmation Modal */}
       {showResetConfirm && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-100"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="reset-modal-title"

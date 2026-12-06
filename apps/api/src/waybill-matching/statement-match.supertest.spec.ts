@@ -8,6 +8,8 @@ import type { RoleEnum } from '@prisma/client';
 import type { StatementWaybillMatchResponse } from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { missingStatementHistory } from '../missing-statements/missing-statement-history';
+import { sweepMissingStatements } from '../missing-statements/missing-statement-sweep';
 import type { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 
@@ -73,7 +75,7 @@ async function session(merchant: string, role: RoleEnum, warehouse_scopes = ['*'
   return token;
 }
 
-async function shipment(code: string, accountId: string, wh = 'WH-A') {
+async function shipment(code: string, accountId: string, wh = 'WH-A', deliveredAt?: Date) {
   const order = await db.order.create({
     data: {
       merchant_id: shop,
@@ -96,6 +98,7 @@ async function shipment(code: string, accountId: string, wh = 'WH-A') {
       carrier_account_id: accountId,
       tracking_code: code,
       current_status: 'DELIVERED',
+      delivered_at: deliveredAt,
       declared_weight_g: 500,
     },
   });
@@ -307,4 +310,55 @@ test('AC-MAT-01-11 the normalized waybill expression index exists after migratio
   assert.equal(rows.length, 1);
   // Postgres deparses the expression with extra parentheses: upper((btrim((tracking_code)::text, ...
   assert.match(rows[0].indexdef, /upper\(\(?btrim\(\(?tracking_code\)?/);
+});
+
+const singleLineCsv = (waybill: string, day: string) =>
+  [HEADER, `${waybill},,B1,2026-11-${day},0,1000,0,0,0,0,0,500,0,1000`].join('\r\n');
+
+async function waitForHistoryCount(merchantId: string, shipmentId: string, expected: number) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const entries = await missingStatementHistory(db, merchantId, shipmentId);
+    if (entries.length >= expected) return entries;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return missingStatementHistory(db, merchantId, shipmentId);
+}
+
+test('AC-MIS-02-21 committed automatic match reevaluates tracked waybills in the matched shop and account only', async () => {
+  const deliveredAt = new Date('2026-11-01T03:00:00Z');
+  const tracked = await shipment('MIS02-TRACKED-1', account, 'WH-A', deliveredAt);
+  const otherAcctTracked = await shipment('MIS02-OTHER-ACCT', otherAccount, 'WH-A', deliveredAt);
+
+  await sweepMissingStatements(db, {
+    now: new Date('2026-12-01T00:00:00Z'),
+    scope: { merchant_id: shop },
+  });
+  assert.equal((await missingStatementHistory(db, shop, tracked)).length, 1);
+  assert.equal((await missingStatementHistory(db, shop, otherAcctTracked)).length, 1);
+
+  // Zero persisted MATCHED facts -> no post-commit sweep.
+  const noMatchImport = await stage(owner, singleLineCsv('MIS02-UNMATCHED-1', '23'));
+  const noMatchRes = await check(accountant, noMatchImport.id);
+  assert.equal(noMatchRes.status, 201);
+  assert.equal((noMatchRes.body as StatementWaybillMatchResponse).data.counts.MATCHED, 0);
+  assert.equal((await missingStatementHistory(db, shop, tracked)).length, 1);
+
+  // Committed MATCHED fact -> post-commit sweep appends STATEMENT_RECEIVED for the matched account only.
+  const matchImport = await stage(owner, singleLineCsv('MIS02-TRACKED-1', '22'));
+  const matchRes = await check(accountant, matchImport.id);
+  assert.equal(matchRes.status, 201);
+  assert.equal((matchRes.body as StatementWaybillMatchResponse).data.counts.MATCHED, 1);
+
+  const entries = await waitForHistoryCount(shop, tracked, 2);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1].outcome, 'STATEMENT_RECEIVED');
+  assert.equal(entries[1].has_statement_line, true);
+  assert.deepEqual(entries[1].causes, ['DATA']);
+  assert.equal((await missingStatementHistory(db, shop, otherAcctTracked)).length, 1);
+
+  // Stored replay -> 200 and no duplicate history entry.
+  const replay = await check(owner, matchImport.id);
+  assert.equal(replay.status, 200);
+  assert.equal((await missingStatementHistory(db, shop, tracked)).length, 2);
 });

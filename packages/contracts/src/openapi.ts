@@ -282,7 +282,7 @@ export interface paths {
     put?: never;
     /**
      * Receive one signed carrier webhook delivery (FEAT-TRK-01)
-     * @description Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes from the account. A per-client-IP rate limit (120 requests per 60 seconds across account IDs) runs before signature verification or database reads and returns 429 RATE_LIMITED with Retry-After when exceeded. The signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with other bytes is 409.
+     * @description Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes from the account. A per-client-IP rate limit (120 requests per 60 seconds across account IDs) runs before signature verification or database reads and returns 429 RATE_LIMITED with Retry-After when exceeded. The signature covers `v<version>:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored unchanged. Initial accounts verify `v1`; after rotation, the current version (e.g. `v2`) verifies while the single previous version remains accepted only until its bounded overlap expiry. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with other bytes is 409.
      */
     post: operations['receiveCarrierWebhook'];
     delete?: never;
@@ -1752,6 +1752,46 @@ export interface paths {
     put?: never;
     /** @description FEAT-CAR-05. Erases every stored version of the account's credential and moves the account to the terminal REVOKED state. Requires a built-in owner with connect permission and fresh MFA. Repeating the call on a revoked account changes nothing and returns the same state. */
     post: operations['revokeCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/webhook-secret/reveal': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reveal the current derived webhook signing secret for a carrier account (FEAT-TRK-01 A2b)
+     * @description FEAT-TRK-01 Slice A2b (AC-TRK-01-07). Derives on demand and returns the current versioned HMAC-SHA256 webhook signing secret (64 lowercase hex chars = 32 raw bytes) for a merchant-scoped carrier account. Requires a live built-in shop OWNER session with connect permission and fresh MFA step-up. Responds with `Cache-Control: private, no-store` and no ETag; never stores plaintext secrets and never writes secret material to logs, errors, audits or list/read models. Cross-merchant or unknown IDs return 404 CARRIER_ACCOUNT_NOT_FOUND without leaking foreign IDs in audit logs. Revoked or draft accounts return 409 CARRIER_ACCOUNT_STATE_CONFLICT.
+     */
+    post: operations['revealCarrierWebhookSecret'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/{id}/webhook-secret/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rotate a carrier account's webhook signing secret with bounded overlap (FEAT-TRK-01 A2b)
+     * @description FEAT-TRK-01 Slice A2b (AC-TRK-01-07). Atomically advances the account's webhook secret version (e.g. `v1` to `v2`), records bounded previous-key overlap expiry (0 to 86400 seconds, default 3600; 0 immediately invalidates the previous key), writes an idempotency receipt and redacted audit log, and derives the new secret on demand from the vault without storing plaintext. Requires a live built-in shop OWNER session with connect permission, fresh MFA step-up and an Idempotency-Key header. Retrying with the same Idempotency-Key and body replays the committed result without advancing the version or extending old validity; a different body or account returns 409 IDEMPOTENCY_CONFLICT, and replaying a key superseded by a newer rotation returns 409 CARRIER_ACCOUNT_STATE_CONFLICT. Responds with `Cache-Control: private, no-store` and no ETag.
+     */
+    post: operations['rotateCarrierWebhookSecret'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4968,7 +5008,7 @@ export interface paths {
     put?: never;
     /**
      * Upload attachment (FEAT-COM-06)
-     * @description Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 CSV with a .csv file name. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
+     * @description Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 .csv file or a bounded .xlsx workbook with supported literal worksheet data. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
      */
     post: operations['uploadAttachment'];
     delete?: never;
@@ -5028,6 +5068,28 @@ export interface paths {
     put?: never;
     /** Confirm sequential bulk deletion of private return attachments */
     post: operations['bulkDeleteAttachments'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/attachments/{id}/quarantine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm quarantine of private return evidence
+     * @description Requires iam:shop_config and return-evidence access at both linked locations. Keeps the object private and blocks downloads.
+     */
+    post: operations['quarantineReturnAttachment'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5973,6 +6035,32 @@ export interface components {
     };
     CarrierWebhookReceiptResponse: {
       data: components['schemas']['CarrierWebhookReceipt'];
+      meta: components['schemas']['Meta'];
+    };
+    CarrierWebhookSecretRotateInput: {
+      /**
+       * @description Explicit bounded overlap in seconds during which the immediate previous key remains accepted (0 = immediate cutoff, max 86400).
+       * @default 3600
+       */
+      overlap_seconds: number;
+    };
+    CarrierWebhookSecret: {
+      /** Format: uuid */
+      account_id: string;
+      key_version: number;
+      signature_prefix: string;
+      /** @description 64-character lowercase hex encoding of the 32-byte HMAC-SHA256 webhook signing key; decode from hex to 32 raw bytes when signing. */
+      secret: string;
+      /** @enum {string} */
+      secret_encoding: 'hex';
+      previous_key_version: number | null;
+      /** Format: date-time */
+      previous_expires_at: string | null;
+      /** Format: date-time */
+      rotated_at: string | null;
+    };
+    CarrierWebhookSecretResponse: {
+      data: components['schemas']['CarrierWebhookSecret'];
       meta: components['schemas']['Meta'];
     };
     SupportRequestCreate: {
@@ -14389,10 +14477,16 @@ export interface components {
     UploadAttachmentRequest: {
       file_name: string;
       /**
-       * @description Compared after trimming and lower-casing and stored in canonical form. text/csv requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values. application/pdf requires entity_type RETURN, a .pdf file name, and a passive document with a single classic cross-reference table and inspectable inline streams. Active or uninspectable content gives INVALID_FILE_TYPE with PDF_ACTIVE_CONTENT or PDF_UNINSPECTABLE on content_base64.
+       * @description Compared after trimming and lower-casing and stored in canonical form. text/csv requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values. XLSX also requires STATEMENT, uses a .xlsx file name, and is inspected as a bounded archive. application/pdf requires entity_type RETURN, a .pdf file name, and a passive document with a single classic cross-reference table and inspectable inline streams. Active or uninspectable content gives INVALID_FILE_TYPE with PDF_ACTIVE_CONTENT or PDF_UNINSPECTABLE on content_base64.
        * @enum {string}
        */
-      mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'text/csv' | 'application/pdf';
+      mime_type:
+        | 'image/png'
+        | 'image/jpeg'
+        | 'image/webp'
+        | 'text/csv'
+        | 'application/pdf'
+        | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       content_base64: string;
       checksum_sha256?: string;
       /**
@@ -15167,7 +15261,7 @@ export interface operations {
       header: {
         /** @description Signing time in Unix seconds. */
         'X-ShipDe-Webhook-Timestamp': string;
-        /** @description Lowercase hex HMAC-SHA256 with the account's webhook secret. */
+        /** @description Versioned lowercase hex HMAC-SHA256 with the account's derived webhook secret (e.g. `v1=<hex>`, `v2=<hex>`). */
         'X-ShipDe-Webhook-Signature': string;
         /** @description Provider event id. Signed with the body when present. */
         'X-ShipDe-Webhook-Id'?: string;
@@ -17664,6 +17758,72 @@ export interface operations {
       409: components['responses']['Error'];
       413: components['responses']['Error'];
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revealCarrierWebhookSecret: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current derived webhook signing secret and active overlap metadata */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookSecretResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  rotateCarrierWebhookSecret: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['CarrierWebhookSecretRotateInput'];
+      };
+    };
+    responses: {
+      /** @description Newly active webhook signing secret and bounded overlap metadata */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookSecretResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -25157,6 +25317,45 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  quarantineReturnAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @constant */
+          confirm: true;
+        };
+      };
+    };
+    responses: {
+      /** @description Quarantined return attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      /** @description CONFIRMATION_REQUIRED or VALIDATION_ERROR */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim */
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   downloadAttachment: {
     parameters: {
       query?: never;
@@ -25452,6 +25651,7 @@ export interface operations {
           'image/jpeg': string;
           'image/webp': string;
           'text/csv': string;
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
         };
       };
       400: components['responses']['Error'];

@@ -6,6 +6,8 @@ import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import { jpeg, webp } from './format.unit-support';
+import { statementWorkbook } from './statement-xlsx.fixture';
+import { STATEMENT_XLSX_MIME } from './statement-xlsx';
 import { checksum, withUpload } from './upload.supertest-support';
 
 async function createActorSession(
@@ -272,7 +274,7 @@ test('AC-COM-06-A2c1 authenticated CLAIM image upload enforces claim:verify_subm
   );
 });
 
-test('AC-COM-06-A2c4/A2b1 writes statement images and CSV only inside live grants', async () => {
+test('AC-COM-06-A2c4/A2b1/42 writes statement images, CSV and XLSX only inside live grants', async () => {
   await withUpload(
     process.env.DATABASE_URL,
     async ({ db, storage, merchant, token, secondToken, server, upload }) => {
@@ -435,7 +437,46 @@ test('AC-COM-06-A2c4/A2b1 writes statement images and CSV only inside live grant
       assert.match(csvDownload.headers['content-type'], /^text\/csv\b/);
       assert.equal(csvDownload.headers['x-checksum-sha256'], csvRow.checksum_sha256);
       assert.equal(csvDownload.text, statementCsv.toString('utf8'));
-    }
+
+      const xlsxEvidence = {
+        ...evidence,
+        file_name: 'bang-ke.xlsx',
+        mime_type: STATEMENT_XLSX_MIME,
+        content_base64: statementWorkbook.toString('base64'),
+      };
+      const xlsxKey = 'statement-evidence-xlsx';
+      await upload(xlsxEvidence, secondToken, xlsxKey).expect(400);
+      await upload(xlsxEvidence, wrongAccount.token, xlsxKey).expect(400);
+      const beforeXlsx = await db.attachment.count({ where: { merchant_id: merchant } });
+      const truncated = await upload(
+        { ...xlsxEvidence, content_base64: statementWorkbook.subarray(0, -30).toString('base64') },
+        accountant.token,
+        xlsxKey
+      ).expect(400);
+      assert.equal(truncated.body.error.code, 'INVALID_FILE_TYPE');
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), beforeXlsx);
+      const validXlsx = await upload(xlsxEvidence, accountant.token, xlsxKey).expect(201);
+      const xlsxRow = validXlsx.body.data;
+      assert.equal(xlsxRow.entity_id, statement.id);
+      assert.equal(xlsxRow.mime_type, STATEMENT_XLSX_MIME);
+      assert.equal(
+        xlsxRow.checksum_sha256,
+        createHash('sha256').update(statementWorkbook).digest('hex')
+      );
+      const xlsxReplay = await upload(xlsxEvidence, accountant.token, xlsxKey).expect(201);
+      assert.deepEqual(xlsxReplay.body.data, xlsxRow);
+      const xlsxDownload = await get(`${attachments}/${xlsxRow.id}/download`)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      assert.equal(xlsxDownload.headers['content-type'], STATEMENT_XLSX_MIME);
+      assert.deepEqual(xlsxDownload.body, statementWorkbook);
+    },
+    statementWorkbook.length
   );
 });
 

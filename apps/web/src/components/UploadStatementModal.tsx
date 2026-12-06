@@ -54,7 +54,7 @@ export const UploadStatementModal: React.FC<Props> = ({ isOpen, onClose, onUploa
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95 duration-150">
         <div className="flex justify-between items-center pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
@@ -71,9 +71,10 @@ export const UploadStatementModal: React.FC<Props> = ({ isOpen, onClose, onUploa
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại tải bảng kê"
             className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
           >
-            ✕
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 

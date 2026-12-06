@@ -281,15 +281,22 @@ export function decodeShipmentExpectedFee(raw: unknown): ShipmentExpectedFee {
     throw new Error('invalid weight');
   }
 
+  const components = raw.components.map(decodeComponent);
+
   if (raw.expected_total !== null && !isNonNegInt(raw.expected_total)) {
     throw new Error('invalid expected_total');
   }
-  // D8: only CALCULATED carries expected_total; non-CALCULATED must never be authoritative
-  if (raw.status === 'CALCULATED' && raw.expected_total === null) {
-    throw new Error('calculated missing expected_total');
-  }
-  if (raw.status !== 'CALCULATED' && (raw.expected_total !== null || raw.authoritative)) {
-    throw new Error('non-calculated cannot carry total or authority');
+  // D8: only CALCULATED carries components and expected_total; non-CALCULATED must never be authoritative
+  if (raw.status === 'CALCULATED') {
+    if (raw.expected_total === null || components.length === 0) {
+      throw new Error('calculated missing expected_total or components');
+    }
+    const componentSum = components.reduce((acc, c) => acc + BigInt(c.amount), 0n);
+    if (componentSum !== BigInt(raw.expected_total)) {
+      throw new Error('expected_total does not match sum of components');
+    }
+  } else if (raw.expected_total !== null || raw.authoritative || components.length > 0) {
+    throw new Error('non-calculated cannot carry total, components, or authority');
   }
 
   let rateVersionStatus: RateVersionStatus | undefined;
@@ -340,9 +347,36 @@ export function decodeShipmentExpectedFee(raw: unknown): ShipmentExpectedFee {
     }
   }
 
-  // D10/D14: authoritative requires an applied approved rate_version and no rate_card
-  if (raw.authoritative && (!rateVersion || rateCard !== null)) {
-    throw new Error('authoritative requires approved rate_version without rate_card');
+  // D10: approved rate_version and foundation rate_card are never mixed
+  if (rateVersion && rateCard !== null) {
+    throw new Error('rate_version and rate_card cannot both be present');
+  }
+  if (rateVersionStatus === 'APPLIED' && !rateVersion) {
+    throw new Error('APPLIED status requires rate_version');
+  }
+  if (rateVersionStatus && rateVersionStatus !== 'APPLIED' && rateVersion) {
+    throw new Error('non-APPLIED status cannot include rate_version');
+  }
+
+  // D10/D14: authoritative requires APPLIED approved rate_version with resolved zone, no rate_card,
+  // and approved-bracket BASE_FREIGHT + VAT components (never card-tier components)
+  if (raw.authoritative) {
+    const hasApprovedBase = components.some((c) => c.code === 'BASE_FREIGHT' && 'bracket' in c);
+    const hasVat = components.some((c) => c.code === 'VAT');
+    const hasCardTier = components.some((c) => c.code === 'BASE_FREIGHT' && 'tier' in c);
+    if (
+      rateVersionStatus !== 'APPLIED' ||
+      !rateVersion ||
+      rateVersion.zone === null ||
+      rateCard !== null ||
+      !hasApprovedBase ||
+      !hasVat ||
+      hasCardTier
+    ) {
+      throw new Error(
+        'authoritative requires APPLIED rate_version with zone and approved BASE_FREIGHT + VAT'
+      );
+    }
   }
 
   const decoded: ShipmentExpectedFee = {
@@ -361,7 +395,7 @@ export function decodeShipmentExpectedFee(raw: unknown): ShipmentExpectedFee {
       declared_g: raw.weight.declared_g,
       volumetric_g: raw.weight.volumetric_g,
     },
-    components: raw.components.map(decodeComponent),
+    components,
     uncovered_components: uncovered,
     expected_total: raw.expected_total,
   };
@@ -404,6 +438,7 @@ export async function getShipmentExpectedFee(
         !isObject(body.meta) ||
         !closed(body.meta, ['correlation_id', 'evaluated_at']) ||
         typeof body.meta.correlation_id !== 'string' ||
+        body.meta.correlation_id.trim().length === 0 ||
         !isIsoDateTime(body.meta.evaluated_at)
       ) {
         return {

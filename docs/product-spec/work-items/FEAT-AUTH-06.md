@@ -6,10 +6,12 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-AUTH-06` |
 | Feature ID      | `FEAT-AUTH-06` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 10 |
 | Dependencies    | `TASK-FOUND-04` (merged) |
 | Assigned author | `GEMINI` |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Risk            | `MEDIUM` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
 | Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*` |
@@ -157,6 +159,23 @@ $ pnpm security:secrets --test-negative
    [AC-FOUND-01-06 Evidence] Đã chứng minh gate thoát mã lỗi non-zero (exit code 1) khi phát hiện fixture rò rỉ secret thực tế.
 Exit code: 1 (Negative test cleanly caught deliberate violation)
 ```
+
+## WHERE
+
+- `apps/api/src/session/session.controller.ts:1` — session listing, heartbeat, revoke, and logout endpoints.
+- `apps/web/src/components/sessions/SessionsTab.tsx:733` — session management tab and unauthenticated login recovery link (`next/link`).
+- `apps/web/src/app/sessions/page.tsx:1` — `/sessions` route wrapper.
+
+## Verify & RED
+
+- `bun run typecheck` + `bun run lint` — verifies zero TypeScript errors and resolves the `next(no-html-link-for-pages)` warning in `SessionsTab.tsx`.
+
+## Browser follow-up — Sign-in recovery
+
+The session-expired action opens the canonical sign-in page. Leaving a stale tab preserves a newer stored login. The recovery control uses the primary button contrast and a visible focus indicator. The confirmation dialog close button has an accessible name.
+
+Production-build Chromium with synthetic sessions passed 10 serial cases. The recovery and sign-in screens were captured at 1440 and 390, with Axe passing for the recovery alert and confirmation controls. Keyboard activation, refusal, request retry, and stale-tab handling passed.
+
 
 ## Open questions
 

@@ -145,38 +145,44 @@ export function ShopProfileForm({
   onRefresh,
 }: ShopProfileFormProps) {
   const [mode, setMode] = useState<'view' | 'edit'>(initialMode);
-  const [profile, setProfile] = useState<ShopProfile | null>(initialProfile);
-  const [loading, setLoading] = useState<boolean>(initialLoading);
+  const profile = initialProfile;
+  const loading = initialLoading;
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [canEdit] = useState<boolean>(initialCanEdit);
-  const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
+  const canEdit = initialCanEdit;
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const errorMessage = submitError ?? initialError;
   const [successMessage, setSuccessMessage] = useState<string | null>(initialSuccess);
   const [validationErrors, setValidationErrors] =
     useState<Record<string, string>>(initialValidationErrors);
 
-  const defaultState: ShopProfileFormState = {
-    name: profile?.name || '',
-    legal_name: profile?.legal_name || '',
-    tax_code: profile?.tax_code || '',
-    contact_email: profile?.contact_email || '',
-    contact_phone: profile?.contact_phone || '',
-    legal_address: profile?.legal_address || '',
-    billing_email: profile?.billing_email || '',
-    billing_address: profile?.billing_address || '',
-    bank_name: profile?.bank_name || '',
-    bank_account_number: profile?.bank_account_number || '',
-    bank_account_name: profile?.bank_account_name || '',
-    bank_branch: profile?.bank_branch || '',
-    timezone: profile?.timezone || 'Asia/Ho_Chi_Minh',
-    currency: profile?.currency || 'VND',
-    default_fee_payer: profile?.default_fee_payer || 'SHOP',
-    default_weight_unit: profile?.default_weight_unit || 'g',
-    auto_routing_enabled: profile?.auto_routing_enabled ?? false,
-    operating_notes: profile?.operating_notes || '',
-    ...initialFormState,
-  };
+  const buildFormState = (
+    sourceProfile: ShopProfile | null,
+    overrides: Partial<ShopProfileFormState> = {}
+  ): ShopProfileFormState => ({
+    name: sourceProfile?.name || '',
+    legal_name: sourceProfile?.legal_name || '',
+    tax_code: sourceProfile?.tax_code || '',
+    contact_email: sourceProfile?.contact_email || '',
+    contact_phone: sourceProfile?.contact_phone || '',
+    legal_address: sourceProfile?.legal_address || '',
+    billing_email: sourceProfile?.billing_email || '',
+    billing_address: sourceProfile?.billing_address || '',
+    bank_name: sourceProfile?.bank_name || '',
+    bank_account_number: sourceProfile?.bank_account_number || '',
+    bank_account_name: sourceProfile?.bank_account_name || '',
+    bank_branch: sourceProfile?.bank_branch || '',
+    timezone: sourceProfile?.timezone || 'Asia/Ho_Chi_Minh',
+    currency: sourceProfile?.currency || 'VND',
+    default_fee_payer: sourceProfile?.default_fee_payer || 'SHOP',
+    default_weight_unit: sourceProfile?.default_weight_unit || 'g',
+    auto_routing_enabled: sourceProfile?.auto_routing_enabled ?? false,
+    operating_notes: sourceProfile?.operating_notes || '',
+    ...overrides,
+  });
 
-  const [formState, setFormState] = useState<ShopProfileFormState>(defaultState);
+  const [formState, setFormState] = useState<ShopProfileFormState>(() =>
+    buildFormState(initialProfile, initialFormState)
+  );
 
   const handleChange = (field: keyof ShopProfileFormState, value: string | boolean) => {
     setFormState((prev) => ({
@@ -216,13 +222,13 @@ export function ShopProfileForm({
       });
     }
     setValidationErrors({});
-    setErrorMessage(null);
+    setSubmitError(null);
     setMode('view');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
+    setSubmitError(null);
     setSuccessMessage(null);
 
     const { isValid, errors } = validateShopProfileForm(formState);
@@ -260,7 +266,7 @@ export function ShopProfileForm({
       setSuccessMessage('Đã cập nhật hồ sơ shop thành công');
       setMode('view');
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Không thể lưu hồ sơ shop. Vui lòng thử lại sau.');
+      setSubmitError(err?.message || 'Không thể lưu hồ sơ shop. Vui lòng thử lại sau.');
     } finally {
       setSubmitting(false);
     }
@@ -276,7 +282,7 @@ export function ShopProfileForm({
           <div className="h-64 bg-slate-200 rounded-2xl" />
         </div>
         <div className="h-48 bg-slate-200 rounded-2xl w-full" />
-        <div className="text-center text-xs font-semibold text-slate-400">
+        <div className="text-center text-xs font-semibold text-slate-600">
           Đang tải hồ sơ cửa hàng...
         </div>
       </div>
@@ -316,9 +322,13 @@ export function ShopProfileForm({
           {mode === 'view' && canEdit && (
             <button
               type="button"
-              onClick={() => setMode('edit')}
+              onClick={() => {
+                setFormState(buildFormState(profile));
+                setSubmitError(null);
+                setMode('edit');
+              }}
               data-testid="edit-shop-button"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>Chỉnh sửa hồ sơ</span>
@@ -342,7 +352,7 @@ export function ShopProfileForm({
                 form="shop-profile-form"
                 data-testid="save-shop-button"
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -422,7 +432,7 @@ export function ShopProfileForm({
 
             <div className="space-y-3 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">
+                <span className="text-slate-600 block font-medium">
                   Tên thương hiệu / Cửa hàng:
                 </span>
                 <span className="font-bold text-slate-800" data-testid="view-name">
@@ -430,33 +440,33 @@ export function ShopProfileForm({
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Tên pháp lý công ty:</span>
+                <span className="text-slate-600 block font-medium">Tên pháp lý công ty:</span>
                 <span className="font-bold text-slate-800" data-testid="view-legal-name">
                   {profile?.legal_name || 'Chưa thiết lập'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Mã số thuế (MST):</span>
+                <span className="text-slate-600 block font-medium">Mã số thuế (MST):</span>
                 <span className="font-mono font-bold text-slate-800" data-testid="view-tax-code">
                   {profile?.tax_code || 'Chưa thiết lập'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Email liên hệ:</span>
+                <span className="text-slate-600 block font-medium">Email liên hệ:</span>
                 <span className="font-medium text-slate-800 flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.contact_email || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Hotline hỗ trợ:</span>
+                <span className="text-slate-600 block font-medium">Hotline hỗ trợ:</span>
                 <span className="font-medium text-slate-800 flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.contact_phone || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Địa chỉ trụ sở pháp lý:</span>
+                <span className="text-slate-600 block font-medium">Địa chỉ trụ sở pháp lý:</span>
                 <span className="text-slate-800 flex items-start gap-1.5 mt-0.5">
                   <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
                   <span>{profile?.legal_address || 'Chưa thiết lập'}</span>
@@ -476,36 +486,36 @@ export function ShopProfileForm({
 
             <div className="space-y-3 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">Email nhận hóa đơn GTGT:</span>
+                <span className="text-slate-600 block font-medium">Email nhận hóa đơn GTGT:</span>
                 <span className="font-medium text-slate-800 flex items-center gap-1.5">
                   <Receipt className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.billing_email || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Địa chỉ xuất hóa đơn:</span>
+                <span className="text-slate-600 block font-medium">Địa chỉ xuất hóa đơn:</span>
                 <span className="text-slate-800">{profile?.billing_address || '—'}</span>
               </div>
               <div className="pt-2 border-t border-slate-100">
-                <span className="text-slate-400 block font-medium">Ngân hàng thụ hưởng COD:</span>
+                <span className="text-slate-600 block font-medium">Ngân hàng thụ hưởng COD:</span>
                 <span className="font-bold text-slate-800 text-sm">
                   {profile?.bank_name || 'Chưa thiết lập'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Số tài khoản nhận tiền:</span>
+                <span className="text-slate-600 block font-medium">Số tài khoản nhận tiền:</span>
                 <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
                   {profile?.bank_account_number || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Tên chủ tài khoản:</span>
+                <span className="text-slate-600 block font-medium">Tên chủ tài khoản:</span>
                 <span className="font-mono font-bold text-slate-800 uppercase">
                   {profile?.bank_account_name || '—'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Chi nhánh:</span>
+                <span className="text-slate-600 block font-medium">Chi nhánh:</span>
                 <span className="text-slate-800">{profile?.bank_branch || '—'}</span>
               </div>
             </div>
@@ -522,21 +532,21 @@ export function ShopProfileForm({
 
             <div className="space-y-3 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">Múi giờ vận hành:</span>
+                <span className="text-slate-600 block font-medium">Múi giờ vận hành:</span>
                 <span className="font-medium text-slate-800 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.timezone || 'Asia/Ho_Chi_Minh'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Tiền tệ thanh toán:</span>
+                <span className="text-slate-600 block font-medium">Tiền tệ thanh toán:</span>
                 <span className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.currency || 'VND'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Bên trả cước mặc định:</span>
+                <span className="text-slate-600 block font-medium">Bên trả cước mặc định:</span>
                 <span className="font-bold text-slate-800">
                   {profile?.default_fee_payer === 'RECIPIENT'
                     ? 'Người nhận thanh toán (RECIPIENT)'
@@ -544,14 +554,14 @@ export function ShopProfileForm({
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Đơn vị trọng lượng chuẩn:</span>
+                <span className="text-slate-600 block font-medium">Đơn vị trọng lượng chuẩn:</span>
                 <span className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Package className="w-3.5 h-3.5 text-slate-400" />
                   {profile?.default_weight_unit === 'kg' ? 'Kilogram (kg)' : 'Gram (g)'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">Tự động định tuyến hãng:</span>
+                <span className="text-slate-600 block font-medium">Tự động định tuyến hãng:</span>
                 <span
                   className={`inline-block px-2 py-0.5 rounded text-xs font-bold border ${
                     profile?.auto_routing_enabled
@@ -563,7 +573,7 @@ export function ShopProfileForm({
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block font-medium">
+                <span className="text-slate-600 block font-medium">
                   Ghi chú giao hàng mặc định:
                 </span>
                 <span className="text-slate-800 italic block mt-0.5">
@@ -950,7 +960,7 @@ export function ShopProfileForm({
                       Bật tự động đề xuất hãng vận chuyển tối ưu
                     </span>
                   </label>
-                  <p className="text-[11px] text-slate-400 mt-0.5 ml-6">
+                  <p className="text-[11px] text-slate-600 mt-0.5 ml-6">
                     Hệ thống sẽ tự động phân tích biểu giá hợp đồng và SLA để gợi ý gói cước rẻ
                     nhất.
                   </p>

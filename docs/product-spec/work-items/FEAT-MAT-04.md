@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong status sends a parcel's charge or COD down the wrong audit path (for example a carrier-only line treated as matched). A1 is read-only: no write, no carrier call. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/src/manual-matching/manual-queue.service.ts` (the order-scope check extracted as `readableShipments`, unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, B1: `apps/web/src/features/processing-status/**`, `apps/web/src/app/reconciliation/imports/[id]/processing-statuses/page.tsx`, `apps/web/src/tests/processing-status-*.test.ts(x)`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/src/body-parsers.ts` (comment only), `apps/api/test-manifest/1050-waybill-processing-status.txt`, A2: `apps/api/src/manual-matching/manual-queue-guard.ts` (route list and refusal message generalized, queue behavior unchanged), `apps/api/src/manual-matching/manual-queue.service.ts` (the order-scope check extracted as `readableShipments`, unchanged), `apps/api/test-manifest/1325-statement-processing-statuses.txt`, B1: `apps/web/src/features/processing-status/**`, `apps/web/src/app/reconciliation/imports/[id]/processing-statuses/page.tsx`, `apps/web/src/tests/processing-status-*.test.ts(x)`, `apps/web/e2e/processing-status.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-mat-04-b1` |
 | Implementation checkout | B1: `.worktrees/mat04next` from `origin/main` `8bf873a94`. A2 (merged #1011): `.worktrees/mat04a2` from `origin/main` `de3507eb2`. A1 (branch `feat/feat-mat-04-a1`, merged #887): `.worktrees/mat04`. |
@@ -206,3 +206,15 @@ A1 answers one waybill at a time and stores nothing; "per waybill snapshot" is t
 A2 lists statuses per statement only: SOURCE_ONLY (shipments of a period no statement billed) and per-audit-run persistence are A3. A2 is proved by unit tests over the query shape and a stand-in transaction; the grouping SQL has no HTTP + PostgreSQL test yet. Lines of a BLOCKED statement without a waybill are not listed.
 
 B1 shows statuses one statement at a time and cannot filter them by status yet (B2); no screen links to it yet, it is opened by its address like the other statement screens. The web rows run render and decode functions; the browser interaction is not exercised by an e2e spec in B1.
+
+### Slice B mobile readability follow-up
+
+The processing status table retains its five desktop columns. At 390 px, each
+row groups the waybill, status explanation, first row, row count, and Ship Dễ
+shipment under readable labels. Screen readers retain the table headers and row
+associations. This covers AC-MAT-04-10 through AC-MAT-04-13.
+
+Five focused Bun tests and two serial Chromium interaction tests passed. In the
+production build, Chromium exercised pagination with Enter and verified the
+409 recovery link. The status list and 409 state were inspected at 1440 and 390
+px. Axe reported zero violations and neither viewport had horizontal overflow.

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
+import { labelForIssueCode, labelForIssueField } from './issue-labels';
 import {
   buildOrderValidatePayload,
   type OrderValidateDraft,
@@ -14,23 +15,6 @@ import {
   type OrderValidateFailureKind,
   validateSourceOrder,
 } from './order-validate-api';
-
-const ISSUE_CODE_LABELS: Record<string, string> = {
-  REQUIRED: 'Thiếu thông tin bắt buộc',
-  INVALID: 'Giá trị không hợp lệ',
-  NOT_FOUND: 'Không tìm thấy kho/chi nhánh đang hoạt động',
-  PROHIBITED_GOODS_ACK_REQUIRED: 'Chưa xác nhận cam kết không gửi hàng cấm',
-  DUPLICATE_ORDER_CODE: 'Mã đơn hàng đã tồn tại trong cửa hàng',
-  CONFIRMATION_REQUIRED: 'Cần xác nhận địa chỉ chuẩn hóa',
-  NOT_A_CANDIDATE: 'Địa chỉ không khớp danh sách ứng viên chuẩn hóa',
-  REFERENCE_CHANGED: 'Bộ dữ liệu địa chính đã thay đổi — cần chuẩn hóa lại',
-  DIMENSIONS_MISSING: 'Chưa nhập kích thước kiện hàng (có thể ảnh hưởng cước quy đổi)',
-  POSSIBLE_DUPLICATE: 'Cảnh báo có đơn gần giống (cùng SĐT nhận & COD trong 24 giờ qua)',
-};
-
-function labelForIssueCode(code: string): string {
-  return ISSUE_CODE_LABELS[code] ?? code;
-}
 
 const INITIAL_DRAFT: OrderValidateDraft = {
   sourceOrderCode: '',
@@ -53,6 +37,7 @@ const INITIAL_DRAFT: OrderValidateDraft = {
 };
 
 interface Feedback {
+  kind: OrderValidateFailureKind;
   tone: 'warn' | 'error';
   message: string;
   correlationId: string | null;
@@ -73,6 +58,7 @@ export function OrderValidatePanel({
     correlationId: string | null;
   } | null>(null);
 
+  const roleDenied = feedback?.kind === 'forbidden';
   const submittingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -80,11 +66,12 @@ export function OrderValidatePanel({
 
   async function handleValidate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || roleDenied) return;
 
     submittingRef.current = true;
     setSubmitting(true);
     setFeedback(null);
+    setResult(null);
 
     const session = beginLedgerSession(token);
     const controller = new AbortController();
@@ -111,8 +98,8 @@ export function OrderValidatePanel({
       const err =
         caught instanceof OrderValidateError ? caught : new OrderValidateError('unavailable', null);
       const warnKinds: OrderValidateFailureKind[] = ['forbidden', 'scope-forbidden', 'bad-request'];
-      setResult(null);
       setFeedback({
+        kind: err.kind,
         tone: warnKinds.includes(err.kind) ? 'warn' : 'error',
         message: err.message,
         correlationId: err.correlationId,
@@ -162,6 +149,7 @@ export function OrderValidatePanel({
 
       <form
         onSubmit={handleValidate}
+        onChange={() => setResult(null)}
         aria-labelledby="order-validate-heading"
         className="modern-card space-y-5 p-4 sm:p-5"
       >
@@ -382,16 +370,18 @@ export function OrderValidatePanel({
           </span>
         </label>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={submitting}
-            aria-busy={submitting}
-          >
-            {submitting ? 'Đang kiểm tra…' : 'Kiểm tra hợp lệ đơn hàng'}
-          </button>
-        </div>
+        {!roleDenied && (
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={submitting}
+              aria-busy={submitting}
+            >
+              {submitting ? 'Đang kiểm tra…' : 'Kiểm tra hợp lệ đơn hàng'}
+            </button>
+          </div>
+        )}
       </form>
 
       {result && (
@@ -435,7 +425,7 @@ export function OrderValidatePanel({
                     key={`${issue.field}-${issue.code}-${idx}`}
                     className="rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) px-3 py-2 text-sm"
                   >
-                    <span className="font-mono font-semibold">{issue.field}</span>:{' '}
+                    <span className="font-semibold">{labelForIssueField(issue.field)}</span>:{' '}
                     {labelForIssueCode(issue.code)}
                   </li>
                 ))}
@@ -454,7 +444,7 @@ export function OrderValidatePanel({
                     key={`${issue.field}-${issue.code}-${idx}`}
                     className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) px-3 py-2 text-sm"
                   >
-                    <span className="font-mono font-semibold">{issue.field}</span>:{' '}
+                    <span className="font-semibold">{labelForIssueField(issue.field)}</span>:{' '}
                     {labelForIssueCode(issue.code)}
                   </li>
                 ))}

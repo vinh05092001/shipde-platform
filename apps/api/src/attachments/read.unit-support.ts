@@ -94,16 +94,25 @@ export function readFixture() {
           .slice(skip, skip + take),
     },
   };
-  const prisma = {
-    $transaction: async (fn: (client: typeof tx) => unknown, options?: Row) => {
-      assert.equal(options?.isolationLevel, 'RepeatableRead');
-      return fn(tx);
+  const releaseTx = {
+    $queryRaw: async (_sql: TemplateStringsArray, id: string, merchant_id: string) => {
+      const row = rows.find((candidate) =>
+        matches(candidate, { id, merchant_id, entity_type: 'RETURN', status: 'ACTIVE' })
+      );
+      return row && !row.deleted_at ? [{ metadata: row.metadata }] : [];
     },
     auditLog: {
       create: async ({ data }: Row) => {
         audits.push(data);
         return data;
       },
+    },
+  };
+  const prisma = {
+    $transaction: async (fn: (client: typeof tx | typeof releaseTx) => unknown, options?: Row) => {
+      if (options?.isolationLevel === 'ReadCommitted') return fn(releaseTx);
+      assert.equal(options?.isolationLevel, 'RepeatableRead');
+      return fn(tx);
     },
   };
   const service = new AttachmentReadService(

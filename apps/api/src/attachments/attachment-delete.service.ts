@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Attachment, Prisma } from '@prisma/client';
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
+import { CanonicalPermissionCode as Permission } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
 import { APP_CONFIG } from '../config.token';
@@ -18,12 +19,17 @@ import {
   claimAttachmentRowInScope,
   claimScopeForbidden,
 } from './claim-scope';
-import { requireBulkDeleteRequest, requireDeleteConfirmation } from './delete-confirmation';
+import {
+  requireBulkDeleteRequest,
+  requireDeleteConfirmation,
+  requireQuarantineConfirmation,
+} from './delete-confirmation';
 import { attachmentId, claimIdParam } from './read-query';
 import { claimConfirmed, markPurged } from './retention-claims';
-import { returnScopes, rowInScope } from './return-scope';
+import { returnScopes, rowInScope, type ReturnScopes } from './return-scope';
 import { writeAttachmentAudit } from './upload-audit';
 import { storageUnavailable } from './upload-request.store';
+import { formatAttachment } from './upload-result';
 
 export type BulkDeleteErrorCode =
   | 'VALIDATION_ERROR'
@@ -167,44 +173,97 @@ export class AttachmentDeleteService {
       });
       const id = attachmentId(rawId);
       requireDeleteConfirmation(body);
-      const row = await tx.attachment.findFirst({
-        where: {
-          id,
-          merchant_id: actor.merchantId,
-          entity_type: 'RETURN',
-          status: { in: ['ACTIVE', 'PURGING'] },
-        },
-      });
-      if (!row || !ownsObject(row, actor.merchantId, this.config.S3_BUCKET))
-        throw attachmentNotFound();
-      if (!rowInScope(row, scopes)) throw outsideScope();
-      // Upload accepts either an ID or tracking code. Fail closed if those name different parents.
-      const parents = await tx.returnRecord.findMany({
-        where: {
-          merchant_id: actor.merchantId,
-          shipment: { merchant_id: actor.merchantId },
-          OR: [
-            ...(isUuid(row.entity_id) ? [{ id: row.entity_id }] : []),
-            { tracking_code: row.entity_id },
-          ],
-        },
-        select: { return_warehouse_id: true, shipment: { select: { branch_id: true } } },
-        take: 2,
-      });
-      if (parents.length !== 1) throw attachmentNotFound();
-      if (
-        !rowInScope(
-          {
-            warehouse_id: parents[0].return_warehouse_id,
-            branch_id: parents[0].shipment.branch_id,
-          },
-          scopes
-        )
-      )
-        throw outsideScope();
+      const row = await this.authorizedReturn(tx, actor, scopes, id);
       return this.claimDeletion(tx, actor, row, ip, correlationId);
     });
     return this.finishDeletion(actor, claimed, ip, correlationId);
+  }
+
+  async quarantine(
+    actor: ActorContext,
+    rawId: string,
+    body: unknown,
+    ip: string,
+    correlationId: string
+  ) {
+    return inScopeSnapshot(this.db, async (tx) => {
+      if (!actor.merchantId || !actor.userId)
+        throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng.');
+      await this.rbac.lockAndAuthorizeActor(tx, actor, [Permission.IAM_SHOP_CONFIG]);
+      await assertLiveSession(tx, actor);
+      const scopes = await returnScopes(tx, this.rbac, actor, {
+        readSnapshot: true,
+        denial: 'Bạn không có quyền cách ly bằng chứng hàng hoàn.',
+      });
+      const id = attachmentId(rawId);
+      requireQuarantineConfirmation(body);
+      const row = await this.authorizedReturn(tx, actor, scopes, id);
+      if (row.status !== 'ACTIVE') throw pending();
+      const metadata =
+        row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+          ? row.metadata
+          : {};
+      if (metadata.scan_status === 'QUARANTINED') return formatAttachment(row);
+      const updated = await tx.attachment.updateMany({
+        where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
+        data: { metadata: { ...metadata, scan_status: 'QUARANTINED', scan_clearance: false } },
+      });
+      if (updated.count !== 1) throw pending();
+      const quarantined = await tx.attachment.findFirstOrThrow({
+        where: { id, merchant_id: actor.merchantId, entity_type: 'RETURN', status: 'ACTIVE' },
+      });
+      await writeAttachmentAudit(
+        tx,
+        actor,
+        quarantined,
+        ip,
+        correlationId,
+        'ATTACHMENT_QUARANTINED'
+      );
+      return formatAttachment(quarantined);
+    });
+  }
+
+  private async authorizedReturn(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    scopes: ReturnScopes,
+    id: string
+  ): Promise<Attachment> {
+    const row = await tx.attachment.findFirst({
+      where: {
+        id,
+        merchant_id: actor.merchantId,
+        entity_type: 'RETURN',
+        status: { in: ['ACTIVE', 'PURGING'] },
+      },
+    });
+    if (!row || !ownsObject(row, actor.merchantId, this.config.S3_BUCKET))
+      throw attachmentNotFound();
+    if (!rowInScope(row, scopes)) throw outsideScope();
+    // Upload accepts either a UUID or tracking code. Refuse any ambiguous match.
+    const parents = await tx.returnRecord.findMany({
+      where: {
+        merchant_id: actor.merchantId,
+        shipment: { merchant_id: actor.merchantId },
+        OR: [
+          ...(isUuid(row.entity_id) ? [{ id: row.entity_id }] : []),
+          { tracking_code: row.entity_id },
+        ],
+      },
+      select: { return_warehouse_id: true, shipment: { select: { branch_id: true } } },
+      take: 2,
+    });
+    if (parents.length !== 1) throw attachmentNotFound();
+    const parent = parents[0];
+    if (
+      !rowInScope(
+        { warehouse_id: parent.return_warehouse_id, branch_id: parent.shipment.branch_id },
+        scopes
+      )
+    )
+      throw outsideScope();
+    return row;
   }
 
   async removeClaim(

@@ -6,13 +6,15 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-COM-01` |
 | Feature ID      | `FEAT-COM-01` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 20 |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged), `FEAT-ORG-01` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/*`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -152,6 +154,19 @@ Any authenticated merchant user can perform unified global search across primary
 | 1 | `abd4d62d` | CHANGES_REQUIRED | Initial implementation of FEAT-COM-01 vertical slice |
 | 2 | `25bc4a04` | CHANGES_REQUIRED | Fixed P1 #1 (FEAT-RBAC-02 branch and warehouse scoping on all searched entities with resolveActorScopes and buildScopePredicate), P1 #2 (supertest cleanup of all created tenant rows in finally, suffixed unique tax_codes), P2 #3 (formatted phone number & email PII masking), P2 #4 (audit actor fallback), P2 #5 (accurate total result count & partial derivation), and P2 #6 (aria-pressed on category filter buttons). |
 | 3 | Pending | Pending | Fixed P1 #1 (audit write failures fail closed with canonical 500 error instead of being swallowed) and P1 #2 (result activation actually opens records by ID, routes claims to claims tab rather than exceptions, pushes deep link URL, and removes fake success toasts). |
+
+## WHERE
+
+- `apps/web/src/components/ExceptionWorkboxTab.tsx:114` — replaces blocking `window.alert` dialogs with inline `toastFeedback` banners on call-note validation and phone update.
+- `apps/web/src/components/ReconciliationTab.tsx:139` — replaces blocking `window.alert` dialogs with inline `toastMessage` banners on maker-checker denial and period-close guard.
+- `apps/web/src/components/data-table/lib/data-table-utils.ts:93` — removes unused `oxlint-disable-next-line` directive.
+- Slice B3 (`CreateOrderModal.tsx:167`, `GlobalSearchModal.tsx:759`, `ShopSettingsModal.tsx:48`, `UnifiedTrackingModal.tsx:46`, `UploadStatementModal.tsx:57`, `ControlTowerTab.tsx:41`, `MobileSimulatorTab.tsx:115`) — removes all remaining `backdrop-blur` and decorative `bg-gradient-to-` classes across `@shipde/web`.
+
+## Verify & RED
+
+- RED: Browser-blocking `window.alert(...)` calls existed in `ExceptionWorkboxTab.tsx` (lines 115, 349) and `ReconciliationTab.tsx` (lines 140, 266), and `data-table-utils.ts:93` emitted an unused `oxlint-disable` warning.
+- Command: `bun run lint && bun run typecheck && bun test apps/web/src/tests/global-search-states.test.ts`
+- GREEN: Zero `window.alert` calls remain in `apps/web/src/`, `@shipde/web` lint warnings reduced, and all 12 Turbo typecheck + lint tasks pass.
 
 ## Residual limitations
 

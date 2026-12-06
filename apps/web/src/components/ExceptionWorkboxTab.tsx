@@ -23,6 +23,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
+  X,
 } from 'lucide-react';
 
 interface Props {
@@ -112,10 +113,10 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
   const handleLogContact = (e: React.FormEvent) => {
     e.preventDefault();
     if (!callNote.trim()) {
-      alert('Vui lòng nhập ghi chú cuộc gọi.');
+      setToastFeedback('Vui lòng nhập ghi chú cuộc gọi trước khi lưu nhật ký liên hệ.');
       return;
     }
-    setToastFeedback('✓ Đã ghi nhận nhật ký liên hệ khách hàng thành công.');
+    setToastFeedback('Đã ghi nhận nhật ký liên hệ khách hàng thành công.');
     setCallNote('');
     setTimeout(() => setToastFeedback(null), 3000);
   };
@@ -135,8 +136,8 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
 
     setToastFeedback(
       selectedCase.carrier_code === 'GHN' && carrierGhnTier === 'L2'
-        ? `✓ Đã tự động gửi yêu cầu giao lại qua API GHN cho mã ${selectedCase.tracking_code}.`
-        : `✓ Đã tạo hồ sơ hỗ trợ cho đơn ${selectedCase.tracking_code}. Vui lòng dán lên cổng hỗ trợ của ${selectedCase.carrier_code}.`
+        ? `Đã tự động gửi yêu cầu giao lại qua API GHN cho mã ${selectedCase.tracking_code}.`
+        : `Đã tạo hồ sơ hỗ trợ cho đơn ${selectedCase.tracking_code}. Vui lòng dán lên cổng hỗ trợ của ${selectedCase.carrier_code}.`
     );
     setTimeout(() => setToastFeedback(null), 4000);
   };
@@ -154,9 +155,10 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setToastFeedback(null)}
+            aria-label="Đóng thông báo"
             className="font-bold text-slate-400 hover:text-white"
           >
-            ✕
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -346,7 +348,13 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
                 />
                 <button
                   type="button"
-                  onClick={() => alert(`✓ Đã lưu số điện thoại mới: ${newPhone}`)}
+                  onClick={() => {
+                    if (!newPhone.trim()) {
+                      setToastFeedback('Vui lòng nhập số điện thoại mới trước khi lưu.');
+                      return;
+                    }
+                    setToastFeedback(`Đã lưu số điện thoại mới: ${newPhone.trim()}`);
+                  }}
                   className="btn-secondary text-xs"
                 >
                   Lưu SĐT

@@ -177,6 +177,18 @@ export async function GET(req: NextRequest) {
   }
 }
 
+function createShopUpstreamError(status: number) {
+  return NextResponse.json(
+    {
+      error: {
+        code: 'UPSTREAM_ERROR',
+        message: 'Không thể xác nhận kết quả khởi tạo cửa hàng.',
+      },
+    },
+    { status }
+  );
+}
+
 export async function POST(req: NextRequest) {
   const auth = verifyAdminAuthorization(req, true);
   if (!auth.authorized) {
@@ -208,16 +220,20 @@ export async function POST(req: NextRequest) {
     });
 
     const data = await res.json().catch(() => ({}));
-    return NextResponse.json(data, { status: res.status });
-  } catch (err: any) {
-    return NextResponse.json(
-      {
-        error: {
-          code: 'UPSTREAM_ERROR',
-          message: err?.message || 'Không thể kết nối đến máy chủ quản trị',
+    if (res.status === 503 && data?.error?.code === 'DELIVERY_FAILED') {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'DELIVERY_FAILED',
+            message: 'Đã ghi nhận cửa hàng nhưng chưa gửi được liên kết thiết lập mật khẩu.',
+          },
         },
-      },
-      { status: 502 }
-    );
+        { status: 503 }
+      );
+    }
+    if (res.status >= 500) return createShopUpstreamError(res.status);
+    return NextResponse.json(data, { status: res.status });
+  } catch {
+    return createShopUpstreamError(502);
   }
 }

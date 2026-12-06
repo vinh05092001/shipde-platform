@@ -159,19 +159,32 @@ test('creates run #1, creates linked rerun #2 with fresh key, walks back to immu
   await expect(page.getByText('Tạo mới (201)')).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText(/BR-RATE-02/)).toBeVisible();
+  await expect(page.getByText(RATE_CARD_ID)).toBeVisible();
+  await expect(page.getByText('Phiên bản v1')).toBeVisible();
+  await expect(page.getByText('2026-01-01')).toBeVisible();
 
   await page.getByRole('button', { name: 'Chuẩn bị chạy lại với khóa mới' }).click();
+  await expect(page.locator('#audit-idempotency-key')).toBeFocused();
+  await expect(page.getByRole('status')).toContainText('Idempotency-Key');
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
 
   await expect(page.getByText('Lần chạy #2 — GHN888999')).toBeVisible();
+  await expect(page.getByText('Phiên bản v2')).toBeVisible();
   await expect(page.getByText(/32\.000\s*[₫đ]/).first()).toBeVisible();
   expect(seenKeys).toHaveLength(2);
   expect(seenKeys[0]).not.toBe(seenKeys[1]);
 
   await page.getByRole('button', { name: 'Xem lần chạy trước (#1)' }).click();
   await expect(page.getByText('Lần chạy #1 — GHN888999')).toBeVisible();
+  await expect(page.getByText('Phiên bản v1')).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
 
+  // Verify keyboard focus visibility on form input via Tab
+  const shipmentInput = page.locator('#audit-shipment-id');
+  await shipmentInput.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(shipmentInput).toBeFocused();
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
 });
@@ -219,4 +232,31 @@ test('401 ends the session cleanly without echoing raw server details', async ({
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('runs the audit and passes axe at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serve(
+    page,
+    (url, route) => {
+      if (
+        route.request().method() === 'POST' &&
+        url.pathname === `/api/v1/shipments/${SHIPMENT_ID}/audit-runs`
+      ) {
+        return {
+          status: 201,
+          json: { data: makeRun(2, 32000, RUN_1_ID), meta: { correlation_id: 'corr-mobile-2' } },
+        };
+      }
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
+  await expect(page.getByText('Lần chạy #2 — GHN888999')).toBeVisible();
+
+  const a11y = await new AxeBuilder({ page }).analyze();
+  expect(a11y.violations).toEqual([]);
 });

@@ -10,6 +10,7 @@ import {
 } from '@/features/carriers/credential';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
 import { PermissionProfileControl } from '@/features/carriers/permission-profile';
+import { useBuiltInShopOwner, WebhookSecretAction } from '@/features/carriers/webhook-secret';
 import { AccountHealthCell, AccountHealthNotice, useAccountHealth } from './AccountHealth';
 import { ACCOUNT_PAGE_SIZE, type Failure, LAST_ACCOUNT_PAGE, listAccounts } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
@@ -31,6 +32,9 @@ interface Props {
   /** FEAT-CAR-04 B: true once a connection test answered 403 for this token (owned by the page). */
   testLocked: boolean;
   onTestForbidden: (token: string | null) => void;
+  /** FEAT-TRK-01 B: true once reveal/rotate answered 403 FORBIDDEN for this token. */
+  webhookSecretLocked?: boolean;
+  onWebhookSecretForbidden?: (token: string | null) => void;
 }
 
 /** FEAT-CAR-02 Slice B: the SCR-CAR-01 Accounts tab on the A1 list and connect API. */
@@ -45,6 +49,8 @@ export function CarrierAccountsPanel(props: Props) {
   const requestedPage = useRef(1);
   // FEAT-CAR-05 B: the token whose rotate or revoke got 403 FORBIDDEN; every row stays locked.
   const [credentialLockedFor, setCredentialLockedFor] = useState<string | null>();
+  // FEAT-TRK-01 B: local fallback lock when CarrierAccountsPanel is mounted standalone.
+  const [localWebhookLockedFor, setLocalWebhookLockedFor] = useState<string | null>();
 
   const read = useCallback(
     async (target: number, silent: boolean) => {
@@ -69,6 +75,16 @@ export function CarrierAccountsPanel(props: Props) {
   const refreshSilently = useCallback(() => read(requestedPage.current, true), [read]);
   // FEAT-CAR-07 B: health and last successful call follow each settled list.
   const health = useAccountHealth(token, state.phase === 'ready' ? state.accounts : null);
+  // FEAT-TRK-01 B: live built-in shop OWNER verification (GET /api/v1/me) for webhook secret controls.
+  const ownerAccess = useBuiltInShopOwner(
+    token,
+    shopId,
+    state.phase === 'ready' && state.accounts.length > 0 && Boolean(token)
+  );
+  const webhookSecretLocked =
+    props.webhookSecretLocked ??
+    (localWebhookLockedFor !== undefined && localWebhookLockedFor === token);
+  const onWebhookSecretForbidden = props.onWebhookSecretForbidden ?? setLocalWebhookLockedFor;
 
   useEffect(() => {
     if (!hydrating) load();
@@ -278,6 +294,17 @@ export function CarrierAccountsPanel(props: Props) {
                 token={token}
                 locked={credentialLockedFor === token}
                 onForbidden={setCredentialLockedFor}
+                onSignIn={onSignIn}
+                onSettled={refreshSilently}
+              />
+              <WebhookSecretAction
+                account={acc}
+                token={token}
+                shopId={shopId}
+                ownerStatus={ownerAccess.status}
+                onRecheckOwner={ownerAccess.retry}
+                locked={webhookSecretLocked}
+                onForbidden={onWebhookSecretForbidden}
                 onSignIn={onSignIn}
                 onSettled={refreshSilently}
               />
