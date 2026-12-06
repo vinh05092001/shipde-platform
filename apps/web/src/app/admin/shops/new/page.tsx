@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
   Store,
@@ -16,11 +15,13 @@ import {
 } from 'lucide-react';
 import { CreatedShopSuccessData, validateShopForm } from '../page';
 
+const unknownCreateOutcome =
+  'Chưa xác nhận được kết quả khởi tạo. Kiểm tra danh sách cửa hàng trước khi thử lại.';
+
 export interface AdminNewShopViewProps {
   isAuthenticated: boolean;
   user: any;
   isPlatformAdmin: boolean;
-  isHydrating: boolean;
   merchantName: string;
   setMerchantName?: (v: string) => void;
   fullName: string;
@@ -33,7 +34,7 @@ export interface AdminNewShopViewProps {
   setPassword?: (v: string) => void;
   isSubmitting: boolean;
   formErrors: Record<string, string>;
-  createError: string | null;
+  createError: { message: string; canRetry?: boolean } | null;
   createdSuccess: CreatedShopSuccessData | null;
   onSubmit?: (e: React.FormEvent) => void;
 }
@@ -42,7 +43,6 @@ export function AdminNewShopView({
   isAuthenticated,
   user,
   isPlatformAdmin,
-  isHydrating,
   merchantName,
   setMerchantName,
   fullName,
@@ -70,11 +70,9 @@ export function AdminNewShopView({
           <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
             <ShieldAlert className="w-8 h-8" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">
-            Truy cập bị từ chối (403 Forbidden)
-          </h1>
+          <h1 className="text-xl font-bold text-slate-900 mb-2">Truy cập bị từ chối (403)</h1>
           <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-            Bạn cần đăng nhập với quyền Quản trị viên (Operator) để khởi tạo cửa hàng trên hệ thống.
+            Đăng nhập bằng tài khoản quản trị viên nền tảng để khởi tạo cửa hàng.
           </p>
           <Link
             href="/"
@@ -102,9 +100,6 @@ export function AdminNewShopView({
               Danh sách cửa hàng
             </Link>
           </div>
-          <span className="text-xs font-medium px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-200">
-            Admin Provisioning
-          </span>
         </div>
       </header>
 
@@ -132,31 +127,37 @@ export function AdminNewShopView({
             </h2>
             <p className="text-sm text-slate-500 text-center mb-6">
               Cửa hàng{' '}
-              <span className="font-semibold text-slate-800">{createdSuccess.merchant.name}</span>{' '}
+              <span className="wrap-anywhere font-semibold text-slate-800">
+                {createdSuccess.merchant.name}
+              </span>{' '}
               đã được ghi nhận trên cơ sở dữ liệu.
             </p>
 
             <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-sm mb-6">
-              <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
+              <div className="flex flex-wrap justify-between items-center gap-x-2 py-1 border-b border-slate-200/60">
                 <span className="text-slate-500">Mã cửa hàng:</span>
                 <span className="font-mono font-bold text-indigo-600">
                   {createdSuccess.merchant.code}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
+              <div className="flex flex-wrap justify-between items-center gap-x-2 py-1 border-b border-slate-200/60">
                 <span className="text-slate-500">Chủ sở hữu:</span>
-                <span className="font-medium text-slate-800">{createdSuccess.user.full_name}</span>
+                <span className="wrap-anywhere font-medium text-slate-800">
+                  {createdSuccess.user.full_name}
+                </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
+              <div className="flex flex-wrap justify-between items-center gap-x-2 py-1 border-b border-slate-200/60">
                 <span className="text-slate-500">Thông tin liên hệ:</span>
-                <span className="text-slate-800">
+                <span className="wrap-anywhere text-slate-800">
                   {createdSuccess.user.email || createdSuccess.user.phone}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
                 <span className="text-slate-500">Trạng thái:</span>
                 <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                  {createdSuccess.merchant.status.toUpperCase()} & ĐÃ XÁC THỰC
+                  {createdSuccess.merchant.status === 'active'
+                    ? 'Đang hoạt động'
+                    : createdSuccess.merchant.status}
                 </span>
               </div>
             </div>
@@ -170,11 +171,11 @@ export function AdminNewShopView({
                   </span>
                 </div>
                 <p className="text-xs text-blue-800 leading-relaxed">
-                  Liên kết thiết lập mật khẩu bảo mật một lần đã được gửi đến{' '}
-                  <strong className="font-semibold text-blue-950">
+                  Chủ cửa hàng cần hoàn tất thiết lập mật khẩu để đăng nhập. Thông tin liên hệ:{' '}
+                  <strong className="wrap-anywhere font-semibold text-blue-950">
                     {createdSuccess.user.email || createdSuccess.user.phone}
                   </strong>
-                  . Chủ cửa hàng có thể sử dụng liên kết này để hoàn tất thiết lập mật khẩu ban đầu.
+                  .
                 </p>
               </div>
             )}
@@ -191,22 +192,26 @@ export function AdminNewShopView({
         ) : (
           /* Create Form */
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-            <form onSubmit={onSubmit} className="space-y-5">
+            <form onSubmit={onSubmit} aria-busy={isSubmitting} className="space-y-5">
               {createError && (
                 <div
                   data-testid="state-error"
+                  role="alert"
                   className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-2.5">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-red-500" />
-                    <span>{createError}</span>
+                    <span>{createError.message}</span>
                   </div>
-                  <button
-                    type="submit"
-                    className="px-2.5 py-1 bg-white border border-red-300 rounded text-red-700 font-medium hover:bg-red-50"
-                  >
-                    Thử lại
-                  </button>
+                  {createError.canRetry && (
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="shrink-0 px-2.5 py-1 bg-white border border-red-300 rounded text-red-700 font-medium hover:bg-red-50"
+                    >
+                      Thử lại
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -225,12 +230,22 @@ export function AdminNewShopView({
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Tên cửa hàng <span className="text-red-500">*</span>
+                <label
+                  htmlFor="shop-name"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+                >
+                  Tên cửa hàng{' '}
+                  <span className="text-red-700" aria-hidden="true">
+                    *
+                  </span>
                 </label>
                 <input
+                  id="shop-name"
                   type="text"
                   required
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(formErrors.merchant_name)}
+                  aria-describedby={formErrors.merchant_name ? 'shop-name-error' : undefined}
                   value={merchantName}
                   onChange={(e) => setMerchantName && setMerchantName(e.target.value)}
                   placeholder="VD: Cửa hàng Thời Trang An An"
@@ -239,18 +254,27 @@ export function AdminNewShopView({
                   }`}
                 />
                 {formErrors.merchant_name && (
-                  <p data-testid="state-validation" className="text-xs text-red-600 mt-1">
+                  <p
+                    id="shop-name-error"
+                    data-testid="state-validation"
+                    className="text-xs text-red-700 mt-1"
+                  >
                     {formErrors.merchant_name}
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label
+                  htmlFor="shop-owner-name"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+                >
                   Họ và tên chủ cửa hàng (Tùy chọn)
                 </label>
                 <input
+                  id="shop-owner-name"
                   type="text"
+                  disabled={isSubmitting}
                   value={fullName}
                   onChange={(e) => setFullName && setFullName(e.target.value)}
                   placeholder="Để trống sẽ mặc định lấy theo Tên cửa hàng"
@@ -260,11 +284,18 @@ export function AdminNewShopView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  <label
+                    htmlFor="shop-email"
+                    className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+                  >
                     Email liên hệ
                   </label>
                   <input
+                    id="shop-email"
                     type="email"
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(formErrors.email)}
+                    aria-describedby={formErrors.email ? 'shop-email-error' : undefined}
                     value={email}
                     onChange={(e) => setEmail && setEmail(e.target.value)}
                     placeholder="VD: chu_shop@domain.vn"
@@ -273,27 +304,42 @@ export function AdminNewShopView({
                     }`}
                   />
                   {formErrors.email && (
-                    <p data-testid="state-validation" className="text-xs text-red-600 mt-1">
+                    <p
+                      id="shop-email-error"
+                      data-testid="state-validation"
+                      className="text-xs text-red-700 mt-1"
+                    >
                       {formErrors.email}
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  <label
+                    htmlFor="shop-phone"
+                    className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+                  >
                     Số điện thoại
                   </label>
                   <input
+                    id="shop-phone"
                     type="tel"
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(formErrors.phone)}
+                    aria-describedby={formErrors.phone ? 'shop-phone-error' : undefined}
                     value={phone}
                     onChange={(e) => setPhone && setPhone(e.target.value)}
-                    placeholder="VD: 0987654321"
+                    placeholder="10 chữ số"
                     className={`w-full px-4 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                       formErrors.phone ? 'border-red-300 bg-red-50/20' : 'border-slate-300'
                     }`}
                   />
                   {formErrors.phone && (
-                    <p data-testid="state-validation" className="text-xs text-red-600 mt-1">
+                    <p
+                      id="shop-phone-error"
+                      data-testid="state-validation"
+                      className="text-xs text-red-700 mt-1"
+                    >
                       {formErrors.phone}
                     </p>
                   )}
@@ -301,24 +347,40 @@ export function AdminNewShopView({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label
+                  htmlFor="shop-password"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+                >
                   Mật khẩu khởi tạo (Tùy chọn)
                 </label>
                 <input
+                  id="shop-password"
                   type="password"
+                  autoComplete="new-password"
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(formErrors.password)}
+                  aria-describedby={
+                    formErrors.password
+                      ? 'shop-password-error shop-password-hint'
+                      : 'shop-password-hint'
+                  }
                   value={password}
                   onChange={(e) => setPassword && setPassword(e.target.value)}
-                  placeholder="Để trống sẽ gửi liên kết thiết lập một lần"
+                  placeholder="Để trống để chủ cửa hàng thiết lập sau"
                   className={`w-full px-4 py-2.5 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                     formErrors.password ? 'border-red-300 bg-red-50/20' : 'border-slate-300'
                   }`}
                 />
                 {formErrors.password && (
-                  <p data-testid="state-validation" className="text-xs text-red-600 mt-1">
+                  <p
+                    id="shop-password-error"
+                    data-testid="state-validation"
+                    className="text-xs text-red-700 mt-1"
+                  >
                     {formErrors.password}
                   </p>
                 )}
-                <span className="text-xs text-slate-400 mt-1 block">
+                <span id="shop-password-hint" className="text-xs text-slate-600 mt-1 block">
                   Tối thiểu 8 ký tự nếu nhập trực tiếp
                 </span>
               </div>
@@ -338,12 +400,12 @@ export function AdminNewShopView({
                   {isSubmitting ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      Đang xử lý...
+                      Đang khởi tạo…
                     </>
                   ) : (
                     <>
                       <Store className="w-4 h-4" />
-                      Khởi tạo ngay
+                      Khởi tạo cửa hàng
                     </>
                   )}
                 </button>
@@ -357,10 +419,13 @@ export function AdminNewShopView({
 }
 
 export default function AdminNewShopPage() {
-  const router = useRouter();
-  const { user, token, isAuthenticated, isHydrating } = useAuth();
+  const { user, token, isAuthenticated, logout } = useAuth();
 
-  const isPlatformAdmin = Boolean(user && (user.role as string) === 'PLATFORM_ADMIN');
+  const [deniedToken, setDeniedToken] = useState<string | null>(null);
+  const isPlatformAdmin = Boolean(
+    user && (user.role as string) === 'PLATFORM_ADMIN' && token !== deniedToken
+  );
+  const submitting = useRef(false);
 
   const [merchantName, setMerchantName] = useState('');
   const [fullName, setFullName] = useState('');
@@ -369,11 +434,12 @@ export default function AdminNewShopPage() {
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<AdminNewShopViewProps['createError']>(null);
   const [createdSuccess, setCreatedSuccess] = useState<CreatedShopSuccessData | null>(null);
 
   const handleCreateShop = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting.current || !isPlatformAdmin || !token) return;
     setCreateError(null);
     setFormErrors({});
 
@@ -383,6 +449,7 @@ export default function AdminNewShopPage() {
       return;
     }
 
+    submitting.current = true;
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/admin/shops', {
@@ -390,7 +457,7 @@ export default function AdminNewShopPage() {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           merchant_name: merchantName.trim(),
@@ -401,23 +468,42 @@ export default function AdminNewShopPage() {
         }),
       });
 
-      const json = await res.json();
-
-      if (!res.ok) {
-        if (json?.error?.fields && Array.isArray(json.error.fields)) {
-          const fieldMap: Record<string, string> = {};
-          json.error.fields.forEach((f: any) => {
-            fieldMap[f.field] = f.message;
-          });
-          setFormErrors(fieldMap);
-        }
-        throw new Error(json?.error?.message || `Khởi tạo thất bại (HTTP ${res.status})`);
+      if (res.status === 401 || res.status === 403) {
+        setDeniedToken(token);
+        if (res.status === 401 && localStorage.getItem('shipde_token') === token) logout();
+        return;
       }
 
-      setCreatedSuccess(json.data);
-    } catch (err: any) {
-      setCreateError(err.message || 'Lỗi khi khởi tạo cửa hàng');
+      const json = await res.json();
+      if (res.status === 201 && json?.success === true && json.data?.merchant && json.data?.user) {
+        setPassword('');
+        setCreatedSuccess(json.data);
+      } else if (res.status === 400 && json?.error?.code === 'VALIDATION_ERROR') {
+        const fields: Record<string, string> = {};
+        if (Array.isArray(json.error.fields)) {
+          for (const item of json.error.fields) {
+            if (typeof item?.field === 'string' && typeof item?.message === 'string') {
+              fields[item.field] = item.message;
+            }
+          }
+        }
+        setFormErrors(fields);
+        setCreateError({ message: 'Chưa tạo cửa hàng. Kiểm tra thông tin đã nhập và gửi lại.' });
+      } else if (res.status === 409 && json?.error?.code === 'MERCHANT_CODE_COLLISION') {
+        setCreateError({ message: 'Chưa tạo cửa hàng. Hãy nhập tên cửa hàng khác và gửi lại.' });
+      } else if (res.status === 503 && json?.error?.code === 'DELIVERY_FAILED') {
+        setCreateError({
+          message:
+            'Đã ghi nhận cửa hàng nhưng chưa gửi được liên kết thiết lập mật khẩu. Thử lại để gửi liên kết.',
+          canRetry: true,
+        });
+      } else {
+        setCreateError({ message: unknownCreateOutcome });
+      }
+    } catch {
+      setCreateError({ message: unknownCreateOutcome });
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -427,7 +513,6 @@ export default function AdminNewShopPage() {
       isAuthenticated={isAuthenticated}
       user={user}
       isPlatformAdmin={isPlatformAdmin}
-      isHydrating={isHydrating}
       merchantName={merchantName}
       setMerchantName={setMerchantName}
       fullName={fullName}
