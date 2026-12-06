@@ -444,6 +444,16 @@ Base `e81ebecd5dab2c2aaf2d64a22e28ba8757a3c0d7`, branch `feat/20261207-com09-ret
 - **Unverified.** Bun is blocked in this session (`bun.exe` "Access is denied") and the worktree has no installed dependencies, so `bun scripts/run-unit-tests.mjs`, `tsgo`, lint, and the full `pnpm` verification list were not run. The two commands above used `tsx` and `tsc` from the primary checkout's `node_modules`. Anything calling the unversioned route from outside this repository is not detectable here. CI and exact-head independent review remain required.
 - **Not changed.** `CURRENT-IMPLEMENTATION-INVENTORY.md` still describes the old route (outside the Allowed paths); no PR, register, cleanup or token receipt is recorded here.
 
+### Phase 4 notification outbox claim (2026-12-07)
+
+Base `99068917d7d75ce2bd39737d9bb3de446847ba12`. This worker slice covers dispatch under contention for `TEST-COM-09-10`.
+
+- The dispatcher previously selected a batch with `findMany`. Two pollers could select the same due rows. The conditional `updateMany` rejected a lost claim after the winner committed, but a lock on the oldest row could hold up the second poller while later rows were available.
+- `apps/worker/src/dispatcher/outbox.dispatcher.ts` shares the ordered, single-row claim from #1240. Each pass fixes its due cutoff. Each claim returns the current payload and attempt and commits before BullMQ enqueue. The optional correlation scope isolates fixtures. Production polling scans due notifications across correlations.
+- Existing effect protections span the producer's unique outbox key, the dispatcher's per-attempt job ID, the worker's generation guard, tenant/recipient notification keys, and the conditional email attempt claim before provider submission. An ambiguous enqueue stays in `PROCESSING` for queue-state reconciliation. Recovery charges a missing or finished job and atomically dead-letters an unsent retry when the outbox exhausts its attempts.
+- Root owns native verification. From `apps/worker`, with `DATABASE_URL` set to a migrated loopback scratch PostgreSQL database and its outbox pollers stopped, run `bun test -t "notification claims skip a locked oldest row" ./src/notifications/notifications.enqueue.integration.spec.ts`. The queue is an in-process observer. For RED, run the new test in a scratch checkout with the base dispatcher. The one-second lock timeout should leave zero enqueues under the held lock. For GREEN, the second connection must observe the next eligible row committed at enqueue, the rescheduled head must stay pending until due, and its eventual job must carry the new attempt.
+- Local verification with existing workspace dependencies: `bun test ./apps/worker/src/notifications/notifications.unit.spec.ts` passed both tests. With `TEST_DB=local`, `bun test --timeout 30000 ./apps/worker/src/dispatcher/smoke-claim.integration.spec.ts` passed its ordering and filtering checks and skipped its native lock case. The dispatcher passed a focused no-emit TypeScript check. Including the spec files reproduced two existing incomplete `AppConfig` fixture diagnostics on both versions.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -467,6 +477,10 @@ Base `e81ebecd5dab2c2aaf2d64a22e28ba8757a3c0d7`, branch `feat/20261207-com09-ret
 - `/orders`, `/shipments`, `/reconciliation` and `/claims` pages do not exist yet. Notice links to them open the shared 404 until their own Work Items add them, so this feature cannot show an authorized visit to those pages.
 - The prototype notification controls and default verification adapter conflicts remain recorded. D3/D5 prohibit reusing the simulated adapter for notification email and require the settings-tab compatibility changes in the frozen paths; the underlying authentication adapter conflict stays with the authentication owner and is not fixed by this Work Item. No permission to silently fix unrelated authentication behavior is granted.
 - Planning and finalisation baseline verification are local only; remote freshness, production transport availability and runtime test success were not established. The author must re-check the current merged baseline and gates before implementation.
+
+## Native worker verification
+
+PostgreSQL and authenticated Redis passed all four notification enqueue integration cases, including the held-row claim, and both notification worker unit cases. Worker typecheck and touched-file lint passed.
 
 ## Start handoff
 

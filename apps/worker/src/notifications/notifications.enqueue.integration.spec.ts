@@ -1,10 +1,11 @@
 import 'reflect-metadata';
 import * as assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { NotificationDeliveryStateEnum, OutboxStatusEnum } from '@prisma/client';
+import { NotificationDeliveryStateEnum, OutboxStatusEnum, type Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { NOTIFICATION_EVENT, NOTIFICATION_QUEUE_NAME } from '@shipde/contracts';
-import { buildFixtureNotificationEnvelope } from '@shipde/testkit';
+import { buildFixtureNotificationEnvelope, createValidTestConfig } from '@shipde/testkit';
 import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationProcessor } from './notification.processor';
@@ -243,54 +244,104 @@ test('TEST-COM-09-10: a failed job lookup proves nothing, and a missing job cost
     await prisma.outboxEvent.delete({ where: { id: neverAdded.retry.id } });
   }));
 
-test('TEST-COM-09-10: an old dispatcher selection cannot claim a rescheduled row', () =>
-  withWorkerFixture(async (fx) => {
-    const { prisma, config, suffix, createMerchant } = fx;
-    const m2 = await createMerchant('M2');
-    const ca1 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-    const { readRow } = emailHelpers(fx, m2.id);
-    const liveEnvelope = buildFixtureNotificationEnvelope('EVT-COM-09-02', {
-      merchantId: m2.id,
-      sourceId: ca1,
-      carrierAccountId: ca1,
-      incidentId: 'inc-live-1',
+test('TEST-COM-09-10: notification claims skip a locked oldest row', async () => {
+  assert.ok(URL.canParse(process.env.DATABASE_URL ?? ''), 'Set DATABASE_URL to a scratch database');
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.ok(
+    process.env.NODE_ENV !== 'production' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+      !url.searchParams.has('host'),
+    'Use a loopback scratch PostgreSQL database'
+  );
+  url.searchParams.set('connection_limit', '1');
+  const options = { datasourceUrl: url.toString() };
+  const db = new PrismaService(options);
+  const locker = new PrismaService(options);
+  const dispatcher = new OutboxDispatcher(createValidTestConfig(), db);
+  const scope = randomUUID();
+  const head = randomUUID();
+  const [second, third] = [randomUUID(), randomUUID()].sort();
+  const rows = [
+    { id: randomUUID(), correlation_id: randomUUID(), scheduled_at: new Date(3) },
+    { id: randomUUID(), event_type: 'fixture-other-event', scheduled_at: new Date(0) },
+    { id: randomUUID(), status: OutboxStatusEnum.FAILED, scheduled_at: new Date(0) },
+    { id: head, scheduled_at: new Date(1) },
+    { id: third, scheduled_at: new Date(2) },
+    { id: second, scheduled_at: new Date(2) },
+  ];
+  const jobs: Array<[string, number | undefined]> = [];
+  let observer: Prisma.TransactionClient = locker;
+  Object.assign(dispatcher, {
+    notificationQueue: {
+      async add(_name: string, data: NotificationJobData) {
+        const [row] = await observer.$queryRaw<{ status: string }[]>`
+          SELECT status::text FROM outbox_events WHERE id = ${data.outboxId}::uuid FOR UPDATE NOWAIT`;
+        assert.equal(row.status, 'PROCESSING', 'The claim must commit before enqueue');
+        jobs.push([data.outboxId, data.attempt]);
+      },
+    },
+  });
+
+  try {
+    const payload = buildFixtureNotificationEnvelope('EVT-COM-09-01', {
+      merchantId: randomUUID(),
+      sourceId: randomUUID(),
+      affectedUserId: randomUUID(),
     });
-    // A dispatcher holding an old selection must not claim a row that was since rescheduled.
-    for (const changed of [
-      { attempts: 0, scheduled_at: new Date(Date.now() + 3_600_000) },
-      { attempts: 1, scheduled_at: new Date(Date.now() - 1000) },
-    ]) {
-      const staleRow = await prisma.outboxEvent.create({
-        data: {
-          event_type: NOTIFICATION_EVENT,
-          payload: liveEnvelope as object,
-          correlation_id: `corr-stale-selection-${suffix}`,
-          scheduled_at: new Date(Date.now() - 60_000),
-        },
-      });
-      const staleSelectionPrisma = prisma.$extends({
-        query: {
-          outboxEvent: {
-            findMany: async ({ args, query }) => {
-              const rows = await query(args);
-              await prisma.outboxEvent.update({ where: { id: staleRow.id }, data: changed });
-              return rows;
-            },
-          },
-        },
-      }) as unknown as PrismaService;
-      const enqueued: string[] = [];
-      const staleDispatcher = new OutboxDispatcher(config, staleSelectionPrisma);
-      (staleDispatcher as any).notificationQueue = {
-        add: async (_name: string, data: NotificationJobData) => enqueued.push(data.outboxId),
-      };
-      await staleDispatcher.dispatchPendingNotifications(50);
-      const unclaimed = await readRow(staleRow.id);
-      await prisma.outboxEvent.delete({ where: { id: staleRow.id } });
-      assert.ok(!enqueued.includes(staleRow.id), 'An old selection must not be enqueued');
-      assert.deepEqual(
-        [unclaimed.status, unclaimed.attempts, unclaimed.scheduled_at],
-        [OutboxStatusEnum.PENDING, changed.attempts, changed.scheduled_at]
+    await db.outboxEvent.createMany({
+      data: rows.map((row) => ({
+        event_type: NOTIFICATION_EVENT,
+        correlation_id: scope,
+        payload: payload as object,
+        ...row,
+      })),
+    });
+    // Bound the wait on the old findMany + conditional updateMany path.
+    await db.$executeRaw`SET lock_timeout = '1s'`;
+    const one = { dispatched: 1, failed: 0 };
+    const later = new Date(Date.now() + 3_600_000);
+    await locker.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM outbox_events WHERE id = ${head}::uuid FOR UPDATE`;
+      observer = tx;
+      assert.deepEqual(await dispatcher.dispatchPendingNotifications(1, scope), one);
+      assert.deepEqual(jobs, [[second, 0]]);
+      assert.equal(
+        (await tx.outboxEvent.findUniqueOrThrow({ where: { id: head } })).status,
+        'PENDING'
       );
+      await tx.outboxEvent.update({
+        where: { id: head },
+        data: { attempts: 1, scheduled_at: later },
+      });
+    });
+    observer = locker;
+    assert.deepEqual(await dispatcher.dispatchPendingNotifications(1, scope), one);
+    assert.deepEqual(jobs, [
+      [second, 0],
+      [third, 0],
+    ]);
+    assert.deepEqual(await dispatcher.dispatchPendingNotifications(1, scope), {
+      dispatched: 0,
+      failed: 0,
+    });
+    const deferred = await db.outboxEvent.findUniqueOrThrow({ where: { id: head } });
+    assert.deepEqual(
+      [deferred.status, deferred.attempts, deferred.scheduled_at],
+      ['PENDING', 1, later]
+    );
+
+    await db.outboxEvent.update({ where: { id: head }, data: { scheduled_at: new Date(1) } });
+    assert.deepEqual(await dispatcher.dispatchPendingNotifications(1, scope), one);
+    assert.deepEqual(jobs, [
+      [second, 0],
+      [third, 0],
+      [head, 1],
+    ]);
+  } finally {
+    try {
+      await db.outboxEvent.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+    } finally {
+      await Promise.all([db.$disconnect(), locker.$disconnect()]);
     }
-  }));
+  }
+});

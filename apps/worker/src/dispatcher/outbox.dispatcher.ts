@@ -31,7 +31,7 @@ import { type SyncDb, dispatchSourceOrderSync } from './source-order-sync';
 const notificationJobId = (event: Pick<OutboxEvent, 'id' | 'attempts'>) =>
   `notif-${event.id}-del-${event.attempts}`;
 
-type SmokeClaim = Pick<
+type OutboxClaim = Pick<
   OutboxEvent,
   | 'id'
   | 'event_type'
@@ -107,6 +107,32 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     return this.queue;
   }
 
+  private async claimDueEvent(
+    eventType: typeof QUEUE_SMOKE_EVENT_TYPE | typeof NOTIFICATION_EVENT,
+    dueBy: string,
+    correlationScope?: string
+  ): Promise<OutboxClaim | undefined> {
+    const scope =
+      correlationScope === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND correlation_id = ${correlationScope}`;
+    // Start visibility for one job at a time and commit before enqueueing it.
+    const [event] = await this.prisma.$queryRaw<OutboxClaim[]>(Prisma.sql`
+      WITH due AS (
+        SELECT id FROM outbox_events
+        WHERE event_type = ${eventType} AND status = 'PENDING'
+          AND scheduled_at <= ${dueBy}::timestamptz ${scope}
+        ORDER BY scheduled_at, id
+        LIMIT 1 FOR UPDATE SKIP LOCKED
+      )
+      UPDATE outbox_events AS e
+      SET status = 'PROCESSING', scheduled_at = ${new Date().toISOString()}::timestamptz
+      FROM due WHERE e.id = due.id AND e.status = 'PENDING'
+      RETURNING e.id, e.event_type, e.payload, e.correlation_id, e.idempotency_key,
+                e.attempts, e.scheduled_at`);
+    return event;
+  }
+
   /**
    * Scans for pending outbox events and dispatches them to BullMQ.
    * Guarantees at-least-once dispatch with bounded retries and OpenTelemetry distributed tracing (Finding 10).
@@ -118,30 +144,12 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     const tracer = getTracer('shipde-worker');
     return withSpan(tracer, 'outbox.dispatch_pending', async () => {
       const dueBy = new Date().toISOString();
-      const scope =
-        correlationScope === undefined
-          ? Prisma.empty
-          : Prisma.sql`AND correlation_id = ${correlationScope}`;
       const batchSize = Number.isSafeInteger(limit) ? Math.min(limit, 100) : 0;
       let dispatched = 0;
       let failed = 0;
 
       for (let i = 0; i < batchSize; i++) {
-        // Start the visibility window only for the row about to be enqueued. The statement
-        // commits and releases its row lock before BullMQ can observe the job.
-        const [event] = await this.prisma.$queryRaw<SmokeClaim[]>(Prisma.sql`
-          WITH due AS (
-            SELECT id FROM outbox_events
-            WHERE event_type = ${QUEUE_SMOKE_EVENT_TYPE} AND status = 'PENDING'
-              AND scheduled_at <= ${dueBy}::timestamptz ${scope}
-            ORDER BY scheduled_at, id
-            LIMIT 1 FOR UPDATE SKIP LOCKED
-          )
-          UPDATE outbox_events AS e
-          SET status = 'PROCESSING', scheduled_at = ${new Date().toISOString()}::timestamptz
-          FROM due WHERE e.id = due.id AND e.status = 'PENDING'
-          RETURNING e.id, e.event_type, e.payload, e.correlation_id, e.idempotency_key,
-                    e.attempts, e.scheduled_at`);
+        const event = await this.claimDueEvent(QUEUE_SMOKE_EVENT_TYPE, dueBy, correlationScope);
         if (!event) break;
         const correlationId = normalizeCorrelationId(event.correlation_id);
         try {
@@ -292,39 +300,23 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   /**
    * FEAT-COM-09: Dedicated NOTIFICATION_EVENT outbox dispatch preserving smoke dispatcher isolation.
    */
-  async dispatchPendingNotifications(limit = 10): Promise<{ dispatched: number; failed: number }> {
-    if (!this.notificationQueue) {
+  async dispatchPendingNotifications(
+    limit = 10,
+    correlationScope?: string
+  ): Promise<{ dispatched: number; failed: number }> {
+    if (!this.notificationQueue || !Number.isSafeInteger(limit)) {
       return { dispatched: 0, failed: 0 };
     }
-    const now = new Date();
-    const pendingEvents = await this.prisma.outboxEvent.findMany({
-      where: {
-        event_type: NOTIFICATION_EVENT,
-        status: OutboxStatusEnum.PENDING,
-        scheduled_at: { lte: now },
-      },
-      take: limit,
-      orderBy: { scheduled_at: 'asc' },
-    });
-
+    const dueBy = new Date().toISOString();
     let dispatched = 0;
     let failed = 0;
 
-    for (const event of pendingEvents) {
+    const batchSize = Math.min(limit, 100);
+    for (let i = 0; i < batchSize; i++) {
+      const event = await this.claimDueEvent(NOTIFICATION_EVENT, dueBy, correlationScope);
+      if (!event) break;
       const correlationId = normalizeCorrelationId(event.correlation_id);
       try {
-        const claimResult = await this.prisma.outboxEvent.updateMany({
-          // Same attempt and still due: the row may have been rescheduled since it was selected.
-          where: {
-            id: event.id,
-            status: OutboxStatusEnum.PENDING,
-            attempts: event.attempts,
-            scheduled_at: { lte: now },
-          },
-          data: { status: OutboxStatusEnum.PROCESSING, scheduled_at: new Date() },
-        });
-        if (claimResult.count === 0) continue;
-
         const payloadObj = event.payload as Record<string, unknown>;
         const attemptJobId = notificationJobId(event);
         const traceCarrier: Record<string, string> = {};

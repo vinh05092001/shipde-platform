@@ -8,7 +8,6 @@ import {
 import { AppConfig } from '@shipde/config';
 import { NotificationEmailTransport } from './notification-email.transport';
 import { OutboxDispatcher } from '../dispatcher/outbox.dispatcher';
-import { OutboxStatusEnum } from '@prisma/client';
 
 /**
  * FEAT-COM-09 Slice A — Worker Unit Tests (runs under Turbo strict `bun run test`, zero external DB/Redis).
@@ -60,22 +59,18 @@ describe('FEAT-COM-09 Worker Unit Suite', () => {
     });
     assert.ok(colonKey.includes(':'));
 
-    const mockPrisma: any = {
-      outboxEvent: {
-        findMany: async () => [
-          {
-            id: outboxId,
-            event_type: NOTIFICATION_EVENT,
-            payload: { schema_version: 1, event: 'EVT-COM-09-01' },
-            correlation_id: 'corr-unit-2',
-            idempotency_key: colonKey,
-            attempts: 2,
-            status: OutboxStatusEnum.PENDING,
-          },
-        ],
-        updateMany: async () => ({ count: 1 }),
+    const payload = { schema_version: 1, event: 'EVT-COM-09-01' };
+    const claims = [
+      {
+        id: outboxId,
+        event_type: NOTIFICATION_EVENT,
+        payload,
+        correlation_id: 'corr-unit-2',
+        idempotency_key: colonKey,
+        attempts: 2,
       },
-    };
+    ];
+    const mockPrisma: any = { $queryRaw: async () => claims.splice(0, 1) };
     const captured: Array<{ data: any; opts: any }> = [];
     const dispatcher = new OutboxDispatcher(baseConfig, mockPrisma);
     (dispatcher as any).notificationQueue = {
@@ -91,5 +86,7 @@ describe('FEAT-COM-09 Worker Unit Suite', () => {
     assert.equal(captured[0].opts.jobId.includes(':'), false);
     assert.equal(captured[0].data.attempt, 2);
     assert.equal(captured[0].data.idempotencyKey, colonKey);
+    assert.deepEqual(captured[0].data.payload, payload);
+    assert.equal(captured[0].data.correlationId, 'corr-unit-2');
   });
 });
