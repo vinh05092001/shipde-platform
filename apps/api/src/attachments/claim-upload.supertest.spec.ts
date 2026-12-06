@@ -555,9 +555,79 @@ test('AC-COM-06-35 discrepancy images follow the finding and shipment write scop
         .get('/api/v1/attachments/' + file.id)
         .set('Authorization', 'Bearer ' + token)
         .expect(404);
+
+      const secondUpload = await upload(
+        {
+          ...input,
+          file_name: 'phat-hien-2.jpg',
+          mime_type: 'image/jpeg',
+          content_base64: jpeg.toString('base64'),
+        },
+        accountant.token,
+        'finding-evidence-2'
+      ).expect(201);
+      const secondFile = secondUpload.body.data;
+
+      const findingAttachments = `/api/v1/findings/${finding.id}/attachments`;
+      const getFinding = (path: string, accessToken = accountant.token) =>
+        request(server).get(path).set('Authorization', `Bearer ${accessToken}`);
+      const page1 = await getFinding(`${findingAttachments}?page=1&page_size=1`).expect(200);
+      assert.equal(page1.headers['cache-control'], 'private, no-store');
+      assert.equal(page1.body.meta.total, 2);
+      assert.equal(page1.body.meta.page, 1);
+      assert.equal(page1.body.meta.page_size, 1);
+      assert.deepEqual(page1.body.data, [secondFile]);
+      const page2 = await getFinding(`${findingAttachments}?page=2&page_size=1`).expect(200);
+      assert.equal(page2.body.meta.total, 2);
+      assert.deepEqual(page2.body.data, [file]);
+
+      const foundMeta = await getFinding(`${findingAttachments}/${file.id}`).expect(200);
+      assert.equal(foundMeta.headers['cache-control'], 'private, no-store');
+      assert.deepEqual(foundMeta.body.data, file);
+
+      const downloaded = await getFinding(`${findingAttachments}/${file.id}/download`).expect(200);
+      assert.equal(downloaded.headers['content-type'], 'image/png');
+      assert.match(downloaded.headers['content-disposition'], /^attachment;/);
+      assert.equal(downloaded.headers['x-checksum-sha256'], file.checksum_sha256);
+      assert.equal(
+        await db.auditLog.count({
+          where: { merchant_id: merchant, action: 'ATTACHMENT_ACCESSED', entity_id: file.id },
+        }),
+        1
+      );
+
+      await getFinding(findingAttachments, noPermission.token).expect(403);
+      const missingList = await getFinding(
+        `/api/v1/findings/${randomUUID()}/attachments`,
+        token
+      ).expect(404);
+      for (const accessToken of [secondToken, wrongBranch.token]) {
+        const hiddenList = await getFinding(findingAttachments, accessToken).expect(404);
+        assert.equal(hiddenList.body.error.code, 'RESOURCE_NOT_FOUND');
+        assert.equal(hiddenList.body.error.message, missingList.body.error.message);
+        await getFinding(`${findingAttachments}/${file.id}`, accessToken).expect(404);
+        await getFinding(`${findingAttachments}/${file.id}/download`, accessToken).expect(404);
+      }
+      await getFinding(`${findingAttachments}?entity_type=RETURN`).expect(400);
+
+      await db.attachment.update({
+        where: { merchant_id: merchant, id: file.id },
+        data: { branch_id: otherBranch },
+      });
+      await db.attachment.update({
+        where: { merchant_id: merchant, id: secondFile.id },
+        data: { status: 'DELETED', deleted_at: new Date() },
+      });
+      const hiddenRows = await getFinding(findingAttachments).expect(200);
+      assert.equal(hiddenRows.body.meta.total, 0);
+      assert.deepEqual(hiddenRows.body.data, []);
+      await getFinding(`${findingAttachments}/${file.id}/download`).expect(404);
+      await getFinding(`${findingAttachments}/${secondFile.id}`).expect(404);
+
       await db.discrepancy.update({ where: { id: finding.id }, data: { branch_id: otherBranch } });
       await requestFor(accountant.token).expect(404);
-      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 1);
+      await getFinding(findingAttachments).expect(404);
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 2);
     }
   );
 });
