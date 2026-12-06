@@ -237,3 +237,7 @@ git diff --check
 ## Residual limitations
 
 Drafts cannot be edited; approved versions cannot be withdrawn. A3 feeds milestone prediction but no route calls it until FEAT-MIS-01 A2 merges. The HTTP + PostgreSQL suite and the migration were not executed locally. Holidays are entered per version, not shared as a national calendar; a shared calendar can be added when a second consumer needs it. Policy values are shop-entered and sourced; Ship Dễ does not verify them against the carrier.
+
+### Slice B2 mobile acceptance follow-up
+
+AC-SET-01-20 and AC-SET-01-22 keep draft controls visibly labeled and the account table in a named, keyboard-reachable scroll region. The live screen measured 633 px at a 390 px viewport before the fix. The Chromium evidence verifies no document overflow at 390 or 1440 px, keyboard scrolling inside the table, accessible controls and a single draft POST.

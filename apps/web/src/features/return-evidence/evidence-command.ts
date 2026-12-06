@@ -67,8 +67,10 @@ export type EvidenceProblem =
   | 'file_empty'
   | 'too_large';
 
-export const STATEMENT_EVIDENCE_FILE_ACCEPT = `${EVIDENCE_FILE_ACCEPT},text/csv,.csv`;
-export type AttachmentEvidenceMimeType = EvidenceMimeType | 'text/csv';
+export const STATEMENT_XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const STATEMENT_EVIDENCE_FILE_ACCEPT = `${EVIDENCE_FILE_ACCEPT},text/csv,.csv,${STATEMENT_XLSX_MIME},.xlsx`;
+export type AttachmentEvidenceMimeType = EvidenceMimeType | 'text/csv' | typeof STATEMENT_XLSX_MIME;
 
 export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsupported_format';
 
@@ -162,6 +164,12 @@ function statementCsvMime(bytes: Uint8Array): 'text/csv' | null {
   }
 }
 
+/** Check the ZIP header locally. The API validates the workbook and all of its parts. */
+function statementXlsxMime(bytes: Uint8Array): typeof STATEMENT_XLSX_MIME | null {
+  const zipHeader = [0x50, 0x4b, 0x03, 0x04];
+  return zipHeader.every((byte, index) => bytes[index] === byte) ? STATEMENT_XLSX_MIME : null;
+}
+
 /** Reads the file once and freezes the exact request; the file may change on disk afterwards. */
 export async function createEvidenceCommand(
   rawRef: string,
@@ -171,14 +179,19 @@ export async function createEvidenceCommand(
   const refProblem = returnRefProblem(rawRef);
   if (refProblem) return { problem: refProblem };
   if (!file) return { problem: 'file_missing' };
-  const csv = entityType === 'STATEMENT' && /[.]csv$/i.test(file.name.trim());
-  if (!csv && !mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
+  const statementName = entityType === 'STATEMENT' ? file.name.trim().toLowerCase() : '';
+  const tableMime = statementName.endsWith('.csv')
+    ? statementCsvMime
+    : statementName.endsWith('.xlsx')
+      ? statementXlsxMime
+      : null;
+  if (!tableMime && !mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
   if (file.size === 0) return { problem: 'file_empty' };
   if (file.size > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length === 0) return { problem: 'file_empty' };
   if (bytes.length > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
-  const mimeType = csv ? statementCsvMime(bytes) : detectEvidenceMime(file.name, bytes);
+  const mimeType = tableMime ? tableMime(bytes) : detectEvidenceMime(file.name, bytes);
   if (!mimeType) return { problem: 'unsupported_format' };
   const returnRef = entityType === 'RETURN' ? rawRef.trim() : rawRef.trim().toLowerCase();
   const checksum = await sha256(bytes);
