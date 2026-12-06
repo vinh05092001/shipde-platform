@@ -115,6 +115,8 @@ test('AC-AUD-07-05: off-contract answers are refused, never shown in part', () =
     ['bad time', body(data({ findings: [finding(1, { created_at: '2026-02-30T00:00:00Z' })] }))],
     ['duplicate ids', body(data({ finding_count: 2, findings: [finding(1), finding(1)] }))],
     ['count below list', body(data({ finding_count: 0 }))],
+    ['empty page for a nonzero total', body(data({ findings: [], findings_truncated: true }))],
+    ['short truncated page', body(data({ finding_count: 201, findings_truncated: true }))],
     ['wrong truncation flag', body(data({ finding_count: 2 }))],
     ['flag without more', body(data({ findings_truncated: true }))],
     [
