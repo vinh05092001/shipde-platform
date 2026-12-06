@@ -1,0 +1,2 @@
+# FEAT-SET-02 A3 expected account cutoff and immutable carry
+bun test ./src/settlement-thresholds/settlement-cutoffs.integration.spec.ts

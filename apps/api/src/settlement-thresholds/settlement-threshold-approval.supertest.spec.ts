@@ -9,6 +9,7 @@ import type { SettlementThreshold } from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
+import { SettlementOpeningCarryService } from './settlement-opening-carry.service';
 
 /** FEAT-SET-02 A2 over HTTP and PostgreSQL: approval (D10-D14) and the effective version (D11). */
 const shop = randomUUID();
@@ -37,13 +38,19 @@ async function account(merchant: string, label: string) {
   return row.id;
 }
 
-async function session(merchant: string, role: RoleEnum, accounts: string[] = ['*']) {
+async function session(
+  merchant: string,
+  role: RoleEnum,
+  accounts: string[] = ['*'],
+  customRoleId: string | null = null
+) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
       full_name: 'Threshold fixture',
       password_hash: 'fixture',
       role,
+      custom_role_id: customRoleId,
       status: 'active',
       store_scopes: ['*'],
       warehouse_scopes: ['*'],
@@ -225,4 +232,186 @@ test('AC-SET-02-12 bad ids are the same 404 after the guards; a body is 400', as
   const withBody = await approve(approver, v.id).send({ status: 'APPROVED' });
   denied(withBody, 400, 'VALIDATION_ERROR');
   assert.equal(await statusOf(v.id), 'DRAFT');
+});
+
+test('A3 opening carry requires explicit VND and gives only a scoped checker access to review evidence', async (t) => {
+  const account = await accountFor(shop);
+  await db.settlementPolicyVersion.createMany({
+    data: [account, accountB].map((carrier_account_id) => ({
+      merchant_id: shop,
+      carrier_account_id,
+      version: 1,
+      status: 'APPROVED',
+      eligibility_days_after_delivery: 0,
+      batch_weekdays: [2],
+      batch_cutoff_time: '17:00',
+      transfer_lag_business_days: 0,
+      holidays: [],
+      source_reference: 'Policy fixture',
+      effective_from: new Date('2026-01-01Z'),
+      created_by: randomUUID(),
+      submitted_by: randomUUID(),
+      submitted_at: new Date(),
+      reviewed_by: randomUUID(),
+      reviewed_at: new Date(),
+    })),
+  });
+  // The first fixture already has COD history when opening carry is introduced.
+  const orderCode = randomUUID();
+  const historicalOrder = await db.order.create({
+    data: {
+      merchant_id: shop,
+      order_code: orderCode,
+      recipient_name: 'Fixture',
+      recipient_phone: '0000000000',
+      recipient_province: 'Fixture',
+      recipient_address: 'Fixture',
+      created_at: new Date('2026-11-24T01:00:00Z'),
+    },
+  });
+  await db.shipment.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: account,
+      order_id: historicalOrder.id,
+      order_code: orderCode,
+      carrier_code: 'GHN',
+      tracking_code: orderCode,
+      current_status: 'DELIVERED',
+      delivered_at: new Date('2026-11-24T03:00:00Z'),
+      cod_amount: 125_000n,
+    },
+  });
+  const permissions = await db.permission.findMany({
+    where: {
+      code: { in: ['reconciliation:author_rate_policy', 'reconciliation:approve_rate_policy'] },
+    },
+  });
+  assert.equal(permissions.length, 2);
+  const roles = new Map<string, string>();
+  for (const permission of permissions) {
+    const name = `opening-carry-fixture-${randomUUID()}`;
+    const role = await db.role.create({
+      data: { merchant_id: shop, name, name_lower: name, is_system: false },
+    });
+    await db.rolePermission.create({ data: { role_id: role.id, permission_id: permission.id } });
+    roles.set(permission.code, role.id);
+  }
+  const authorRole = roles.get('reconciliation:author_rate_policy')!;
+  const checkerRole = roles.get('reconciliation:approve_rate_policy')!;
+  const scopedAuthor = await session(shop, 'ACCOUNTANT', [account, accountB], authorRole);
+  const outOfGrantAuthor = await session(shop, 'ACCOUNTANT', [accountA], authorRole);
+  const outOfGrantChecker = await session(shop, 'ACCOUNTANT', [accountA], checkerRole);
+  const noAccounts = await session(shop, 'ACCOUNTANT', [], checkerRole);
+  const scopedChecker = await session(shop, 'ACCOUNTANT', [account], checkerRole);
+  const path = `${PATH}/opening-carry`;
+  const post = (token: string | null) => auth(request(server()).post(path), token);
+  const getCarry = (token: string | null, id: string) =>
+    auth(request(server()).get(`${path}/${id}`), token);
+  const approveCarry = (token: string | null, id: string) =>
+    auth(request(server()).post(`${path}/${id}/approve`), token);
+  const omitted = {
+    carrier_account_id: account,
+    first_cutoff: '2026-12-01T10:00:00Z',
+    source_reference: 'Previous closing fixture',
+  };
+  const body = { ...omitted, opening_carry_vnd: 125_000 };
+  const fresh = { ...omitted, carrier_account_id: accountB };
+  for (const input of [omitted, fresh]) {
+    const missing = await post(scopedAuthor).send(input);
+    denied(missing, 400, 'VALIDATION_ERROR');
+    assert.equal(missing.body.error.fields[0].field, 'opening_carry_vnd');
+  }
+  denied(await post(null).send(body), 401, 'UNAUTHENTICATED');
+  denied(await post(accountant).send(body), 403, 'FORBIDDEN');
+  denied(await post(scopedChecker).send(body), 403, 'FORBIDDEN');
+  for (const actor of [otherOwner, outOfGrantAuthor]) {
+    denied(await post(actor).send(body), 404, 'NOT_FOUND');
+  }
+  denied(await post(owner).send({ ...body, source_reference: ' ' }), 400, 'VALIDATION_ERROR');
+  denied(
+    await post(owner)
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(omitted).replace(/}$/, ',"opening_carry_vnd":1.0}')),
+    400,
+    'VALIDATION_ERROR'
+  );
+  denied(
+    await post(owner).send({ ...body, first_cutoff: '2026-12-01T10:01:00Z' }),
+    400,
+    'VALIDATION_ERROR'
+  );
+  const merchants = { in: [shop, other] };
+  assert.equal(await db.settlementOpeningCarry.count({ where: { merchant_id: merchants } }), 0);
+  const created = await post(scopedAuthor).send(body);
+  assert.equal(created.status, 201);
+  const { id } = created.body.data;
+  assert.equal(created.body.data.opening_carry_vnd, body.opening_carry_vnd);
+  assert.equal(created.body.data.status, 'DRAFT');
+  assert.equal(created.body.data.source_reference, undefined);
+  denied(await post(scopedAuthor).send(body), 409, 'INVALID_STATE_TRANSITION');
+  const explicitZero = await post(owner).send({ ...fresh, opening_carry_vnd: 0 });
+  assert.equal(explicitZero.status, 201);
+  assert.equal(explicitZero.body.data.opening_carry_vnd, 0);
+  assert.equal(explicitZero.body.data.status, 'DRAFT');
+  denied(await approveCarry(owner, explicitZero.body.data.id), 403, 'SELF_REVIEW_FORBIDDEN');
+  denied(await getCarry(scopedChecker, explicitZero.body.data.id), 404, 'NOT_FOUND');
+  denied(await getCarry(null, '%FF'), 401, 'UNAUTHENTICATED');
+  for (const actor of [accountant, scopedAuthor]) {
+    denied(await getCarry(actor, id), 403, 'FORBIDDEN');
+  }
+  for (const actor of [otherOwner, outOfGrantChecker, noAccounts]) {
+    const response = await getCarry(actor, id);
+    denied(response, 404, 'NOT_FOUND');
+    assert.ok(!response.text.includes(body.source_reference));
+  }
+  for (const badId of [randomUUID(), 'not-a-uuid', '%FF']) {
+    denied(await getCarry(scopedChecker, badId), 404, 'NOT_FOUND');
+  }
+  const rejectedBody = await getCarry(scopedChecker, id).send(body);
+  denied(rejectedBody, 400, 'VALIDATION_ERROR');
+  assert.ok(!rejectedBody.text.includes(body.source_reference));
+  const detail = await getCarry(scopedChecker, id);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.headers['cache-control'], 'private, no-store');
+  assert.equal(detail.headers.etag, undefined);
+  assert.equal(detail.body.data.id, id);
+  assert.equal(detail.body.data.opening_carry_vnd, body.opening_carry_vnd);
+  assert.equal(detail.body.data.status, 'DRAFT');
+  assert.ok(detail.body.data.source_reference === body.source_reference);
+  denied(await approveCarry(null, id), 401, 'UNAUTHENTICATED');
+  denied(await approveCarry(scopedAuthor, id), 403, 'FORBIDDEN');
+  for (const actor of [otherOwner, outOfGrantChecker, noAccounts]) {
+    denied(await approveCarry(actor, id), 404, 'NOT_FOUND');
+  }
+  denied(await approveCarry(approver, '%FF'), 404, 'NOT_FOUND');
+  assert.equal(
+    await db.settlementOpeningCarry.count({ where: { merchant_id: merchants, approved_by: null } }),
+    2
+  );
+  assert.equal(
+    await db.auditLog.count({
+      where: { merchant_id: merchants, entity_type: 'settlement_opening_carry' },
+    }),
+    2
+  );
+  const approved = await approveCarry(scopedChecker, id);
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.data.status, 'APPROVED');
+  assert.equal(approved.body.data.source_reference, undefined);
+  assert.notEqual(approved.body.data.created_by, approved.body.data.approved_by);
+  const audits = await db.auditLog.findMany({ where: { merchant_id: shop, entity_id: id } });
+  assert.equal(audits.length, 2);
+  assert.doesNotMatch(JSON.stringify(audits.map((a) => a.new_value)), /Previous closing fixture/);
+
+  t.mock.method(app.get(SettlementOpeningCarryService), 'detail', async () => {
+    throw new Error(body.source_reference);
+  });
+  const logs: string[] = [];
+  t.mock.method(console, 'error', (line: string) => logs.push(line));
+  const failedRead = await getCarry(scopedChecker, id);
+  denied(failedRead, 500, 'INTERNAL_ERROR');
+  assert.ok(!failedRead.text.includes(body.source_reference));
+  assert.equal(logs.length, 1);
+  assert.ok(!logs[0].includes(body.source_reference));
 });

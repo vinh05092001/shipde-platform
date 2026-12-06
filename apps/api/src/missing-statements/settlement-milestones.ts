@@ -39,7 +39,8 @@ export type MilestoneGap =
   | 'NO_DELIVERY_TIME'
   | 'NO_SETTLEMENT_POLICY'
   | 'INVALID_SETTLEMENT_POLICY'
-  | 'NO_BATCH_CLOSE';
+  | 'NO_BATCH_CLOSE'
+  | 'NO_LOCKED_REMITTANCE';
 
 export type MilestonePrediction =
   | { readonly ok: true; readonly milestones: Milestones }
@@ -148,18 +149,8 @@ export function predictMilestones(
   if (!parsed) return { ok: false, reason_code: 'INVALID_SETTLEMENT_POLICY' };
 
   const a = delivered + parsed.eligibilityDays * DAY_MS;
-  // Each batch weekday occurs once a week; at most one per holiday is lost, so H + 2 weeks always
-  // holds a close. The bound only guards the loop.
-  const horizon = localDay(a) + 7 * (parsed.holidays.size + 2);
-  let b = Number.NaN;
-  for (let day = localDay(a); day <= horizon; day += 1) {
-    const close = localInstant(day, parsed.cutoffMinutes);
-    if (close > a && parsed.weekdays.has(isoWeekday(day)) && !parsed.holidays.has(day)) {
-      b = close;
-      break;
-    }
-  }
-  if (!Number.isFinite(b)) return { ok: false, reason_code: 'NO_BATCH_CLOSE' };
+  const b = nextClose(a, parsed);
+  if (b === null) return { ok: false, reason_code: 'NO_BATCH_CLOSE' };
 
   let transferDay = localDay(b);
   for (let counted = 0; counted < parsed.lag; ) {
@@ -177,4 +168,22 @@ export function predictMilestones(
       c: new Date(c).toISOString(),
     }),
   });
+}
+
+/** Scheduled close following an instant. The delivery eligibility offset applies only to waybills. */
+export function nextScheduledClose(after: Date, terms: SettlementTerms): number | null {
+  const parsed = parseTerms(terms);
+  return parsed && Number.isFinite(after.getTime()) ? nextClose(after.getTime(), parsed) : null;
+}
+
+function nextClose(a: number, parsed: ParsedTerms): number | null {
+  // Each batch weekday occurs once a week; at most one per holiday is lost, so H + 2 weeks always
+  // holds a close. The bound only guards the loop.
+  const horizon = localDay(a) + 7 * (parsed.holidays.size + 2);
+  for (let day = localDay(a); day <= horizon; day += 1) {
+    const close = localInstant(day, parsed.cutoffMinutes);
+    if (close > a && parsed.weekdays.has(isoWeekday(day)) && !parsed.holidays.has(day))
+      return close;
+  }
+  return null;
 }

@@ -14,6 +14,8 @@ import {
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type {
+  SettlementOpeningCarryDetailResponse,
+  SettlementOpeningCarryResponse,
   SettlementThresholdEffectiveResponse,
   SettlementThresholdListResponse,
   SettlementThresholdResponse,
@@ -22,6 +24,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
+import { SettlementOpeningCarryService } from './settlement-opening-carry.service';
 import { type BodyRequest, throwBodyProblem } from './settlement-threshold-body-parser';
 import {
   APPROVE_PERMISSION,
@@ -38,7 +41,7 @@ import {
 type ThresholdRequest = Request &
   BodyRequest & { correlationId?: string; actorContext?: ActorContext };
 
-/** FEAT-SET-02: create, list, approve (A2) and read the effective threshold (A2). */
+/** FEAT-SET-02: remittance thresholds and opening carry. */
 @Controller('api/v1/policies/settlement-thresholds')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(SettlementThresholdsExceptionFilter)
@@ -46,7 +49,9 @@ export class SettlementThresholdsController {
   constructor(
     @Inject(SettlementThresholdsService) private readonly thresholds: SettlementThresholdsService,
     @Inject(SettlementThresholdApprovalService)
-    private readonly approval: SettlementThresholdApprovalService
+    private readonly approval: SettlementThresholdApprovalService,
+    @Inject(SettlementOpeningCarryService)
+    private readonly openingCarry: SettlementOpeningCarryService
   ) {}
 
   /**
@@ -129,6 +134,48 @@ export class SettlementThresholdsController {
     const correlation_id = req.correlationId || normalizeCorrelationId();
     const data = await this.approval.approve(actor, id, correlation_id);
     const out: SettlementThresholdResponse = { data, meta: { correlation_id } };
+    this.send(res, 200, out);
+  }
+
+  @Post('opening-carry')
+  @RequirePermissions(AUTHOR_PERMISSION)
+  async draftOpeningCarry(
+    @Req() req: ThresholdRequest,
+    @Res() res: Response,
+    @Body() body: unknown
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.openingCarry.draft(actor, body, correlation_id);
+    const out: SettlementOpeningCarryResponse = { data, meta: { correlation_id } };
+    this.send(res, 201, out);
+  }
+
+  @Post('opening-carry/:id/approve')
+  @RequirePermissions(APPROVE_PERMISSION)
+  async approveOpeningCarry(
+    @Req() req: ThresholdRequest,
+    @Res() res: Response,
+    @Param('id') id: string
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.openingCarry.approve(actor, id, req.body, correlation_id);
+    const out: SettlementOpeningCarryResponse = { data, meta: { correlation_id } };
+    this.send(res, 200, out);
+  }
+
+  @Get('opening-carry/:id')
+  @RequirePermissions(APPROVE_PERMISSION)
+  async openingCarryDetail(
+    @Req() req: ThresholdRequest,
+    @Res() res: Response,
+    @Param('id') id: string
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.openingCarry.detail(actor, id);
+    const out: SettlementOpeningCarryDetailResponse = { data, meta: { correlation_id } };
     this.send(res, 200, out);
   }
 }

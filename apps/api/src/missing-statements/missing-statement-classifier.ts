@@ -27,6 +27,12 @@ export interface MissingStatementInput {
   readonly has_statement_line: boolean;
   /** True only when an account-level threshold/carry-forward rule proves the exclusion (BR-MIS-01). */
   readonly valid_exclusion: boolean;
+  /** Frozen cohort evidence, or null when the closed cutoff has no verdict for this shipment. */
+  readonly remittance?: {
+    readonly milestones: Milestones;
+    readonly policy_version_id: string;
+    readonly valid_exclusion: boolean;
+  } | null;
 }
 
 export type MissingStatementResult =
@@ -58,13 +64,16 @@ export function classifyMissingStatement(
     throw new TypeError('has_statement_line and valid_exclusion must be booleans');
   if (input.has_statement_line) return null;
 
-  const prediction = predictMilestones(input.delivered_at, input.terms);
+  const prediction = input.remittance
+    ? { ok: true as const, milestones: input.remittance.milestones }
+    : predictMilestones(input.delivered_at, input.terms);
   const policyVersionId =
-    input.terms &&
+    input.remittance?.policy_version_id ??
+    (input.terms &&
     typeof input.terms.policy_version_id === 'string' &&
     input.terms.policy_version_id !== ''
       ? input.terms.policy_version_id
-      : null;
+      : null);
   if (!prediction.ok || policyVersionId === null) {
     return Object.freeze({
       state: 'DATA_INCOMPLETE' as const,
@@ -75,12 +84,20 @@ export function classifyMissingStatement(
   }
 
   const { milestones } = prediction;
+  if (input.remittance === null && now >= Date.parse(milestones.b)) {
+    return {
+      state: 'DATA_INCOMPLETE',
+      reason_code: 'NO_LOCKED_REMITTANCE',
+      policy_version_id: policyVersionId,
+      milestones: null,
+    };
+  }
   const state =
     now < Date.parse(milestones.a)
       ? 'NOT_ELIGIBLE'
       : now < Date.parse(milestones.b)
         ? 'ELIGIBLE_WAITING_BATCH'
-        : input.valid_exclusion
+        : (input.remittance?.valid_exclusion ?? input.valid_exclusion)
           ? 'VALID_EXCLUSION'
           : now < Date.parse(milestones.c)
             ? 'BATCH_CLOSED_WAITING_TRANSFER'

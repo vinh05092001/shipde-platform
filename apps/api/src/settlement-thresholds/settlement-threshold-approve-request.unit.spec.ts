@@ -55,7 +55,11 @@ function controller() {
     effective: async () => null,
   };
   const res = { status: () => res, setHeader: () => res, end: () => res };
-  return { c: new SettlementThresholdsController({} as never, approval as never), calls, res };
+  return {
+    c: new SettlementThresholdsController({} as never, approval as never, {} as never),
+    calls,
+    res,
+  };
 }
 
 const shop = { userId: 'u', merchantId: 'm' };

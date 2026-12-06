@@ -4812,6 +4812,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/policies/settlement-thresholds/opening-carry': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Records the opening carry and source reference for the account's first scheduled cutoff. Requires reconciliation:author_rate_policy and a carrier-account grant. Supply an explicit amount, including for 0 VND. A draft is ineffective until independently approved. Only one opening record is allowed per merchant and carrier account. Pass the returned draft ID to the reviewer for detail. */
+    post: operations['draftSettlementOpeningCarry'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds/opening-carry/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Reads the saved opening carry amount and source reference by draft ID before approval. Requires reconciliation:approve_rate_policy in the session tenant and access to the carrier account. A foreign, out-of-grant, unknown or malformed id returns 404. The response is private and no-store. */
+    get: operations['getSettlementOpeningCarry'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/policies/settlement-thresholds/opening-carry/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Approves a draft under reconciliation:approve_rate_policy and a carrier-account grant. The record becomes immutable. The author receives 403 SELF_REVIEW_FORBIDDEN. A foreign, out-of-grant or unknown id returns 404. Omit the body or submit an empty object. */
+    post: operations['approveSettlementOpeningCarry'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/policies/settlement-thresholds/effective': {
     parameters: {
       query?: never;
@@ -11420,6 +11471,59 @@ export interface components {
       data: components['schemas']['RateVersion'];
       meta: components['schemas']['Meta'];
     };
+    SettlementOpeningCarryInput: {
+      /** Format: uuid */
+      carrier_account_id: string;
+      /** Format: date-time */
+      first_cutoff: string;
+      opening_carry_vnd: number;
+      source_reference: string;
+    };
+    SettlementOpeningCarryResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        carrier_account_id: string;
+        /** Format: date-time */
+        first_cutoff: string;
+        opening_carry_vnd: number;
+        /** @enum {string} */
+        status: 'DRAFT' | 'APPROVED';
+        /** Format: uuid */
+        created_by: string;
+        /** Format: date-time */
+        created_at: string;
+        /** Format: uuid */
+        approved_by: string | null;
+        /** Format: date-time */
+        approved_at: string | null;
+      };
+      meta: components['schemas']['Meta'];
+    };
+    SettlementOpeningCarryDetailResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        carrier_account_id: string;
+        /** Format: date-time */
+        first_cutoff: string;
+        opening_carry_vnd: number;
+        /** @enum {string} */
+        status: 'DRAFT' | 'APPROVED';
+        /** Format: uuid */
+        created_by: string;
+        /** Format: date-time */
+        created_at: string;
+        /** Format: uuid */
+        approved_by: string | null;
+        /** Format: date-time */
+        approved_at: string | null;
+        source_reference: components['schemas']['SettlementOpeningCarryInput']['source_reference'];
+      };
+      meta: components['schemas']['Meta'];
+    };
     SettlementThresholdInput: {
       /**
        * Format: uuid
@@ -13945,6 +14049,7 @@ export interface components {
         | 'NO_SETTLEMENT_POLICY'
         | 'INVALID_SETTLEMENT_POLICY'
         | 'NO_BATCH_CLOSE'
+        | 'NO_LOCKED_REMITTANCE'
         | null;
       /** Format: uuid */
       policy_version_id: string | null;
@@ -13979,6 +14084,7 @@ export interface components {
         | 'NO_SETTLEMENT_POLICY'
         | 'INVALID_SETTLEMENT_POLICY'
         | 'NO_BATCH_CLOSE'
+        | 'NO_LOCKED_REMITTANCE'
         | null;
       policy_version_id: string | null;
       /** Format: date-time */
@@ -24646,6 +24752,102 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SettlementThresholdResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  draftSettlementOpeningCarry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettlementOpeningCarryInput'];
+      };
+    };
+    responses: {
+      /** @description Opening carry drafted */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementOpeningCarryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      415: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getSettlementOpeningCarry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Opening carry evidence for review */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementOpeningCarryDetailResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+    };
+  };
+  approveSettlementOpeningCarry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['SettlementThresholdEmptyActionInput'];
+      };
+    };
+    responses: {
+      /** @description Opening carry approved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementOpeningCarryResponse'];
         };
       };
       400: components['responses']['Error'];
