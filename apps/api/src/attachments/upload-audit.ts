@@ -65,6 +65,7 @@ export function writeAttachmentAudit(
     | 'ATTACHMENT_UPLOADED'
     | 'ATTACHMENT_ACCESSED'
     | 'ATTACHMENT_DELETE_CONFIRMED'
+    | 'ATTACHMENT_QUARANTINED'
     | 'ATTACHMENT_DELETED' = 'ATTACHMENT_UPLOADED'
 ) {
   return tx.auditLog.create({
@@ -77,7 +78,9 @@ export function writeAttachmentAudit(
       entity_id: created.id,
 
       new_value:
-        action === 'ATTACHMENT_DELETE_CONFIRMED' || action === 'ATTACHMENT_DELETED'
+        action === 'ATTACHMENT_DELETE_CONFIRMED' ||
+        action === 'ATTACHMENT_DELETED' ||
+        action === 'ATTACHMENT_QUARANTINED'
           ? { cause: 'USER_CONFIRMED', correlation_id: auditCorrelationId(correlationId) }
           : (maskAttachmentAuditObject({
               file_size: Number(created.file_size),

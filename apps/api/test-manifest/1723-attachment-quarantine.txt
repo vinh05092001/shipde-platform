@@ -1,0 +1,2 @@
+# FEAT-COM-06 A4b3 confirmed quarantine of private return evidence
+bun test ./src/attachments/attachment-quarantine.supertest.spec.ts

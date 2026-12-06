@@ -12892,6 +12892,42 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /attachments/{id}/quarantine:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Attachments]
+      operationId: quarantineReturnAttachment
+      summary: Confirm quarantine of private return evidence
+      description: Requires iam:shop_config and return-evidence access at both linked locations. Keeps the object private and blocks downloads.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Quarantined return attachment metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentSingleResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+          description: CONFIRMATION_REQUIRED or VALIDATION_ERROR
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /attachments/{id}/download:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
