@@ -159,3 +159,150 @@ test('401 ends session cleanly', async ({ page }) => {
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText('corr-401')).toBeVisible();
 });
+
+test('accepts normalized LiveQuoteOption in comparison results[] and rejects contradictory normalized data', async ({
+  page,
+}) => {
+  let call = 0;
+  await serve(
+    page,
+    () => {
+      call += 1;
+      if (call === 1) {
+        return {
+          status: 200,
+          json: {
+            data: {
+              results: [
+                {
+                  carrier_account_id: '11111111-1111-4111-8111-111111111111',
+                  carrier_code: 'GHN',
+                  availability: 'AVAILABLE',
+                  reason_code: null,
+                  latency_ms: 175,
+                  options: [
+                    {
+                      service_code: 'ECO',
+                      total_fee_vnd: 22000,
+                      expires_at: '2026-12-06T03:15:00.000Z',
+                      sla_days: { min_days: 2, max_days: 3 },
+                      normalized: {
+                        service_code: 'ECO',
+                        fee_catalog_revision: 'CATALOG-2026-10-31',
+                        components: [
+                          {
+                            code: 'BASE_FREIGHT',
+                            category: 'BASE',
+                            amount_vnd: 20000,
+                            vat_applicable: true,
+                          },
+                          {
+                            code: 'VAT',
+                            category: 'VAT',
+                            amount_vnd: 2000,
+                            vat_applicable: false,
+                          },
+                        ],
+                        subtotal_excl_vat_vnd: 20000,
+                        vat: { state: 'SEPARATE', amount_vnd: 2000 },
+                        total_payable_vnd: 22000,
+                        sla: { estimated_delivery_at: null, min_days: 2, max_days: 3 },
+                        pickup_window: null,
+                        received_at: '2026-12-06T03:00:00.000Z',
+                        expires_at: '2026-12-06T03:15:00.000Z',
+                        expiry_source: 'PLATFORM_POLICY',
+                        state: 'AVAILABLE',
+                      },
+                    },
+                  ],
+                },
+              ],
+              truncated: false,
+              compared_at: '2026-12-06T03:01:00.000Z',
+              options: [
+                {
+                  carrier_account_id: '11111111-1111-4111-8111-111111111111',
+                  carrier_code: 'GHN',
+                  service_code: 'ECO',
+                  total_fee_vnd: 22000,
+                  sla_days: { min_days: 2, max_days: 3 },
+                  expires_at: '2026-12-06T03:15:00.000Z',
+                  balanced_score: 100,
+                  badges: ['CHEAPEST', 'FASTEST', 'BALANCED'],
+                  historical_performance: null,
+                },
+              ],
+              history: {
+                available: false,
+                reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
+              },
+            },
+            meta: { correlation_id: 'corr-sel01-norm-ok' },
+          },
+        };
+      }
+      return {
+        status: 200,
+        json: {
+          data: {
+            results: [
+              {
+                carrier_account_id: '11111111-1111-4111-8111-111111111111',
+                carrier_code: 'GHN',
+                availability: 'AVAILABLE',
+                reason_code: null,
+                latency_ms: 175,
+                options: [
+                  {
+                    service_code: 'ECO',
+                    total_fee_vnd: 22000,
+                    expires_at: '2026-12-06T03:15:00.000Z',
+                    sla_days: null,
+                    normalized: {
+                      service_code: 'ECO',
+                      fee_catalog_revision: 'CATALOG-2026-10-31',
+                      components: [
+                        {
+                          code: 'BASE_FREIGHT',
+                          category: 'BASE',
+                          amount_vnd: 22000,
+                          vat_applicable: true,
+                        },
+                      ],
+                      subtotal_excl_vat_vnd: null,
+                      vat: { state: 'UNKNOWN', amount_vnd: 2000 },
+                      total_payable_vnd: 22000,
+                      sla: { estimated_delivery_at: null, min_days: null, max_days: null },
+                      pickup_window: null,
+                      received_at: '2026-12-06T03:00:00.000Z',
+                      expires_at: '2026-12-06T03:15:00.000Z',
+                      expiry_source: 'PLATFORM_POLICY',
+                      state: 'AVAILABLE',
+                    },
+                  },
+                ],
+              },
+            ],
+            truncated: false,
+            compared_at: '2026-12-06T03:01:00.000Z',
+            options: [],
+            history: {
+              available: false,
+              reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
+            },
+          },
+          meta: { correlation_id: 'corr-sel01-norm-bad' },
+        },
+      };
+    },
+    options
+  );
+
+  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
+  await expect(page.getByRole('row', { name: /GHN — ECO/ })).toContainText('22.000 đ');
+
+  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
+  await expect(page.getByTestId('quote-compare-feedback-error')).toContainText(
+    'corr-sel01-norm-bad'
+  );
+});

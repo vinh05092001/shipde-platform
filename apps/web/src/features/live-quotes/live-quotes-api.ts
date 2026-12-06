@@ -6,6 +6,7 @@ import {
   isUuid,
   isVnd,
 } from '@/features/cod-ledger/cod-ledger-api';
+import { decodeNormalizedQuoteOption, type NormalizedQuoteOption } from './normalized-quote';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const LIVE_QUOTES_PATH = '/api/v1/shipping-options/live-quotes';
@@ -20,6 +21,9 @@ const AVAILABILITIES = new Set<string>([
 const REASON_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const SERVICE_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const GSO_CODE_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+const LEGACY_OPTION_KEYS = ['service_code', 'total_fee_vnd', 'expires_at', 'sla_days'];
+const NORMALIZED_OPTION_KEYS = [...LEGACY_OPTION_KEYS, 'normalized'];
 
 export interface LiveQuoteAddress {
   province_code: string;
@@ -47,6 +51,7 @@ export interface LiveQuoteOptionView {
   total_fee_vnd: number;
   expires_at: string | null;
   sla_days: { min_days: number; max_days: number } | null;
+  normalized?: NormalizedQuoteOption;
 }
 
 export interface LiveQuoteResultView {
@@ -217,7 +222,8 @@ export function buildLiveQuotePayload(form: {
 
 function decodeOption(raw: unknown): LiveQuoteOptionView {
   if (!isObject(raw)) throw new Error('invalid');
-  if (!closed(raw, ['service_code', 'total_fee_vnd', 'expires_at', 'sla_days'])) {
+  const hasNormalized = Object.hasOwn(raw, 'normalized');
+  if (!closed(raw, hasNormalized ? NORMALIZED_OPTION_KEYS : LEGACY_OPTION_KEYS)) {
     throw new Error('invalid');
   }
   if (
@@ -242,12 +248,21 @@ function decodeOption(raw: unknown): LiveQuoteOptionView {
     }
     sla = { min_days: raw.sla_days.min_days, max_days: raw.sla_days.max_days };
   }
-  return {
+
+  const base: LiveQuoteOptionView = {
     service_code: raw.service_code,
     total_fee_vnd: raw.total_fee_vnd,
     expires_at: raw.expires_at,
     sla_days: sla,
   };
+
+  if (!hasNormalized) {
+    return base;
+  }
+
+  const normalized = decodeNormalizedQuoteOption(raw.normalized, base);
+  if (!normalized) throw new Error('invalid');
+  return { ...base, normalized };
 }
 
 function decodeResult(raw: unknown): LiveQuoteResultView {
@@ -312,7 +327,7 @@ function readEnvelopeMeta(body: unknown): { correlationId: string | null; code: 
   if (!isObject(body)) return { correlationId: null, code: null };
   const correlationId =
     isObject(body.meta) && typeof body.meta.correlation_id === 'string'
-      ? body.meta.correlation_id
+      ? body.meta.correlation_id.trim() || null
       : null;
   const code = isObject(body.error) && typeof body.error.code === 'string' ? body.error.code : null;
   return { correlationId, code };
@@ -320,10 +335,15 @@ function readEnvelopeMeta(body: unknown): { correlationId: string | null; code: 
 
 export async function requestLiveQuotes(
   payload: LiveQuotePayload,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedToken?: string
 ): Promise<{ data: LiveQuoteDataView; correlationId: string }> {
+  signal?.throwIfAborted();
   const token = storedSessionToken();
   if (!token) throw new LiveQuoteError('session', null);
+  if (expectedToken !== undefined && token !== expectedToken) {
+    throw new LiveQuoteError('stale-session', null);
+  }
 
   const requestId = clientRequestId();
   let res: Response;
@@ -340,6 +360,7 @@ export async function requestLiveQuotes(
       signal,
     });
   } catch (err) {
+    signal?.throwIfAborted();
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new LiveQuoteError('unavailable', requestId);
   }
@@ -350,12 +371,19 @@ export async function requestLiveQuotes(
   } catch {
     body = null;
   }
+  signal?.throwIfAborted();
+
+  const headerCorrelationId = res.headers.get('x-correlation-id')?.trim() || null;
+  const { correlationId, code } = readEnvelopeMeta(body);
+  const cid = correlationId || headerCorrelationId || requestId;
 
   if (res.status !== 200) {
-    const { correlationId, code } = readEnvelopeMeta(body);
-    const cid = correlationId || requestId;
     if (res.status === 401) {
-      throw new LiveQuoteError(code === 'SESSION_INVALID' ? 'stale-session' : 'session', cid);
+      const stale = expectedToken !== undefined && storedSessionToken() !== expectedToken;
+      throw new LiveQuoteError(
+        stale || code === 'SESSION_INVALID' ? 'stale-session' : 'session',
+        cid
+      );
     }
     if (res.status === 403) throw new LiveQuoteError('forbidden', cid);
     if (res.status === 503 && code === 'QUOTE_BUDGET_EXHAUSTED') {
@@ -365,18 +393,27 @@ export async function requestLiveQuotes(
     throw new LiveQuoteError('unavailable', cid);
   }
 
-  if (!isObject(body)) throw new LiveQuoteError('invalid', requestId);
+  if (!isObject(body)) throw new LiveQuoteError('invalid', cid);
   try {
     if (!closed(body, ['data', 'meta'])) throw new Error('invalid');
     if (!isObject(body.meta) || typeof body.meta.correlation_id !== 'string') {
       throw new Error('invalid');
     }
     if (!body.meta.correlation_id.trim()) throw new Error('invalid');
+    const data = decodeLiveQuoteData(body.data);
+    const returnedIds = data.results.map((result) => result.carrier_account_id.toLowerCase());
+    const requestedIds = payload.account_ids?.map((id) => id.toLowerCase());
+    if (
+      new Set(returnedIds).size !== returnedIds.length ||
+      (requestedIds && returnedIds.some((id) => !requestedIds.includes(id)))
+    ) {
+      throw new Error('invalid');
+    }
     return {
-      data: decodeLiveQuoteData(body.data),
+      data,
       correlationId: body.meta.correlation_id,
     };
   } catch {
-    throw new LiveQuoteError('invalid', requestId);
+    throw new LiveQuoteError('invalid', cid);
   }
 }
