@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   HttpStatus,
   Inject,
@@ -19,8 +20,10 @@ import { PermissionsGuard, RbacSeedGuard } from '../rbac/rbac.guard';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { extractClientIp } from '../utils/ip.util';
+import { AttachmentDeleteService } from './attachment-delete.service';
 import { AttachmentReadService } from './attachment-read.service';
 import { AttachmentsExceptionFilter } from './attachments-exception.filter';
+import { readDeleteConfirmation } from './delete-confirmation';
 import { writeAttachmentDownloadResponse } from './upload-result';
 
 type ClaimAttachmentRequest = Request &
@@ -31,7 +34,7 @@ type ClaimAttachmentRequest = Request &
   };
 
 /**
- * FEAT-COM-06 Slice A2c2: parent-scoped explicit CLAIM attachment read routes.
+ * FEAT-COM-06: parent-scoped CLAIM attachment reads and confirmed deletion.
  * Keeps legacy `/api/v1/attachments` RETURN routes and CLM-02 `/claims/:id/evidence` untouched.
  */
 @Controller('api/v1/claims')
@@ -40,6 +43,7 @@ type ClaimAttachmentRequest = Request &
 export class ClaimAttachmentsController {
   constructor(
     @Inject(AttachmentReadService) private readonly reads: AttachmentReadService,
+    @Inject(AttachmentDeleteService) private readonly deletes: AttachmentDeleteService,
     @Inject(RbacService) private readonly rbacService: RbacService
   ) {}
 
@@ -101,6 +105,31 @@ export class ClaimAttachmentsController {
         data,
         meta: { correlation_id: correlationId },
       };
+    res
+      .status(HttpStatus.OK)
+      .set('Cache-Control', 'private, no-store')
+      .type('application/json; charset=utf-8')
+      .end(JSON.stringify(body));
+  }
+
+  @Delete(':claim_id/attachments/:id')
+  async deleteClaimAttachment(
+    @Req() req: ClaimAttachmentRequest,
+    @Res() res: Response,
+    @Param('claim_id') claimId: string,
+    @Param('id') id: string
+  ): Promise<void> {
+    const { actor, correlationId } = await this.context(req);
+    const data = await this.deletes.removeClaim(
+      actor,
+      claimId,
+      id,
+      await readDeleteConfirmation(req),
+      extractClientIp(req),
+      correlationId
+    );
+    const body: operations['deleteClaimAttachment']['responses'][200]['content']['application/json'] =
+      { success: true, data, meta: { correlation_id: correlationId } };
     res
       .status(HttpStatus.OK)
       .set('Cache-Control', 'private, no-store')

@@ -5080,7 +5080,8 @@ export interface paths {
     get: operations['getClaimAttachment'];
     put?: never;
     post?: never;
-    delete?: never;
+    /** Confirm deletion of one private attachment on its claim */
+    delete: operations['deleteClaimAttachment'];
     options?: never;
     head?: never;
     patch?: never;
@@ -25032,6 +25033,62 @@ export interface operations {
       /** @description INTERNAL_ERROR for an unexpected failure */
       500: components['responses']['Error'];
       /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  deleteClaimAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @constant */
+          confirm: true;
+        };
+      };
+    };
+    responses: {
+      /** @description Object removed and deletion audited */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @constant */
+            success: true;
+            data: {
+              /** Format: uuid */
+              id: string;
+              /** @constant */
+              status: 'DELETED';
+            };
+            meta: {
+              correlation_id: string;
+            };
+          };
+        };
+      };
+      /** @description CONFIRMATION_REQUIRED or VALIDATION_ERROR */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without claim:verify_submit or SCOPE_FORBIDDEN outside the claim, shipment or attachment location */
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND for unknown, deleted, wrong-claim, wrong-entity, foreign or unowned evidence */
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim */
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
+      /** @description STORAGE_UNAVAILABLE on object deletion failure or SERVICE_UNAVAILABLE */
       503: components['responses']['Error'];
     };
   };

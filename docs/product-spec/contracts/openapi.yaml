@@ -12872,6 +12872,60 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+    delete:
+      tags: [Attachments, Claims]
+      operationId: deleteClaimAttachment
+      summary: Confirm deletion of one private attachment on its claim
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Object removed and deletion audited
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: { type: boolean, const: true }
+                  data:
+                    type: object
+                    required: [id, status]
+                    properties:
+                      id: { type: string, format: uuid }
+                      status: { type: string, const: DELETED }
+                  meta:
+                    type: object
+                    required: [correlation_id]
+                    properties:
+                      correlation_id: { type: string }
+        '400':
+          $ref: '#/components/responses/Error'
+          description: CONFIRMATION_REQUIRED or VALIDATION_ERROR
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403':
+          $ref: '#/components/responses/Error'
+          description: FORBIDDEN without claim:verify_submit or SCOPE_FORBIDDEN outside the claim, shipment or attachment location
+        '404':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_NOT_FOUND for unknown, deleted, wrong-claim, wrong-entity, foreign or unowned evidence
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503':
+          $ref: '#/components/responses/Error'
+          description: STORAGE_UNAVAILABLE on object deletion failure or SERVICE_UNAVAILABLE
   /claims/{claim_id}/attachments/{id}/download:
     parameters:
       - in: path
