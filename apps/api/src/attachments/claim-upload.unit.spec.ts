@@ -300,7 +300,7 @@ test('AC-COM-06-A2c1 DTO accepts CLAIM for PNG, JPEG and WebP and rejects non-UU
   assert.equal(badClaimId.errorCode, 'VALIDATION_ERROR');
   assert.equal(badClaimId.fields?.[0].field, 'entity_id');
 
-  for (const entity_type of ['DISCREPANCY', 'SHOP']) {
+  for (const entity_type of ['SHOP', 'GENERAL']) {
     const res = validateUploadAttachmentDto(claimBody({ entity_type }), 1024);
     assert.equal(res.valid, false, entity_type);
     assert.equal(res.errorCode, 'VALIDATION_ERROR');

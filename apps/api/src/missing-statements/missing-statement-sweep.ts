@@ -68,8 +68,8 @@ function checkIds(...values: (string | undefined)[]) {
 }
 
 /**
- * D10: DELIVERED waybills with no statement line, or whose latest entry is still a missing state,
- * after `after` in (merchant_id, shipment_id) order. Ids are type-checked before the query.
+ * D10: DELIVERED waybills with a missing or newly arrived line, plus previously tracked exits
+ * for reconciliation, after `after` in (merchant_id, shipment_id) order.
  * The cursor bound and the order use the native uuid columns, so the unique (merchant_id, id)
  * index serves both and the scan stops at the limit instead of sorting every later row.
  */
@@ -95,6 +95,7 @@ export function sweepCandidatesSql(
       SELECT s.merchant_id AS merchant_key, s.id AS shipment_key,
              s.merchant_id::text AS merchant_id, s.id::text AS shipment_id,
              s.carrier_account_id::text AS carrier_account_id, s.delivered_at,
+             missing_statement_is_delivered(s.id, s.current_status) AS is_delivered,
              (EXISTS (
                 SELECT 1 FROM waybill_match_results r
                 WHERE r.merchant_id = s.merchant_id AND r.shipment_id = s.id AND r.status = 'MATCHED')
@@ -106,13 +107,13 @@ export function sweepCandidatesSql(
               WHERE e.merchant_id = s.merchant_id AND e.shipment_id = s.id
               ORDER BY e.sequence DESC LIMIT 1) AS last_outcome
       FROM shipments s
-      WHERE s.current_status = 'DELIVERED'
+      WHERE TRUE
         ${shop}
         ${account}
         ${cursor}
     ) c
-    WHERE NOT c.has_statement_line
-       OR (c.last_outcome IS NOT NULL AND c.last_outcome <> 'STATEMENT_RECEIVED')
+    WHERE (c.is_delivered AND (NOT c.has_statement_line OR c.last_outcome <> 'STATEMENT_RECEIVED'))
+       OR (NOT c.is_delivered AND c.last_outcome <> 'SHIPMENT_NOT_DELIVERED')
     ORDER BY c.merchant_key, c.shipment_key
     LIMIT ${limit}`;
 }

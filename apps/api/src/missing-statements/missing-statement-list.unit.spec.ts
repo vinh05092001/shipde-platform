@@ -106,7 +106,7 @@ test('AC-MIS-01-07 the page query is tenant-bound, excludes matched and linked w
   const base = { merchantId: SHOP, accountIds: [ACC, ACC2], page: 3, pageSize: 20 };
   const owner = missingPageSql({ ...base, scope: { tenantWide: true } });
   const sql = owner.text.replace(/\s+/g, ' ');
-  assert.match(sql, /WHERE s\.merchant_id = \$1::uuid AND s\.current_status = 'DELIVERED'/);
+  assert.match(sql, /WHERE s\.merchant_id = \$1::uuid AND missing_statement_is_delivered/);
   assert.match(sql, /s\.carrier_account_id = ANY\(\$2::uuid\[\]\)/);
   assert.match(
     sql,

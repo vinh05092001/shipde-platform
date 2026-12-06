@@ -13837,7 +13837,8 @@ export interface components {
         | 'OVERDUE_MISSING_COD_SUSPECTED'
         | 'VALID_EXCLUSION'
         | 'DATA_INCOMPLETE'
-        | 'STATEMENT_RECEIVED';
+        | 'STATEMENT_RECEIVED'
+        | 'SHIPMENT_NOT_DELIVERED';
       /** @enum {string|null} */
       reason_code:
         | 'NO_DELIVERY_TIME'
@@ -14330,8 +14331,8 @@ export interface components {
        * @description Compared after trimming and upper-casing; stored in canonical form.
        * @enum {string}
        */
-      entity_type: 'RETURN' | 'CLAIM' | 'STATEMENT';
-      /** @description Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT. */
+      entity_type: 'RETURN' | 'CLAIM' | 'STATEMENT' | 'DISCREPANCY';
+      /** @description Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT, or finding UUID for DISCREPANCY. */
       entity_id: string;
       branch_id?: string;
       warehouse_id?: string;

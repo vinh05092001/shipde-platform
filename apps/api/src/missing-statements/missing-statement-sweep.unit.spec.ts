@@ -59,9 +59,10 @@ function world(candidates: Cand[]) {
   const key = (m: string, s: string) => `${m}/${s}`;
   const latest = (c: Cand) => history.get(key(c.merchant_id, c.shipment_id))?.at(-1);
   const tx = {
-    $queryRaw: async (_s: TemplateStringsArray, ...values: unknown[]) => {
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const c = candidates.find((x) => x.shipment_id === values[0] && x.merchant_id === values[1]);
       if (c?.failLock) throw new RangeError('lock failed');
+      if (sql[0].includes('missing_statement_is_delivered')) return c ? [{ delivered: true }] : [];
       return c ? [{ delivered_at: c.delivered_at }] : [];
     },
     missingStatementEvaluation: {
@@ -160,11 +161,12 @@ describe('FEAT-MIS-02 A2 scheduled re-evaluation sweep', () => {
       50
     );
     for (const part of [
-      "s.current_status = 'DELIVERED'",
+      'missing_statement_is_delivered(s.id, s.current_status)',
       "r.status = 'MATCHED'",
       "l.status = 'LINKED'",
       'ORDER BY e.sequence DESC LIMIT 1',
       "c.last_outcome <> 'STATEMENT_RECEIVED'",
+      "c.last_outcome <> 'SHIPMENT_NOT_DELIVERED'",
       '(s.merchant_id, s.id) >',
       'ORDER BY c.merchant_key, c.shipment_key',
     ])

@@ -28941,7 +28941,7 @@ components:
         outcome:
           type: string
           # prettier-ignore
-          enum: [NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED, VALID_EXCLUSION, DATA_INCOMPLETE, STATEMENT_RECEIVED]
+          enum: [NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED, VALID_EXCLUSION, DATA_INCOMPLETE, STATEMENT_RECEIVED, SHIPMENT_NOT_DELIVERED]
         reason_code:
           type: [string, 'null']
           # prettier-ignore
@@ -29778,11 +29778,11 @@ components:
           type: string
         entity_type:
           type: string
-          enum: [RETURN, CLAIM, STATEMENT]
+          enum: [RETURN, CLAIM, STATEMENT, DISCREPANCY]
           description: Compared after trimming and upper-casing; stored in canonical form.
         entity_id:
           type: string
-          description: Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT.
+          description: Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT, or finding UUID for DISCREPANCY.
         branch_id:
           type: string
         warehouse_id:

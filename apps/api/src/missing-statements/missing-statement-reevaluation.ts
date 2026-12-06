@@ -9,8 +9,12 @@ import {
 } from './missing-statement-classifier';
 import type { MilestoneGap } from './settlement-milestones';
 
-/** The six states, plus the exit recorded when a statement line arrives for a tracked waybill. */
-export const EVALUATION_OUTCOMES = [...MISSING_STATEMENT_STATES, 'STATEMENT_RECEIVED'] as const;
+/** The six current states plus the two exits recorded only in history. */
+export const EVALUATION_OUTCOMES = [
+  ...MISSING_STATEMENT_STATES,
+  'STATEMENT_RECEIVED',
+  'SHIPMENT_NOT_DELIVERED',
+] as const;
 export type EvaluationOutcome = (typeof EVALUATION_OUTCOMES)[number];
 
 export const REEVALUATION_CAUSES = ['INITIAL', 'TIME', 'DATA', 'POLICY'] as const;
@@ -106,6 +110,8 @@ export function decideReevaluation(
   if (!Number.isInteger(previous.sequence) || previous.sequence < 1 || !Number.isFinite(prevAt))
     throw new TypeError('previous entry is malformed');
   if (now < prevAt) return { kind: 'STALE' };
+  if (previous.outcome === 'SHIPMENT_NOT_DELIVERED')
+    return append(next, previous.sequence + 1, now, ['DATA']);
   // Every compared fact is checked, also while the statement line stays present: a corrected
   // delivery time, exclusion verdict or policy version after STATEMENT_RECEIVED is a new entry (D2).
   if (COMPARED.every((key) => next[key] === previous[key])) return { kind: 'UNCHANGED' };
