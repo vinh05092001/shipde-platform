@@ -15,6 +15,7 @@ import {
   buildNotificationOutboxKey,
 } from '@shipde/contracts';
 import { OutboxStatusEnum } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import {
   Injectable,
   Inject,
@@ -116,6 +117,13 @@ export interface LoginOtpVerifyDto {
 
 /** Max failed OTP verify attempts per identifier before the token is consumed (BR-AUTH-12). */
 const OTP_MAX_VERIFY_ATTEMPTS = 5;
+
+// Match the audit privacy rule without depending on a module that imports AuthService.
+function mfaAuditCorrelationId(value?: string): string | null {
+  return value?.length === 36 && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value)
+    ? value
+    : null;
+}
 
 export interface CanonicalFieldError {
   field: string;
@@ -1717,35 +1725,15 @@ export class AuthService {
     await this.rateLimitService.resetOtpAttempts(normalized.stored);
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-06, AC-AUTH-05-12)
-    const activeFactor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: tokenRecord.user.id, status: 'ACTIVE' },
-    });
+    const otpUser = tokenRecord.user;
+    const activeFactor = otpUser.merchant_id
+      ? await this.prisma.mfaFactor.findFirst({
+          where: { user_id: otpUser.id, merchant_id: otpUser.merchant_id, status: 'ACTIVE' },
+        })
+      : null;
 
     if (activeFactor) {
-      const rawChallenge = 'mfa_ch_' + randomBytes(32).toString('hex');
-      const challengeHash = createHash('sha256').update(rawChallenge).digest('hex');
-      const challengeTtlSeconds = 300;
-
-      await this.prisma.mfaChallenge.create({
-        data: {
-          challenge_hash: challengeHash,
-          user_id: tokenRecord.user.id,
-          merchant_id: tokenRecord.user.merchant_id!,
-          login_transaction_ref: correlationId,
-          purpose: 'MFA_LOGIN',
-          expires_at: new Date(Date.now() + challengeTtlSeconds * 1000),
-          correlation_id: correlationId,
-        },
-      });
-
-      return {
-        data: {
-          status: 'MFA_REQUIRED' as const,
-          challenge_id: rawChallenge,
-          expires_in: challengeTtlSeconds,
-        },
-        meta: { correlation_id: correlationId },
-      };
+      return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId);
     }
 
     if (tokenRecord.user.role === RoleEnum.OWNER) {
@@ -1922,35 +1910,14 @@ export class AuthService {
     await this.rateLimitService.resetLoginIdentifierFailures(normalized.stored);
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-05, AC-AUTH-05-12)
-    const activeFactor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: user.id, status: 'ACTIVE' },
-    });
+    const activeFactor = user.merchant_id
+      ? await this.prisma.mfaFactor.findFirst({
+          where: { user_id: user.id, merchant_id: user.merchant_id, status: 'ACTIVE' },
+        })
+      : null;
 
     if (activeFactor) {
-      const rawChallenge = 'mfa_ch_' + randomBytes(32).toString('hex');
-      const challengeHash = createHash('sha256').update(rawChallenge).digest('hex');
-      const challengeTtlSeconds = 300;
-
-      await this.prisma.mfaChallenge.create({
-        data: {
-          challenge_hash: challengeHash,
-          user_id: user.id,
-          merchant_id: user.merchant_id!,
-          login_transaction_ref: correlationId,
-          purpose: 'MFA_LOGIN',
-          expires_at: new Date(Date.now() + challengeTtlSeconds * 1000),
-          correlation_id: correlationId,
-        },
-      });
-
-      return {
-        data: {
-          status: 'MFA_REQUIRED' as const,
-          challenge_id: rawChallenge,
-          expires_in: challengeTtlSeconds,
-        },
-        meta: { correlation_id: correlationId },
-      };
+      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId);
     }
 
     if (user.role === RoleEnum.OWNER) {
@@ -2196,7 +2163,8 @@ export class AuthService {
     correlationId: string,
     auditAction: 'AUTH_LOGIN_SUCCESS' | 'AUTH_LOGIN_OTP_SUCCESS' | 'AUTH_MFA_CHALLENGE_SUCCEEDED',
     authAssurance: 'PASSWORD' | 'MFA' = 'PASSWORD',
-    mfaVerifiedAt: Date | null = null
+    mfaVerifiedAt: Date | null = null,
+    tx?: Prisma.TransactionClient
   ) {
     const ttlSeconds = this.config?.AUTH_TOKEN_TTL_SECONDS ?? 43200;
     const merchant = user.merchant;
@@ -2217,7 +2185,7 @@ export class AuthService {
       ttlSeconds
     );
 
-    const session = await this.prisma.deviceSession.create({
+    const session = await (tx ?? this.prisma).deviceSession.create({
       data: {
         id: sessionId,
         user_id: user.id,
@@ -2232,16 +2200,19 @@ export class AuthService {
       },
     });
 
-    await this.logAudit({
-      merchantId: user.merchant_id,
-      userId: user.id,
-      actor: `user:${user.id}`,
-      action: auditAction,
-      resource: `user:${user.id}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { session_id: session.id, role: user.role, auth_assurance: authAssurance },
-    });
+    await this.logAudit(
+      {
+        merchantId: user.merchant_id,
+        userId: user.id,
+        actor: `user:${user.id}`,
+        action: auditAction,
+        resource: `user:${user.id}`,
+        correlationId,
+        ipAddress: this.hashIp(clientIp),
+        details: { session_id: session.id, role: user.role, auth_assurance: authAssurance },
+      },
+      tx
+    );
 
     return {
       data: {
@@ -2365,16 +2336,41 @@ export class AuthService {
     return createHash('sha256').update(ip).digest('hex').substring(0, 16);
   }
 
-  private async logAudit(meta: {
-    merchantId?: string | null;
-    userId?: string | null;
-    actor: string;
-    action: string;
-    resource: string;
-    details?: Record<string, unknown>;
-    ipAddress?: string;
-    correlationId?: string;
-  }): Promise<void> {
+  private async logAudit(
+    meta: {
+      merchantId?: string | null;
+      userId?: string | null;
+      actor: string;
+      action: string;
+      resource: string;
+      details?: Record<string, unknown>;
+      ipAddress?: string;
+      correlationId?: string;
+    },
+    tx?: Prisma.TransactionClient
+  ): Promise<void> {
+    const sanitizeCorrelation =
+      meta.action.startsWith('AUTH_MFA_') || (tx && meta.action === 'AUTH_LOGIN_SUCCESS');
+    const correlationId = sanitizeCorrelation
+      ? mfaAuditCorrelationId(meta.correlationId)
+      : meta.correlationId;
+    const details = sanitizeCorrelation
+      ? { ...meta.details, correlation_id: correlationId }
+      : meta.details;
+    const data = {
+      merchant_id: meta.merchantId || null,
+      user_id: meta.userId || null,
+      actor: meta.actor || null,
+      action: meta.action,
+      entity_type: meta.resource.split(':')[0] || 'Auth',
+      entity_id: meta.resource.split(':')[1] || meta.userId || 'system',
+      new_value: details ? JSON.parse(JSON.stringify(details)) : null,
+      ip_address: meta.ipAddress || null,
+    };
+    if (tx) {
+      await tx.auditLog.create({ data });
+      return;
+    }
     console.log(
       formatStructuredLog({
         level: 'info',
@@ -2382,24 +2378,15 @@ export class AuthService {
         message: `AUDIT: ${meta.action} on ${meta.resource} by ${meta.actor}`,
         metadata: {
           ...meta,
+          details,
+          correlationId,
           timestamp: new Date().toISOString(),
         },
       })
     );
 
     try {
-      await this.prisma.auditLog.create({
-        data: {
-          merchant_id: meta.merchantId || null,
-          user_id: meta.userId || null,
-          actor: meta.actor || null,
-          action: meta.action,
-          entity_type: meta.resource.split(':')[0] || 'Auth',
-          entity_id: meta.resource.split(':')[1] || meta.userId || 'system',
-          new_value: meta.details ? JSON.parse(JSON.stringify(meta.details)) : null,
-          ip_address: meta.ipAddress || null,
-        },
-      });
+      await this.prisma.auditLog.create({ data });
     } catch (err) {
       console.error('Failed to persist audit log to database:', err);
     }
@@ -2449,6 +2436,62 @@ export class AuthService {
     };
   }
 
+  private async lockActiveMfaUser(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    merchantId: string
+  ) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
+      WHERE id = ${userId}::uuid AND merchant_id = ${merchantId}::uuid AND status = 'active'
+      FOR NO KEY UPDATE`;
+    return rows.length > 0;
+  }
+
+  private async issueMfaLoginChallenge(
+    user: { id: string; merchant_id: string | null },
+    factorId: string,
+    correlationId: string
+  ) {
+    const rawChallenge = 'mfa_ch_' + randomBytes(32).toString('hex');
+    const challengeTtlSeconds = 300;
+    const storedCorrelationId = mfaAuditCorrelationId(correlationId);
+    const unavailable = new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.'
+    );
+    const merchantId = user.merchant_id;
+    if (!merchantId) throw unavailable;
+    const scope = { user_id: user.id, merchant_id: merchantId };
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize challenge creation with suspension and reset, which invalidate under this lock.
+      if (!(await this.lockActiveMfaUser(tx, user.id, merchantId))) throw unavailable;
+      const factor = await tx.mfaFactor.findFirst({
+        where: { ...scope, id: factorId, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      if (!factor) throw unavailable;
+      await tx.mfaChallenge.create({
+        data: {
+          ...scope,
+          challenge_hash: createHash('sha256').update(rawChallenge).digest('hex'),
+          login_transaction_ref: storedCorrelationId ?? randomUUID(),
+          purpose: 'MFA_LOGIN',
+          expires_at: new Date(Date.now() + challengeTtlSeconds * 1000),
+          correlation_id: storedCorrelationId,
+        },
+      });
+    });
+    return {
+      data: {
+        status: 'MFA_REQUIRED' as const,
+        challenge_id: rawChallenge,
+        expires_in: challengeTtlSeconds,
+      },
+      meta: { correlation_id: correlationId },
+    };
+  }
+
   /**
    * POST /auth/mfa/setup (API-AUTH-MFA-SETUP, FEAT-AUTH-05, BR-AUTH-14, AC-AUTH-05-01)
    */
@@ -2469,7 +2512,9 @@ export class AuthService {
       );
     }
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, merchant_id: merchantId, status: 'active' },
+    });
     if (!user) {
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
@@ -2490,49 +2535,65 @@ export class AuthService {
       );
     }
 
-    const activeFactor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: userId, status: 'ACTIVE' },
-    });
-    if (activeFactor) {
-      throw new CanonicalApiException(
-        HttpStatus.CONFLICT,
-        'MFA_ALREADY_ENABLED',
-        'Tài khoản đã có phương thức xác thực hai yếu tố đang hoạt động',
-        false
-      );
-    }
-
-    await this.prisma.mfaFactor.deleteMany({
-      where: { user_id: userId, status: 'PENDING' },
-    });
-
     const secret = generateTotpSecret();
-    const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
-    const encryptedSecret = encryptMfaSecret(secret, encryptionKey);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    await this.prisma.mfaFactor.create({
-      data: {
-        user_id: userId,
-        merchant_id: merchantId,
-        type: 'TOTP',
-        status: 'PENDING',
-        secret_ciphertext: encryptedSecret,
-        key_version: 1,
-        setup_expires_at: expiresAt,
-        created_by: userId,
-      },
-    });
-
-    await this.logAudit({
-      merchantId,
-      userId,
-      actor: `user:${userId}`,
-      action: 'AUTH_MFA_SETUP_STARTED',
-      resource: `user:${userId}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { expires_at: expiresAt.toISOString() },
+    const scope = { user_id: userId, merchant_id: merchantId };
+    const expiresAt = await this.prisma.$transaction(async (tx) => {
+      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
+        throw new CanonicalApiException(
+          HttpStatus.UNAUTHORIZED,
+          'UNAUTHENTICATED',
+          'Phiên đăng nhập không hợp lệ'
+        );
+      }
+      const unchangedCredential = await tx.user.findFirst({
+        where: { id: userId, merchant_id: merchantId, password_hash: user.password_hash },
+        select: { id: true },
+      });
+      if (!unchangedCredential) {
+        throw new CanonicalApiException(
+          HttpStatus.UNAUTHORIZED,
+          'INVALID_CREDENTIALS',
+          'Mật khẩu xác thực không chính xác'
+        );
+      }
+      const activeFactor = await tx.mfaFactor.findFirst({ where: { ...scope, status: 'ACTIVE' } });
+      if (activeFactor) {
+        throw new CanonicalApiException(
+          HttpStatus.CONFLICT,
+          'MFA_ALREADY_ENABLED',
+          'Tài khoản đã có phương thức xác thực hai yếu tố đang hoạt động',
+          false
+        );
+      }
+      const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
+      const encryptedSecret = encryptMfaSecret(secret, encryptionKey);
+      await tx.mfaFactor.deleteMany({ where: { ...scope, status: 'PENDING' } });
+      const expiry = new Date(Date.now() + 10 * 60 * 1000);
+      await tx.mfaFactor.create({
+        data: {
+          ...scope,
+          type: 'TOTP',
+          status: 'PENDING',
+          secret_ciphertext: encryptedSecret,
+          key_version: 1,
+          setup_expires_at: expiry,
+          created_by: userId,
+        },
+      });
+      await this.logAudit(
+        {
+          merchantId,
+          userId,
+          actor: `user:${userId}`,
+          action: 'AUTH_MFA_SETUP_STARTED',
+          resource: `user:${userId}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+          details: { expires_at: expiry.toISOString() },
+        },
+        tx
+      );
+      return expiry;
     });
 
     const accountIdentifier = user.email || user.phone || user.id;
@@ -2563,7 +2624,8 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ) {
-    if (!dto.code || !/^\d{6}$/.test(dto.code.trim())) {
+    const code = dto.code;
+    if (!code || !/^\d{6}$/.test(code.trim())) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'VALIDATION_ERROR',
@@ -2574,67 +2636,26 @@ export class AuthService {
       );
     }
 
-    const factor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: userId, status: 'PENDING' },
-      orderBy: { created_at: 'desc' },
-      include: { user: { include: { merchant: true } } },
-    });
-
-    if (!factor) {
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'MFA_CHALLENGE_INVALID',
-        'Không tìm thấy phiên thiết lập MFA đang chờ'
-      );
-    }
-
-    if (factor.setup_expires_at && factor.setup_expires_at < new Date()) {
-      await this.logAudit({
-        merchantId,
-        userId,
-        actor: `user:${userId}`,
-        action: 'AUTH_MFA_SETUP_EXPIRED',
-        resource: `user:${userId}`,
-        correlationId,
-        ipAddress: this.hashIp(clientIp),
-        details: { expired_at: factor.setup_expires_at.toISOString() },
-      });
-      throw new CanonicalApiException(
-        HttpStatus.GONE,
-        'MFA_SETUP_EXPIRED',
-        'Phiên thiết lập MFA đã hết hạn (10 phút). Vui lòng bắt đầu lại.',
-        false,
-        'Vui lòng bắt đầu lại thiết lập xác thực hai yếu tố'
-      );
-    }
-
-    const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
-    const secret = decryptMfaSecret(factor.secret_ciphertext, encryptionKey);
-    const verifyResult = verifyTotpCode(dto.code, secret, factor.last_accepted_step);
-
-    if (!verifyResult.valid) {
-      if (verifyResult.error === 'STEP_REPLAYED') {
+    const scope = { user_id: userId, merchant_id: merchantId };
+    const audit = {
+      merchantId,
+      userId,
+      actor: `user:${userId}`,
+      resource: `user:${userId}`,
+      correlationId,
+      ipAddress: this.hashIp(clientIp),
+    };
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Reset and suspension lock the same user before touching factors or sessions.
+      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
         throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'MFA_CODE_INVALID',
-          'Mã xác thực đã được sử dụng. Vui lòng chờ mã mới từ ứng dụng.',
-          false
+          HttpStatus.UNAUTHORIZED,
+          'UNAUTHENTICATED',
+          'Phiên đăng nhập không hợp lệ'
         );
       }
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'MFA_CODE_INVALID',
-        'Mã xác thực không chính xác',
-        false
-      );
-    }
-
-    const { plaintext: recoveryCodes, hashes: recoveryHashes } = generateRecoveryCodes(10);
-    const now = new Date();
-
-    await this.prisma.$transaction(async (tx) => {
       const activeCheck = await tx.mfaFactor.findFirst({
-        where: { user_id: userId, status: 'ACTIVE' },
+        where: { ...scope, status: 'ACTIVE' },
       });
       if (activeCheck) {
         throw new CanonicalApiException(
@@ -2643,13 +2664,61 @@ export class AuthService {
           'Tài khoản đã có phương thức xác thực MFA đang hoạt động'
         );
       }
+      const factor = await tx.mfaFactor.findFirst({
+        where: { ...scope, status: 'PENDING', type: 'TOTP' },
+        orderBy: { created_at: 'desc' },
+        include: { user: { include: { merchant: true } } },
+      });
+      if (!factor) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'MFA_CHALLENGE_INVALID',
+          'Không tìm thấy phiên thiết lập MFA đang chờ'
+        );
+      }
+
+      const now = new Date();
+      if (factor.setup_expires_at && factor.setup_expires_at <= now) {
+        await this.logAudit(
+          {
+            ...audit,
+            action: 'AUTH_MFA_SETUP_EXPIRED',
+            details: { expired_at: factor.setup_expires_at.toISOString() },
+          },
+          tx
+        );
+        return {
+          error: new CanonicalApiException(
+            HttpStatus.GONE,
+            'MFA_SETUP_EXPIRED',
+            'Phiên thiết lập MFA đã hết hạn (10 phút). Vui lòng bắt đầu lại.',
+            false,
+            'Vui lòng bắt đầu lại thiết lập xác thực hai yếu tố'
+          ),
+        };
+      }
+
+      const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
+      const secret = decryptMfaSecret(factor.secret_ciphertext, encryptionKey);
+      const verified = verifyTotpCode(code, secret, factor.last_accepted_step, now.getTime());
+      if (!verified.valid) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'MFA_CODE_INVALID',
+          verified.error === 'STEP_REPLAYED'
+            ? 'Mã xác thực đã được sử dụng. Vui lòng chờ mã mới từ ứng dụng.'
+            : 'Mã xác thực không chính xác',
+          false
+        );
+      }
+      const { plaintext: recoveryCodes, hashes: recoveryHashes } = generateRecoveryCodes(10);
 
       const updateResult = await tx.mfaFactor.updateMany({
-        where: { id: factor.id, status: 'PENDING' },
+        where: { id: factor.id, ...scope, status: 'PENDING' },
         data: {
           status: 'ACTIVE',
           activated_at: now,
-          last_accepted_step: verifyResult.acceptedStep,
+          last_accepted_step: verified.acceptedStep,
           updated_by: userId,
         },
       });
@@ -2699,36 +2768,35 @@ export class AuthService {
                 change_kind: 'mfa_changed',
               },
             },
-            correlation_id: normalizeCorrelationId(correlationId),
+            correlation_id: mfaAuditCorrelationId(correlationId) ?? randomUUID(),
             idempotency_key: outboxKey,
             status: OutboxStatusEnum.PENDING,
           },
           update: {},
         });
       }
+      await this.logAudit(
+        {
+          ...audit,
+          action: 'AUTH_MFA_SETUP_COMPLETED',
+          details: { factor_id: factor.id },
+        },
+        tx
+      );
+      const session = await this.createLoginSessionAndResponse(
+        factor.user,
+        false,
+        clientIp,
+        correlationId,
+        'AUTH_LOGIN_SUCCESS',
+        'MFA',
+        now,
+        tx
+      );
+      return { session, recoveryCodes };
     });
-
-    await this.logAudit({
-      merchantId,
-      userId,
-      actor: `user:${userId}`,
-      action: 'AUTH_MFA_SETUP_COMPLETED',
-      resource: `user:${userId}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { factor_id: factor.id },
-    });
-
-    const user = factor.user;
-    const sessionRes = await this.createLoginSessionAndResponse(
-      user,
-      false,
-      clientIp,
-      correlationId,
-      'AUTH_LOGIN_SUCCESS',
-      'MFA',
-      now
-    );
+    if (result.error) throw result.error;
+    const { session: sessionRes, recoveryCodes } = result;
 
     return {
       data: {
@@ -2743,31 +2811,8 @@ export class AuthService {
     };
   }
 
-  /**
-   * POST /auth/mfa/challenge/verify (API-AUTH-MFA-CHALLENGE-VERIFY, FEAT-AUTH-05, BR-AUTH-16, AC-AUTH-05-07..08, AC-AUTH-05-16, AC-AUTH-05-24)
-   */
+  /** POST /auth/mfa/challenge/verify (BR-AUTH-16) */
   async verifyMfaChallenge(dto: MfaChallengeVerifyDto, clientIp: string, correlationId: string) {
-    const ipCheck = await this.rateLimitService.checkMfaIpLimit(clientIp);
-    if (!ipCheck.allowed) {
-      await this.logAudit({
-        actor: this.hashIp(clientIp),
-        action: 'AUTH_MFA_RATE_LIMITED',
-        resource: 'auth/mfa/challenge/verify',
-        correlationId,
-        ipAddress: this.hashIp(clientIp),
-        details: { scope: 'ip' },
-      });
-      throw new CanonicalApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'RATE_LIMITED',
-        ipCheck.reason || 'Quá nhiều lần thử xác thực hai yếu tố từ IP này.',
-        true,
-        'Vui lòng thử lại sau',
-        undefined,
-        ipCheck.retryAfterSeconds
-      );
-    }
-
     if (!dto.challenge_id || !dto.code || !/^\d{6}$/.test(dto.code.trim())) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -2776,149 +2821,17 @@ export class AuthService {
       );
     }
 
-    const challengeHash = createHash('sha256').update(dto.challenge_id).digest('hex');
-
-    const challengeLimitCheck = await this.rateLimitService.checkMfaChallengeLimit(challengeHash);
-    if (!challengeLimitCheck.allowed) {
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      throw new CanonicalApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'RATE_LIMITED',
-        challengeLimitCheck.reason || 'Đã vượt quá số lần thử cho phép.',
-        true,
-        'Vui lòng thử lại sau',
-        undefined,
-        challengeLimitCheck.retryAfterSeconds
-      );
-    }
-
-    const challenge = await this.prisma.mfaChallenge.findUnique({
-      where: { challenge_hash: challengeHash },
-      include: { user: { include: { merchant: true } } },
-    });
-
-    const now = new Date();
-    if (
-      !challenge ||
-      challenge.consumed_at !== null ||
-      challenge.invalidated_at !== null ||
-      challenge.expires_at < now ||
-      challenge.failed_attempts >= 5
-    ) {
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      await this.rateLimitService.recordMfaChallengeFailure(challengeHash);
-      if (challenge) {
-        await this.logAudit({
-          merchantId: challenge.merchant_id,
-          userId: challenge.user_id,
-          actor: `user:${challenge.user_id}`,
-          action: 'AUTH_MFA_CHALLENGE_FAILED',
-          resource: `user:${challenge.user_id}`,
-          correlationId,
-          ipAddress: this.hashIp(clientIp),
-          details: { reason: 'challenge_expired_or_invalid' },
-        });
-      }
-      throw new CanonicalApiException(
-        HttpStatus.GONE,
-        'MFA_CHALLENGE_EXPIRED',
-        'Mã thử thách xác thực đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'
-      );
-    }
-
-    if (challenge.user.status !== 'active') {
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_CHALLENGE_INVALID',
-        'Tài khoản không ở trạng thái hợp lệ để đăng nhập'
-      );
-    }
-
-    const factor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: challenge.user_id, status: 'ACTIVE' },
-    });
-
-    if (!factor) {
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'MFA_CHALLENGE_INVALID',
-        'Không tìm thấy phương thức xác thực hai yếu tố hợp lệ'
-      );
-    }
-
-    const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
-    const secret = decryptMfaSecret(factor.secret_ciphertext, encryptionKey);
-    const verifyResult = verifyTotpCode(dto.code, secret, factor.last_accepted_step);
-
-    if (!verifyResult.valid) {
-      await this.prisma.mfaChallenge.update({
-        where: { id: challenge.id },
-        data: { failed_attempts: { increment: 1 } },
-      });
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      await this.rateLimitService.recordMfaChallengeFailure(challengeHash);
-
-      await this.logAudit({
-        merchantId: challenge.merchant_id,
-        userId: challenge.user_id,
-        actor: `user:${challenge.user_id}`,
-        action: 'AUTH_MFA_CHALLENGE_FAILED',
-        resource: `user:${challenge.user_id}`,
-        correlationId,
-        ipAddress: this.hashIp(clientIp),
-        details: { reason: verifyResult.error || 'invalid_totp' },
-      });
-
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'MFA_CODE_INVALID',
-        'Mã xác thực không chính xác'
-      );
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.mfaChallenge.update({
-        where: { id: challenge.id },
-        data: { consumed_at: now },
-      });
-      await tx.mfaFactor.update({
-        where: { id: factor.id },
-        data: { last_accepted_step: verifyResult.acceptedStep },
-      });
-    });
-
-    await this.rateLimitService.resetMfaChallengeFailures(challengeHash);
-
-    return this.createLoginSessionAndResponse(
-      challenge.user,
-      false,
+    const { session } = await this.verifyMfaLogin(
+      dto.challenge_id,
+      { method: 'totp', code: dto.code },
       clientIp,
-      correlationId,
-      'AUTH_MFA_CHALLENGE_SUCCEEDED',
-      'MFA',
-      now
+      correlationId
     );
+    return session;
   }
 
-  /**
-   * POST /auth/mfa/recovery/verify (API-AUTH-MFA-RECOVERY-VERIFY, FEAT-AUTH-05, BR-AUTH-17, AC-AUTH-05-09..10, AC-AUTH-05-23)
-   */
+  /** POST /auth/mfa/recovery/verify (BR-AUTH-16, BR-AUTH-17) */
   async verifyMfaRecovery(dto: MfaRecoveryVerifyDto, clientIp: string, correlationId: string) {
-    const ipCheck = await this.rateLimitService.checkMfaIpLimit(clientIp);
-    if (!ipCheck.allowed) {
-      throw new CanonicalApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'RATE_LIMITED',
-        ipCheck.reason || 'Quá nhiều lần thử từ IP này.',
-        true,
-        undefined,
-        undefined,
-        ipCheck.retryAfterSeconds
-      );
-    }
-
     if (!dto.challenge_id || !dto.recovery_code) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -2927,130 +2840,241 @@ export class AuthService {
       );
     }
 
-    const challengeHash = createHash('sha256').update(dto.challenge_id).digest('hex');
-    const challenge = await this.prisma.mfaChallenge.findUnique({
-      where: { challenge_hash: challengeHash },
-      include: { user: { include: { merchant: true } } },
-    });
-
-    const now = new Date();
-    if (
-      !challenge ||
-      challenge.consumed_at !== null ||
-      challenge.invalidated_at !== null ||
-      challenge.expires_at < now ||
-      challenge.failed_attempts >= 5
-    ) {
-      await this.rateLimitService.recordMfaIpFailure(clientIp);
-      throw new CanonicalApiException(
-        HttpStatus.GONE,
-        'MFA_CHALLENGE_EXPIRED',
-        'Mã thử thách xác thực đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'
-      );
-    }
-
-    if (challenge.user.status !== 'active') {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_CHALLENGE_INVALID',
-        'Tài khoản không ở trạng thái hợp lệ để đăng nhập'
-      );
-    }
-
-    const factor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: challenge.user_id, status: 'ACTIVE' },
-    });
-
-    if (!factor) {
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'MFA_CHALLENGE_INVALID',
-        'Không tìm thấy phương thức xác thực hai yếu tố hợp lệ'
-      );
-    }
-
-    const hashedInput = hashRecoveryCode(dto.recovery_code);
-
-    let remainingCount = 0;
-    await this.prisma.$transaction(async (tx) => {
-      const codeRecord = await tx.mfaRecoveryCode.findFirst({
-        where: {
-          factor_id: factor.id,
-          code_hash: hashedInput,
-          consumed_at: null,
-        },
-      });
-
-      if (!codeRecord) {
-        await tx.mfaChallenge.update({
-          where: { id: challenge.id },
-          data: { failed_attempts: { increment: 1 } },
-        });
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'MFA_RECOVERY_CODE_INVALID',
-          'Mã dự phòng không chính xác hoặc đã được sử dụng'
-        );
-      }
-
-      const updateResult = await tx.mfaRecoveryCode.updateMany({
-        where: { id: codeRecord.id, consumed_at: null },
-        data: {
-          consumed_at: now,
-          consumed_correlation_id: correlationId,
-        },
-      });
-
-      if (updateResult.count === 0) {
-        throw new CanonicalApiException(
-          HttpStatus.BAD_REQUEST,
-          'MFA_RECOVERY_CODE_INVALID',
-          'Mã dự phòng không chính xác hoặc đã được sử dụng'
-        );
-      }
-
-      await tx.mfaChallenge.update({
-        where: { id: challenge.id },
-        data: { consumed_at: now },
-      });
-
-      remainingCount = await tx.mfaRecoveryCode.count({
-        where: { factor_id: factor.id, consumed_at: null },
-      });
-    });
-
-    await this.logAudit({
-      merchantId: challenge.merchant_id,
-      userId: challenge.user_id,
-      actor: `user:${challenge.user_id}`,
-      action: 'AUTH_MFA_RECOVERY_USED',
-      resource: `user:${challenge.user_id}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { remaining_codes: remainingCount },
-    });
-
-    const sessionRes = await this.createLoginSessionAndResponse(
-      challenge.user,
-      false,
+    const { session, remainingCount } = await this.verifyMfaLogin(
+      dto.challenge_id,
+      { method: 'recovery', code: dto.recovery_code },
       clientIp,
-      correlationId,
-      'AUTH_MFA_CHALLENGE_SUCCEEDED',
-      'MFA',
-      now
+      correlationId
     );
+    return { ...session, data: { ...session.data, recovery_codes_remaining: remainingCount } };
+  }
 
-    return {
-      data: {
-        status: 'AUTHENTICATED' as const,
-        access_token: sessionRes.data.access_token,
-        expires_in: sessionRes.data.expires_in,
-        recovery_codes_remaining: remainingCount,
-        user: sessionRes.data.user,
-        merchant: sessionRes.data.merchant,
-      },
-      meta: { correlation_id: correlationId },
-    };
+  private async verifyMfaLogin(
+    challengeId: string,
+    proof: { method: 'totp' | 'recovery'; code: string },
+    clientIp: string,
+    correlationId: string
+  ) {
+    const ipHash = this.hashIp(clientIp);
+    const ipAttempt = await this.rateLimitService.reserveMfaIpAttempt(clientIp);
+    const rateLimited = (retryAfterSeconds: number) =>
+      new CanonicalApiException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'RATE_LIMITED',
+        'Quá nhiều lần thử xác thực hai yếu tố.',
+        true,
+        'Vui lòng thử lại sau',
+        undefined,
+        retryAfterSeconds
+      );
+    if (!ipAttempt.allowed) {
+      await this.logAudit({
+        actor: ipHash,
+        action: 'AUTH_MFA_RATE_LIMITED',
+        resource: 'auth/mfa',
+        correlationId,
+        ipAddress: ipHash,
+        details: { scope: 'ip' },
+      });
+      throw rateLimited(ipAttempt.retryAfterSeconds);
+    }
+
+    const unavailable = new CanonicalApiException(
+      HttpStatus.GONE,
+      'MFA_CHALLENGE_EXPIRED',
+      'Mã thử thách xác thực đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.'
+    );
+    const invalidCode =
+      proof.method === 'totp'
+        ? new CanonicalApiException(
+            HttpStatus.BAD_REQUEST,
+            'MFA_CODE_INVALID',
+            'Mã xác thực không chính xác'
+          )
+        : new CanonicalApiException(
+            HttpStatus.BAD_REQUEST,
+            'MFA_RECOVERY_CODE_INVALID',
+            'Mã dự phòng không chính xác hoặc đã được sử dụng'
+          );
+    const challengeHash = createHash('sha256').update(challengeId).digest('hex');
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // The opaque capability lookup establishes the tenant and user for all subsequent queries.
+      const binding = await tx.mfaChallenge.findUnique({
+        where: { challenge_hash: challengeHash },
+      });
+      if (
+        !binding ||
+        binding.purpose !== 'MFA_LOGIN' ||
+        !binding.login_transaction_ref ||
+        binding.consumed_at ||
+        binding.invalidated_at ||
+        binding.expires_at <= new Date()
+      )
+        return { error: unavailable };
+
+      const scope = { user_id: binding.user_id, merchant_id: binding.merchant_id };
+      if (!(await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id))) {
+        return { error: unavailable };
+      }
+      const user = await tx.user.findFirst({
+        where: { id: scope.user_id, merchant_id: scope.merchant_id, status: 'active' },
+        include: { merchant: true },
+      });
+      if (!user) return { error: unavailable };
+
+      // Match reset's factor-before-challenge order and reject a newly enrolled replacement.
+      const [factor] = await tx.$queryRaw<
+        {
+          id: string;
+          secret_ciphertext: string;
+          last_accepted_step: bigint | null;
+        }[]
+      >`SELECT id, secret_ciphertext, last_accepted_step FROM mfa_factors
+        WHERE user_id = ${scope.user_id}::uuid AND merchant_id = ${scope.merchant_id}::uuid
+          AND status = 'ACTIVE' AND type = 'TOTP' AND created_at <= ${binding.created_at}
+          AND (activated_at IS NULL OR activated_at <= ${binding.created_at})
+        FOR NO KEY UPDATE`;
+      if (!factor) return { error: unavailable };
+
+      const challengeWhere = {
+        ...scope,
+        id: binding.id,
+        purpose: 'MFA_LOGIN',
+        login_transaction_ref: binding.login_transaction_ref,
+        consumed_at: null,
+        invalidated_at: null,
+        expires_at: { gt: new Date() },
+        failed_attempts: { lt: 5 },
+      };
+      const challenge = await tx.mfaChallenge.findFirst({ where: challengeWhere });
+      if (!challenge) return { error: unavailable };
+
+      const audit = {
+        merchantId: scope.merchant_id,
+        userId: scope.user_id,
+        actor: `user:${scope.user_id}`,
+        resource: `user:${scope.user_id}`,
+        correlationId,
+        ipAddress: ipHash,
+      };
+      const userAttempt = await this.rateLimitService.reserveMfaUserAttempt(user.id);
+      if (!userAttempt.allowed) {
+        await this.logAudit(
+          { ...audit, action: 'AUTH_MFA_RATE_LIMITED', details: { scope: 'user' } },
+          tx
+        );
+        return { error: rateLimited(userAttempt.retryAfterSeconds), refundIp: true };
+      }
+      const now = new Date();
+      if (challenge.expires_at <= now) return { error: unavailable };
+
+      const acceptedStep =
+        proof.method === 'totp'
+          ? verifyTotpCode(
+              proof.code,
+              decryptMfaSecret(
+                factor.secret_ciphertext,
+                resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY)
+              ),
+              factor.last_accepted_step,
+              now.getTime()
+            ).acceptedStep
+          : undefined;
+      const recoveryCode =
+        proof.method === 'recovery'
+          ? await tx.mfaRecoveryCode.findFirst({
+              where: {
+                factor_id: factor.id,
+                code_hash: hashRecoveryCode(proof.code),
+                consumed_at: null,
+              },
+              select: { id: true },
+            })
+          : null;
+      const verified = acceptedStep !== undefined || recoveryCode !== null;
+      const consumeChallenge = verified || challenge.failed_attempts + 1 >= 5;
+      const changed = await tx.mfaChallenge.updateMany({
+        where: {
+          ...challengeWhere,
+          expires_at: { gt: now },
+          failed_attempts: challenge.failed_attempts,
+        },
+        data: {
+          ...(consumeChallenge && { consumed_at: now }),
+          ...(!verified && { failed_attempts: { increment: 1 } }),
+        },
+      });
+      if (changed.count !== 1) return { error: unavailable };
+      if (!verified) {
+        await this.logAudit(
+          {
+            ...audit,
+            action: 'AUTH_MFA_CHALLENGE_FAILED',
+            details: { method: proof.method },
+          },
+          tx
+        );
+        // Return the error so the failure count and audit commit before the HTTP error is thrown.
+        return { error: invalidCode };
+      }
+
+      if (acceptedStep !== undefined) {
+        await tx.mfaFactor.update({
+          where: { id: factor.id, ...scope, status: 'ACTIVE' },
+          data: { last_accepted_step: acceptedStep },
+        });
+      }
+
+      let remainingCount = 0;
+      if (recoveryCode) {
+        const redeemed = await tx.mfaRecoveryCode.updateMany({
+          where: { id: recoveryCode.id, factor_id: factor.id, consumed_at: null },
+          data: { consumed_at: now, consumed_correlation_id: mfaAuditCorrelationId(correlationId) },
+        });
+        if (redeemed.count !== 1) throw invalidCode;
+        remainingCount = await tx.mfaRecoveryCode.count({
+          where: { factor_id: factor.id, consumed_at: null },
+        });
+        await this.logAudit(
+          {
+            ...audit,
+            action: 'AUTH_MFA_RECOVERY_USED',
+            details: { remaining_codes: remainingCount },
+          },
+          tx
+        );
+      }
+
+      const session = await this.createLoginSessionAndResponse(
+        user,
+        false,
+        clientIp,
+        correlationId,
+        'AUTH_MFA_CHALLENGE_SUCCEEDED',
+        'MFA',
+        now,
+        tx
+      );
+      return { session, remainingCount, refundUser: userAttempt.reservation };
+    });
+
+    if (result.refundIp || result.refundUser) {
+      await this.rateLimitService.refundMfaAttempt(ipAttempt.reservation);
+    }
+    if (result.error === unavailable) {
+      await this.logAudit({
+        actor: ipHash,
+        action: 'AUTH_MFA_CHALLENGE_FAILED',
+        resource: 'auth/mfa',
+        correlationId,
+        ipAddress: ipHash,
+        details: { reason: 'challenge_expired_or_invalid' },
+      });
+    }
+    if (result.error) throw result.error;
+    if (result.refundUser) await this.rateLimitService.refundMfaAttempt(result.refundUser);
+    return result;
   }
 
   /**
@@ -3092,7 +3116,7 @@ export class AuthService {
     }
 
     const factor = await this.prisma.mfaFactor.findFirst({
-      where: { user_id: userId, status: 'ACTIVE' },
+      where: { user_id: userId, merchant_id: merchantId, status: 'ACTIVE' },
     });
     if (!factor) {
       throw new CanonicalApiException(
@@ -3105,7 +3129,8 @@ export class AuthService {
     const encryptionKey = resolveMfaEncryptionKey(this.config?.MFA_ENCRYPTION_KEY);
     const secret = decryptMfaSecret(factor.secret_ciphertext, encryptionKey);
     const verifyResult = verifyTotpCode(dto.code, secret, factor.last_accepted_step);
-    if (!verifyResult.valid) {
+    const acceptedStep = verifyResult.acceptedStep;
+    if (acceptedStep === undefined) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'MFA_CODE_INVALID',
@@ -3116,6 +3141,25 @@ export class AuthService {
     const { plaintext: newPlaintextCodes, hashes: newHashes } = generateRecoveryCodes(10);
 
     await this.prisma.$transaction(async (tx) => {
+      // Acquire the factor before touching recovery codes, as login verification and reset do.
+      const advanced = await tx.mfaFactor.updateMany({
+        where: {
+          id: factor.id,
+          user_id: userId,
+          merchant_id: merchantId,
+          status: 'ACTIVE',
+          OR: [{ last_accepted_step: null }, { last_accepted_step: { lt: acceptedStep } }],
+        },
+        data: { last_accepted_step: acceptedStep },
+      });
+      if (advanced.count !== 1) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'MFA_CODE_INVALID',
+          'Mã xác thực không chính xác'
+        );
+      }
+
       await tx.mfaRecoveryCode.deleteMany({
         where: { factor_id: factor.id },
       });
@@ -3125,11 +3169,6 @@ export class AuthService {
           factor_id: factor.id,
           code_hash: h,
         })),
-      });
-
-      await tx.mfaFactor.update({
-        where: { id: factor.id },
-        data: { last_accepted_step: verifyResult.acceptedStep },
       });
     });
 
