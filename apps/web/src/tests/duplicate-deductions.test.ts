@@ -85,7 +85,9 @@ describe('duplicate-deductions-api', () => {
   it('fails closed on synthetic or internally inconsistent evidence', () => {
     // Line count mismatch: scanned + excluded !== line_count
     assert.throws(() =>
-      decodeDuplicateDeductions(sampleReport({ line_count: 100, scanned_line_count: 90, excluded_line_count: 2 }))
+      decodeDuplicateDeductions(
+        sampleReport({ line_count: 100, scanned_line_count: 90, excluded_line_count: 2 })
+      )
     );
 
     // Non-truncated findings length !== finding_count
