@@ -145,38 +145,44 @@ export function ShopProfileForm({
   onRefresh,
 }: ShopProfileFormProps) {
   const [mode, setMode] = useState<'view' | 'edit'>(initialMode);
-  const [profile, setProfile] = useState<ShopProfile | null>(initialProfile);
-  const [loading, setLoading] = useState<boolean>(initialLoading);
+  const profile = initialProfile;
+  const loading = initialLoading;
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [canEdit] = useState<boolean>(initialCanEdit);
-  const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
+  const canEdit = initialCanEdit;
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const errorMessage = submitError ?? initialError;
   const [successMessage, setSuccessMessage] = useState<string | null>(initialSuccess);
   const [validationErrors, setValidationErrors] =
     useState<Record<string, string>>(initialValidationErrors);
 
-  const defaultState: ShopProfileFormState = {
-    name: profile?.name || '',
-    legal_name: profile?.legal_name || '',
-    tax_code: profile?.tax_code || '',
-    contact_email: profile?.contact_email || '',
-    contact_phone: profile?.contact_phone || '',
-    legal_address: profile?.legal_address || '',
-    billing_email: profile?.billing_email || '',
-    billing_address: profile?.billing_address || '',
-    bank_name: profile?.bank_name || '',
-    bank_account_number: profile?.bank_account_number || '',
-    bank_account_name: profile?.bank_account_name || '',
-    bank_branch: profile?.bank_branch || '',
-    timezone: profile?.timezone || 'Asia/Ho_Chi_Minh',
-    currency: profile?.currency || 'VND',
-    default_fee_payer: profile?.default_fee_payer || 'SHOP',
-    default_weight_unit: profile?.default_weight_unit || 'g',
-    auto_routing_enabled: profile?.auto_routing_enabled ?? false,
-    operating_notes: profile?.operating_notes || '',
-    ...initialFormState,
-  };
+  const buildFormState = (
+    sourceProfile: ShopProfile | null,
+    overrides: Partial<ShopProfileFormState> = {}
+  ): ShopProfileFormState => ({
+    name: sourceProfile?.name || '',
+    legal_name: sourceProfile?.legal_name || '',
+    tax_code: sourceProfile?.tax_code || '',
+    contact_email: sourceProfile?.contact_email || '',
+    contact_phone: sourceProfile?.contact_phone || '',
+    legal_address: sourceProfile?.legal_address || '',
+    billing_email: sourceProfile?.billing_email || '',
+    billing_address: sourceProfile?.billing_address || '',
+    bank_name: sourceProfile?.bank_name || '',
+    bank_account_number: sourceProfile?.bank_account_number || '',
+    bank_account_name: sourceProfile?.bank_account_name || '',
+    bank_branch: sourceProfile?.bank_branch || '',
+    timezone: sourceProfile?.timezone || 'Asia/Ho_Chi_Minh',
+    currency: sourceProfile?.currency || 'VND',
+    default_fee_payer: sourceProfile?.default_fee_payer || 'SHOP',
+    default_weight_unit: sourceProfile?.default_weight_unit || 'g',
+    auto_routing_enabled: sourceProfile?.auto_routing_enabled ?? false,
+    operating_notes: sourceProfile?.operating_notes || '',
+    ...overrides,
+  });
 
-  const [formState, setFormState] = useState<ShopProfileFormState>(defaultState);
+  const [formState, setFormState] = useState<ShopProfileFormState>(() =>
+    buildFormState(initialProfile, initialFormState)
+  );
 
   const handleChange = (field: keyof ShopProfileFormState, value: string | boolean) => {
     setFormState((prev) => ({
@@ -216,13 +222,13 @@ export function ShopProfileForm({
       });
     }
     setValidationErrors({});
-    setErrorMessage(null);
+    setSubmitError(null);
     setMode('view');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
+    setSubmitError(null);
     setSuccessMessage(null);
 
     const { isValid, errors } = validateShopProfileForm(formState);
@@ -260,7 +266,7 @@ export function ShopProfileForm({
       setSuccessMessage('Đã cập nhật hồ sơ shop thành công');
       setMode('view');
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Không thể lưu hồ sơ shop. Vui lòng thử lại sau.');
+      setSubmitError(err?.message || 'Không thể lưu hồ sơ shop. Vui lòng thử lại sau.');
     } finally {
       setSubmitting(false);
     }
@@ -316,7 +322,11 @@ export function ShopProfileForm({
           {mode === 'view' && canEdit && (
             <button
               type="button"
-              onClick={() => setMode('edit')}
+              onClick={() => {
+                setFormState(buildFormState(profile));
+                setSubmitError(null);
+                setMode('edit');
+              }}
               data-testid="edit-shop-button"
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
