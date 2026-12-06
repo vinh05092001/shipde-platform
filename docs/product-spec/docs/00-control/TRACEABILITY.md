@@ -34,7 +34,7 @@
 | FEAT-SHP     | UC-SHIP-03 | BR-IDEM-01 | SCR-SHIP-01  | API-SHIPMENT-CREATE  | ENT-SHIPMENT           | ST-SHIPMENT  | AC-SHP-01  | EPIC-SHIP   |
 | FEAT-LBL     | UC-SHIP-04 | BR-LBL-01  | SCR-LABEL-01 | API-LABEL            | ENT-LABEL              | ST-SHIPMENT  | AC-LBL-01  | EPIC-SHIP   |
 | FEAT-TRK     | UC-TRK-01  | BR-TRK-01  | SCR-TRACK-01 | JOB-TRACK, EVT-TRACK | ENT-TRACK-EVENT        | ST-SHIPMENT  | AC-TRK-01  | EPIC-TRACK  |
-| FEAT-TRK-01  | UC-TRK-01  | BR-TRK-01, BR-TRK-02, D8 (FEAT-TRK-01.md) | — | POST /carrier-webhooks/{account_id} | ENT-CARRIER-WEBHOOK-EVENT | — | AC-TRK-01-01…06 (Slice A1), AC-TRK-01-08 (Slice A2a) | EPIC-TRACK |
+| FEAT-TRK-01  | UC-TRK-01  | BR-TRK-01, BR-TRK-02, D8–D11 (FEAT-TRK-01.md) | — | POST /carrier-webhooks/{account_id}; POST /carrier-accounts/{id}/webhook-secret/reveal; POST /carrier-accounts/{id}/webhook-secret/rotate | ENT-CARRIER-WEBHOOK-EVENT, carrier_webhook_secret_rotations | — | AC-TRK-01-01…06 (Slice A1), AC-TRK-01-08 (Slice A2a), AC-TRK-01-07 (Slice A2b API) | EPIC-TRACK |
 | FEAT-TRK-03  | UC-TRK-01  | BR-TRK-03  | `/admin/tracking-status-mappings` | GET /tracking/status-mappings/resolve; POST /admin/tracking-status-mappings/versions; GET /admin/tracking-status-mappings/unmapped-statuses | ENT-TRACK-EVENT, tracking_unmapped_statuses | ST-SHIPMENT | AC-TRK-03-01…08 (Slice A1), AC-TRK-03-09 (Slice A2), AC-TRK-03-13…14 (Slice A3), AC-TRK-03-12 (Slice B) | EPIC-TRACK |
 | FEAT-EXC     | UC-EXC-01  | BR-EXC-01  | SCR-EXC-01   | API-REDELIVER        | ENT-EXCEPTION          | ST-EXCEPTION | AC-EXC-01  | EPIC-TRACK  |
 | FEAT-RET     | UC-RET-01  | BR-RET-01  | SCR-RET-01   | API-RETURN-RECEIPT   | ENT-RETURN-RECEIPT     | ST-RETURN    | AC-RET-01  | EPIC-RETURN |

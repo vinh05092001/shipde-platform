@@ -41,9 +41,38 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
+export interface WebhookSecretPolicy {
+  webhook_secret_version?: number;
+  webhook_secret_previous_version?: number | null;
+  webhook_secret_previous_expires_at?: Date | null;
+}
+
 /**
- * FEAT-TRK-01 Slice A1: verify, preserve and dedupe one carrier webhook delivery. Nothing is read
- * from the database until the signature verifies; the tenant comes from the account row, never
+ * FEAT-TRK-01 A2b (D9): accepts the current key version, or the single previous version strictly
+ * before its server-clock overlap expiry. Initial v1 rows default to current version 1.
+ */
+export function isKeyVersionAccepted(
+  account: WebhookSecretPolicy,
+  keyVersion: number,
+  nowMs: number
+): boolean {
+  const currentVersion = account.webhook_secret_version ?? 1;
+  if (keyVersion === currentVersion) return true;
+  if (
+    account.webhook_secret_previous_version !== undefined &&
+    account.webhook_secret_previous_version !== null &&
+    keyVersion === account.webhook_secret_previous_version &&
+    account.webhook_secret_previous_expires_at instanceof Date &&
+    nowMs < account.webhook_secret_previous_expires_at.getTime()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * FEAT-TRK-01 Slices A1/A2b: verify, preserve and dedupe one carrier webhook delivery. Nothing is
+ * read from the database until the signature verifies; the tenant comes from the account row, never
  * from the request.
  */
 @Injectable()
@@ -55,7 +84,7 @@ export class CarrierWebhooksService {
 
   async ingest(accountId: string, headers: Headers, raw: Buffer, nowMs = Date.now()) {
     const delivery = verifyDelivery(
-      (id) => this.vault.webhookSecret(id),
+      (id, version) => this.vault.webhookSecret(id, version),
       accountId,
       headers,
       raw,
@@ -64,10 +93,23 @@ export class CarrierWebhooksService {
     assertJsonObject(raw);
     const account = await this.prisma.carrierAccount.findUnique({
       where: { id: delivery.accountId },
-      select: { id: true, merchant_id: true, status: true },
+      select: {
+        id: true,
+        merchant_id: true,
+        status: true,
+        webhook_secret_version: true,
+        webhook_secret_previous_version: true,
+        webhook_secret_previous_expires_at: true,
+      },
     });
-    // A deleted or revoked account answers like a bad signature: nothing is stored for it.
-    if (!account || CLOSED_STATUSES.has(account.status)) throw signatureRejected();
+    // A deleted, revoked, or version-disallowed account answers like a bad signature.
+    if (
+      !account ||
+      CLOSED_STATUSES.has(account.status.toUpperCase()) ||
+      !isKeyVersionAccepted(account, delivery.keyVersion, nowMs)
+    ) {
+      throw signatureRejected();
+    }
     const body_sha256 = createHash('sha256').update(raw).digest('hex');
     const dedupe_key = delivery.eventId ? `event:${delivery.eventId}` : `sha256:${body_sha256}`;
     const where = {

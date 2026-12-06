@@ -31,9 +31,12 @@ export class CarrierVault {
     return this.derive('connect', tenant, canonicalBody).toString('hex');
   }
 
-  /** Per-account webhook signing secret (FEAT-TRK-01 D2): derived on demand, never stored or logged. */
-  webhookSecret(accountId: string) {
-    return this.derive('webhook', accountId, 'v1');
+  /** Per-account versioned webhook signing secret (FEAT-TRK-01 D2/D9): derived on demand, never stored or logged. */
+  webhookSecret(accountId: string, version = 1): Buffer {
+    if (!Number.isInteger(version) || version < 1) {
+      throw new Error('Invalid webhook secret version');
+    }
+    return this.derive('webhook', accountId.toLowerCase(), `v${version}`);
   }
 
   seal(address: Address, token: string) {
