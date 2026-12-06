@@ -4659,7 +4659,11 @@ paths:
         non-4xx failure of the eligibility transaction is the same 503 once that transaction's own
         timeout or the receipt deadline has passed, or when it stems from an expired transaction;
         any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the
-        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT.
+        transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT. FEAT-QTE-02 Slice A2:
+        when a carrier adapter returns D2 fee breakdown data, each option carries a normalized view
+        (components in catalog order, stated VAT state, SLA, pickup window, received_at, expiry with
+        source and quote state derived at answer receipt); legacy partial options without D2 data
+        preserve the QTE-01/SEL-01 wire fields without inventing missing breakdown values.
       requestBody:
         required: true
         content:
@@ -16512,19 +16516,102 @@ components:
           minItems: 1
           maxItems: 25
           items: { type: string, format: uuid }
+    NormalizedQuoteFeeComponent:
+      type: object
+      additionalProperties: false
+      required: [code, category, amount_vnd, vat_applicable]
+      properties:
+        code:
+          type: string
+          # prettier-ignore
+          enum: [BASE_FREIGHT, SURCHARGE, REMOTE_AREA_SURCHARGE, COD_FEE, INSURANCE_FEE, RETURN_FEE, OTHER_FEE, VAT]
+        category: { type: string, enum: [BASE, SURCHARGE, COD, INSURANCE, RETURN, VAT] }
+        amount_vnd: { type: integer, minimum: 0 }
+        vat_applicable: { type: boolean }
+    NormalizedQuoteVat:
+      type: object
+      additionalProperties: false
+      required: [state, amount_vnd]
+      properties:
+        state: { type: string, enum: [SEPARATE, INCLUDED, EXCLUDED, UNKNOWN] }
+        amount_vnd: { type: [integer, 'null'], minimum: 0 }
+    NormalizedQuoteSla:
+      type: object
+      additionalProperties: false
+      required: [estimated_delivery_at, min_days, max_days]
+      properties:
+        estimated_delivery_at: { type: [string, 'null'], format: date-time }
+        min_days: { type: [integer, 'null'], minimum: 0, maximum: 60 }
+        max_days: { type: [integer, 'null'], minimum: 0, maximum: 60 }
+    NormalizedQuotePickupWindow:
+      type: object
+      additionalProperties: false
+      required: [start_at, end_at]
+      properties:
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+    NormalizedQuoteOption:
+      type: object
+      additionalProperties: false
+      description: >-
+        FEAT-QTE-02. Normalized carrier quote computed by normalizeCarrierQuote and quoteState at
+        answer receipt: fee components in FEAT-CAR-01 catalog order, stated (never guessed) VAT
+        state, SLA, pickup window, receipt time, expiry with source, and quote state (EXPIRED when
+        already past at receipt; BR-QTE-03). All date-times are UTC and all money amounts are exact
+        integer VND.
+      # prettier-ignore
+      required: [service_code, fee_catalog_revision, components, subtotal_excl_vat_vnd, vat, total_payable_vnd, sla, pickup_window, received_at, expires_at, expiry_source, state]
+      properties:
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        fee_catalog_revision: { type: string }
+        components:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: { $ref: '#/components/schemas/NormalizedQuoteFeeComponent' }
+        subtotal_excl_vat_vnd:
+          type: [integer, 'null']
+          minimum: 0
+          description: Known only when VAT is SEPARATE or EXCLUDED; null for INCLUDED or UNKNOWN.
+        vat: { $ref: '#/components/schemas/NormalizedQuoteVat' }
+        total_payable_vnd: { type: integer, minimum: 0, maximum: 1000000000 }
+        sla: { $ref: '#/components/schemas/NormalizedQuoteSla' }
+        pickup_window:
+          oneOf:
+            - $ref: '#/components/schemas/NormalizedQuotePickupWindow'
+            - type: 'null'
+        received_at: { type: string, format: date-time }
+        expires_at:
+          type: string
+          format: date-time
+          description: >-
+            Provider expiry (PROVIDER), capped at received_at + 24 h (PLATFORM_POLICY), or
+            received_at + 15 min when the provider states no expiry (PLATFORM_POLICY).
+        expiry_source: { type: string, enum: [PROVIDER, PLATFORM_POLICY] }
+        state: { type: string, enum: [AVAILABLE, EXPIRED] }
     LiveQuoteOption:
       type: object
       additionalProperties: false
       required: [service_code, total_fee_vnd, expires_at, sla_days]
+      description: >-
+        One carrier quote option. Preserves the QTE-01/SEL-01 wire fields (service_code,
+        total_fee_vnd, expires_at, sla_days). When the carrier adapter supplies FEAT-QTE-02 D2 fee
+        breakdown data, normalized carries the full normalized breakdown, VAT state, SLA, pickup
+        window, receipt time, expiry source and quote state; total_fee_vnd equals
+        normalized.total_payable_vnd, expires_at equals normalized.expires_at, and sla_days mirrors
+        normalized.sla.min_days/max_days. Legacy partial options without D2 breakdown omit
+        normalized rather than inventing components, VAT, window or expiry.
       properties:
-        service_code: { type: string }
-        total_fee_vnd: { type: integer, minimum: 0 }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 1000000000 }
         expires_at: { type: [string, 'null'], format: date-time }
         sla_days:
           description: The carrier's delivery promise in whole days; null when it states none.
           oneOf:
             - $ref: '#/components/schemas/QuoteSlaDays'
             - type: 'null'
+        normalized:
+          $ref: '#/components/schemas/NormalizedQuoteOption'
     QuoteSlaDays:
       type: object
       additionalProperties: false

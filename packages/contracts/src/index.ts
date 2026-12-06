@@ -1766,6 +1766,16 @@ export type CarrierAddressResolution = components['schemas']['CarrierAddressReso
 export type CarrierAddressResolutionResponse =
   components['schemas']['CarrierAddressResolutionResponse'];
 
+// FEAT-QTE-02 A2: normalized fee breakdown on live quote options.
+export type NormalizedQuoteFeeComponent = components['schemas']['NormalizedQuoteFeeComponent'];
+export type NormalizedQuoteVat = components['schemas']['NormalizedQuoteVat'];
+export type NormalizedQuoteSla = components['schemas']['NormalizedQuoteSla'];
+export type NormalizedQuotePickupWindow = components['schemas']['NormalizedQuotePickupWindow'];
+export type NormalizedQuoteOption = components['schemas']['NormalizedQuoteOption'];
+export type LiveQuoteOption = components['schemas']['LiveQuoteOption'];
+export type LiveQuoteResult = components['schemas']['LiveQuoteResult'];
+export type LiveQuoteResponse = components['schemas']['LiveQuoteResponse'];
+
 // FEAT-QTE-03 A2: chosen-quote snapshot capture and read.
 export type QuoteSnapshotCaptureRequest = components['schemas']['QuoteSnapshotCaptureRequest'];
 export type QuoteSnapshotBody = components['schemas']['QuoteSnapshotBody'];

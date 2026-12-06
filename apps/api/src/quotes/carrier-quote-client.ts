@@ -1,4 +1,5 @@
 import type { CarrierCodeEnum } from '@prisma/client';
+import type { NormalizedQuoteOption } from '@shipde/contracts';
 import type { QuoteAddressIds } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
 
@@ -16,16 +17,51 @@ export interface SlaDays {
   max_days: number;
 }
 
+/** One fee line on the FEAT-QTE-02 D2 adapter seam: FEAT-CAR-01 catalog code and integer VND. */
+export interface CarrierQuoteFeeLine {
+  code: string;
+  amount_vnd: number;
+}
+
+/** Carrier pickup window on the FEAT-QTE-02 D2 adapter seam (RFC 3339 timestamps). */
+export interface PickupWindow {
+  start_at: string;
+  end_at: string;
+}
+
+/**
+ * One option answered by a carrier adapter.
+ *
+ * Adapters supply FEAT-QTE-02 D2 fields (`fees`, and optionally `vat_included`,
+ * `estimated_delivery_at`, `pickup_window`) only when known. Legacy partial options omit D2 fields
+ * and keep the published QTE-01/SEL-01 shape (`service_code`, `total_fee_vnd`, `expires_at`,
+ * optional `sla_days`) without inventing breakdown values.
+ */
 export interface CarrierQuoteOption {
   service_code: string;
   total_fee_vnd: number;
-  expires_at: string | null;
+  /** Optional when `fees` is supplied (D7 platform policy); required (`string | null`) on legacy options. */
+  expires_at?: string | null;
   /** Optional: an adapter that states no SLA leaves it out or null (FEAT-SEL-01 D2). */
   sla_days?: SlaDays | null;
+  /** Optional FEAT-QTE-02 D2 fee lines; present only when the provider seam supplies a breakdown. */
+  fees?: CarrierQuoteFeeLine[];
+  vat_included?: boolean;
+  estimated_delivery_at?: string | null;
+  pickup_window?: PickupWindow | null;
 }
 
-/** An option as the fan-out answers it: copied field by field, SLA always present. */
-export type QuotedOption = Required<CarrierQuoteOption>;
+/**
+ * An option as the fan-out answers it: preserves the QTE-01/SEL-01 wire fields and attaches the
+ * FEAT-QTE-02 `normalized` breakdown when the adapter supplied D2 data.
+ */
+export interface QuotedOption {
+  service_code: string;
+  total_fee_vnd: number;
+  expires_at: string | null;
+  sla_days: SlaDays | null;
+  normalized?: NormalizedQuoteOption;
+}
 
 /** What a carrier adapter may answer. Transport failures and timeouts are thrown or aborted. */
 export type CarrierQuoteOutcome =

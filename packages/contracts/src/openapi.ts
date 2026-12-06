@@ -2245,7 +2245,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope for a quote at once, each with its own timeout, so one slow carrier never delays the others' answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside the caller's tenant or scope, including any named in account_ids, are silently absent. The body must be uncompressed application/json of at most 16 KiB: a malformed, empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413 PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller runs (body reader, session and permission guards) keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler. The quote budget (default 8 s) is measured from request receipt, before the body is read, and bounds the eligibility transaction and the carrier fan-out; body reading and the guards count against it but cannot be interrupted. When the guards allow the request, the handler validates the body first (400 VALIDATION_ERROR whatever the time left); if the budget is then spent (nothing left), it answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier call. A non-4xx failure of the eligibility transaction is the same 503 once that transaction's own timeout or the receipt deadline has passed, or when it stems from an expired transaction; any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT. */
+    /** @description FEAT-QTE-01. Asks every ACTIVE connected carrier account in the caller's live account scope for a quote at once, each with its own timeout, so one slow carrier never delays the others' answers. A timeout or provider failure is UNKNOWN_ERROR, never UNSUPPORTED (BR-AVL-02). A read: no Idempotency-Key and nothing is persisted (snapshots belong to FEAT-QTE-03). Accounts outside the caller's tenant or scope, including any named in account_ids, are silently absent. The body must be uncompressed application/json of at most 16 KiB: a malformed, empty, non-JSON or compressed body is 400 VALIDATION_ERROR and an oversized one 413 PAYLOAD_TOO_LARGE, both checked before authentication. Errors raised before the controller runs (body reader, session and permission guards) keep their own status and code regardless of elapsed time; QUOTE_BUDGET_EXHAUSTED is only produced by the quote handler. The quote budget (default 8 s) is measured from request receipt, before the body is read, and bounds the eligibility transaction and the carrier fan-out; body reading and the guards count against it but cannot be interrupted. When the guards allow the request, the handler validates the body first (400 VALIDATION_ERROR whatever the time left); if the budget is then spent (nothing left), it answers 503 QUOTE_BUDGET_EXHAUSTED with no carrier call. A non-4xx failure of the eligibility transaction is the same 503 once that transaction's own timeout or the receipt deadline has passed, or when it stems from an expired transaction; any earlier failure is 503 SERVICE_UNAVAILABLE. A budget that runs out after the transaction marks each unanswered account UNKNOWN_ERROR TIMEOUT. FEAT-QTE-02 Slice A2: when a carrier adapter returns D2 fee breakdown data, each option carries a normalized view (components in catalog order, stated VAT state, SLA, pickup window, received_at, expiry with source and quote state derived at answer receipt); legacy partial options without D2 data preserve the QTE-01/SEL-01 wire fields without inventing missing breakdown values. */
     post: operations['getLiveQuotes'];
     delete?: never;
     options?: never;
@@ -7094,6 +7094,63 @@ export interface components {
       service_codes?: string[];
       account_ids?: string[];
     };
+    NormalizedQuoteFeeComponent: {
+      /** @enum {string} */
+      code:
+        | 'BASE_FREIGHT'
+        | 'SURCHARGE'
+        | 'REMOTE_AREA_SURCHARGE'
+        | 'COD_FEE'
+        | 'INSURANCE_FEE'
+        | 'RETURN_FEE'
+        | 'OTHER_FEE'
+        | 'VAT';
+      /** @enum {string} */
+      category: 'BASE' | 'SURCHARGE' | 'COD' | 'INSURANCE' | 'RETURN' | 'VAT';
+      amount_vnd: number;
+      vat_applicable: boolean;
+    };
+    NormalizedQuoteVat: {
+      /** @enum {string} */
+      state: 'SEPARATE' | 'INCLUDED' | 'EXCLUDED' | 'UNKNOWN';
+      amount_vnd: number | null;
+    };
+    NormalizedQuoteSla: {
+      /** Format: date-time */
+      estimated_delivery_at: string | null;
+      min_days: number | null;
+      max_days: number | null;
+    };
+    NormalizedQuotePickupWindow: {
+      /** Format: date-time */
+      start_at: string;
+      /** Format: date-time */
+      end_at: string;
+    };
+    /** @description FEAT-QTE-02. Normalized carrier quote computed by normalizeCarrierQuote and quoteState at answer receipt: fee components in FEAT-CAR-01 catalog order, stated (never guessed) VAT state, SLA, pickup window, receipt time, expiry with source, and quote state (EXPIRED when already past at receipt; BR-QTE-03). All date-times are UTC and all money amounts are exact integer VND. */
+    NormalizedQuoteOption: {
+      service_code: string;
+      fee_catalog_revision: string;
+      components: components['schemas']['NormalizedQuoteFeeComponent'][];
+      /** @description Known only when VAT is SEPARATE or EXCLUDED; null for INCLUDED or UNKNOWN. */
+      subtotal_excl_vat_vnd: number | null;
+      vat: components['schemas']['NormalizedQuoteVat'];
+      total_payable_vnd: number;
+      sla: components['schemas']['NormalizedQuoteSla'];
+      pickup_window: components['schemas']['NormalizedQuotePickupWindow'] | null;
+      /** Format: date-time */
+      received_at: string;
+      /**
+       * Format: date-time
+       * @description Provider expiry (PROVIDER), capped at received_at + 24 h (PLATFORM_POLICY), or received_at + 15 min when the provider states no expiry (PLATFORM_POLICY).
+       */
+      expires_at: string;
+      /** @enum {string} */
+      expiry_source: 'PROVIDER' | 'PLATFORM_POLICY';
+      /** @enum {string} */
+      state: 'AVAILABLE' | 'EXPIRED';
+    };
+    /** @description One carrier quote option. Preserves the QTE-01/SEL-01 wire fields (service_code, total_fee_vnd, expires_at, sla_days). When the carrier adapter supplies FEAT-QTE-02 D2 fee breakdown data, normalized carries the full normalized breakdown, VAT state, SLA, pickup window, receipt time, expiry source and quote state; total_fee_vnd equals normalized.total_payable_vnd, expires_at equals normalized.expires_at, and sla_days mirrors normalized.sla.min_days/max_days. Legacy partial options without D2 breakdown omit normalized rather than inventing components, VAT, window or expiry. */
     LiveQuoteOption: {
       service_code: string;
       total_fee_vnd: number;
@@ -7101,6 +7158,7 @@ export interface components {
       expires_at: string | null;
       /** @description The carrier's delivery promise in whole days; null when it states none. */
       sla_days: components['schemas']['QuoteSlaDays'] | null;
+      normalized?: components['schemas']['NormalizedQuoteOption'];
     };
     /** @description min_days <= max_days. */
     QuoteSlaDays: {
