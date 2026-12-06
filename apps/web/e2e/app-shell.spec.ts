@@ -165,6 +165,10 @@ for (const width of [1440, 390]) {
 }
 
 test('settlement periods command palette navigation and missing-grant gating', async ({ page }) => {
+  const openPalette = page.getByRole('button', {
+    name: 'Chuyển đến trang (Ctrl hoặc Command K) ⌘K',
+    exact: true,
+  });
   await session(page, ['reconciliation:run_review_audit']);
   await page.route('**/api/v1/audit-periods?*', (route) =>
     route.fulfill({
@@ -178,7 +182,7 @@ test('settlement periods command palette navigation and missing-grant gating', a
     })
   );
   await page.goto('/');
-  await page.keyboard.press('Control+k');
+  await openPalette.click();
   const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
   await page.getByLabel('Tìm trang', { exact: true }).fill('ky doi soat');
   await palette.getByRole('button', { name: new RegExp(settlementPeriodsLabel) }).click();
@@ -197,7 +201,7 @@ test('settlement periods command palette navigation and missing-grant gating', a
   await expect(
     sidebar.getByRole('link', { name: settlementPeriodsLabel, exact: true })
   ).toHaveCount(0);
-  await page.keyboard.press('Control+k');
+  await openPalette.click();
   await page.getByLabel('Tìm trang', { exact: true }).fill('ky doi soat');
   await expect(palette).toContainText('Không tìm thấy');
 });
