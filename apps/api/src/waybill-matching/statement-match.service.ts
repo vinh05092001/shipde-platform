@@ -4,6 +4,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import type { StatementActor } from '../carrier-statements/carrier-statements.service';
 import { UUID } from '../carrier-statements/statement-input';
+import { sweepMissingStatementsAfterCommit } from '../missing-statements/missing-statement-sweep';
 import { orderInScope, orderOrigin, orderScopes, type OrderScopes } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
@@ -54,9 +55,20 @@ export class StatementMatchService {
 
   /** D10: one RepeatableRead transaction; an abort or a concurrent first run is retried (then 409). */
   async run(actor: StatementActor, importId: string, correlationId: string) {
+    const result = await this.inMatchTx((tx) => this.match(tx, actor, importId, correlationId));
+    if (result.created && result.data.counts.MATCHED > 0) {
+      void sweepMissingStatementsAfterCommit(this.db, {
+        merchant_id: actor.merchantId,
+        carrier_account_id: result.data.carrier_account_id,
+      });
+    }
+    return result;
+  }
+
+  private async inMatchTx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.db.$transaction((tx) => this.match(tx, actor, importId, correlationId), {
+        return await this.db.$transaction(work, {
           isolationLevel: 'RepeatableRead',
           maxWait: 10_000,
           timeout: 120_000,

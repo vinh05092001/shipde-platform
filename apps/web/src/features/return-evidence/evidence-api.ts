@@ -3,7 +3,7 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from '@/components/shell/navigation';
-import type { EvidenceCommand, EvidenceMimeType } from './evidence-command';
+import type { AttachmentEvidenceMimeType, EvidenceCommand } from './evidence-command';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -47,7 +47,7 @@ export interface EvidenceDone {
   attachmentId: string;
   returnRef: string;
   fileName: string;
-  mimeType: EvidenceMimeType;
+  mimeType: AttachmentEvidenceMimeType;
   size: number;
   checksum: string;
   expiresAt: string | null;
@@ -176,6 +176,17 @@ export async function postClaimEvidence(
   signal: AbortSignal
 ): Promise<EvidenceDone> {
   if (command.entityType !== 'CLAIM' || !UUID.test(command.returnRef) || !owner.merchantId) {
+    throw new EvidenceError('rejected', command.requestId);
+  }
+  return postEvidence(owner.token, command, signal, () => undefined, owner.merchantId);
+}
+
+export async function postStatementEvidence(
+  owner: { token: string; merchantId: string },
+  command: EvidenceCommand,
+  signal: AbortSignal
+): Promise<EvidenceDone> {
+  if (command.entityType !== 'STATEMENT' || !UUID.test(command.returnRef) || !owner.merchantId) {
     throw new EvidenceError('rejected', command.requestId);
   }
   return postEvidence(owner.token, command, signal, () => undefined, owner.merchantId);

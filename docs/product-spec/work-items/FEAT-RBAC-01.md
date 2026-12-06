@@ -6,13 +6,15 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-RBAC-01` |
 | Feature ID      | `FEAT-RBAC-01` |
-| Status          | `IN_PROGRESS` |
+| Status          | `MERGED` |
 | Delivery order  | 13 |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Dependencies    | `TASK-FOUND-04` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-01.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/roles/*`, `apps/api/package.json` (wires test scripts for API RBAC suites), `apps/web/package.json` (wires test scripts for web RBAC suites), `apps/web/src/tests/rbac-matrix-live.test.ts` (test harness proving live RBAC matrix resolution), `apps/web/src/tests/roles-page-states.test.ts` (test harness proving roles page UI state contract) |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-01.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/roles/*`, `apps/api/package.json` (wires test scripts for API RBAC suites), `apps/web/package.json` (wires test scripts for web RBAC suites), `apps/web/src/tests/rbac-matrix-live.test.ts` (test harness proving live RBAC matrix resolution), `apps/web/src/tests/roles-page-states.test.ts` (test harness proving roles page UI state contract), `apps/web/e2e/roles-settings.interactions.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-rbac-01-roles-permissions` |
 | Pull Request    | Pending |
@@ -215,6 +217,17 @@ The `audit_logs.merchant_id` column was made nullable (`DROP NOT NULL`) specific
 1. `Finding 1 (Round 14 / P1-01): audit_logs contract ensures tenant mutations populate non-null merchant_id while platform seed logs without merchant dependency` (`apps/api/src/rbac/rbac.unit.spec.ts:3512`)
 2. `Finding 3 (Round 15 / P1-03): audit_logs.merchant_id readers and writers are null-safe and downstream queries isolate properly` (`apps/api/src/rbac/rbac.unit.spec.ts:3915`)
 3. `AC-RBAC-01-03, 08, 10, 16` (`apps/api/src/rbac/rbac.supertest.spec.ts`)
+
+## WHERE
+
+- `apps/web/src/app/settings/roles/page.tsx:76` — `SCR-RBAC-01` (`/settings/roles`) roles and permissions management page.
+- `apps/web/e2e/roles-settings.interactions.spec.ts:118` — Chromium Playwright + Axe WCAG 2.1 AA interactions harness for `/settings/roles`.
+
+## Verify & RED
+
+- RED: Prior to Slice B2, `/settings/roles` only had static `renderToStaticMarkup` unit coverage and lacked a Chromium Playwright + Axe WCAG 2.1 AA interactions harness verifying async `GET /api/v1/permissions` + `GET /api/v1/roles` hydration and error-retry recovery.
+- Command: `bunx playwright test -c playwright.interactions.config.ts e2e/roles-settings.interactions.spec.ts --workers=1`
+- GREEN: Passes 2/2 Playwright browser tests with 0 Axe WCAG 2.1 AA violations.
 
 ## Open questions
 

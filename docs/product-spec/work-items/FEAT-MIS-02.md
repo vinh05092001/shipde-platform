@@ -9,7 +9,7 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 107, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#828, merged) builds on FEAT-MIS-01 A1 (#810, merged). A2 uses FEAT-SET-01 A3 (#899, merged: effective version resolver and loader) and the FEAT-MIS-01 A2 statement-line rule (#940, merged: D10 there). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04), `CODEX` (Slice A3a + Slice B handoff, 2026-12-06), `GEMINI` (Slice B completion, 2026-12-06) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04), `CODEX` (Slice A3a + Slice B handoff, 2026-12-06), `GEMINI` (Slice B completion + Slice A3b4, 2026-12-06) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. A1 uses an append-only table. A3a exposes a private read route. Slice B renders the timeline strictly bound to the selected waybill and active session. |
@@ -18,6 +18,11 @@
 | Branch | `feat/feat-mis-02-a3b5-manual-match` |
 | Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. A3a: `.worktrees/20261206-mis02a3a-delivery`. Slice B: `.worktrees/20261206-mis02b-delivery` (based on `e057dcc4a`). |
 | Pull Request | A1 #828 (merged), A2 #1017 (merged), A3a #1129 (`b7473574b`, merged), Slice B #1146 (merged), A3b1 #1144 (merged), A3b2 #1151 (merged), A3b3 #1148 (merged), A3b5 #1153. |
+; `apps/api/src/waybill-matching/statement-match.service.ts`, `apps/api/src/waybill-matching/statement-match.unit.spec.ts`, `apps/api/src/waybill-matching/statement-source-order.unit.spec.ts`, `apps/api/src/waybill-matching/statement-match.supertest.spec.ts` (A3b4), `apps/api/src/carrier-statements/statement-promotion.service.ts`, `apps/api/src/carrier-statements/statement-promotion.unit.spec.ts`, `apps/api/src/carrier-statements/carrier-statements.supertest.spec.ts` (A3b2), this Work Item, its register row and one TRACEABILITY row. |
+| Reviewer | Codex, review of the exact implementation head |
+| Branch | `feat/feat-mis-02-a3b4-auto-match` |
+| Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. A3a: `.worktrees/20261206-mis02a3a-delivery`. Slice B: `.worktrees/20261206-mis02b-delivery` (based on `e057dcc4a`). A3b4: `.worktrees/20261206-mis02a3b-auto-match` (from `origin/main` `1d29e43c4`). |
+| Pull Request | A1 #828 (merged), A2 #1017 (merged), A3a #1129 (`b7473574b`, merged), Slice B #1146 (`93387f919`, merged), A3b1 #1144 (`1d29e43c4`, merged), A3b2 #1151 (merged), A3b3 #1148 (merged), A3b4 #1155, A3b5 #1153 (merged). |
 
 ## Business outcome
 
@@ -59,6 +64,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 14. **D14 — SCR-AUD-01 waybill timeline sheet (Slice B).** Attach a `"Xem lịch sử"` action per row on `MissingStatementsTable` (in column 1 for immediate 390px mobile reachability) opening the shared `Sheet` modal (`variant="command"`, scrollable keyboard-focusable region). Consume `GET /api/v1/missing-statements/{shipment_id}/history` via `@shipde/contracts` in the same session context as `MissingStatementsPage`: strictly reject any response whose `shipment_id` differs from the selected waybill or violates descending `sequence`/`next_before_sequence` monotonicity, abort and reset cursor/items on waybill or session changes, clear previously shown entries immediately on 401/403/404 status lines, preserve newer-tab sessions on stale-tab 401, keep loaded entries on retryable 503/network older-page errors, and never display raw server error text.
 
 15. **D15 — A3b1 policy approval trigger.** After the policy approval and audit commit, start one bounded sweep for the approved merchant and carrier account. The scheduled sweep retries failures and handles candidates beyond the first 200.
+16. **D-A3b4 — Automatic statement waybill match trigger.** `StatementMatchService` matches lines against `shipments` of a single `(merchant_id, carrier_account_id)` (no settlement period exists on staged imports or `waybill_match_results`) and writes `waybill_match_results` rows that `sweepMissingStatements` reads when `status = 'MATCHED'` (both `PRIMARY_EXACT` and `SECONDARY_EXACT`). After the RepeatableRead transaction commits outside the retry loop, if `result.created && result.data.counts.MATCHED > 0`, start one bounded `sweepMissingStatementsAfterCommit(this.db, { merchant_id: actor.merchantId, carrier_account_id: result.data.carrier_account_id })`. Stored replays (`created: false`), rollbacks/failed retries, and committed runs with zero persisted `MATCHED` rows do not sweep. Sweep failures follow the A3b1 error policy: caught and logged without sensitive data, preserving the API outcome.
 
 16. **D16 — A3b2 statement promotion trigger.** A newly committed promotion starts one bounded A2 sweep for the merchant and carrier account from the scope-checked import. An idempotent replay or failed promotion starts no sweep.
 
@@ -81,6 +87,10 @@ A3b2 in scope: statement promotion-triggered scoped evaluation after transaction
 A3b3 in scope: `prisma/migrations/20261207004000_feat_mis_02_delivery_exit/`, `apps/api/src/missing-statements/missing-statement-list.{repository,unit.spec}.ts`, the existing history and sweep code and tests, and the history OpenAPI and timeline display.
 
 Out of scope: exclusion verdicts (FEAT-SET-02) and retention.
+
+A3b4 in scope: scoped re-evaluation via `sweepMissingStatementsAfterCommit` after committed automatic statement waybill matching persists at least one `MATCHED` row (`AC-MIS-02-21`).
+
+Out of scope for A3b4: shipment delivery exits (#1148), manual matching (#1153), exclusion verdicts (FEAT-SET-02), and retention.
 
 ## Business rules and edge cases
 
@@ -108,6 +118,7 @@ A3b3 records `SHIPMENT_NOT_DELIVERED` with cause `DATA` after an event batch lea
 - `apps/web/src/features/missing-statements/api.ts` — strict `decodeHistory` and `fetchMissingStatementHistory` (D14).
 - `apps/web/src/features/missing-statements/MissingStatementHistorySheet.tsx` — SCR-AUD-01 timeline modal with states, facts, milestones and cursor paging (D14).
 - `apps/web/src/features/missing-statements/MissingStatementsPanel.tsx` & `MissingStatementsTable.tsx` — table trigger, selection lifecycle and reload wiring (D14).
+- `apps/api/src/waybill-matching/statement-match.service.ts` — post-commit `sweepMissingStatementsAfterCommit` hook for committed automatic statement waybill matches with persisted `MATCHED` rows (D-A3b4).
 
 ## Acceptance matrix
 
@@ -133,6 +144,7 @@ A3b3 records `SHIPMENT_NOT_DELIVERED` with cause `DATA` after an event batch lea
 | AC-MIS-02-18 | A3b1. Commit a policy approval for one merchant and carrier account. | Start one scoped sweep after commit. A rejected or failed approval does not start a sweep. | Unit and PostgreSQL |
 | AC-MIS-02-19 | A3b2. Promote a staged carrier statement. | The sweep starts after commit for the resolved merchant and account. A replay starts no new sweep. | unit and native PostgreSQL/Nest |
 | AC-MIS-02-20 | A3b3. A tracked waybill gets an older out-of-order return scan, then a canonical return scan, then a new delivery. Also cover the recorded status fallback and an untracked or foreign-shop waybill. | An older scan and repeats produce no extra exit. A canonical exit appends once, removes the waybill from the current list and retains its history. Re-delivery can appear in the list and timeline, where the exit stays visible without milestones. | Native PostgreSQL, unit, serial Chromium and desktop/mobile captures |
+| AC-MIS-02-21 | A3b4. Commit an automatic statement waybill match (primary or secondary) with >= 1 persisted `MATCHED` row for one merchant and carrier account; also test stored replay, retry/rollback, zero `MATCHED` rows and sweep failure. | Start one scoped `sweepMissingStatementsAfterCommit` after commit for `(merchant_id, carrier_account_id)` so tracked waybills record `STATEMENT_RECEIVED` (`DATA`); no sweep on stored replay, rollback, lost race or zero `MATCHED` rows; sweep failure preserves API outcome and logs no sensitive data. | Unit and PostgreSQL |
 | AC-MIS-02-22 | A3b5. Commit a manual link and then unlink its last active statement line. | The tracked waybill becomes STATEMENT_RECEIVED, then returns to the correct missing state. Same-account neighbours and replays do not change history. | Native PostgreSQL authenticated HTTP |
 
 ## UI states
@@ -150,6 +162,7 @@ SCR-AUD-01 (`/reconciliation/missing-statements`, Slice B) displays the append-o
 | A3b5 — Manual link and unlink | Start a one-shipment sweep after the committed line change (AC-MIS-02-22). |
 | A3b2 — Statement promotion | Start scoped evaluation after promotion commits. |
 | A3b3 — Delivery exit | AC-MIS-02-20. Canonical tracking exit, history reconciliation and timeline display. |
+| A3b4 — Automatic statement waybill match (this branch, `feat/feat-mis-02-a3b4-auto-match`) | Start one scoped sweep after committed automatic statement waybill matching persists >= 1 `MATCHED` row (AC-MIS-02-21). |
 | B — Timeline (this branch, `feat/feat-mis-02-b-timeline`) | SCR-AUD-01 state history sheet on `/reconciliation/missing-statements`, strict contract decoding, keyboard/mobile/axe and prod Next visual verification (AC-13…17). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
@@ -191,6 +204,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-02-18 | `settlement-policy-review.unit.spec.ts` | RED with no post-commit sweep. GREEN checks tenant and account scope, commit ordering, failed approval and rejection. Seven settlement policy and sweep cases passed on native PostgreSQL. |
 | AC-MIS-02-19 | `statement-promotion.unit.spec.ts`, `carrier-statements.supertest.spec.ts` | RED with no promotion hook. Ten focused cases pass. Seven native PostgreSQL/Nest cases pass, including real staging, 201 promotion then scoped evaluation and a 200 replay with the same result. |
 | AC-MIS-02-20 | `missing-statement-history.integration.spec.ts` and `missing-statement-history.interactions.spec.ts` | RED: PostgreSQL recorded no canonical or fallback exit, and Chromium rejected the new outcome. GREEN: 19 focused API tests, eight native PostgreSQL/Nest cases, eight focused web tests, 12 serial Chromium cases and UI audit. Production Next screenshots at 1440 and 390 were inspected with no axe findings, page errors or document overflow. |
+| AC-MIS-02-21 | `statement-match.unit.spec.ts`, `statement-source-order.unit.spec.ts`, `statement-match.supertest.spec.ts` | Causal RED observed before hook: `statement-match.unit.spec.ts` (`AC-MIS-02-21`) and `statement-source-order.unit.spec.ts` (`AC-MAT-02-08`) failed with `actual: []` vs expected post-commit sweep `[SHOP, ACCOUNT, 200]`. GREEN after wiring `sweepMissingStatementsAfterCommit` outside the retry loop in `StatementMatchService.run`: 34/34 focused unit tests pass (primary + secondary matches, afterCommit ordering, stored replay, retry + lost race, rollback/403/409, zero `MATCHED` rows, sweep error preserving API outcome with zero sensitive log data). Six native PostgreSQL HTTP cases passed on the isolated coordinator checkout, including committed match and same-account scope behavior. |
 | AC-MIS-02-22 | `manual-match.supertest.spec.ts` | RED: the HTTP link succeeded while history remained DATA_INCOMPLETE. GREEN: 7 PostgreSQL HTTP and 15 focused tests passed. The actual link and unlink append the expected history, preserving replay and neighbour isolation. |
 
 ## Verification commands
@@ -225,3 +239,9 @@ Review rounds:
 ## Residual limitations
 
 A3b1 starts up to 200 evaluations after a policy approval. A3b2 starts the same bounded evaluation after promotion. The periodic sweep covers remaining candidates and catches matches committed later. A waybill that leaves `DELIVERED` keeps its last entry until A3b. Slice B browser interaction tests and production Next visual captures stub `GET /api/v1/missing-statements` and `GET /api/v1/missing-statements/{shipment_id}/history` (validated against `docs/product-spec/contracts/openapi.yaml`); backend tenant scope, RBAC and pagination are proven by A3a HTTP/PostgreSQL specs (#1129). History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.
+
+
+A3b1 and A3b4 each start one bounded sweep batch (up to 200 candidates) after commit for the affected merchant and carrier account. The periodic 5-minute sweep covers retries, any candidates beyond the first 200, and triggers still in concurrent A3b slices (#1148 / #1151). Slice B browser interaction tests and production Next visual captures stub `GET /api/v1/missing-statements` and `GET /api/v1/missing-statements/{shipment_id}/history` (validated against `docs/product-spec/contracts/openapi.yaml`); backend tenant scope, RBAC and pagination are proven by A3a HTTP/PostgreSQL specs (#1129). History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.
+
+
+Out of scope for A3b4: shipment delivery exits (#1148), manual matching (#1153), exclusion verdicts (FEAT-SET-02), and retention.

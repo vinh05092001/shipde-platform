@@ -130,3 +130,79 @@ test('clears rendered files when a download is forbidden without disclosing serv
   await expect(page.getByText(first.file_name)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguous response', async ({
+  page,
+}) => {
+  const uploadPath = '/api/v1/attachments/upload';
+  const routes = new RegExp(`^http://cod-ledger[.]test(?:${PATH}(?:[/?]|$)|${uploadPath}$)`);
+  const attempts: { key: string | undefined; body: string | null }[] = [];
+  allow(page, 503);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serve(
+    page,
+    (url, route) => {
+      if (url.pathname !== uploadPath) return list(attempts.length === 2 ? [first] : [], 1);
+      expect(route.request().method()).toBe('POST');
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({
+        entity_type: 'STATEMENT',
+        entity_id: STATEMENT_A,
+        file_name: first.file_name,
+        mime_type: 'text/csv',
+      });
+      expect(body).not.toHaveProperty('merchant_id');
+      expect(Buffer.from(body.content_base64, 'base64').toString('utf8')).toBe(CONTENT);
+      attempts.push({
+        key: route.request().headers()['idempotency-key'],
+        body: route.request().postData(),
+      });
+      if (attempts.length === 1) return failure(503, 'STORAGE_UNAVAILABLE');
+      return {
+        status: 201,
+        json: { success: true, data: first, meta: { correlation_id: 'corr-upload' } },
+      };
+    },
+    { match: routes }
+  );
+
+  const input = page.getByLabel('Tệp đính kèm (CSV, PNG, JPEG, WebP)');
+  await input.setInputFiles({
+    name: first.file_name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CONTENT),
+  });
+  await page.getByRole('button', { name: 'Tải tệp lên' }).click();
+  await expect(page.getByRole('alert')).toContainText('Chưa rõ tệp đã được lưu');
+  await expect(input).toBeDisabled();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).press('Enter');
+  await expect(page.getByText('Đã lưu tệp', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tải tệp bang-ke-goc.csv' })).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0].key).toMatch(/^[0-9a-f]{32}$/);
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('removes the file list and upload controls when current statement access is denied', async ({
+  page,
+}) => {
+  const uploadPath = '/api/v1/attachments/upload';
+  allow(page, 403);
+  await serve(
+    page,
+    (url) => (url.pathname === uploadPath ? failure(403, 'SCOPE_FORBIDDEN') : list([first], 1)),
+    { match: new RegExp(`^http://cod-ledger[.]test(?:${PATH}(?:[/?]|$)|${uploadPath}$)`) }
+  );
+  const input = page.getByLabel('Tệp đính kèm (CSV, PNG, JPEG, WebP)');
+  await input.setInputFiles({
+    name: 'tep-moi.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(CONTENT),
+  });
+  await page.getByRole('button', { name: 'Tải tệp lên' }).click();
+  await expect(page.getByRole('alert')).toContainText('Bạn không có quyền xem tệp');
+  await expect(page.getByText(first.file_name)).toHaveCount(0);
+  await expect(input).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
