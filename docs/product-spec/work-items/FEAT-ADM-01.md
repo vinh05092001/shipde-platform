@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 130, S11, EPIC-REPORT (Reporting, billing and administration) |
 | Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged carrier catalog tables (`FEAT-CAR-01`), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slices A2 and B, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `MIMI` (Slice B2 UI, 2026-12-06; Slices A1, A2, B by `CLAUDE`) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — platform reference data; A1 is read-only; A2 writes only draft revisions no tenant reads, with platform audit; no tenant data, money or carrier side effect |
-| Allowed paths | Listed under Author boundary. |
+| Allowed paths | Listed under Author boundary (including Slice B2: `apps/web/src/features/admin-catalog-drafts/**`, `apps/web/src/app/admin/catalog/drafts/page.tsx`, `apps/web/src/tests/admin-catalog-drafts.test.ts`, `apps/web/e2e/admin-catalog-drafts.interactions.spec.ts`). |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-01-a2` |
-| Pull Request | A2 #916. A1 merged in #775 and B merged in #956. |
+| Branch | `feat/feat-adm-01-b2-catalog-drafts-ui` |
+| Pull Request | A1 #775, B #956, A2 #916 merged. Slice B2 pending (`[FEAT-ADM-01] Slice B2: carrier catalog draft creation and row editor UI (/admin/catalog/drafts)`). |
 
 A1 was authored on `feat/feat-adm-01-a1` in `.worktrees/adm01-a1` at `3144d33b`, A2 in `.worktrees/adm01a2` at `0577cae1`, and B on `feat/feat-adm-01-b` in `.worktrees/adm01b` at `9fd7da06`.
 
@@ -138,6 +138,7 @@ Deferred from B: draft creation and row editing on screen (needs A2 merged), pub
 | AC-ADM-01-08 | A3. Operator publishes a complete draft | Tenant reads serve the new revision; `PLATFORM_CARRIER_CATALOG_UPDATED` audit | integration, HTTP + PostgreSQL |
 | AC-ADM-01-09 | B. Operator opens `/admin/catalog` with the live revision and an older one, then an empty catalog and a truncated answer | Loading state, rows in server order with counts, the live badge only on the live row, the live revision named above the table, unmapped warning, truncated notice, empty state, response correlation ID; reload re-reads | Playwright interaction (stubbed HTTP) and web unit |
 | AC-ADM-01-10 | B. Access and failures on `/admin/catalog`: 403, 401, a 401 for a session another tab replaced, 503, off-contract answers | 403 forbidden panel with correlation and recheck, no rows; 401 signs out and offers sign-in; a newer login stays; 503 retry with correlation, server text never shown; off-contract answers are errors with no partial data | Playwright interaction (stubbed HTTP) and web unit |
+| AC-ADM-01-11 | B2. Platform operator creates a `CATALOG-YYYY-MM-DD` draft revision from live and edits a draft row on `/admin/catalog/drafts`; non-admin 403 and 401 are handled safely | Strict `CATALOG-YYYY-MM-DD` calendar validation, per-kind editable field builders (`carriers`, `services`, `statuses`, `fee-components`, `mappings`), closed-schema draft & row decoders, AxeBuilder 0 violations; 403/401 never echo raw server text | unit + Chromium interaction + AxeBuilder |
 
 ## Task breakdown
 
