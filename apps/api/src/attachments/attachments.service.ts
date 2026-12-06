@@ -20,6 +20,7 @@ import { returnScopes, resolveReturnScope } from './return-scope';
 import { resolveClaimUploadScope } from './claim-scope';
 import { formatAttachment } from './upload-result';
 import { canonicalEntityId } from './read-query';
+import { discrepancyUploadScope } from './discrepancy-upload-scope';
 import { statementUploadScope } from './statement-upload-scope';
 import {
   requestIdentity,
@@ -67,12 +68,15 @@ export class AttachmentsService {
           {
             field: 'entity_type',
             code: 'INVALID_ENTITY_TYPE',
-            message: 'Chỉ chấp nhận bằng chứng hàng hoàn, khiếu nại hoặc bảng kê.',
+            message:
+              'Chỉ chấp nhận bằng chứng hàng hoàn, khiếu nại, bảng kê hoặc phát hiện đối soát.',
           },
         ]
       );
     }
 
+    const resolveScopedEvidence =
+      entityType === 'STATEMENT' ? statementUploadScope : discrepancyUploadScope;
     let identity: ReturnType<typeof requestIdentity>;
     let cached: FormattedAttachment | undefined;
     let scope: { warehouse_id: string | null; branch_id: string | null };
@@ -89,7 +93,7 @@ export class AttachmentsService {
         entityType === 'CLAIM'
           ? await resolveClaimUploadScope(this.prisma, this.rbacService, actor, dto)
           : await this.prisma.$transaction(
-              (tx) => statementUploadScope(tx, this.rbacService, actor, dto),
+              (tx) => resolveScopedEvidence(tx, this.rbacService, actor, dto),
               { isolationLevel: 'RepeatableRead' }
             );
       identity = requestIdentity(dto, key);
@@ -174,14 +178,18 @@ export class AttachmentsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        if (entityType === 'STATEMENT') {
+        if (entityType === 'STATEMENT' || entityType === 'DISCREPANCY') {
           await this.rbacService.lockAndAuthorizeActor(tx, actor, []);
-          const current = await statementUploadScope(tx, this.rbacService, actor, dto);
+          const current = await resolveScopedEvidence(tx, this.rbacService, actor, dto);
           if (
             current.warehouse_id !== scope.warehouse_id ||
             current.branch_id !== scope.branch_id
           ) {
-            throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', 'Phạm vi bảng kê đã thay đổi.');
+            throw new CanonicalApiException(
+              403,
+              'SCOPE_FORBIDDEN',
+              'Phạm vi bằng chứng đã thay đổi.'
+            );
           }
         }
         const created = await tx.attachment.create({

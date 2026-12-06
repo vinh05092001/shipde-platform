@@ -19,3 +19,20 @@ test('statement evidence accepts the existing image formats and requires a state
   assert.equal(bad.valid, false);
   assert.ok(bad.fields?.some((field) => field.field === 'entity_id'));
 });
+
+test('discrepancy images require a UUID and do not inherit statement CSV', () => {
+  const input = { ...statement, entity_type: ' discrepancy ' };
+  assert.equal(validateUploadAttachmentDto(input, 1024).valid, true);
+  assert.ok(
+    validateUploadAttachmentDto({ ...input, entity_id: 'not-a-finding' }, 1024).fields?.some(
+      (field) => field.field === 'entity_id'
+    )
+  );
+  assert.equal(
+    validateUploadAttachmentDto(
+      { ...input, file_name: 'bank.csv', mime_type: 'text/csv', content_base64: 'eCx5Cg==' },
+      1024
+    ).valid,
+    false
+  );
+});

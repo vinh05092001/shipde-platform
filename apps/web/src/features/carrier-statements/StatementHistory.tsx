@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CarrierStatementImport, CarrierStatementImportSummary } from '@shipde/contracts';
 import { STATUS_TEXT } from './labels';
 import { shortTime } from './read-labels';
 import { ReadFailurePanel } from './ReadFailurePanel';
 import { createReadSession } from './read-session';
+import { StatementPromotionSection } from './StatementPromotionSection';
 import { StatementResult } from './StatementResult';
 import { isAccountId } from './statement-file';
 import { getImport, listImports, type ReadFailure } from './statement-reads-api';
@@ -77,8 +78,23 @@ export function ImportHistoryTable({
  */
 export function StatementHistory({ token, onSignIn }: { token: string; onSignIn: () => void }) {
   const inputId = useId();
-  const [session] = useState(() => createReadSession(token));
-  useEffect(() => () => session.end(), [session]);
+  const sessionRef = useRef<ReturnType<typeof createReadSession> | null>(null);
+  useEffect(() => {
+    const active = createReadSession(token);
+    sessionRef.current = active;
+    return () => {
+      active.end();
+      sessionRef.current = null;
+    };
+  }, [token]);
+  const session = useMemo<ReturnType<typeof createReadSession>>(
+    () => ({
+      end: () => sessionRef.current?.end(),
+      run: (panel, read) => sessionRef.current?.run(panel, read) ?? Promise.resolve(null),
+      drop: (panel) => sessionRef.current?.drop(panel),
+    }),
+    []
+  );
   const list = usePagedRead<CarrierStatementImportSummary>(session, 'list');
   const [input, setInput] = useState('');
   const [account, setAccount] = useState<string | null>(null);
@@ -192,11 +208,20 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
         />
       )}
       {opened && !opened.busy && 'data' in opened && (
-        <StatementResult
-          data={opened.data}
-          duplicate={false}
-          correlationId={opened.correlationId}
-        />
+        <>
+          <StatementResult
+            data={opened.data}
+            duplicate={false}
+            correlationId={opened.correlationId}
+          />
+          <StatementPromotionSection
+            key={`${opened.data.id}:${opened.data.revision}`}
+            token={token}
+            statement={opened.data}
+            onSignIn={onSignIn}
+            embedded
+          />
+        </>
       )}
     </section>
   );
