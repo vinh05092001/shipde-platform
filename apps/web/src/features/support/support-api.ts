@@ -40,6 +40,8 @@ export interface SupportSummary {
   id: string;
   subject: string;
   status: (typeof SUPPORT_STATUSES)[number];
+  version?: number;
+  resolved_at?: string | null;
   context_type: (typeof SUPPORT_CONTEXTS)[number];
   context_id: string | null;
   created_at: string;
@@ -139,10 +141,21 @@ export function parseSummary(data: unknown): SupportSummary | null {
   if (!SUPPORT_CONTEXTS.some((c) => c === context_type)) return null;
   if (context_id !== null && typeof context_id !== 'string') return null;
   if (typeof created_at !== 'string' || Number.isNaN(Date.parse(created_at))) return null;
+  const version =
+    typeof data.version === 'number' && Number.isSafeInteger(data.version) && data.version >= 1
+      ? data.version
+      : undefined;
+  const resolvedAt =
+    data.resolved_at === null ||
+    (typeof data.resolved_at === 'string' && !Number.isNaN(Date.parse(data.resolved_at)))
+      ? data.resolved_at
+      : undefined;
   return {
     id: data.id,
     subject,
     status: status as SupportSummary['status'],
+    ...(version !== undefined ? { version } : {}),
+    ...(resolvedAt !== undefined ? { resolved_at: resolvedAt } : {}),
     context_type: context_type as SupportSummary['context_type'],
     context_id,
     created_at,
