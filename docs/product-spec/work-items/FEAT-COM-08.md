@@ -121,6 +121,8 @@ B only. Autosave after typing pauses and before navigation. On 401 keep the loca
 
 ## WHERE (key files)
 
+The support draft hook refreshes the sign-out callback when the auth provider rerenders. The persisted draft attachment still changes only with token, merchant and user identity. Verified with the 51 focused draft tests and eight Chromium draft recovery scenarios, including same-user recovery, a different account and cross-tab sign-out.
+
 - `apps/api/src/drafts/drafts.forms.ts:10` — form registry. `:39` closed save validation.
 - `packages/config/src/drafts.ts` — `FORM_DRAFT_TTL_DAYS` validation and `resolveFormDraftTtlMs`.
 - `apps/api/src/drafts/drafts-purge.ts` — scheduled purge, `SKIP LOCKED` claim, count-only audit row.

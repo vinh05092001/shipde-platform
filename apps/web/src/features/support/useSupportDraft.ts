@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import {
   attachDraft,
   enterDraft,
@@ -46,9 +46,16 @@ export function useSupportDraft(
     };
   }, []);
 
+  // AuthContext recreates logout on render. Refresh the handler without reattaching the draft.
+  const signOutRef = useRef(onSignedOut);
+  useLayoutEffect(() => {
+    signOutRef.current = onSignedOut;
+  }, [onSignedOut]);
+
   useEffect(() => {
-    attachDraft(token && merchantId && userId ? { token, merchantId, userId } : null, onSignedOut);
-    // onSignedOut is AuthContext's logout; a new function identity is not a new session.
+    attachDraft(token && merchantId && userId ? { token, merchantId, userId } : null, () =>
+      signOutRef.current()
+    );
   }, [token, merchantId, userId]);
 
   useEffect(() => pauseDraft(frozen), [frozen]);
