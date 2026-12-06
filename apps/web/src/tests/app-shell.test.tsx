@@ -52,7 +52,7 @@ assert.equal(
 );
 assert(renderToStaticMarkup(<ShellBreadcrumbs crumbs={crumbs} />).includes('aria-current="page"'));
 const importsHref = '/settings/imports';
-const importsLabel = 'Nhập dữ liệu chi nhánh';
+const importsLabel = 'Nhập dữ liệu';
 const importTargets = getNavigation(['iam:shop_config']);
 assert(
   importTargets.some(({ href }) => href === importsHref),

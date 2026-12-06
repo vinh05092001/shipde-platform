@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import type { ImportDetailView, ImportRevisionView } from '@/features/imports/detail-api';
 import {
   asPromoteRequestError,
-  canPromoteBranchImport,
+  canPromoteImport,
   decodePromoteResult,
-  isLatestBranchRevision,
-  promoteBranchImport,
+  isLatestImportRevision,
+  promoteImport,
   promoteErrorCopy,
   shouldRefreshAfterPromoteError,
   toPromoteRequestError,
@@ -79,8 +79,8 @@ function stubFetch(handler: (url: string, init: RequestInit) => Response | Promi
 
 test('AC-COM-04-10f: only a latest STAGED import with valid rows is eligible for promotion', () => {
   const eligible = makeDetail();
-  assert.equal(isLatestBranchRevision(eligible), true);
-  assert.equal(canPromoteBranchImport(eligible), true);
+  assert.equal(isLatestImportRevision(eligible), true);
+  assert.equal(canPromoteImport(eligible), true);
 
   const olderStaged = makeDetail({
     revision: 2,
@@ -89,8 +89,8 @@ test('AC-COM-04-10f: only a latest STAGED import with valid rows is eligible for
       makeRev({ id: ID, revision: 2, status: 'STAGED' }),
     ],
   });
-  assert.equal(isLatestBranchRevision(olderStaged), false);
-  assert.equal(canPromoteBranchImport(olderStaged), false);
+  assert.equal(isLatestImportRevision(olderStaged), false);
+  assert.equal(canPromoteImport(olderStaged), false);
 
   for (const status of [
     'UPLOADED',
@@ -100,10 +100,10 @@ test('AC-COM-04-10f: only a latest STAGED import with valid rows is eligible for
     'SUPERSEDED',
     'FAILED',
   ] as const) {
-    assert.equal(canPromoteBranchImport(makeDetail({ status })), false, status);
+    assert.equal(canPromoteImport(makeDetail({ status })), false, status);
   }
-  assert.equal(canPromoteBranchImport(makeDetail({ error_rows: 1 })), false);
-  assert.equal(canPromoteBranchImport(makeDetail({ total_rows: 0, valid_rows: 0 })), false);
+  assert.equal(canPromoteImport(makeDetail({ error_rows: 1 })), false);
+  assert.equal(canPromoteImport(makeDetail({ total_rows: 0, valid_rows: 0 })), false);
 });
 
 test('AC-COM-04-10f: strict PromoteImportResponse decoding rejects any off-contract payload', () => {
@@ -194,9 +194,9 @@ test('AC-COM-04-10f: error classification separates 401, 403 FORBIDDEN, 403 SCOP
   assert.equal(asPromoteRequestError(new Error('network')).kind, 'uncertain');
 });
 
-test('AC-COM-04-10f: promoteBranchImport sends POST with bearer token and fails closed on off-contract 2xx', async () => {
+test('AC-COM-04-10f: promoteImport sends POST with bearer token and fails closed on off-contract 2xx', async () => {
   const seen = stubFetch(() => json(200, okBody()));
-  const promoted = await promoteBranchImport('tok-p', ID);
+  const promoted = await promoteImport('tok-p', ID);
   assert.equal(promoted.promoted_rows_count, 10);
   assert.equal(seen[0].method, 'POST');
   assert.equal(seen[0].url, `http://localhost:3001/api/v1/imports/${ID}/promote`);
@@ -204,7 +204,7 @@ test('AC-COM-04-10f: promoteBranchImport sends POST with bearer token and fails 
   assert.equal(seen[0].body, undefined);
 
   stubFetch(() => json(200, okBody({ status: 'STAGED' })));
-  const off200 = await promoteBranchImport('tok-p', ID).then(
+  const off200 = await promoteImport('tok-p', ID).then(
     () => assert.fail('off-contract 200 must throw'),
     asPromoteRequestError
   );
@@ -212,7 +212,7 @@ test('AC-COM-04-10f: promoteBranchImport sends POST with bearer token and fails 
   assert.equal(off200.malformed, true);
 
   stubFetch(() => json(202, okBody()));
-  const off202 = await promoteBranchImport('tok-p', ID).then(
+  const off202 = await promoteImport('tok-p', ID).then(
     () => assert.fail('202 must throw'),
     asPromoteRequestError
   );
@@ -222,7 +222,7 @@ test('AC-COM-04-10f: promoteBranchImport sends POST with bearer token and fails 
   stubFetch(() => {
     throw new TypeError('offline');
   });
-  const offline = await promoteBranchImport('tok-p', ID).then(
+  const offline = await promoteImport('tok-p', ID).then(
     () => assert.fail('network failure must throw'),
     asPromoteRequestError
   );

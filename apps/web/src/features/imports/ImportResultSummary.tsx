@@ -1,20 +1,22 @@
 'use client';
 
 import React from 'react';
-import { IMPORT_STATUS_META, type ImportResult } from './import-state';
+import type { ImportTemplateType } from '@shipde/contracts';
+import { IMPORT_STATUS_META, IMPORT_TEMPLATE_LABEL, type ImportResult } from './import-state';
 
-function outcomeNote(result: ImportResult): string {
+function outcomeNote(result: ImportResult, templateType: ImportTemplateType): string {
+  const label = IMPORT_TEMPLATE_LABEL[templateType];
   switch (result.status) {
     case 'UPLOADED':
     case 'VALIDATING':
-      return 'Hệ thống đang kiểm tra từng dòng; bấm "Xem chi tiết" ở lịch sử nhập bên dưới để theo dõi và làm mới kết quả.';
+      return 'Hệ thống đang kiểm tra từng dòng; bấm "Chi tiết" ở lịch sử nhập bên dưới để theo dõi và làm mới kết quả.';
     case 'BLOCKED':
-      return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có chi nhánh nào thay đổi.`;
+      return `Có ${result.error_rows} dòng lỗi chặn áp dụng. Sửa tệp rồi tải lên lại; chưa có ${label} nào thay đổi.`;
     case 'STAGED':
-      return 'Tệp hợp lệ và sẵn sàng áp dụng. Bấm "Xem chi tiết" ở lịch sử nhập bên dưới để kiểm tra từng dòng và xác nhận áp dụng; chưa có chi nhánh nào thay đổi.';
+      return `Tệp hợp lệ và sẵn sàng áp dụng. Bấm "Chi tiết" ở lịch sử nhập bên dưới để kiểm tra từng dòng và xác nhận áp dụng; chưa có ${label} nào thay đổi.`;
     case 'FAILED':
       // The server replays the same import for identical bytes, so resending cannot help.
-      return 'Xử lý tệp thất bại; chưa có chi nhánh nào thay đổi. Sửa nội dung tệp (ví dụ thêm dòng dữ liệu chi nhánh) rồi tải lên tệp đã sửa: tải lại cùng một tệp sẽ chỉ hiện lại kết quả này.';
+      return `Xử lý tệp thất bại; chưa có ${label} nào thay đổi. Sửa nội dung tệp (ví dụ thêm dòng dữ liệu ${label}) rồi tải lên tệp đã sửa: tải lại cùng một tệp sẽ chỉ hiện lại kết quả này.`;
     default:
       return 'Lượt nhập này không còn ở trạng thái chờ áp dụng.';
   }
@@ -43,9 +45,11 @@ export function ImportCounts({ result, testId }: { result: ImportResult; testId?
 export function ImportResultSummary({
   result,
   duplicate,
+  templateType = 'branches',
 }: {
   result: ImportResult;
   duplicate: boolean;
+  templateType?: ImportTemplateType;
 }) {
   const meta = IMPORT_STATUS_META[result.status];
   return (
@@ -66,11 +70,11 @@ export function ImportResultSummary({
       <p role="status" data-testid="upload-status" className="text-sm text-[var(--text-secondary)]">
         {duplicate
           ? 'Tệp này đã được tải lên trước đó; đang hiển thị kết quả của lượt nhập hiện có.'
-          : 'Đã tiếp nhận tệp CSV chi nhánh.'}
+          : `Đã tiếp nhận tệp CSV ${IMPORT_TEMPLATE_LABEL[templateType]}.`}
       </p>
       <ImportCounts result={result} />
       <p data-testid="import-result-note" className="text-sm">
-        {outcomeNote(result)}
+        {outcomeNote(result, templateType)}
       </p>
     </section>
   );

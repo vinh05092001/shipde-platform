@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import type { ImportTemplateType } from '@shipde/contracts';
 import { asImportRequestError } from './api';
 import {
   HISTORY_LIMIT,
@@ -10,7 +11,12 @@ import {
   listBranchImports,
   loadImportAccess,
 } from './history-api';
-import { IMPORT_STATUS_META, type ImportRequestError, type UploadOwner } from './import-state';
+import {
+  IMPORT_STATUS_META,
+  IMPORT_TEMPLATE_LABEL,
+  type ImportRequestError,
+  type UploadOwner,
+} from './import-state';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { lockForOwner, useUploadSnapshot } from './upload-store';
 
@@ -28,13 +34,17 @@ const CREATED_AT = new Intl.DateTimeFormat('vi-VN', {
 type Loaded = HistoryView | { kind: 'denied'; status: 401 | 403; error?: ImportRequestError };
 
 /** The pre-gate, then the list (D-B1b-1, D-B1b-3); never throws. */
-async function loadHistory(token: string, offset: number): Promise<Loaded> {
+async function loadHistory(
+  token: string,
+  offset: number,
+  templateType: ImportTemplateType
+): Promise<Loaded> {
   const access = await loadImportAccess(token);
   if (access.answer === 'session') return { kind: 'denied', status: 401, error: access.error };
   if (access.answer === 'forbidden') return { kind: 'denied', status: 403, error: access.error };
   if (access.answer === 'unavailable') return { kind: 'error', error: access.error };
   try {
-    return { kind: 'ready', page: await listBranchImports(token, offset) };
+    return { kind: 'ready', page: await listBranchImports(token, offset, templateType) };
   } catch (thrown) {
     const error = asImportRequestError(thrown);
     if (error.status === 401 || error.status === 403)
@@ -47,10 +57,13 @@ async function loadHistory(token: string, offset: number): Promise<Loaded> {
 export function ImportHistory({
   onOpen,
   refreshKey = 0,
+  templateType,
 }: {
   onOpen: (id: string) => void;
   refreshKey?: number;
+  templateType: ImportTemplateType;
 }) {
+  const label = IMPORT_TEMPLATE_LABEL[templateType];
   const { owner, outcome } = useUploadSnapshot();
   const [cursor, setCursor] = useState({ owner, outcome, offset: 0 });
   const offset = cursor.owner === owner && cursor.outcome === outcome ? cursor.offset : 0;
@@ -77,7 +90,7 @@ export function ImportHistory({
     if (!owner) return lockForOwner(null, { kind: 'session' });
     void [outcome, attempt, refreshKey]; // Reload triggers only.
     let live = true;
-    void loadHistory(owner.token, offset).then((loaded) => {
+    void loadHistory(owner.token, offset, templateType).then((loaded) => {
       if (!live) return;
       if (loaded.kind !== 'denied') return setResult({ owner, offset, view: loaded });
       const kind = loaded.status === 401 ? 'session' : 'forbidden';
@@ -86,7 +99,7 @@ export function ImportHistory({
     return () => {
       live = false;
     };
-  }, [owner, outcome, attempt, refreshKey, offset]);
+  }, [owner, outcome, attempt, refreshKey, offset, templateType]);
 
   return (
     <section
@@ -95,7 +108,7 @@ export function ImportHistory({
       className="space-y-3 border-t border-[var(--border-subtle)] pt-4"
     >
       <h2 id="import-history-heading" className="text-base font-semibold">
-        Lịch sử nhập chi nhánh
+        Lịch sử nhập {label}
       </h2>
       {view.kind === 'loading' && (
         <p role="status" className="text-sm text-[var(--text-secondary)]">
@@ -115,9 +128,9 @@ export function ImportHistory({
       )}
       {view.kind === 'ready' && view.page.items.length === 0 && offset === 0 && (
         <div data-testid="import-history-empty" className="space-y-1 text-sm">
-          <p className="font-medium">Chưa có lượt nhập chi nhánh nào.</p>
+          <p className="font-medium">Chưa có lượt nhập {label} nào.</p>
           <p className="text-[var(--text-secondary)]">
-            Bước tiếp theo: tải tệp mẫu CSV ở trên, điền dữ liệu chi nhánh, rồi chọn tệp để tải lên
+            Bước tiếp theo: tải tệp mẫu CSV ở trên, điền dữ liệu {label}, rồi chọn tệp để tải lên
             kiểm tra.
           </p>
         </div>

@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { ImportTemplateType } from '@shipde/contracts';
 import { Download } from 'lucide-react';
+import { saveBlob } from '@/features/raw-imports/raw-import-download';
 import { asImportRequestError } from './api';
-import { fetchBranchTemplate, historyErrorMessage, TEMPLATE_FILE_NAME } from './history-api';
-import type { ImportRequestError } from './import-state';
+import { fetchBranchTemplate, historyErrorMessage } from './history-api';
+import { IMPORT_TEMPLATE_LABEL, type ImportRequestError } from './import-state';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { currentOwner, lockForOwner } from './upload-store';
 
@@ -12,20 +14,9 @@ type DownloadState =
   | { kind: 'idle' | 'pending' | 'saved' }
   | { kind: 'error'; error: ImportRequestError };
 
-/** Hands the blob to the browser as a file; the object URL is revoked once the save started. */
-function saveBlob(blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = TEMPLATE_FILE_NAME;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /** AC-COM-04-10b: authenticated template download (D-B1b-5). */
-export function TemplateDownload() {
+export function TemplateDownload({ templateType }: { templateType: ImportTemplateType }) {
+  const filename = `${templateType}-template.csv`;
   const [state, setState] = useState<DownloadState>({ kind: 'idle' });
   const mounted = useRef(true);
   useEffect(() => {
@@ -40,9 +31,15 @@ export function TemplateDownload() {
     if (!owner) return lockForOwner(null, { kind: 'session' });
     setState({ kind: 'pending' });
     try {
-      const blob = await fetchBranchTemplate(owner.token);
-      if (!mounted.current) return;
-      saveBlob(blob);
+      const blob = await fetchBranchTemplate(owner.token, templateType);
+      const liveOwner = currentOwner();
+      if (
+        !mounted.current ||
+        liveOwner?.token !== owner.token ||
+        liveOwner.merchantId !== owner.merchantId
+      )
+        return;
+      saveBlob(blob, filename);
       setState({ kind: 'saved' });
     } catch (thrown) {
       const error = asImportRequestError(thrown);
@@ -59,11 +56,11 @@ export function TemplateDownload() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="import-template-heading" className="text-base font-semibold">
-            Tệp mẫu chi nhánh
+            Tệp mẫu {IMPORT_TEMPLATE_LABEL[templateType]}
           </h2>
           <p className="text-sm text-[var(--text-secondary)]">
-            Điền dữ liệu vào tệp mẫu <span className="font-mono">{TEMPLATE_FILE_NAME}</span> rồi tải
-            lên bên dưới.
+            Điền dữ liệu vào tệp mẫu <span className="font-mono">{filename}</span> rồi tải lên bên
+            dưới.
           </p>
         </div>
         <button
@@ -80,7 +77,7 @@ export function TemplateDownload() {
       <div aria-live="polite">
         {state.kind === 'saved' && (
           <p role="status" data-testid="template-download-status" className="text-sm">
-            Đã tải xuống tệp mẫu <span className="font-mono">{TEMPLATE_FILE_NAME}</span>.
+            Đã tải xuống tệp mẫu <span className="font-mono">{filename}</span>.
           </p>
         )}
         {state.kind === 'error' && (
