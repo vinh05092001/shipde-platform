@@ -180,14 +180,16 @@ async function main() {
   }
 
   // FEAT-CAR-04 B decision 8: the refresh after a connection test keeps the rows (and each
-  // row's test result and cooldown) when the re-read fails; a normal load shows the failure.
+  // row's test result and cooldown) on transient failures, but clears them on access denial.
   assert.ok(list.ok);
   const shown: ListState = { phase: 'ready', accounts: list.data };
   for (const status of [503, 500, 401, 403]) {
     reply(status, { meta });
     const failed = await listAccounts('t');
     assert.ok(!failed.ok);
-    assert.strictEqual(settleList(shown, failed, { silent: true }), shown, String(status));
+    const refreshed = settleList(shown, failed, { silent: true });
+    if (status >= 500) assert.strictEqual(refreshed, shown);
+    else assert.strictEqual(refreshed.phase, 'failed');
     assert.strictEqual(settleList(shown, failed, { silent: false }).phase, 'failed');
     assert.strictEqual(settleList({ phase: 'loading' }, failed, { silent: true }).phase, 'failed');
   }

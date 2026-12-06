@@ -124,6 +124,7 @@ export default function CarriersSettingsPage({
         {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
         {activeTab === 'accounts' && (
           <CarrierAccountsPanel
+            key={`${merchant?.id ?? ''}:${token ?? ''}`}
             hydrating={isHydrating}
             token={token}
             shopId={merchant?.id ?? null}

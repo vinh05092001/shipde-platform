@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import {
   SECRET,
   SHOP,
@@ -29,6 +30,77 @@ const warehouseEnvelope = (data: (typeof warehouse)[]) => ({
   success: true,
   data,
   meta: { correlation_id: 'warehouse-fixture' },
+});
+
+test('account pages preserve server order and let the operator return to the first page', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  api.accounts = Array.from({ length: 50 }, (_, index) => ({
+    id: randomUUID(),
+    key: '',
+    alias: `Điểm gửi ${index + 1}`,
+  }));
+  const later = {
+    id: randomUUID(),
+    alias: 'Điểm gửi 51',
+    carrier_code: 'GHN',
+    environment: 'sandbox',
+    permission_profile: 'OBSERVE',
+    scope: { shop_id: SHOP, warehouse_id: null },
+    status: 'TESTING',
+    health: 'UNKNOWN',
+    created_at: '2026-12-06T00:00:00Z',
+  };
+  let nextRequests = 0;
+  await page.route('**/api/v1/carrier-accounts?page=2&page_size=50', (route) => {
+    nextRequests += 1;
+    return route.fulfill({ json: { data: [later], meta: { correlation_id: 'page-2' } } });
+  });
+  await mount(page);
+  const previous = page.getByRole('button', { name: 'Trang trước' });
+  const next = page.getByRole('button', { name: 'Trang sau' });
+  const lastOnFirst = page.getByText('GHN · Điểm gửi 50', { exact: true });
+  await expect(lastOnFirst).toBeVisible();
+  await expect(previous).toBeDisabled();
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId(`carrier-account-${later.id}`)).toBeVisible();
+  await expect(lastOnFirst).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await previous.click();
+  await expect(lastOnFirst).toBeVisible();
+  await expect(page.getByTestId(`carrier-account-${later.id}`)).toHaveCount(0);
+  expect(nextRequests).toBe(1);
+});
+
+test('a failed page can retry the same request and an empty final page can return', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  api.accounts = Array.from({ length: 50 }, (_, index) => ({
+    id: randomUUID(),
+    key: '',
+    alias: `Điểm gửi ${index + 1}`,
+  }));
+  let calls = 0;
+  await page.route('**/api/v1/carrier-accounts?page=2&page_size=50', (route) => {
+    if (++calls === 1) {
+      const reply = err(503, 'SERVICE_UNAVAILABLE');
+      return route.fulfill({ status: reply.status, json: reply.body });
+    }
+    return route.fulfill({ json: { data: [], meta: { correlation_id: 'end-of-list' } } });
+  });
+  await mount(page);
+  await page.getByRole('button', { name: 'Trang sau' }).click();
+  await expect(page.getByTestId('accounts-error')).toBeVisible();
+  await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(page.getByText('Không còn tài khoản hãng ở trang này.')).toBeVisible();
+  await expect(page.getByTestId('accounts-empty')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Trang trước' }).click();
+  await expect(page.getByText('GHN · Điểm gửi 50', { exact: true })).toBeVisible();
+  expect(calls).toBe(2);
 });
 
 test('AC-CAR-02-13: warehouse scope survives an uncertain submit and exact retry', async ({
