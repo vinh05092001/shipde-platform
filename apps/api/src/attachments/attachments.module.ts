@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AttachmentsController } from './attachments.controller';
 import { ClaimAttachmentsController } from './claim-attachments.controller';
+import { StatementAttachmentsController } from './statement-attachments.controller';
 import { AttachmentsService } from './attachments.service';
 import { AttachmentRetention } from './attachment-retention';
 import { AttachmentReadService } from './attachment-read.service';
@@ -14,7 +15,7 @@ import { APP_CONFIG } from '../config.token';
 
 @Module({
   imports: [PrismaModule, SessionModule, RbacModule],
-  controllers: [AttachmentsController, ClaimAttachmentsController],
+  controllers: [AttachmentsController, ClaimAttachmentsController, StatementAttachmentsController],
   providers: [
     {
       provide: APP_CONFIG,

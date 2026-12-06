@@ -377,6 +377,39 @@ test('AC-COM-06-A2c4/A2b1 writes statement images and CSV only inside live grant
         .get(`/api/v1/attachments/${row.id}`)
         .set('Authorization', `Bearer ${token}`)
         .expect(404);
+
+      const attachments = `/api/v1/carrier-statements/${statement.id}/attachments`;
+      const get = (path: string, actorToken = accountant.token) =>
+        request(server).get(path).set('Authorization', `Bearer ${actorToken}`);
+      const listed = await get(`${attachments}?page_size=1`).expect(200);
+      assert.equal(listed.headers['cache-control'], 'private, no-store');
+      assert.equal(listed.body.meta.total, 1);
+      assert.deepEqual(listed.body.data, [row]);
+      const found = await get(`${attachments}/${row.id}`).expect(200);
+      assert.deepEqual(found.body.data, row);
+      const download = await get(`${attachments}/${row.id}/download`).expect(200);
+      assert.equal(download.headers['content-type'], 'image/png');
+      assert.match(download.headers['content-disposition'], /^attachment;/);
+      assert.equal(download.headers['x-checksum-sha256'], row.checksum_sha256);
+      assert.equal(
+        await db.auditLog.count({
+          where: { merchant_id: merchant, action: 'ATTACHMENT_ACCESSED', entity_id: row.id },
+        }),
+        1
+      );
+      await get(attachments, warehouseRole.token).expect(403);
+      await get(attachments, wrongBranch.token).expect(403);
+      await get(attachments, wrongAccount.token).expect(404);
+      await get(attachments, secondToken).expect(404);
+      await get(`${attachments}?entity_type=RETURN`).expect(400);
+      await db.attachment.update({
+        where: { merchant_id: merchant, id: row.id },
+        data: { branch_id: otherBranch },
+      });
+      const moved = await get(attachments).expect(200);
+      assert.equal(moved.body.meta.total, 0);
+      await get(`${attachments}/${row.id}/download`).expect(404);
+
       const statementCsv = Buffer.from('Mã vận đơn,Phí\r\nGHN-1,3000\r\n');
       const csvEvidence = {
         ...evidence,
@@ -395,6 +428,13 @@ test('AC-COM-06-A2c4/A2b1 writes statement images and CSV only inside live grant
       assert.equal((await storage.headObject(csvRow.storage_key)).exists, true);
       const replayedCsv = await upload(csvEvidence, accountant.token, csvKey).expect(201);
       assert.deepEqual(replayedCsv.body.data, csvRow);
+      const csvList = await get(attachments).expect(200);
+      assert.equal(csvList.body.meta.total, 1);
+      assert.deepEqual(csvList.body.data, [csvRow]);
+      const csvDownload = await get(`${attachments}/${csvRow.id}/download`).expect(200);
+      assert.match(csvDownload.headers['content-type'], /^text\/csv\b/);
+      assert.equal(csvDownload.headers['x-checksum-sha256'], csvRow.checksum_sha256);
+      assert.equal(csvDownload.text, statementCsv.toString('utf8'));
     }
   );
 });

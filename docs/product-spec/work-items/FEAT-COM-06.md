@@ -33,6 +33,7 @@
 | A2c3 | Confirmed single claim attachment delete, with live authorization, row fencing and storage recovery. | Claim deletion cases of 15 through 18, 22, 24, 25 and AC-COM-06-32 |
 | A2c4 | Scope STATEMENT image uploads to the canonical CarrierStatement, live reconciliation permission and carrier-account and location grants. | AC-COM-06-33 |
 | A2c5 | Upload discrepancy images within the finding and shipment write scopes. | AC-COM-06-35 |
+| A3b1 | List, inspect and download scoped evidence for a canonical carrier statement. | AC-COM-06-36 |
 | A2c remaining | Shop entity uploads. | Remaining entity cases of 01 through 06, 24 and 25 |
 | A2d | PDF return evidence behind a real PDF parser (see "Slice A2d requirements"). | PDF cases of 01, 02, 04, 05 and 06 |
 | A3, in progress on this checkout | List, metadata and download of return evidence with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
@@ -320,6 +321,7 @@ Merchant operators, warehouse supervisors, and CS staff can securely upload, lin
 | `AC-COM-06-33` | A2c4. Upload a PNG, JPEG or WebP image to an authorized carrier statement. | The live actor needs reconciliation import permission, carrier-account access and the statement branch and warehouse. Location overrides fail. Foreign or account-hidden statements return the same response as a missing statement. Replays use the original attachment. Legacy RETURN and CLAIM routes keep their existing boundaries. | Statement upload unit and native PostgreSQL Supertest |
 | `AC-COM-06-34` | A2b1. Upload valid UTF-8 CSV data to a carrier statement and replay it. | Canonical text/csv and a .csv file name are mandatory. Invalid encoding, quoting, surplus columns and formula-like cells fail the content gate. CSV is admitted only for STATEMENT and subject to its existing grants. Exact original bytes and hash are preserved. | Statement CSV unit and native PostgreSQL Supertest |
 | `AC-COM-06-35` | A2c5. Upload an image for an authorized discrepancy. | Rechecks live audit and case-write grants, the finding and its shipment in the same shop, and canonical branch and warehouse. A foreign or out-of-scope finding returns 404. Reject mismatching locations. Replays must still pass the current scope. | DTO unit and native PostgreSQL Supertest |
+| `AC-COM-06-36` | A3b1. Browse, inspect and download evidence under `/api/v1/carrier-statements/{statement_id}/attachments`. | The canonical statement and active rows are resolved in one tenant-scoped snapshot. Reconciliation permission and current account/location grants are required. Pagination counts only rows at the statement's current location. Download verifies private object ownership, clearance, size and SHA-256, then records `ATTACHMENT_ACCESSED` before sending bytes. Foreign or account-hidden parents and moved rows are hidden. | Native PostgreSQL and loopback object storage Supertest |
 
 ## WHERE (key files)
 
@@ -370,6 +372,11 @@ Slice A2b1 (2026-12-06, Codex):
 
 - RED: the CSV unit case with a valid BOM and Vietnamese headers was rejected as an unsupported media type.
 - The content gate reuses the CSV parser with strict quoting and a 50,000-record ceiling, and caps allocation using at most 1,000,000 comma bytes. Signed literal numbers remain valid. The stored bytes are untouched.
+
+Slice A3b1 (2026-12-06):
+
+- The scoped GET returned 404 before the controller was registered. With the routes wired into the attachment module, three native PostgreSQL and loopback object storage tests passed, covering the statement list, individual metadata, verified bytes and access audit, tenant and location boundaries, and existing CLAIM and RETURN upload behavior.
+- The 18 focused attachment unit and Nest HTTP tests passed, along with API production and spec typechecks, changed TypeScript format and OpenAPI drift checks.
 
 Slice A2c4 (2026-12-06):
 

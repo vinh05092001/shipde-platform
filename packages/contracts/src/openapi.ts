@@ -5128,6 +5128,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-statements/{statement_id}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        statement_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * List private attachments for a scoped carrier statement (FEAT-COM-06)
+     * @description Requires a live shop session, reconciliation import permission, carrier account access and the statement's assigned branch and warehouse. Filters active attachments for this statement and its current locations before paginating. Responses are private, no-store.
+     */
+    get: operations['listStatementAttachments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/{statement_id}/attachments/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        statement_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Read scoped carrier statement attachment metadata (FEAT-COM-06)
+     * @description Uses the same live session, carrier account and location scope as listStatementAttachments.
+     */
+    get: operations['getStatementAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-statements/{statement_id}/attachments/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        statement_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download verified private carrier statement evidence (FEAT-COM-06)
+     * @description Uses the same scope as getStatementAttachment. Checks storage ownership, clearance, byte size and SHA-256, then writes an access audit before returning the original bytes.
+     */
+    get: operations['downloadStatementAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/direct-evidence': {
     parameters: {
       query?: never;
@@ -25224,6 +25292,103 @@ export interface operations {
       /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure */
       500: components['responses']['Error'];
       /** @description STORAGE_UNAVAILABLE on storage read failure or SERVICE_UNAVAILABLE */
+      503: components['responses']['Error'];
+    };
+  };
+  listStatementAttachments: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        statement_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Newest first with a stable ID tie-break */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getStatementAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        statement_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current scoped attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  downloadStatementAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        statement_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Original attachment bytes */
+      200: {
+        headers: {
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'X-Checksum-Sha256'?: string;
+          'x-correlation-id'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+          'text/csv': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
