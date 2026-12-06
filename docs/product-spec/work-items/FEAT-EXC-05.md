@@ -134,6 +134,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.unit.spec.ts` | GREEN under `bun test` (no local Node): 13 of 13 pass. |
 | AC-EXC-05-01…05 | `apps/api/src/exception-outcomes/exception-outcomes.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Round 1 fix: each fixture carrier account gets a unique label (the second fixture violated `(merchant_id, label)` uniqueness in `before`); a Finance-template reader was added. Listed in `apps/api/test-manifest/950-exception-outcomes.txt` for the isolated gate. |
 
+### Mobile and accessibility follow-up
+
+The outcomes table scrolls horizontally in a keyboard-focusable region. The active reporting period uses an accessible pressed state, and a period refresh exposes its busy state while preserving the previous report.
+
+Evidence for AC-EXC-05-06 and AC-EXC-05-07: the focused Bun assertions and six serial Playwright cases passed. The UI audit passed. Two production Chromium checks passed against synthetic reports, with zero Axe findings and no page overflow at 1440 px and 390 px. The 390 px keyboard check confirmed that the focused region scrolls horizontally. Both production screenshots were visually inspected.
+
 ## Verification commands
 
 ```sh
