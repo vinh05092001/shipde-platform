@@ -35,12 +35,12 @@ The default latency threshold is `p(95)<200` ms across all GETs. Set `--p95-ms` 
 
 The runner prints a JSON report on completion. Add `--save` to keep a copy in a new directory under the system temp folder. The runner prints the file path to stderr. Read `k6ExitCode`, the per-metric threshold verdicts, the named check counts and `redirectSinkRequests`. Exit 0 means all thresholds passed. Exit 99 means k6 crossed a threshold. A startup or preflight error stops the run separately.
 
-| Recorded Windows run                                            | Semantic checks passed | k6 exit |
-| --------------------------------------------------------------- | ---------------------: | ------: |
-| Healthy smoke                                                   |                  22/22 |       0 |
-| Healthy stress                                                  |                352/352 |       0 |
-| Invalid smoke                                                   |                  16/22 |      99 |
-| Healthy smoke at 0.01 ms                                        |                  22/22 |      99 |
+| Recorded Windows run     | Semantic checks passed | k6 exit |
+| ------------------------ | ---------------------: | ------: |
+| Healthy smoke            |                  22/22 |       0 |
+| Healthy stress           |                352/352 |       0 |
+| Invalid smoke            |                  16/22 |      99 |
+| Healthy smoke at 0.01 ms |                  22/22 |      99 |
 
 The invalid fixture admits the workload, then returns HTTP 200 with RBAC down, adds a shared-cache directive to the private API response, and redirects the Web bridge to an instrumented local sink. Each defect failed twice. The sink recorded zero GETs. In the tight-budget run only the latency threshold failed.
 
