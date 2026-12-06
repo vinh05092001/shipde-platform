@@ -57,9 +57,9 @@ Any authenticated merchant user can perform unified global search across primary
    - Users lacking `reconciliation:view_contract_rates` or `reconciliation:run_review_audit` have `BATCH` and `TRANSACTION` results excluded from search results when `type=ALL`.
    - If a user explicitly requests a restricted type (e.g. `type=BATCH` or `type=TRANSACTION`) without possessing the required capability, the API rejects the request with 403 `FORBIDDEN`.
 4. PII Masking:
-   - If the requesting user does not possess `pii:unmask` capability, customer recipient phone numbers and contact details in returned item subtitles/metadata are masked (e.g. `0901****567`).
+   - If the requesting user does not possess `pii:unmask`, search matches identifiers such as order codes and waybills without matching recipient names or phone numbers. The result continues to show the caller's existing scoped order summary with a masked phone.
 5. Immutable Audit Trail:
-   - Every search invocation logs an immutable audit event (`GLOBAL_SEARCH_QUERY`) in `audit_logs` capturing actor, merchant ID, correlation ID, hashed IP address, result count, matched entity types, and masked query text (protecting PII from appearing in audit logs).
+   - Every completed search logs an immutable audit event (`GLOBAL_SEARCH_QUERY`) in `audit_logs` capturing actor, merchant ID, correlation ID, hashed IP address, filter, limit, result count, and matched entity types. The audit event omits free-form input because it can contain arbitrary personal data.
 6. Input Validation & Canonical Error Envelopes:
    - Missing or empty `q` (< 2 characters) returns 400 `VALIDATION_ERROR`.
    - Invalid `type` returns 400 `VALIDATION_ERROR`.
@@ -83,7 +83,7 @@ Any authenticated merchant user can perform unified global search across primary
 - `BR-COM-02 — Minimum Query Length`: Search term must have at least 2 non-whitespace characters to prevent unbounded full-table scans. Queries shorter than 2 characters return 400 `VALIDATION_ERROR`.
 - `BR-COM-03 — Role-Based Result Visibility`: Reconciliation entities (`CarrierStatement`, `Discrepancy`) are visible only to roles possessing reconciliation capabilities (`reconciliation:view_contract_rates` or `reconciliation:run_review_audit`).
 - `BR-COM-04 — PII Redaction`: Recipient phone and email in search responses are masked unless the caller holds `pii:unmask`.
-- `BR-COM-05 — Audit Trail Privacy`: Audit logs must record search activity but must mask phone numbers and email addresses in the logged search term to avoid PII persistence in audit storage.
+- `BR-COM-05 — Audit Trail Privacy`: Audit search activity using structured metadata. Omit the submitted term from audit storage.
 - `BR-COM-06 — Normalization`: Search matches case-insensitively and ignores leading/trailing whitespace.
 
 ## UI states
@@ -115,7 +115,7 @@ Any authenticated merchant user can perform unified global search across primary
 | `AC-COM-01-10` | Role boundary: User without reconciliation capability (e.g. `WAREHOUSE`) searches with `type=ALL` | Statements and Discrepancies are excluded from results; only Orders, Waybills, and Cases returned | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-11` | Role boundary: User without reconciliation capability requests `type=BATCH` | 403 `FORBIDDEN` canonical error | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-12` | PII Masking: User without `pii:unmask` capability searches | Recipient phone numbers in result subtitles/metadata are masked (`0901****567`) | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
-| `AC-COM-01-13` | PII Protection in Audit: Search query containing customer phone is executed | Audit log created with `action: GLOBAL_SEARCH_QUERY`, but logged query term is masked | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
+| `AC-COM-01-13` | PII protection in audit: execute a search carrying free-form input | `GLOBAL_SEARCH_QUERY` records structured activity without the query text | Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-14` | Unauthenticated request (`GET /api/v1/search?q=test`) | 401 `UNAUTHORIZED` / `SESSION_INVALID` | PASS — Verified in `search.supertest.spec.ts` |
 | `AC-COM-01-15` | Route alias check: `GET /search?q=test` behaves identically to `/api/v1/search` | 200 OK with same canonical payload | PASS — Verified in `search.supertest.spec.ts` |
 | `AC-COM-01-16` | UI Loading State: Query in-flight | Renders skeleton cards with `animate-pulse`, spinner, and `aria-busy="true"` | PASS — Verified in `global-search-states.test.ts` |
