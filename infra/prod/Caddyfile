@@ -1,0 +1,90 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(private_proxy) {
+	header_up -Forwarded
+	header_up -X-Real-IP
+	header_down Cache-Control "no-store"
+	header_down -CDN-Cache-Control
+	header_down -Cloudflare-CDN-Cache-Control
+	header_down -Surrogate-Control
+}
+
+(deny) {
+	header Cache-Control "no-store"
+	respond 404
+}
+
+http://:{$EDGE_PORT} {
+	bind 127.0.0.1
+	route {
+		encode gzip
+
+		@apiHost host {$API_HOST}
+		handle @apiHost {
+			@api path /api/v1/* /auth/*
+			handle @api {
+				reverse_proxy {$API_UPSTREAM} {
+					import private_proxy
+					health_uri /health/ready
+					health_interval 2s
+					health_timeout 1s
+					health_status 200
+				}
+			}
+			handle {
+				import deny
+			}
+		}
+
+		@webHost host {$WEB_HOST}
+		handle @webHost {
+			route {
+				@assets {
+					method GET HEAD
+					path /_next/static/*
+				}
+				handle @assets {
+					uri strip_prefix /_next/static
+					root * "{$STATIC_ROOT:/dev/null}/next-static"
+					header Cache-Control "no-store"
+					header Cache-Control "public, max-age=31536000, immutable" {
+						match status 200 206 304
+					}
+					file_server
+				}
+
+				@adminBridge path /api/admin/shops
+				handle @adminBridge {
+					rewrite * /api/admin/shops
+					reverse_proxy {$WEB_UPSTREAM} {
+						import private_proxy
+					}
+				}
+
+				@privatePaths path /api /api/* /_next/static /_next/static/* /health /health/* /healthz /readyz
+				handle @privatePaths {
+					import deny
+				}
+				handle {
+					reverse_proxy {$WEB_UPSTREAM} {
+						import private_proxy
+					}
+				}
+			}
+		}
+		import deny
+	}
+
+	handle_errors 5xx {
+		header Cache-Control "no-store"
+		respond "Upstream unavailable" 503
+	}
+	handle_errors {
+		header Cache-Control "no-store"
+		respond "" {err.status_code}
+	}
+}
