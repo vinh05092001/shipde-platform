@@ -91,6 +91,7 @@ function fake(o: Opts = {}) {
     settlementPolicyVersion: {
       findMany: async (arg: any) => (log.push({ op: 'policies', arg }), []),
     },
+    settlementCutoffMember: { findMany: async () => [] },
   };
   const db = {
     $transaction: async (fn: any, opts: any) => (log.push({ op: 'tx', arg: opts }), fn(tx)),

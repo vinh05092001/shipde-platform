@@ -93,7 +93,9 @@ test('AC-CAR-02-11 onboarding step 4 needs scoped verification evidence since th
     '::1'
   );
   assert.equal(status(done.data.steps, OnboardingStepId.CARRIER_ACCOUNT), 'COMPLETED');
-  assert.notEqual(status(done.data.steps, OnboardingStepId.TEST_ORDER), 'BLOCKED');
+  const testOrder = done.data.steps.find((s) => s.id === OnboardingStepId.TEST_ORDER)!;
+  assert.equal(testOrder.status, OnboardingStepStatus.BLOCKED);
+  assert.equal(testOrder.blocking_reasons.length, 1);
 
   // The evidence query is tenant-scoped, needs a passed test of the current version on an ACTIVE
   // connected account, and passes the reset epoch.

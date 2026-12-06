@@ -49,6 +49,7 @@ test('AC-MIS-01-09: a closed answer for the page asked decodes', () => {
     item(2, { state: 'NOT_ELIGIBLE' }),
     incomplete(3, { delivered_at: null, reason_code: 'NO_DELIVERY_TIME' }),
     incomplete(4, { reason_code: 'INVALID_SETTLEMENT_POLICY', policy_version_id: VERSION }),
+    incomplete(5, { reason_code: 'NO_LOCKED_REMITTANCE', policy_version_id: VERSION }),
   ];
   const page = decodeList(body(rows, { has_more: true }), 1);
   assert.deepEqual(page, { items: rows, page: 1, hasMore: true, correlationId: 'corr-1' });

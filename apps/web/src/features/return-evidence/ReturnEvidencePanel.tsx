@@ -17,7 +17,7 @@ import {
 } from './evidence-api';
 import {
   createEvidenceCommand,
-  EVIDENCE_FILE_ACCEPT,
+  RETURN_EVIDENCE_FILE_ACCEPT,
   type EvidenceUploadProblem,
 } from './evidence-command';
 import { useReturnEvidence } from './useReturnEvidence';
@@ -25,32 +25,31 @@ import { useReturnEvidence } from './useReturnEvidence';
 const PROBLEM_TEXT: Record<EvidenceUploadProblem, string> = {
   ref_empty: 'Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.',
   ref_invalid: 'Mã tối đa 255 ký tự và không chứa ký tự điều khiển.',
-  file_missing: 'Chọn một ảnh PNG, JPEG hoặc WebP.',
-  unsupported_format:
-    'Chỉ nhận ảnh PNG, JPEG hoặc WebP: tên tệp đuôi .png, .jpg, .jpeg hoặc .webp và nội dung khớp với định dạng ảnh.',
+  file_missing: 'Chọn tệp PNG, JPEG, WebP hoặc PDF.',
+  unsupported_format: 'Chỉ nhận PNG, JPEG, WebP hoặc PDF. Đuôi tệp phải khớp với nội dung.',
   file_empty: 'Tệp rỗng (0 byte).',
-  too_large: 'Ảnh vượt quá 10 MB.',
+  too_large: 'Tệp vượt quá 10 MB.',
 };
 
 /** Our own copy per failure kind; server messages are never shown. */
 const FAILURE_TEXT: Record<EvidenceFailure, string> = {
   unauthenticated: 'Phiên đăng nhập đã hết hạn.',
   forbidden:
-    'Bạn không có quyền tải bằng chứng cho hồ sơ hàng hoàn này (403). Chưa lưu ảnh nào. Việc tải ảnh đã bị khóa trong phiên này.',
+    'Bạn không có quyền tải bằng chứng cho hồ sơ hàng hoàn này (403). Chưa lưu tệp nào. Việc tải tệp đã bị khóa trong phiên này.',
   rejected:
-    'Không lưu được: mã hồ sơ hàng hoàn không có trong cửa hàng hoặc dữ liệu không hợp lệ. Chưa lưu ảnh nào.',
+    'Không lưu được: mã hồ sơ hàng hoàn không có trong cửa hàng hoặc dữ liệu không hợp lệ. Chưa lưu tệp nào.',
   conflict:
-    'Yêu cầu tải lên đã hết hạn hoặc mã yêu cầu bị dùng lại (409). Chưa lưu ảnh nào, hãy tải lại.',
-  failed: 'Kho lưu trữ không nhận ảnh ở lần tải này. Chưa lưu ảnh nào, hãy tải lại.',
+    'Yêu cầu tải lên đã hết hạn hoặc mã yêu cầu bị dùng lại (409). Chưa lưu tệp nào, hãy tải lại.',
+  failed: 'Kho lưu trữ không nhận tệp ở lần tải này. Chưa lưu tệp nào, hãy tải lại.',
   unavailable: 'Chưa nhận được kết quả từ máy chủ.',
 };
 
 const REJECT_TEXT: Record<RejectCode, string> = {
-  EMPTY_FILE: 'Máy chủ nhận được tệp rỗng. Chưa lưu ảnh nào.',
-  FILE_TOO_LARGE: 'Ảnh vượt giới hạn dung lượng của máy chủ. Chưa lưu ảnh nào.',
+  EMPTY_FILE: 'Máy chủ nhận được tệp rỗng. Chưa lưu tệp nào.',
+  FILE_TOO_LARGE: 'Tệp vượt giới hạn dung lượng của máy chủ. Chưa lưu tệp nào.',
   INVALID_FILE_TYPE:
-    'Máy chủ không chấp nhận tệp này là ảnh PNG, JPEG hoặc WebP an toàn. Chưa lưu ảnh nào.',
-  CHECKSUM_MISMATCH: 'Mã kiểm tra SHA-256 không khớp: ảnh bị thay đổi khi gửi. Chưa lưu ảnh nào.',
+    'Máy chủ đã từ chối tệp. Hãy chọn ảnh hợp lệ hoặc xuất lại PDF tĩnh. Chưa lưu tệp nào.',
+  CHECKSUM_MISMATCH: 'Mã kiểm tra SHA-256 không khớp: tệp bị thay đổi khi gửi. Chưa lưu tệp nào.',
 };
 
 const ACCESS_TEXT = 'Tải bằng chứng hàng hoàn cần quyền nhận hàng hoàn hoặc cấu hình cửa hàng.';
@@ -153,10 +152,10 @@ export function ReturnEvidencePanel() {
 
   return (
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2 className="text-base font-semibold">Ảnh bằng chứng hàng hoàn</h2>
+      <h2 className="text-base font-semibold">Tệp bằng chứng hàng hoàn</h2>
       <p className="text-(--text-secondary)">
-        Gắn ảnh PNG, JPEG hoặc WebP tình trạng hàng hoàn (tối đa 10 MB) vào hồ sơ theo mã vận đơn
-        hoặc mã hồ sơ. Ảnh được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
+        Gắn ảnh PNG, JPEG, WebP hoặc PDF tĩnh (tối đa 10 MB) vào hồ sơ theo mã vận đơn hoặc mã hồ
+        sơ. Tệp được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
       </p>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
@@ -170,17 +169,17 @@ export function ReturnEvidencePanel() {
             />
           </label>
           <label className="block space-y-1">
-            <span className="font-semibold">Ảnh bằng chứng (PNG, JPEG, WebP)</span>
+            <span className="font-semibold">Tệp bằng chứng (PNG, JPEG, WebP, PDF)</span>
             <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
               <span aria-hidden="true" className="shrink-0 font-medium">
-                Chọn ảnh
+                Chọn tệp
               </span>
               <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
-                {file?.name ?? 'Chưa chọn ảnh'}
+                {file?.name ?? 'Chưa chọn tệp'}
               </span>
               <input
                 type="file"
-                accept={EVIDENCE_FILE_ACCEPT}
+                accept={RETURN_EVIDENCE_FILE_ACCEPT}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
                 data-testid="evidence-file"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
@@ -188,7 +187,7 @@ export function ReturnEvidencePanel() {
             </span>
             {frozen && (
               <p className="break-all text-(--text-secondary)" data-testid="evidence-frozen-file">
-                Đang giữ ảnh: {frozen.fileName}
+                Đang giữ tệp: {frozen.fileName}
               </p>
             )}
           </label>
@@ -209,11 +208,11 @@ export function ReturnEvidencePanel() {
             data-testid="evidence-uncertain"
             className="space-y-1 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3"
           >
-            <p className="font-semibold">Chưa rõ ảnh đã được lưu hay chưa</p>
+            <p className="font-semibold">Chưa rõ tệp đã được lưu hay chưa</p>
             <p>
               {state.locked
-                ? 'Ảnh có thể đã được lưu. Sau khi đăng nhập lại, bạn có thể gửi lại đúng ảnh này với cùng mã yêu cầu.'
-                : 'Ảnh có thể đã được lưu. Nút bên dưới gửi lại đúng ảnh này với cùng mã yêu cầu, nên không lưu hai lần.'}
+                ? 'Tệp có thể đã được lưu. Sau khi đăng nhập lại, bạn có thể gửi lại đúng tệp này với cùng mã yêu cầu.'
+                : 'Tệp có thể đã được lưu. Nút bên dưới gửi lại đúng tệp này với cùng mã yêu cầu, nên không lưu hai lần.'}
             </p>
             {!state.locked && <CorrelationId value={state.error?.correlationId ?? null} />}
           </div>
@@ -226,7 +225,7 @@ export function ReturnEvidencePanel() {
             disabled={!!state.locked}
             aria-disabled={busy}
           >
-            {busy ? 'Đang tải ảnh…' : frozen ? 'Gửi lại đúng ảnh này' : 'Tải ảnh bằng chứng'}
+            {busy ? 'Đang tải tệp…' : frozen ? 'Gửi lại đúng tệp này' : 'Tải tệp bằng chứng'}
           </button>
         </div>
       </form>
@@ -237,7 +236,7 @@ export function ReturnEvidencePanel() {
           className="space-y-1 rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-(--status-ok-text)"
         >
           <p>
-            Đã lưu ảnh <strong className="break-all">{state.done.fileName}</strong> (
+            Đã lưu tệp <strong className="break-all">{state.done.fileName}</strong> (
             <span className="tabular-nums">{sizeText(state.done.size)}</span>) vào hồ sơ{' '}
             <code className="font-mono break-all">{state.done.returnRef}</code>
             {state.done.expiresAt ? `, lưu đến ${dateText(state.done.expiresAt)}` : ''}.

@@ -14,7 +14,7 @@
 | Reuse Decision  | `IN_REPO` |
 | Risk            | `MEDIUM` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*`, `apps/web/e2e/sessions.responsive.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-auth-06-sessions` |
 | Pull Request    | [#446](https://github.com/vinh05092001/shipde-platform/pull/446) |
@@ -23,6 +23,10 @@
 
 - `packages/contracts/src/openapi.ts`: Generated TypeScript definitions for session schemas and 401 error responses from `docs/product-spec/contracts/openapi.yaml`; required to satisfy `pnpm contract:check` zero-drift gate.
 - `apps/api/src/invitations/invitations.supertest.spec.ts`: Updated test harness helper to mint valid `v1.` session tokens with SHA-256 hash to satisfy global `SessionGuard` authentication requirements without test regressions.
+
+## Production browser evidence
+
+On 2026-12-06 the initial-fetch regression failed on the original view, which displayed the confirmed empty state during an error. With the change, the component flow and both Chromium cases against the Next production build passed. At 1440×900 and 390×844 the error shows a keyboard-operable retry. A successful replacement GET shows the current device and confirmed empty remote list, with zero Axe A/AA violations or horizontal overflow. Four PNGs are archived under `shipde-ops/shots/20261206-auth06-sessions`. The browser tests use synthetic sessions.
 
 ## Business outcome
 

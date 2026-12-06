@@ -7,16 +7,17 @@ import {
 } from '../settlement-policies/effective-settlement-policy';
 import { classifyMissingStatement } from './missing-statement-classifier';
 import type { MissingShipmentRow } from './missing-statement-list.repository';
+import type { FrozenRemittance } from './missing-statement-remittance';
 
 /**
  * One item per row, in the row order. Two versions in force fail closed to DATA_INCOMPLETE
- * INVALID_SETTLEMENT_POLICY without a version id. No exclusion verdict exists yet (FEAT-SET-02),
- * so `valid_exclusion` is false and VALID_EXCLUSION is never reported in A2.
+ * INVALID_SETTLEMENT_POLICY without a version id. A frozen member retains its original milestones.
  */
 export function classifyMissingPage(
   rows: readonly MissingShipmentRow[],
   policies: readonly ApprovedPolicyRow[],
-  now: Date
+  now: Date,
+  remittances?: ReadonlyMap<string, FrozenRemittance>
 ): MissingStatementItem[] {
   return rows.map((row) => {
     const resolved = resolveEffectiveSettlementPolicy(
@@ -33,7 +34,8 @@ export function classifyMissingPage(
           ? row.delivered_at.toISOString()
           : null,
     };
-    if (!resolved.ok && resolved.reason_code === 'AMBIGUOUS_SETTLEMENT_POLICY')
+    const remittance = remittances && (remittances.get(row.id) ?? null);
+    if (!remittance && !resolved.ok && resolved.reason_code === 'AMBIGUOUS_SETTLEMENT_POLICY')
       return {
         ...base,
         state: 'DATA_INCOMPLETE',
@@ -47,6 +49,7 @@ export function classifyMissingPage(
       terms: resolved.ok ? resolved.terms : null,
       has_statement_line: false,
       valid_exclusion: false,
+      remittance,
     });
     // has_statement_line is false, so the classifier always returns a result.
     if (result === null) throw new TypeError('a missing waybill must classify');

@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { CATALOG_REVISION } from '@shipde/contracts';
 import type { CarrierCatalogDraft, CarrierCatalogRow } from '@shipde/contracts';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { readLiveCatalogRevision } from '../carrier-catalog/live-revision';
 import { PrismaService } from '../prisma/prisma.service';
-import { authorizeOperator, type PlatformActor } from './admin-catalog.service';
+import { authorizeCatalogWrite, type PlatformActor } from './admin-catalog.service';
 import {
+  lockCatalogDraft,
   newRevision,
   notEditable,
   notFound,
@@ -61,15 +62,9 @@ export class CatalogDraftService {
     });
   }
 
-  /** FEAT-ADM-02 D10: a suspension or role change waits for this command, or it sees that change. */
-  private async authorize(tx: Tx, actor: PlatformActor) {
-    await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.userId}::uuid FOR SHARE`;
-    await authorizeOperator(tx, actor);
-  }
-
   private async copy(tx: Tx, actor: PlatformActor, body: string | null, correlationId: string) {
-    await this.authorize(tx, actor);
-    const live = CATALOG_REVISION;
+    await authorizeCatalogWrite(tx, actor);
+    const live = await readLiveCatalogRevision(tx);
     const revision = newRevision(body, live);
     const claimed = await tx.$queryRaw<unknown[]>`
       INSERT INTO carrier_catalog_drafts (catalog_revision, source_revision, created_by)
@@ -134,14 +129,13 @@ export class CatalogDraftService {
   }
 
   private async update(tx: Tx, actor: PlatformActor, input: RowEditInput, correlationId: string) {
-    await this.authorize(tx, actor);
+    await authorizeCatalogWrite(tx, actor);
     // Validated only after authorization, so a non-operator learns nothing about the inputs.
     const { revision, kind, id } = rowTarget(input.revision, input.kind, input.id);
     const changes = rowChanges(kind, input.body);
     // D10: edits of one draft serialize on its register row; only a DRAFT accepts them.
-    const draft = await tx.$queryRaw<Array<{ status: string }>>`
-      SELECT status FROM carrier_catalog_drafts WHERE catalog_revision = ${revision} FOR UPDATE`;
-    if (draft[0]?.status !== 'DRAFT') throw notEditable();
+    const draft = await lockCatalogDraft(tx, revision);
+    if (draft?.status !== 'DRAFT') throw notEditable();
     const fields: Record<string, { column: string }> = ROW_KINDS[kind].fields;
     const select: Record<string, true> = { id: true };
     for (const spec of Object.values(fields)) select[spec.column] = true;

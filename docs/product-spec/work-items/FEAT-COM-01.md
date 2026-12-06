@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -57,9 +57,9 @@ Any authenticated merchant user can perform unified global search across primary
    - Users lacking `reconciliation:view_contract_rates` or `reconciliation:run_review_audit` have `BATCH` and `TRANSACTION` results excluded from search results when `type=ALL`.
    - If a user explicitly requests a restricted type (e.g. `type=BATCH` or `type=TRANSACTION`) without possessing the required capability, the API rejects the request with 403 `FORBIDDEN`.
 4. PII Masking:
-   - If the requesting user does not possess `pii:unmask` capability, customer recipient phone numbers and contact details in returned item subtitles/metadata are masked (e.g. `0901****567`).
+   - If the requesting user does not possess `pii:unmask`, search matches identifiers such as order codes and waybills without matching recipient names or phone numbers. The result continues to show the caller's existing scoped order summary with a masked phone.
 5. Immutable Audit Trail:
-   - Every search invocation logs an immutable audit event (`GLOBAL_SEARCH_QUERY`) in `audit_logs` capturing actor, merchant ID, correlation ID, hashed IP address, result count, matched entity types, and masked query text (protecting PII from appearing in audit logs).
+   - Every completed search logs an immutable audit event (`GLOBAL_SEARCH_QUERY`) in `audit_logs` capturing actor, merchant ID, correlation ID, hashed IP address, filter, limit, result count, and matched entity types. The audit event omits free-form input because it can contain arbitrary personal data.
 6. Input Validation & Canonical Error Envelopes:
    - Missing or empty `q` (< 2 characters) returns 400 `VALIDATION_ERROR`.
    - Invalid `type` returns 400 `VALIDATION_ERROR`.
@@ -83,7 +83,7 @@ Any authenticated merchant user can perform unified global search across primary
 - `BR-COM-02 — Minimum Query Length`: Search term must have at least 2 non-whitespace characters to prevent unbounded full-table scans. Queries shorter than 2 characters return 400 `VALIDATION_ERROR`.
 - `BR-COM-03 — Role-Based Result Visibility`: Reconciliation entities (`CarrierStatement`, `Discrepancy`) are visible only to roles possessing reconciliation capabilities (`reconciliation:view_contract_rates` or `reconciliation:run_review_audit`).
 - `BR-COM-04 — PII Redaction`: Recipient phone and email in search responses are masked unless the caller holds `pii:unmask`.
-- `BR-COM-05 — Audit Trail Privacy`: Audit logs must record search activity but must mask phone numbers and email addresses in the logged search term to avoid PII persistence in audit storage.
+- `BR-COM-05 — Audit Trail Privacy`: Audit search activity using structured metadata. Omit the submitted term from audit storage.
 - `BR-COM-06 — Normalization`: Search matches case-insensitively and ignores leading/trailing whitespace.
 
 ## UI states
@@ -115,7 +115,7 @@ Any authenticated merchant user can perform unified global search across primary
 | `AC-COM-01-10` | Role boundary: User without reconciliation capability (e.g. `WAREHOUSE`) searches with `type=ALL` | Statements and Discrepancies are excluded from results; only Orders, Waybills, and Cases returned | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-11` | Role boundary: User without reconciliation capability requests `type=BATCH` | 403 `FORBIDDEN` canonical error | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-12` | PII Masking: User without `pii:unmask` capability searches | Recipient phone numbers in result subtitles/metadata are masked (`0901****567`) | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
-| `AC-COM-01-13` | PII Protection in Audit: Search query containing customer phone is executed | Audit log created with `action: GLOBAL_SEARCH_QUERY`, but logged query term is masked | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
+| `AC-COM-01-13` | PII protection in audit: execute a search carrying free-form input | `GLOBAL_SEARCH_QUERY` records structured activity without the query text | Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-14` | Unauthenticated request (`GET /api/v1/search?q=test`) | 401 `UNAUTHORIZED` / `SESSION_INVALID` | PASS — Verified in `search.supertest.spec.ts` |
 | `AC-COM-01-15` | Route alias check: `GET /search?q=test` behaves identically to `/api/v1/search` | 200 OK with same canonical payload | PASS — Verified in `search.supertest.spec.ts` |
 | `AC-COM-01-16` | UI Loading State: Query in-flight | Renders skeleton cards with `animate-pulse`, spinner, and `aria-busy="true"` | PASS — Verified in `global-search-states.test.ts` |
@@ -171,3 +171,26 @@ Any authenticated merchant user can perform unified global search across primary
 ## Residual limitations
 
 None
+
+## Phase 2 Search presentation evidence · 2026-12-06
+
+Base `78b65590eddf60d0ee40fe0bbc14ec05451601aa`, checkout `20261206-phase2-route-shells`, branch `feat/feat-com-01-search-evidence`. This local follow-up covers AC-COM-01-22 through AC-COM-01-26.
+
+| Evidence | Observation |
+| --- | --- |
+| Before the repair | The supplied production Next build and five serial fixture Chromium cases passed. In `shipde-ops/shots/20261206-search-production/search-results-390.png`, the fourth filter is clipped and the first two result titles are unreadable. The companion `search-results-1440.png` shows raw status and type codes. Document-level overflow and Axe alone did not catch these defects. |
+| Responsive changes | All six filters wrap in source order. On mobile the status badge occupies a separate row below the result details. The title, code and subtitle can wrap. Desktop keeps the trailing badge. The option ID, selection handler and navigation target still come from the API item. |
+| Vietnamese copy and privacy | Search uses the entity-specific labels for exception, claim and discrepancy metadata. The order badge describes its source. Each status appears once, and the claim ticket has a Vietnamese label. The order subtitle is displayed as supplied by the server. Shared fixtures use the API's masked phone shape, UUIDs, real enum values and metadata fields. |
+| Browser regressions | `apps/web/e2e/search.spec.ts` checks all six filters inside the mobile viewport, the bounds of the rendered title text, localized result details, exact filter requests and Clear activated with Enter on a populated list. It retains the Axe, masking, recovery, keyboard navigation and destination checks. The result cases attach `search-results-1440.png` and `search-results-390.png` to their Playwright output on execution. |
+| Local verification | Web typecheck, scoped Biome format/lint, Git whitespace checks, strict Work Item validation and direct Gitleaks scans passed. The UI audit and hardcode guard could not spawn Git (`EPERM`). The repository secret-scan wrapper could not resolve its Git base. |
+| Post-change production verification | The controller ran a fresh production Next build and all five Chromium/Axe cases. The crowded desktop result panel needed a named, keyboard-focusable scroll region. The controller inspected both verified captures under `shipde-ops/shots/20261207-search-final/`. The 13 focused UI assertions also passed. |
+
+Production verification commands from `apps/web` in Git Bash, using the owning worktree's installed dependencies:
+
+```bash
+export HEAVY_SLOTS=3 SHIPDE_A11Y_PORT=3238
+heavy=/c/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh
+bash "$heavy" bun run build &&
+  bash "$heavy" bun src/tests/global-search-states.test.ts &&
+  bash "$heavy" bun run test:a11y e2e/search.spec.ts --project=chromium --workers=1
+```

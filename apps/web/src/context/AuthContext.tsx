@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useSyncExternalS
 import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
 import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
+import { isTerminalMfaChallenge } from '@/components/auth/mfa-challenge-terminal';
 
 export interface FieldError {
   field: string;
@@ -142,6 +143,8 @@ interface AuthContextType {
     error?: string;
     code?: string;
     retryAfterSeconds?: number;
+    /** HTTP 410 MFA_CHALLENGE_EXPIRED: this challenge can never succeed; sign in again. */
+    challengeTerminal?: boolean;
   }>;
   verifyMfaRecovery: (
     challengeId: string,
@@ -152,6 +155,8 @@ interface AuthContextType {
     code?: string;
     retryAfterSeconds?: number;
     recoveryCodesRemaining?: number;
+    /** HTTP 410 MFA_CHALLENGE_EXPIRED: this challenge can never succeed; sign in again. */
+    challengeTerminal?: boolean;
   }>;
   getMfaStatus: () => Promise<{
     success: boolean;
@@ -716,6 +721,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           error: err.message || 'Mã xác thực không chính xác.',
           code: err.code,
           retryAfterSeconds: err.retryAfter,
+          challengeTerminal: isTerminalMfaChallenge(res.status, err.code),
         };
       }
       applySession(body.data);
@@ -744,6 +750,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           error: err.message || 'Mã dự phòng không chính xác hoặc đã được sử dụng.',
           code: err.code,
           retryAfterSeconds: err.retryAfter,
+          challengeTerminal: isTerminalMfaChallenge(res.status, err.code),
         };
       }
       applySession(body.data);

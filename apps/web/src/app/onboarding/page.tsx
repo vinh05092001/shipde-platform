@@ -9,6 +9,15 @@ import { OnboardingStepId, type OnboardingStateResponseDto } from '@shipde/contr
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
+const STEP_LABELS: Record<OnboardingStepId, string> = {
+  [OnboardingStepId.SHOP_PROFILE]: 'Hồ sơ cửa hàng & pháp lý',
+  [OnboardingStepId.WAREHOUSE]: 'Kho hàng đầu tiên',
+  [OnboardingStepId.INVITE_USERS]: 'Mời thành viên & phân quyền',
+  [OnboardingStepId.CARRIER_ACCOUNT]: 'Kết nối hãng vận chuyển',
+  [OnboardingStepId.OPERATING_DEFAULTS]: 'Cấu hình vận hành mặc định',
+  [OnboardingStepId.TEST_ORDER]: 'Tạo đơn thử nghiệm & kiểm tra cước',
+};
+
 export interface OnboardingPageProps {
   initialState?: OnboardingStateResponseDto | null;
   initialLoading?: boolean;
@@ -24,13 +33,12 @@ export default function OnboardingPage({
   initialError = null,
   initialToken = null,
 }: OnboardingPageProps) {
-  const { user } = useAuth();
+  const { token: authToken } = useAuth();
   const token =
     initialToken !== null
       ? initialToken
-      : typeof window !== 'undefined'
-        ? localStorage.getItem('shipde_token')
-        : null;
+      : (authToken ??
+        (typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null));
 
   const [state, setState] = useState<OnboardingStateResponseDto | null>(initialState);
   const [loading, setLoading] = useState<boolean>(initialState ? false : (initialLoading ?? true));
@@ -96,7 +104,9 @@ export default function OnboardingPage({
     if (!res.ok) {
       const errJson = await res.json().catch(() => null);
       throw new Error(
-        errJson?.error?.message || errJson?.message || `Không thể hoàn thành bước ${stepId}`
+        errJson?.error?.message ||
+          errJson?.message ||
+          `Không thể hoàn thành bước "${STEP_LABELS[stepId] || stepId}"`
       );
     }
 
@@ -122,7 +132,9 @@ export default function OnboardingPage({
     if (!res.ok) {
       const errJson = await res.json().catch(() => null);
       throw new Error(
-        errJson?.error?.message || errJson?.message || `Không thể bỏ qua bước ${stepId}`
+        errJson?.error?.message ||
+          errJson?.message ||
+          `Không thể bỏ qua bước "${STEP_LABELS[stepId] || stepId}"`
       );
     }
 
@@ -185,19 +197,21 @@ export default function OnboardingPage({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
+    <div className="bg-(--bg-app) py-6 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        {/* Navigation Breadcrumb */}
-        <div className="flex items-center gap-3">
+        {/* Back link */}
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) transition"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Quay lại Bảng Điều Khiển</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Quay lại Bảng điều khiển</span>
           </Link>
-          <span className="text-slate-300">/</span>
-          <span className="text-xs font-bold text-slate-700">Thiết Lập Ban Đầu (SCR-ONB-01)</span>
+          <span className="text-slate-400" aria-hidden="true">
+            /
+          </span>
+          <span className="text-xs font-bold text-slate-800">Thiết lập ban đầu</span>
         </div>
 
         {/* Main Flow Component */}

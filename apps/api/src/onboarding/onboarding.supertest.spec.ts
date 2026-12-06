@@ -404,9 +404,9 @@ async function runOnboardingSupertestSuite() {
     console.log('✓ AC-ONB-01-09 passed');
 
     // ------------------------------------------------------------------------
-    // AC-ONB-01-07: Complete all remaining required steps -> status COMPLETED
+    // AC-ONB-01-07: A verified carrier connection satisfies step 4 independently of test creation.
     // ------------------------------------------------------------------------
-    console.log('Testing AC-ONB-01-07: Complete all required steps -> COMPLETED...');
+    console.log('Testing AC-ONB-01-07: Missing test-order evidence...');
     // FEAT-CAR-02 D22: step 4 needs a passed connection test of the account's current credential.
     const unverified = await request(server)
       .post('/api/v1/onboarding/steps/CARRIER_ACCOUNT/complete')
@@ -456,27 +456,34 @@ async function runOnboardingSupertestSuite() {
       .send({})
       .expect(200);
 
-    const resCompleted = await request(server)
+    const denied = await request(server)
       .post('/api/v1/onboarding/steps/TEST_ORDER/complete')
       .set('Authorization', `Bearer ${ownerA.token}`)
       .send({})
-      .expect(200);
+      .expect(400);
+    assert.strictEqual(denied.body.error.code, 'STEP_BLOCKED');
+    assert.strictEqual(denied.body.error.fields[0].code, 'TEST_ORDER_EVIDENCE_REQUIRED');
 
-    assert.strictEqual(resCompleted.body.data.status, OnboardingOverallStatus.COMPLETED);
-    assert.strictEqual(resCompleted.body.data.progress_percentage, 100);
-    assert.ok(resCompleted.body.data.completed_at);
+    const pending = await request(server)
+      .get('/api/v1/onboarding')
+      .set('Authorization', `Bearer ${ownerA.token}`)
+      .expect(200);
+    assert.strictEqual(pending.body.data.status, OnboardingOverallStatus.IN_PROGRESS);
+    assert.strictEqual(pending.body.data.progress_percentage, 75);
+    assert.strictEqual(pending.body.data.completed_at, null);
+    const testOrder = pending.body.data.steps.find(
+      (s: { id: string }) => s.id === OnboardingStepId.TEST_ORDER
+    );
+    assert.strictEqual(testOrder.status, OnboardingStepStatus.BLOCKED);
+    assert.deepStrictEqual(testOrder.blocking_reasons, [denied.body.error.fields[0].message]);
     console.log('✓ AC-ONB-01-07 passed');
 
-    // ------------------------------------------------------------------------
-    // AC-ONB-01-08: Dismiss completed onboarding
-    // ------------------------------------------------------------------------
-    console.log('Testing AC-ONB-01-08: Dismiss completed onboarding...');
     const resDismiss = await request(server)
       .post('/api/v1/onboarding/dismiss')
       .set('Authorization', `Bearer ${ownerA.token}`)
-      .expect(200);
-
-    assert.strictEqual(resDismiss.body.data.status, OnboardingOverallStatus.DISMISSED);
+      .expect(400);
+    assert.strictEqual(resDismiss.body.error.code, 'ONBOARDING_INCOMPLETE');
+    assert.strictEqual(resDismiss.body.error.fields[0].field, OnboardingStepId.TEST_ORDER);
     console.log('✓ AC-ONB-01-08 passed');
 
     // ------------------------------------------------------------------------

@@ -14,7 +14,15 @@ import {
   formatTimestamp,
 } from './labels';
 
-/** One stored version. Source, author, reviewer, status and effective range are always visible. */
+/** The column headers remain accessible when each version reflows into labeled fields. */
+function MobileLabel({ children }: { children: string }) {
+  return (
+    <span aria-hidden="true" className="block text-xs text-(--text-secondary) lg:hidden">
+      {children}
+    </span>
+  );
+}
+
 export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -29,13 +37,23 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   }`;
   return (
     <>
-      <tr data-testid={`policy-row-${policy.id}`}>
-        <td>{CARRIER_LABEL[policy.carrier_code]}</td>
-        <td>{CATEGORY_LABEL[policy.claim_category]}</td>
+      <tr
+        data-testid={`policy-row-${policy.id}`}
+        className="max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-4 max-lg:gap-y-3 max-lg:border-b max-lg:border-(--border-subtle) max-lg:p-4 max-lg:[&>td]:border-0! max-lg:[&>td]:p-0"
+      >
         <td>
-          <span className="block tabular-nums">v{policy.version}</span>
+          <MobileLabel>Hãng</MobileLabel>
+          <span className="max-lg:font-semibold">{CARRIER_LABEL[policy.carrier_code]}</span>
+        </td>
+        <td>
+          <MobileLabel>Loại khiếu nại</MobileLabel>
+          <span className="max-lg:font-semibold">{CATEGORY_LABEL[policy.claim_category]}</span>
+        </td>
+        <td>
+          <MobileLabel>Phiên bản</MobileLabel>
+          <span className="tabular-nums max-lg:mr-2 lg:block">v{policy.version}</span>
           <Link
-            className="inline-flex min-h-8 items-center whitespace-nowrap text-sm font-medium text-(--text-primary) underline underline-offset-2"
+            className="inline-flex min-h-10 items-center text-sm font-medium text-(--text-primary) underline underline-offset-2 lg:min-h-8 lg:whitespace-nowrap"
             href={`/reconciliation/rates/claims/${encodeURIComponent(policy.id)}/review`}
           >
             {reviewLabel}
@@ -43,13 +61,20 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
           </Link>
         </td>
         <td>
+          <MobileLabel>Trạng thái</MobileLabel>
           <span className={status.className}>{status.label}</span>
         </td>
-        <td className="tabular-nums">
-          {policy.deadline_days} ngày sau khi {TRIGGER_LABEL[policy.trigger_event]}
+        <td className="col-span-2 tabular-nums">
+          <MobileLabel>Hạn khiếu nại</MobileLabel>
+          <span>
+            {policy.deadline_days} ngày sau khi {TRIGGER_LABEL[policy.trigger_event]}
+          </span>
         </td>
-        <td className="tabular-nums">{range}</td>
-        <td>
+        <td className="col-span-2 tabular-nums">
+          <MobileLabel>Hiệu lực</MobileLabel>
+          <span>{range}</span>
+        </td>
+        <td className="col-span-2">
           <button
             type="button"
             className="btn-secondary"
@@ -62,9 +87,14 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
           </button>
         </td>
       </tr>
-      <tr id={detailId} hidden={!open} data-testid={`policy-detail-${policy.id}`}>
-        <td colSpan={7} className="bg-(--bg-subtle)">
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+      <tr
+        id={detailId}
+        hidden={!open}
+        className={open ? 'max-lg:block' : undefined}
+        data-testid={`policy-detail-${policy.id}`}
+      >
+        <td colSpan={7} className="bg-(--bg-subtle) max-lg:block">
+          <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
             <div className="sm:col-span-2">
               <dt className="font-semibold">Nguồn hợp đồng / điều khoản</dt>
               <dd className="break-words whitespace-pre-wrap">{policy.source_reference}</dd>

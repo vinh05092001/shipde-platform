@@ -1,3 +1,5 @@
+import type { operations } from '@shipde/contracts';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export const DEFAULT_PAGE_SIZE = 20;
@@ -11,7 +13,7 @@ const ALLOWED_BINARY_MIMES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
-export type ReturnEvidenceClearance = 'cleared' | 'uncleared';
+export type ReturnEvidenceClearance = 'cleared' | 'uncleared' | 'quarantined';
 
 /**
  * Operator-relevant return evidence metadata only.
@@ -231,7 +233,12 @@ function parseAttachmentItem(raw: unknown, scope?: ScopedEvidence): ReturnEviden
     createdAt: raw.created_at as string,
     updatedAt: raw.updated_at as string,
     scanStatus,
-    clearance: scanStatus !== null && READABLE_SCANS.has(scanStatus) ? 'cleared' : 'uncleared',
+    clearance:
+      !scope && scanStatus === 'QUARANTINED'
+        ? 'quarantined'
+        : scanStatus !== null && READABLE_SCANS.has(scanStatus)
+          ? 'cleared'
+          : 'uncleared',
   };
 }
 
@@ -384,15 +391,44 @@ export async function getReturnEvidenceMetadata(
   id: string,
   signal: AbortSignal
 ): Promise<ReturnEvidenceDetail> {
+  return requestReturnMetadata(token, id, signal);
+}
+
+export async function quarantineReturnEvidence(
+  token: string,
+  id: string,
+  entityId: string | null,
+  signal: AbortSignal
+) {
+  const confirmation: operations['quarantineReturnAttachment']['requestBody']['content']['application/json'] =
+    { confirm: true };
+  const result = await requestReturnMetadata(token, id, signal, confirmation);
+  if (!entityId || result.item.entityId !== entityId || result.item.clearance !== 'quarantined') {
+    throw new EvidenceReadError('unavailable', result.correlationId);
+  }
+  return result;
+}
+
+async function requestReturnMetadata(
+  token: string,
+  id: string,
+  signal: AbortSignal,
+  confirmation?: { confirm: true }
+): Promise<ReturnEvidenceDetail> {
   const fallback = clientFallbackId();
   if (!UUID.test(id)) throw new EvidenceReadError('rejected', fallback);
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/api/v1/attachments/${encodeURIComponent(id)}`, {
-      method: 'GET',
+    const path = `${API_BASE}/api/v1/attachments/${encodeURIComponent(id)}`;
+    response = await fetch(confirmation ? path + '/quarantine' : path, {
+      method: confirmation ? 'POST' : 'GET',
+      body: confirmation && JSON.stringify(confirmation),
       cache: 'no-store',
       signal,
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(confirmation && { 'Content-Type': 'application/json' }),
+      },
     });
   } catch (error) {
     if (signal.aborted) throw error;
@@ -403,6 +439,9 @@ export async function getReturnEvidenceMetadata(
   const correlationId = correlationOf(body, response, fallback);
   if (response.status !== 200) {
     if (response.ok) throw new EvidenceReadError('unavailable', correlationId);
+    if (confirmation && (response.status === 409 || response.status === 413)) {
+      throw new EvidenceReadError('rejected', correlationId);
+    }
     throw classifyFailure(response.status, body, correlationId);
   }
   if (!hasExactly(body, ['success', 'data', 'meta']) || body.success !== true) {

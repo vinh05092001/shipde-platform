@@ -21,6 +21,7 @@ const REASONS: readonly MissingReason[] = [
   'NO_SETTLEMENT_POLICY',
   'INVALID_SETTLEMENT_POLICY',
   'NO_BATCH_CLOSE',
+  'NO_LOCKED_REMITTANCE',
 ];
 
 /** D17: how a read failed. `unknown` covers no answer, 400, 5xx other than 503 and off-contract. */

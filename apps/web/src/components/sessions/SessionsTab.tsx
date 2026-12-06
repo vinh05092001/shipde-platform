@@ -810,10 +810,7 @@ export function SessionsTab({
       {fetchState === 'loading' && sessions.length === 0 && renderLoadingSkeleton()}
 
       {/* Loaded sessions view - never blanked during retry or error if sessions exist */}
-      {(sessions.length > 0 ||
-        (fetchState !== 'loading' &&
-          fetchState !== 'forbidden' &&
-          fetchState !== 'unauthenticated')) && (
+      {(sessions.length > 0 || fetchState === 'success') && (
         <div className="space-y-6">
           {/* Section 1: Current Active Device */}
           <div className="space-y-3">

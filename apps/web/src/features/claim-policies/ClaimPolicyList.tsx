@@ -161,10 +161,10 @@ export function ClaimPolicyList({
           )}
         </section>
       ) : (
-        <div className="relative overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
-          <table className="modern-table" data-testid="policy-table">
+        <div className="relative rounded-xl border border-(--border-subtle) bg-(--bg-card) lg:overflow-x-auto">
+          <table className="modern-table max-lg:block" data-testid="policy-table" role="table">
             <caption className="sr-only">Các phiên bản chính sách khiếu nại, trang {page}</caption>
-            <thead>
+            <thead className="max-lg:sr-only">
               <tr>
                 <th scope="col">Hãng</th>
                 <th scope="col">Loại khiếu nại</th>
@@ -177,7 +177,7 @@ export function ClaimPolicyList({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-lg:block">
               {items.map((policy) => (
                 <ClaimPolicyRow key={policy.id} policy={policy} />
               ))}
