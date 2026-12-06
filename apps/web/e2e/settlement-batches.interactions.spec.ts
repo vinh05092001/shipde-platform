@@ -1,0 +1,197 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+// FEAT-BAT-01 Slice B2: SettlementBatchesScreen runs in Chromium against stubbed
+// GET /audit-periods, /settlement-batches, and /waybills responses.
+const ORIGIN = 'http://settlement-batches.test';
+const PERIOD_ID = '00000000-0000-4000-8000-0000000000a1';
+const BATCH_ID = '00000000-0000-4000-8000-0000000000b1';
+const CARRIER_ACC_ID = '00000000-0000-4000-8000-0000000000c1';
+const ACTOR_ID = '00000000-0000-4000-8000-000000000011';
+const LINE_ID = '00000000-0000-4000-8000-0000000000d1';
+const SECRET = 'internal pg error: settlement_batches_secret_leak';
+
+const period = {
+  id: PERIOD_ID,
+  carrier_account_id: CARRIER_ACC_ID,
+  period_start: '2026-11-01',
+  period_end: '2026-11-30',
+  status: 'OPEN',
+  closed_at: null,
+  closed_by: null,
+  created_by: ACTOR_ID,
+  created_at: '2026-11-01T00:00:00.000Z',
+};
+
+const batch = {
+  id: BATCH_ID,
+  period_id: PERIOD_ID,
+  carrier_account_id: CARRIER_ACC_ID,
+  external_batch_ref: 'GHN-BATCH-202611',
+  carrier_reported_amount_vnd: 500000,
+  carrier_reported_waybill_count: 1,
+  carrier_transfer_status: 'REPORTED',
+  carrier_reported_on: '2026-11-15',
+  bank_status: 'MATCHED_FULL',
+  bank_received_amount_vnd: 500000,
+  created_at: '2026-11-15T04:00:00.000Z',
+  updated_at: '2026-11-15T05:00:00.000Z',
+};
+
+const periodTotals = {
+  batch_count: 1,
+  carrier_reported_amount_vnd: 500000,
+  carrier_reported_waybill_count: 1,
+  batches_without_waybill_count: 0,
+  bank_received_amount_vnd: 500000,
+  batches_without_bank_data: 0,
+};
+
+const waybillLine = {
+  id: LINE_ID,
+  row_number: 1,
+  waybill: 'GHN-WB-001',
+  cod_vnd: 530000,
+  fee_total_vnd: 30000,
+  net_vnd: 500000,
+};
+
+const waybillTotals = {
+  line_count: 1,
+  cod_vnd: 530000,
+  fee_total_vnd: 30000,
+  net_vnd: 500000,
+  carrier_reported_amount_vnd: 500000,
+  difference_vnd: 0,
+  control_status: 'MATCHED',
+  carrier_reported_waybill_count: 1,
+  waybill_count_status: 'MATCHED',
+};
+
+const json = (status: number, body: object, correlation: string) => ({
+  status,
+  contentType: 'application/json',
+  headers: { 'x-correlation-id': correlation },
+  body: JSON.stringify(body),
+});
+
+let script: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const { build } = require('esbuild');
+  const bundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { SettlementBatchesScreen } from './src/features/settlement-batches/SettlementBatchesScreen';
+      window.mountBatches = () => createRoot(document.getElementById('root')).render(
+        <main><h1>Lô đối soát hãng</h1><SettlementBatchesScreen token="session-token" onSession={() => {}} /></main>);`,
+      resolveDir: resolve(process.cwd()),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    define: {
+      'process.env': '{}',
+      'process.env.NODE_ENV': '"test"',
+      'process.env.NEXT_PUBLIC_API_URL': `"${ORIGIN}"`,
+    },
+    tsconfig: resolve('tsconfig.json'),
+  });
+  script = bundle.outputFiles[0].text;
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html lang="vi"><head><title>Lô đối soát</title></head><body><div id="root"></div></body></html>',
+    })
+  );
+  await page.goto(`${ORIGIN}/`);
+});
+
+test('lists periods, renders batches with control totals, opens batch waybills, passes axe', async ({
+  page,
+}) => {
+  await page.route(`${ORIGIN}/api/v1/audit-periods?*`, (route) =>
+    route.fulfill(
+      json(
+        200,
+        {
+          data: [period],
+          meta: { correlation_id: 'corr-periods-ok', page: 1, page_size: 200 },
+        },
+        'corr-periods-ok'
+      )
+    )
+  );
+  await page.route(`${ORIGIN}/api/v1/audit-periods/${PERIOD_ID}/settlement-batches?*`, (route) =>
+    route.fulfill(
+      json(
+        200,
+        {
+          data: [batch],
+          totals: periodTotals,
+          meta: { correlation_id: 'corr-batches-ok', page: 1, page_size: 50 },
+        },
+        'corr-batches-ok'
+      )
+    )
+  );
+  await page.route(
+    `${ORIGIN}/api/v1/audit-periods/${PERIOD_ID}/settlement-batches/${BATCH_ID}/waybills?*`,
+    (route) =>
+      route.fulfill(
+        json(
+          200,
+          {
+            data: [waybillLine],
+            totals: waybillTotals,
+            meta: { correlation_id: 'corr-waybills-ok', page: 1, page_size: 50 },
+          },
+          'corr-waybills-ok'
+        )
+      )
+  );
+
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountBatches: () => void }).mountBatches());
+
+  await page.getByLabel('Kỳ đối soát').selectOption(PERIOD_ID);
+  await expect(page.locator('body')).toContainText('GHN-BATCH-202611');
+  await expect(page.locator('body')).toContainText('corr-batches-ok');
+
+  await page.getByRole('button', { name: /Xem vận đơn|Vận đơn/i }).click();
+  await expect(page.locator('body')).toContainText('GHN-WB-001');
+  await expect(page.locator('body')).toContainText('corr-waybills-ok');
+
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test('renders closed 403 forbidden error state without leaking server messages', async ({
+  page,
+}) => {
+  await page.route(`${ORIGIN}/api/v1/audit-periods?*`, (route) =>
+    route.fulfill(
+      json(
+        403,
+        {
+          error: { code: 'FORBIDDEN', message: SECRET, retryable: false },
+          meta: { correlation_id: 'corr-batches-403' },
+        },
+        'corr-batches-403'
+      )
+    )
+  );
+
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountBatches: () => void }).mountBatches());
+
+  await expect(page.locator('body')).toContainText('corr-batches-403');
+  await expect(page.locator('body')).not.toContainText(SECRET);
+});
