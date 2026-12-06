@@ -6,16 +6,41 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-USR-02` |
 | Feature ID      | `FEAT-USR-02` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 12 |
 | Dependencies    | `TASK-FOUND-04` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
+| Difficulty      | `L4` |
+| Reuse Decision  | `IN_REPO` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-02.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-02.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/api/users/route.ts`, `apps/web/src/tests/users-legacy.test.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-usr-02-user-lifecycle` |
-| Pull Request    | Pending |
+| Pull Request    | #453 |
+
+## WHERE
+
+The control status and PR above describe the original lifecycle delivery. The operator authorized this local phase 2/3 follow-up on `feat/20261207-usr02-retire-preview`, based on `e81ebecd5dab2c2aaf2d64a22e28ba8757a3c0d7`. Its scope is the unversioned web handler, its focused test and this Work Item.
+
+- At the base, `apps/web/src/app/api/users/route.ts:5` listed prototype users and sessions. POST handled `INVITE_USER` and `REVOKE_DEVICE`. Tracked searches for the URL found only two historical inventory references. Searches for the exact action names found only this handler.
+- `/settings/users` renders `UserManagementTab`. Its list hook reads `GET /api/v1/users`, its editor and lifecycle actions use `/api/v1/users/:id`, and `InviteUserModal` submits to `POST /api/v1/invitations`.
+- `/sessions` renders `SessionsTab`, which uses `GET /api/v1/sessions`, `DELETE /api/v1/sessions/:id` and `POST /api/v1/sessions/revoke-all`. The OpenAPI server prefix for these flows is `/api/v1`.
+
+## Verify & RED
+
+Run `bun test ./apps/web/src/tests/users-legacy.test.ts`. GET and POST must return the carrier-accounts retirement contract, direct callers to the two canonical screens, and issue a fresh correlation ID per response. The handler must have no store dependency and leave the submitted body unread for both former actions and malformed input.
+
+Local evidence from Bun 1.4.5 with `--no-env-file --no-install` and existing web dependencies:
+
+| Check | Result |
+| --- | --- |
+| `bun test ./apps/web/src/tests/users-legacy.test.ts` on the original handler | 0 passed, 5 failed. The import check found the prototype store. GET and invite returned 200, revoke returned 404 for the synthetic device, and malformed JSON returned 500. |
+| Same command after retirement | 5 passed, 0 failed. The exact response envelope contained only the retirement error and correlation metadata. All three POST bodies remained unread. |
+| `bun ./apps/web/src/app/settings/users/users-page-states.test.ts` | Users settings UI states and contract checks passed. |
+| `bun ./apps/web/src/components/sessions/SessionsTab.test.ts` | Session list and revocation UI/action checks passed with synthetic inputs. |
+
+Strict Work Item validation, `git diff --check`, formatting of the two TypeScript files and redacted Gitleaks scans of the three changed files passed. The controller hardcode guard could not start because Node could not resolve `@typescript-eslint/typescript-estree` in this checkout. This phase touched no controller files.
 
 ## Business outcome
 
