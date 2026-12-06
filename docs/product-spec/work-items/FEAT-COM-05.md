@@ -7,17 +7,17 @@
 | Work Item ID | `FEAT-COM-05` |
 | Feature ID | `FEAT-COM-05` |
 | Status | `IN_PROGRESS` |
-| Assigned author | `CLAUDE` (A2, A4a, A4b, B1). A1 was authored by Codex and repaired by Claude. |
-| Reviewer | A2: Codex, independent exact-head review. A4b: a separate Claude reviewer, independent exact-head review; no Codex review. B1: independent exact-head review. L4 requires human sign-off. |
+| Assigned author | `CLAUDE` (A2, A4a, A4b, B1); `GEMINI` (B2a). A1 was authored by Codex and repaired by Claude. |
+| Reviewer | A2: Codex, independent exact-head review. A4b: a separate Claude reviewer, independent exact-head review; no Codex review. B1/B2a: independent exact-head review. L4 requires human sign-off. |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | A4b: `feat/feat-com-05-a4b`. B1: `feat/feat-com-05-b1-warehouse-export`. |
-| Checkout | A4b: `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856`. B1: `.worktrees/com05-b1`, starting head and `origin/main` `ab248e6ec3ff53dfc3df1b7ef004d2d0a63c8556`. |
+| Branch | `feat/feat-com-05-b2a-user-export` |
+| Checkout | A4b: `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856`. B1: `.worktrees/com05-b1`, starting head and `origin/main` `ab248e6ec3ff53dfc3df1b7ef004d2d0a63c8556`. B2a: `.worktrees/20261206-com05b2a-delivery`, starting head `48f9758e9f786affda6462ae91867fdcb953ef40`. |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
-| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. B1: `apps/web/src/features/exports/`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/e2e/warehouse-export*`, `apps/web/e2e/warehouse-list-harness.ts`, this Work Item, its register row and `TRACEABILITY.md`. No schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b is pending. B1, the warehouse export dialog, is pending in #771; the earlier web draft #470 is closed. |
+| Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. B1: `apps/web/src/features/exports/`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/e2e/warehouse-export*`, `apps/web/e2e/warehouse-list-harness.ts`, this Work Item, its register row and `TRACEABILITY.md`. B2a: `apps/web/src/features/exports/`, `apps/web/src/app/settings/users/page.tsx`, `apps/web/e2e/user-export*`, `apps/web/src/tests/user-export-state.test.ts`, this Work Item, its register row and `TRACEABILITY.md`. No backend, schema, migration, lockfile or dependency change. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b merged in #967. B1 merged in #771; the earlier web draft #470 is closed. B2a (user CSV export dialog on `/settings/users`) is in progress on `feat/feat-com-05-b2a-user-export`; export history stays in B2b. |
 
 ## Slice A (API)
 
@@ -107,6 +107,17 @@ Users with `iam:shop_config` open "Xuất danh sách kho" on `/settings/warehous
 - **D-B1-10 The dialog uses the shared `Sheet` (review round 1).** The native modal dialog from `components/ui/sheet.tsx` traps Tab, closes on Escape and returns focus to the launcher (DESIGN-SYSTEM-UX-RULES "Dialog focus trap and return").
 - **D-B1-11 A status check blocks a new export (review round 2).** While "Kiểm tra lại" runs, the form, "Xuất CSV", Enter and "Thử lại" are disabled, as during a download (D-B1-9). A new submission therefore cannot abort the check.
 
+### B2a — user export dialog (`IN_PROGRESS`)
+
+Users with `iam:manage_users` open "Xuất danh sách người dùng" on `/settings/users` (SCR-USR-01). The dialog sends `POST /api/v1/exports` with `{ resource: "users", format: "csv", sync: true }`, optional `role` (`OWNER`, `OPS_CSKH`, `ACCOUNTANT`, `WAREHOUSE`), lowercase `status` (`active`, `suspended`, `disabled`, `pending_verification`, `invited` — matching `User.status` exact equality in `user-export.rows.ts`), and `clamp` filters, and downloads the server-generated (masked unless caller holds `pii:unmask`) CSV via `GET /api/v1/exports/{id}/download` with the session token. This slice covers **AC-COM-05-14** for users across all eight states: idle, loading, empty, validation, forbidden, partial, success and error.
+
+#### B2a decisions (Gemini, 2026-12-06)
+
+- **D-B2a-1 Shared export state machine & client reuse.** Extracted `useExportDialog` and `useExportPermission` from B1 so `UserExportDialog` and `WarehouseExportDialog` share frozen-command idempotency, status-line 403 locking before body reads, abort-on-close, and form locking during loading/check/download while preserving warehouse behavior verbatim. `ExportResult` and `export-state.ts` select resource-specific Vietnamese copy from `job.resource` / `ExportDialogResource`.
+- **D-B2a-2 Exact user export contract values.** `userExportBody` sends only set filters (`role`, `status`, `clamp`), omitting `search` (not in `FILTERS[ExportResource.USERS]`). `status` sends stored lowercase values (`active`, `suspended`, `disabled`, `pending_verification`, `invited`) because `readUserRows` compares `userWhere.status = dto.filters.status` case-sensitively without backend changes.
+- **D-B2a-3 Page state preservation on `/settings/users`.** `UserExportLauncher` mounts in `apps/web/src/app/settings/users/page.tsx` (omitted when `initialForbidden` is set, and gated on live `iam:manage_users` from `GET /api/v1/me` + `GET /api/v1/roles`), leaving `UserManagementTab` state (search, filters, table rows, bulk selection) untouched and never modifying `UserManagementTab.tsx`.
+- **D-B2a-4 Clamped truncation counts as partial.** `jobOutcome` classifies a completed export as `partial` when `outOfScope > 0`, `otherFailed > 0`, or `metadata.truncation_note` is present (so clamped user CSV exports render the partial warning while keeping download enabled).
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
@@ -115,11 +126,12 @@ Users with `iam:shop_config` open "Xuất danh sách kho" on `/settings/warehous
 | X1 (blocked on dependency approval) | XLSX for users and warehouses with Data and Metadata sheets | AC-COM-05-03 and shared 01, 08, 13 |
 | A3 | Ledger PDF with financial scopes and reconciliation data | AC-COM-05-04 and shared 01, 06–12 |
 | A4a (`MERGED`, #963) | Export history list with permission-filtered summaries and keyset paging | AC-COM-05-18, 19 and shared 06, 07, 10, 11 |
-| A4b (`IN_PROGRESS`) | Audit-log CSV exports for audit readers, in the list route's masked projection | Shared AC-COM-05-01, 06, 07, 08, 10, 11, 12 |
+| A4b (`MERGED`, #967) | Audit-log CSV exports for audit readers, in the list route's masked projection | Shared AC-COM-05-01, 06, 07, 08, 10, 11, 12 |
 | A4d (after A3 and X1) | PDF for users, warehouses and audit logs with A3's generator; XLSX for audit logs with X1's writer | Shared AC-COM-05-01, 08, 13 |
 | A4c | Queued generation under ADR-004 | Shared AC-COM-05-01, 08, 09 |
-| B1 (`IN_PROGRESS`, #771) | Warehouse export dialog on the warehouse settings page | AC-COM-05-14 for warehouses |
-| B2 | User export dialog, and the export history page on A4a's collection history | AC-COM-05-14 for users, AC-COM-05-15 |
+| B1 (`MERGED`, #771) | Warehouse export dialog on the warehouse settings page | AC-COM-05-14 for warehouses |
+| B2a (`IN_PROGRESS`) | User CSV export dialog on `/settings/users` | AC-COM-05-14 for users |
+| B2b | Export history page on A4a's collection history | AC-COM-05-15 |
 
 ## WHERE (key files)
 
@@ -199,6 +211,26 @@ pnpm --filter @shipde/web lint
 pnpm lint:style-money
 ```
 
+### B2a RED and GREEN
+
+- Playwright Chromium (`--workers=1`): `bun run --cwd apps/web test:interactions user-export.interactions.spec.ts user-export-forbidden.interactions.spec.ts user-list.interactions.spec.ts --workers=1 --retries=0` — **22 passed** (14 in `user-export.interactions.spec.ts`, 3 in `user-export-forbidden.interactions.spec.ts`, 5 in `user-list.interactions.spec.ts` proving zero regression on `/settings/users`).
+- Two causal REDs were executed and reverted: omitting `truncated` from `jobOutcome`'s `partial` classification failed `clamped truncation without failed rows still renders partial state` (`export-partial` missing); omitting `onForbidden` from `useExportDialog.begin` failed `a create 403 locks before its body loads` (`export-forbidden` missing).
+- Focused unit & preservation checks: `bun test ./src/tests/user-export-state.test.ts` (6 pass, 0 fail — covers `userExportBody`, `warehouseExportBody`, `jobOutcome`, `requestProblem`, `downloadProblem`, `exportFileName`, and SSR of both `UserExportDialog` and `WarehouseExportDialog`); `bun ./src/app/settings/users/users-page-states.test.ts` (PASS).
+- Native gates: `bun run --cwd apps/web typecheck` (`tsgo --noEmit`, PASS), `bun run --cwd apps/web lint` (`oxlint` 0 errors + `biome lint` 0 errors), `bun run format:check` (13/13 changed files PASS), `bun run lint:style-money` (677 findings, 0 violations), `bun scripts/ai/check-no-hardcode.mjs` (PASS), `bun run contract:check` (OpenAPI 3.1.0, 273 endpoints, 0 drift), `bun C:/ShipDeWorker/npm/ui-audit.mjs . HEAD` (9 changed web/ui files, 0 UI craft issues, style-money PASS), `bun run --cwd apps/web build` (Next.js production build PASS).
+- Visual verification (`C:/Users/agy02/shipde-ops/shots/20261206-com05b2a`): captured and visually inspected 8 production Next.js `/settings/users` PNGs (`idle`, `success`, `partial` at `1440x900` and `390x844`; `error` and `forbidden` at `1440x900`) — all 8 reported `overflowX=0`, `dlgOverflowX=0`, `unlabeledButtons=0`, and zero console/page errors.
+- Unverified local limits: `gitleaks` native binary is not installed in PATH on this host (`bun run security:secrets` unavailable locally); `warehouse-export-fixtures.ts` uses `esbuild` which cannot read ancestor user directory `C:\Users\gumac` under the `agy02` worker account (warehouse preservation verified via `user-export-state.test.ts` and shared `useExportDialog`).
+
+```sh
+bun run --cwd apps/web test:interactions user-export.interactions.spec.ts user-export-forbidden.interactions.spec.ts user-list.interactions.spec.ts --workers=1 --retries=0
+bun test apps/web/src/tests/user-export-state.test.ts
+bun apps/web/src/app/settings/users/users-page-states.test.ts
+bun C:/ShipDeWorker/npm/ui-audit.mjs . HEAD
+bun run --cwd apps/web typecheck
+bun run --cwd apps/web lint
+bun run format:check
+bun run contract:check
+```
+
 ## Verification commands
 
 From the repository root, run the contract generator before the drift check.
@@ -257,7 +289,7 @@ Authorized operators can download a file of their tenant's users, of the warehou
 | `AC-COM-05-11` | DTO rejects non-string types on string fields | 400 `VALIDATION_ERROR` with `INVALID_TYPE` (never 500) | DTO type safety test (Slice A) |
 | `AC-COM-05-12` | Audit log recorded for export creation and download | `audit_logs` contains `EXPORT_REQUESTED` and `EXPORT_DOWNLOADED` with masked PII | Audit log test (Slice A) |
 | `AC-COM-05-13` | Actor with `pii:unmask` receives unmasked identifiers | Phone and email in export appear in plaintext | PII privilege test (Slice A) |
-| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `apps/web/e2e/warehouse-export.interactions.spec.ts` and `warehouse-export-forbidden.interactions.spec.ts` (B1, warehouses); users in B2 |
+| `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `apps/web/e2e/warehouse-export.interactions.spec.ts` and `warehouse-export-forbidden.interactions.spec.ts` (B1, warehouses); `apps/web/e2e/user-export.interactions.spec.ts` and `user-export-forbidden.interactions.spec.ts` (B2a, users) |
 | `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | Slice B2, after A4 collection history |
 | `AC-COM-05-16` | Repeat the validated request with the same merchant and key | Return the stored job with no additional job, file or audit. Another merchant can use the same key independently. | Keyed replay unit test (A1) |
 | `AC-COM-05-17` | Reuse a merchant's key for a different validated request | 409 `IDEMPOTENCY_CONFLICT`; stored job, file and audit are untouched | Key conflict unit test (A1) |

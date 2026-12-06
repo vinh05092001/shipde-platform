@@ -7,10 +7,10 @@ import { useStoredSessionToken } from '@/features/branch-activity/useBranchActiv
 import { WarehouseExportDialog } from './WarehouseExportDialog';
 
 /**
- * FEAT-COM-05 B1: the export entry point, shown only when the caller's role grants
- * iam:shop_config (fails closed while loading or on any error). The API still enforces it.
+ * Resolves a single export capability from /me + /roles (fails closed while loading or on any
+ * error). The API remains the permission source on every create, status check and download.
  */
-export function useShopConfigPermission() {
+export function useExportPermission(permission: string) {
   const token = useStoredSessionToken();
   const [grantedToken, setGrantedToken] = useState<string | null>(null);
 
@@ -19,13 +19,20 @@ export function useShopConfigPermission() {
     const abort = new AbortController();
     loadPermissionCodes(abort.signal)
       .then((codes) => {
-        if (!abort.signal.aborted)
-          setGrantedToken(codes.includes('iam:shop_config') ? token : null);
+        if (!abort.signal.aborted) setGrantedToken(codes.includes(permission) ? token : null);
       })
       .catch(() => undefined);
     return () => abort.abort();
-  }, [token]);
+  }, [token, permission]);
   return !!token && token === grantedToken;
+}
+
+/**
+ * FEAT-COM-05 B1: the export entry point, shown only when the caller's role grants
+ * iam:shop_config (fails closed while loading or on any error). The API still enforces it.
+ */
+export function useShopConfigPermission() {
+  return useExportPermission('iam:shop_config');
 }
 
 export function WarehouseExportLauncher() {

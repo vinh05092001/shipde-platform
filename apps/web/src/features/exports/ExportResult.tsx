@@ -4,7 +4,38 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, TriangleAlert } from 'lucide-react';
 import type { ExportJobItem } from '@shipde/contracts';
 import { downloadExport, isExportRequestError } from './api';
-import { downloadProblem, exportFileName, jobOutcome } from './export-state';
+import {
+  downloadProblem,
+  exportFileName,
+  jobOutcome,
+  type ExportDialogResource,
+} from './export-state';
+
+const RESULT_COPY: Record<
+  ExportDialogResource,
+  {
+    failed: string;
+    empty: string;
+    unit: string;
+    outOfScopeSuffix: string;
+  }
+> = {
+  warehouses: {
+    failed: 'Không tạo được tệp xuất, danh sách kho không bị thay đổi. Bấm Xuất CSV để tạo lại.',
+    empty:
+      'Không có kho nào khớp bộ lọc nên không có tệp để tải. Đổi bộ lọc trạng thái rồi xuất lại.',
+    unit: 'kho',
+    outOfScopeSuffix: 'ngoài phạm vi kho của bạn không có trong tệp.',
+  },
+  users: {
+    failed:
+      'Không tạo được tệp xuất, danh sách người dùng không bị thay đổi. Bấm Xuất CSV để tạo lại.',
+    empty:
+      'Không có người dùng nào khớp bộ lọc nên không có tệp để tải. Đổi bộ lọc vai trò hoặc trạng thái rồi xuất lại.',
+    unit: 'người dùng',
+    outOfScopeSuffix: 'ngoài phạm vi của bạn không có trong tệp.',
+  },
+};
 
 interface ExportResultProps {
   job: ExportJobItem;
@@ -36,6 +67,8 @@ export function ExportResult({
   downloading,
   onDownloading,
 }: ExportResultProps) {
+  const resource: ExportDialogResource = job.resource === 'users' ? 'users' : 'warehouses';
+  const copy = RESULT_COPY[resource];
   const outcome = jobOutcome(job);
   const [problem, setProblem] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -62,7 +95,7 @@ export function ExportResult({
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
       if (current.signal.aborted || !isExportRequestError(error)) return;
-      setProblem(downloadProblem(error).message);
+      setProblem(downloadProblem(error, resource).message);
     } finally {
       if (controller.current === current) onDownloading(false);
     }
@@ -101,7 +134,7 @@ export function ExportResult({
         data-testid="export-failed"
         className="space-y-1 rounded-lg border border-[var(--status-risk-border)] bg-[var(--status-risk-bg)] p-3 text-sm text-[var(--status-risk-text)]"
       >
-        <p>Không tạo được tệp xuất, danh sách kho không bị thay đổi. Bấm Xuất CSV để tạo lại.</p>
+        <p>{copy.failed}</p>
         {outcome.code && <p className="font-mono text-xs">{outcome.code}</p>}
       </div>
     );
@@ -109,7 +142,7 @@ export function ExportResult({
   if (outcome.kind === 'empty')
     return (
       <p data-testid="export-empty" role="status" className="text-sm text-[var(--text-secondary)]">
-        Không có kho nào khớp bộ lọc nên không có tệp để tải. Đổi bộ lọc trạng thái rồi xuất lại.
+        {copy.empty}
       </p>
     );
 
@@ -130,17 +163,19 @@ export function ExportResult({
         )}
         <div className="space-y-1">
           <p className="font-medium text-[var(--text-primary)]">
-            Đã xuất <span className="tabular-nums">{outcome.exported}</span> kho vào tệp CSV.
+            Đã xuất <span className="tabular-nums">{outcome.exported}</span> {copy.unit} vào tệp
+            CSV.
           </p>
           {outcome.outOfScope > 0 && (
             <p className="text-[var(--status-warn-text)]">
-              <span className="tabular-nums">{outcome.outOfScope}</span> kho ngoài phạm vi kho của
-              bạn không có trong tệp.
+              <span className="tabular-nums">{outcome.outOfScope}</span> {copy.unit}{' '}
+              {copy.outOfScopeSuffix}
             </p>
           )}
           {outcome.otherFailed > 0 && (
             <p className="text-[var(--status-warn-text)]">
-              <span className="tabular-nums">{outcome.otherFailed}</span> kho không xuất được.
+              <span className="tabular-nums">{outcome.otherFailed}</span> {copy.unit} không xuất
+              được.
             </p>
           )}
           {outcome.truncated && (
