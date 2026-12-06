@@ -131,6 +131,7 @@ The shop profile interface in `SCR-SHOP-01` (`/settings/shop`) must implement:
 | `AC-ORG-01-13` | UI state contract on `/settings/shop` (loading, view, edit, validation errors, server error retry, forbidden banner, success toast) | All mandatory states verified in component test harness | PASS — Verified in `apps/web/src/tests/shop-profile.test.ts` (all 8 states rendered and asserted via `renderToStaticMarkup`) |
 | `AC-ORG-01-14` | Audit log security inspection & masking | No plaintext secrets logged, sensitive fields (full bank account numbers, phone, email) masked in old/new values | PASS — Verified in `shops.supertest.spec.ts` & `shops.unit.spec.ts` (sensitive fields like `bank_account_number: '007****567'` masked in audit diffs; full plaintext account numbers never logged) |
 | `AC-ORG-01-15` | Slice B2 browser interaction & prop-sync fix on `/settings/shop` | Async `GET /api/v1/shops/profile` hydrates `ShopProfileForm` (profile, loading, error, canEdit), supports edit + `PATCH /api/v1/shops/profile` persistence, surfaces 403 error banner with retry, and passes Axe WCAG 2.1 AA with 0 violations | PASS — Verified in `apps/web/e2e/shop-settings.interactions.spec.ts` |
+| `AC-ORG-01-16` | Slice B3. Read and save the shop profile on desktop and mobile. | Text labels and profile action buttons meet WCAG 2.1 AA contrast. Keyboard edit and save persist the name without horizontal overflow. | Production Next with axe and screenshots at 1440 and 390 px. |
 
 ## Verification commands
 
@@ -165,6 +166,8 @@ The shop profile interface in `SCR-SHOP-01` (`/settings/shop`) must implement:
 - RED: Before Slice B2, `ShopProfileForm` initialized `useState(initialProfile)` / `useState(initialError)` once on mount and ignored async `fetchProfile()` updates from `ShopSettingsPage`, leaving `/settings/shop` showing `"—"` on 200 and suppressing 403 banners.
 - Command: `bunx playwright test -c playwright.interactions.config.ts e2e/shop-settings.interactions.spec.ts --workers=1`
 - GREEN: `ShopProfileForm` now syncs prop updates via `useEffect` and passes both `bun test apps/web/src/tests/shop-profile.test.ts` and `bunx playwright test -c playwright.interactions.config.ts e2e/shop-settings.interactions.spec.ts --workers=1` (2/2 Playwright tests, 0 Axe WCAG 2.1 AA violations).
+
+- Slice B3 RED: the production stylesheet produced axe color-contrast failures on the view labels and Edit button at 1440 and 390 px. GREEN: darkened the text and action fills. The production profile passes axe and preserves keyboard Edit/Save at both widths.
 
 ## Residual limitations
 
