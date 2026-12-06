@@ -10,6 +10,7 @@ const GLOBAL_SECURITY_HEADERS = [
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  compress: true,
   async headers() {
     const globalHeaders =
       process.env.NODE_ENV === 'production'
@@ -23,6 +24,16 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: globalHeaders,
+      },
+      {
+        source: '/_next/static/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+      {
+        source: '/favicon.ico',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ],
       },
       {
         source: '/invite/accept',
