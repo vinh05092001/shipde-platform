@@ -241,10 +241,7 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/view=returns/);
   await expect(palette).toHaveCount(0);
-  // Selection lands in the new screen: the returns view focuses its scan input.
-  await expect
-    .poll(() => page.evaluate(() => !!document.activeElement?.closest('#shell-content')))
-    .toBe(true);
+  await expect(page.getByRole('heading', { name: 'Quản lý nhập hoàn' })).toBeFocused();
   await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
     'Quản Lý Nhập Hoàn'
   );

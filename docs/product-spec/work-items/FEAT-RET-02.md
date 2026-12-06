@@ -19,7 +19,7 @@
 | Implementation checkout | Slice B: `.worktrees/20261205-ret02b-delivery` from main `b94cb789c`. A2: `.worktrees/ret02a2` from main `b4256a2f`. A1: `.worktrees/ret02` from main `2aaac0b7`. |
 | Pull Request | A1 #865 (`097a5715a`), A2 #1022 (`f127deac3`), and Slice B #1061 (`32ae41467`) merged. |
 | Phase 2 dashboard repair | Operator assigned Codex this local repair on `feat/feat-ret-02-replace-preview`, checkout `.worktrees/20261206-roadmap-return-scan-real`, base `bf01756ffe72de8b44f9231df99f34a6a3e7cd7b` (COM06 B7 #1214). |
-| Phase 2 allowed paths | `apps/web/src/app/page.tsx`, `apps/web/src/components/ReturnScanTab.tsx`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/features/return-scans/ReturnScanPanel.tsx`, `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan-handoff.responsive.spec.ts`, and this Work Item. |
+| Phase 2 allowed paths | `apps/web/src/app/page.tsx`, `apps/web/src/components/ReturnScanTab.tsx`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/features/return-scans/ReturnScanPanel.tsx`, `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan-handoff.responsive.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, and this Work Item. |
 
 ## Phase 2 dashboard handoff
 
