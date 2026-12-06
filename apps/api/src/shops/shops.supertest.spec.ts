@@ -193,6 +193,7 @@ async function runShopsSupertestSuite() {
         name_lower: 'finance approver',
         description: 'Finance department with view-only shop profile access',
         is_system: false,
+        permissions: { create: { permission: { connect: { code: 'iam:shop_view' } } } },
       },
     });
 
