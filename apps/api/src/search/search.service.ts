@@ -1,4 +1,5 @@
 import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
@@ -9,22 +10,7 @@ import { SearchEntityType, SearchResultItem, SearchResponse } from '@shipde/cont
 import { isActiveStatus } from '@shipde/contracts';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { auditCorrelationReason } from '../audit/audit-correlation';
-
-export function maskQueryPii(query: string): string {
-  if (!query) return '';
-  // 1. Mask email addresses wherever they appear in the query
-  const emailPattern = /[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+/g;
-  let masked = query.replace(emailPattern, (match) => maskIdentifier(match));
-
-  // 2. Vietnamese phone numbers: contiguous or formatted with spaces/dots/hyphens (e.g. 090 123 4567, 090-123-4567, +84 90 123 4567)
-  const phonePattern = /(?:\+84|0)[35789](?:[\s.-]?\d){8}\b/g;
-  masked = masked.replace(phonePattern, (match) => {
-    const digitsOnly = match.replace(/[\s.-]/g, '');
-    return maskIdentifier(digitsOnly);
-  });
-
-  return masked;
-}
+import { PII_UNMASK } from '../orders/order-view';
 
 export interface ActorScopeFilter {
   hasUniversalAccess: boolean;
@@ -135,7 +121,7 @@ export class SearchService {
       (await this.rbacService.actorHasPermissions(actor, ['reconciliation:view_contract_rates'])) ||
       (await this.rbacService.actorHasPermissions(actor, ['reconciliation:run_review_audit']));
 
-    const canUnmaskPii = await this.rbacService.actorHasPermissions(actor, ['pii:unmask']);
+    const canUnmaskPii = await this.rbacService.actorHasPermissions(actor, [PII_UNMASK]);
 
     // Reject unauthorized explicit requests for reconciliation types
     if (
@@ -168,13 +154,19 @@ export class SearchService {
 
     // 1. Orders Aggregate
     if (shouldQueryOrders) {
-      const whereOrder: any = {
-        merchant_id: actor.merchantId,
-        OR: [
-          { order_code: { contains: q, mode: 'insensitive' } },
+      const orderMatches: Prisma.OrderWhereInput[] = [
+        { order_code: { contains: q, mode: 'insensitive' } },
+      ];
+      // A match on recipient contact data requires the same permission as an unmasked phone.
+      if (canUnmaskPii) {
+        orderMatches.push(
           { recipient_name: { contains: q, mode: 'insensitive' } },
-          { recipient_phone: { contains: q } },
-        ],
+          { recipient_phone: { contains: q } }
+        );
+      }
+      const whereOrder: Prisma.OrderWhereInput = {
+        merchant_id: actor.merchantId,
+        OR: orderMatches,
       };
       if (scopePredicate) {
         whereOrder.AND = [scopePredicate];
@@ -406,7 +398,7 @@ export class SearchService {
     // Truncate combined items to overall requested limit
     const finalItems = items.slice(0, limit);
 
-    // Audit logging (BR-COM-05: query text masked for PII, FEAT-COM-01: immutable audit trail fail-closed)
+    // BR-COM-05: Free-text terms can contain PII. Audit only the search activity.
     try {
       await this.prisma.auditLog.create({
         data: {
@@ -417,7 +409,6 @@ export class SearchService {
           entity_type: 'search',
           entity_id: actor.merchantId,
           new_value: {
-            query: maskQueryPii(q),
             filter_type: type,
             limit,
             total_results: totalFound,
