@@ -13769,7 +13769,8 @@ export interface components {
         | 'OVERDUE_MISSING_COD_SUSPECTED'
         | 'VALID_EXCLUSION'
         | 'DATA_INCOMPLETE'
-        | 'STATEMENT_RECEIVED';
+        | 'STATEMENT_RECEIVED'
+        | 'SHIPMENT_NOT_DELIVERED';
       /** @enum {string|null} */
       reason_code:
         | 'NO_DELIVERY_TIME'
