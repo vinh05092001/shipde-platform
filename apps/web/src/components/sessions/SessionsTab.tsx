@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -37,7 +38,13 @@ export interface SessionsTabProps {
   onToast?: (msg: string) => void;
   initialSessions?: SessionItem[];
   initialState?:
-    'loading' | 'empty' | 'error' | 'forbidden' | 'unauthenticated' | 'validation' | 'success';
+    | 'loading'
+    | 'empty'
+    | 'error'
+    | 'forbidden'
+    | 'unauthenticated'
+    | 'validation'
+    | 'success';
   initialErrorMessage?: string;
   initialValidationMessage?: string;
   initialRevokingId?: string | null;
@@ -729,13 +736,13 @@ export function SessionsTab({
             {errorMessage ||
               'Phiên làm việc của bạn đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.'}
           </p>
-          <a
+          <Link
             href="/auth/login"
             data-testid="login-recovery-button"
             className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 active:bg-amber-800 transition-colors shadow-xs"
           >
             Đăng nhập lại
-          </a>
+          </Link>
         </div>
       )}
 
@@ -960,7 +967,7 @@ export function SessionsTab({
           aria-modal="true"
           aria-labelledby="revoke-all-modal-title"
           data-testid="revoke-all-dialog"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
         >
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between">

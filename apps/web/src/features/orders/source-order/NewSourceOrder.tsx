@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
 import {
@@ -77,9 +78,9 @@ export function NewSourceOrder() {
       ) : warehouses.length === 0 ? (
         <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">
           <p>Chưa có kho đang hoạt động trong phạm vi của bạn, nên chưa tạo được đơn.</p>
-          <a className="btn-secondary self-start" href="/settings/warehouses">
+          <Link className="btn-secondary self-start" href="/settings/warehouses">
             Mở cài đặt kho hàng
-          </a>
+          </Link>
         </div>
       ) : (
         <SourceOrderForm key={formKey} warehouses={warehouses} onCreated={opened} />

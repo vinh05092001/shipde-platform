@@ -35,6 +35,7 @@ import { registerStatementReadGuard } from './carrier-statements/statement-read-
 import { registerStatementReadsGuard } from './carrier-statements/statement-reads-guard';
 import { registerWeightCheckGuard } from './carrier-statements/weight-check-guard';
 import { registerWebhookBodyReader } from './carrier-webhooks/webhook-body-reader';
+import { registerWebhookSecretBodyParser } from './carrier-webhooks/webhook-secret-body-parser';
 import { registerRawImportUploadParser } from './raw-imports/raw-import-body-parser';
 import { registerRawImportPathGuard } from './raw-imports/raw-import-path-guard';
 import { registerRawImportSupersedeReader } from './raw-imports/raw-import-supersede-body';
@@ -259,6 +260,7 @@ export function applyBodyParsers(
   registerAdminCatalogBodySkip(app);
   registerAuditLogBodySkip(app);
   registerWebhookBodyReader(app);
+  registerWebhookSecretBodyParser(app);
   registerTrackingReconcileGuard(app);
   registerCarrierProfileBodyParser(app);
   registerShipmentDraftBodyParser(app);
