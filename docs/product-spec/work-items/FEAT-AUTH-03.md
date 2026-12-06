@@ -1,14 +1,27 @@
 # FEAT-AUTH-03 — Login with password or configured OTP
 
+## Control
+
 | Field | Value |
 | --- | --- |
 | Work Item ID | `FEAT-AUTH-03` |
 | Feature ID | `FEAT-AUTH` |
 | Title | Login with password or configured OTP (incl. disabled/unverified states) |
-| Status | `READY_FOR_CODEX` |
+| Status | `MERGED` |
 | Assigned author | `GEMINI` (Claude assistant author session on worktree `b03-run`) |
 | Branch | `feat/feat-auth-03-login` |
-| Pull Request | [#124](https://github.com/vinh05092001/shipde-platform/pull/124) |
+| Pull Request | Login implementation [#124](https://github.com/vinh05092001/shipde-platform/pull/124), trusted-proxy follow-up [#245](https://github.com/vinh05092001/shipde-platform/pull/245) |
+| Difficulty | `L1` |
+| Reuse Decision | `IN_REPO` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-03.md` |
+
+## WHERE
+
+The current reconciliation changes `docs/product-spec/work-items/FEAT-AUTH-03.md:10`. The delivery register already records the merged login implementation.
+
+## Verify & RED
+
+Test not applicable: documentation-only correction. The updated record must match the existing register and retain the login and trusted-proxy PR links.
 
 ## Business outcome
 

@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReturnScanTab } from '../components/ReturnScanTab';
+import { ShellTargets } from '../components/shell/AppShell';
+import { getNavigation } from '../components/shell/navigation';
+import { AuthProvider } from '../context/AuthContext';
 import {
   decodeReturnScanReceipt,
   isReturnScanReceipt,
@@ -45,4 +51,25 @@ assert.equal(normalizeWaybillInput(''), null);
 assert.equal(normalizeWaybillInput('GHN 001'), null);
 assert.equal(normalizeWaybillInput('MÃVẬNĐƠN'), null);
 
-console.log('return-scan decode tests passed');
+for (const { grants, canScan } of [
+  { grants: ['shipment:receive_return'], canScan: true },
+  { grants: ['iam:shop_config'], canScan: false },
+  { grants: [], canScan: false },
+]) {
+  const html = renderToStaticMarkup(
+    createElement(
+      AuthProvider,
+      null,
+      createElement(
+        ShellTargets.Provider,
+        { value: getNavigation(grants) },
+        createElement(ReturnScanTab)
+      )
+    )
+  );
+  assert.equal(html.includes('href="/returns/scan"'), canScan);
+  assert.equal(html.includes('Mở bàn quét nhập hàng hoàn'), canScan);
+  assert.doesNotMatch(html, /photo_proof\.jpg|Xác Nhận Nhập Kiện Vào Kho/);
+}
+
+console.log('return-scan decode and dashboard handoff tests passed');

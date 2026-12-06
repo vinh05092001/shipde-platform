@@ -6,16 +6,26 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-PRO-01` |
 | Feature ID      | `FEAT-PRO-01` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 19 |
 | Dependencies    | `TASK-FOUND-04` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `MEDIUM` |
 | Risk domains    | `auth`, `tenant isolation`, `user profile`, `notifications` |
 | Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/me/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-PRO-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/web/src/app/settings/profile/*`, `apps/web/src/components/ProfileSettingsTab.tsx`, `apps/web/src/components/SettingsWorkspace.tsx`, `apps/web/src/context/AuthContext.tsx`, `apps/api/package.json`, `apps/web/package.json`, `apps/api/src/users/me.supertest.spec.ts`, `apps/api/src/users/me.unit.spec.ts`, `apps/web/src/tests/profile-page-states.test.ts` |
+| Difficulty | `L1` |
+| Reuse Decision | `IN_REPO` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-pro-01-personal-profile` |
-| Pull Request    | Pending |
+| Pull Request    | [#457](https://github.com/vinh05092001/shipde-platform/pull/457) |
+
+## WHERE
+
+`docs/product-spec/work-items/FEAT-PRO-01.md:9` records the delivery status and merged implementation for Personal profile. The existing register is authoritative for the delivery row.
+
+## Verify & RED
+
+Test not applicable: documentation-only correction. The register already says MERGED and GitHub records #457 at 3d35075f258afabb46968dc42d5c68aca79bf170.
 
 ## Business outcome
 

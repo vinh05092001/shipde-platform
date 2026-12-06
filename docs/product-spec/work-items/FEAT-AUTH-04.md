@@ -1,13 +1,38 @@
 # FEAT-AUTH-04: Password Recovery
 
+## Control
+
+| Field | Value |
+| --- | --- |
+| Work Item ID | `FEAT-AUTH-04` |
+| Feature ID | `FEAT-AUTH-04` |
+| Status | `MERGED` |
+| Branch | `feat/feat-auth-04-password-recovery` |
+| Difficulty | `L1` |
+| Reuse Decision | `IN_REPO` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-04.md` |
+
+## Verification
+
+GitHub records merge 0ca9cea1359e73962fadc30fdc83e45499a08038 for PR #135. The existing delivery register records the feature as MERGED.
+
 ## Feature Overview
 
 - **Feature ID**: FEAT-AUTH-04
 - **Slice**: S01 — Identity and organization
 - **Group**: Identity and organization
-- **Status**: BACKLOG
+- **Status**: MERGED
+- **Pull Request**: [#135](https://github.com/vinh05092001/shipde-platform/pull/135)
 - **Dependencies**: TASK-FOUND-04 (see BACKLOG-DEPENDENCIES.md)
 - **Work Item Path**: docs/product-spec/work-items/FEAT-AUTH-04.md
+
+## WHERE
+
+`docs/product-spec/work-items/FEAT-AUTH-04.md:9` records the delivery status and merged implementation for Password recovery. The existing register is authoritative for the delivery row.
+
+## Verify & RED
+
+Test not applicable: documentation-only correction. The register already says MERGED and GitHub records #135 at 0ca9cea1359e73962fadc30fdc83e45499a08038.
 
 ## Business Outcome
 
