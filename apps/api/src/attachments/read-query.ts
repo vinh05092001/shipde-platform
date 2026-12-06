@@ -60,12 +60,18 @@ export function claimIdParam(id: unknown): string {
   return id.toLowerCase();
 }
 
-const CLAIM_LIST_QUERY_KEYS = new Set(['page', 'page_size']);
+export function statementIdParam(id: unknown): string {
+  if (typeof id !== 'string' || id !== id.trim() || !isUuid(id))
+    invalid('statement_id', 'Mã bảng kê phải là UUID.');
+  return id.toLowerCase();
+}
 
-/** Pagination query for GET /api/v1/claims/:claim_id/attachments; rejects unknown overrides. */
-export function claimAttachmentListQuery(query: Record<string, unknown>) {
+const PARENT_LIST_QUERY_KEYS = new Set(['page', 'page_size']);
+
+/** Parent-scoped lists only accept pagination. */
+export function parentAttachmentListQuery(query: Record<string, unknown>) {
   for (const key of Object.keys(query)) {
-    if (!CLAIM_LIST_QUERY_KEYS.has(key)) {
+    if (!PARENT_LIST_QUERY_KEYS.has(key)) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
         'VALIDATION_ERROR',
@@ -87,5 +93,3 @@ export function claimAttachmentListQuery(query: Record<string, unknown>) {
     page_size: integer(query, 'page_size', 20, 100),
   };
 }
-
-export type ClaimAttachmentListQuery = ReturnType<typeof claimAttachmentListQuery>;

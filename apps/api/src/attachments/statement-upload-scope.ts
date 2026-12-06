@@ -11,22 +11,24 @@ import { readTrackingActor } from '../tracking/tracking-actor';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { canonicalEntityId } from './read-query';
 
-const DENIED = 'Bạn không có quyền đính kèm tệp vào bảng kê này.';
+const UPLOAD_DENIED = 'Bạn không có quyền đính kèm tệp vào bảng kê này.';
 
-export async function statementUploadScope(
+export async function statementAttachmentOrigin(
   tx: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  dto: UploadAttachmentDto
+  statementId: string,
+  denied: string,
+  missing: () => CanonicalApiException
 ) {
-  if (!actor.merchantId) throw new CanonicalApiException(403, 'FORBIDDEN', DENIED);
+  if (!actor.merchantId) throw new CanonicalApiException(403, 'FORBIDDEN', denied);
   const merchant_id = actor.merchantId;
   const { actor: live, permissions } = await readTrackingActor(
     tx,
     rbac,
     actor,
     Permission.RECONCILIATION_IMPORT_SETTLEMENT_BANK,
-    DENIED
+    denied
   );
   const accountGrants = await loadGrants(
     tx,
@@ -34,11 +36,10 @@ export async function statementUploadScope(
     permissions,
     Permission.RECONCILIATION_IMPORT_SETTLEMENT_BANK
   );
-  const id = canonicalEntityId(dto.entity_id);
-  const statement = isUuid(id)
+  const statement = isUuid(statementId)
     ? await tx.carrierStatement.findFirst({
         where: {
-          id,
+          id: statementId,
           merchant_id,
           carrier_account: { is: { merchant_id, ...accountScope(accountGrants) } },
         },
@@ -49,8 +50,7 @@ export async function statementUploadScope(
         },
       })
     : null;
-  if (!statement)
-    throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Không tìm thấy bảng kê hợp lệ.');
+  if (!statement) throw missing();
 
   const accountWarehouse = statement.carrier_account.warehouse_id;
   const origin = await orderOrigin(tx, merchant_id, {
@@ -64,11 +64,27 @@ export async function statementUploadScope(
     (accountWarehouse && origin.warehouse_id !== accountWarehouse) ||
     !writable(grants, origin)
   ) {
-    throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', DENIED);
+    throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', denied);
   }
+  return origin;
+}
 
+export async function statementUploadScope(
+  tx: Prisma.TransactionClient,
+  rbac: RbacService,
+  actor: ActorContext,
+  dto: UploadAttachmentDto
+) {
+  const origin = await statementAttachmentOrigin(
+    tx,
+    rbac,
+    actor,
+    canonicalEntityId(dto.entity_id),
+    UPLOAD_DENIED,
+    () => new CanonicalApiException(400, 'VALIDATION_ERROR', 'Không tìm thấy bảng kê hợp lệ.')
+  );
   if (dto.branch_id != null || dto.warehouse_id != null) {
-    const requested = await orderOrigin(tx, merchant_id, {
+    const requested = await orderOrigin(tx, actor.merchantId, {
       branch_id: dto.branch_id?.trim() ?? null,
       warehouse_id: dto.warehouse_id?.trim() ?? null,
     });
