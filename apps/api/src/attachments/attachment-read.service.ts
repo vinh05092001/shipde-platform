@@ -22,10 +22,12 @@ import {
 import { returnScopes, rowInScope, scopeFilter, type ReturnScopes } from './return-scope';
 import {
   attachmentId,
-  claimAttachmentListQuery,
   claimIdParam,
+  parentAttachmentListQuery,
+  statementIdParam,
   type AttachmentListQuery,
 } from './read-query';
+import { statementAttachmentOrigin } from './statement-upload-scope';
 import { writeAttachmentAudit } from './upload-audit';
 import { formatAttachment } from './upload-result';
 
@@ -136,7 +138,7 @@ export class AttachmentReadService {
       async (tx) => {
         const { merchantId, scopes } = await authorizeClaimReadActor(tx, this.rbacService, actor);
         const claimId = claimIdParam(rawClaimId);
-        const query = claimAttachmentListQuery(rawQuery);
+        const query = parentAttachmentListQuery(rawQuery);
         const parent = await authorizeClaimParent(tx, merchantId, scopes, claimId, claimNotFound);
         const rowScope = await claimAttachmentRowScopeWhere(tx, merchantId, scopes);
         const where: Prisma.AttachmentWhereInput = {
@@ -187,6 +189,84 @@ export class AttachmentReadService {
   ) {
     const row = await this.authorizedClaimAttachment(actor, rawClaimId, rawId);
     return this.releaseDownload(actor, row, ipAddress, correlationId);
+  }
+
+  async listStatementAttachments(
+    actor: ActorContext,
+    rawStatementId: string,
+    rawQuery: Record<string, unknown>
+  ) {
+    const query = parentAttachmentListQuery(rawQuery);
+    const missing = () =>
+      fail(HttpStatus.NOT_FOUND, 'RESOURCE_NOT_FOUND', 'Không tìm thấy bảng kê.');
+    return this.statementSnapshot(actor, rawStatementId, missing, async (tx, where) => {
+      const total = await tx.attachment.count({ where });
+      const rows = await tx.attachment.findMany({
+        where,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.page_size,
+        take: query.page_size,
+      });
+      return { data: rows.map(formatAttachment), total, ...query };
+    });
+  }
+
+  async getStatementAttachment(actor: ActorContext, rawStatementId: string, rawId: string) {
+    return formatAttachment(await this.authorizedStatementAttachment(actor, rawStatementId, rawId));
+  }
+
+  async downloadStatementAttachment(
+    actor: ActorContext,
+    rawStatementId: string,
+    rawId: string,
+    ipAddress: string,
+    correlationId: string
+  ) {
+    const row = await this.authorizedStatementAttachment(actor, rawStatementId, rawId);
+    return this.releaseDownload(actor, row, ipAddress, correlationId);
+  }
+
+  private statementSnapshot<T>(
+    actor: ActorContext,
+    rawStatementId: string,
+    missing: () => CanonicalApiException,
+    read: (tx: Prisma.TransactionClient, where: Prisma.AttachmentWhereInput) => Promise<T>
+  ): Promise<T> {
+    const statementId = statementIdParam(rawStatementId);
+    return this.prisma.$transaction(
+      async (tx) => {
+        const origin = await statementAttachmentOrigin(
+          tx,
+          this.rbacService,
+          actor,
+          statementId,
+          'Bạn không có quyền xem tệp đính kèm của bảng kê này.',
+          missing
+        );
+        return read(tx, {
+          merchant_id: actor.merchantId,
+          entity_type: 'STATEMENT',
+          entity_id: statementId,
+          status: 'ACTIVE',
+          deleted_at: null,
+          ...origin,
+        });
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  private authorizedStatementAttachment(
+    actor: ActorContext,
+    rawStatementId: string,
+    rawId: string
+  ): Promise<Attachment> {
+    const id = attachmentId(rawId);
+    return this.statementSnapshot(actor, rawStatementId, attachmentNotFound, async (tx, where) => {
+      const row = await tx.attachment.findFirst({ where: { ...where, id } });
+      if (!row) throw attachmentNotFound();
+      return row;
+    });
   }
 
   /** Shared verified storage owner, clearance, SHA-256 and ATTACHMENT_ACCESSED release path. */
