@@ -1,4 +1,5 @@
 import type { BatchProblem, IngestFailure, IngestRow, IngestSource } from './ingestion-api';
+import type { FileIngestFailure } from './ingestion-file-api';
 import type { HistoryFailure } from './ingestion-history-api';
 import type { OrderFailure } from './order-view-api';
 
@@ -26,6 +27,7 @@ export const ROW_CODE_LABEL: Record<string, string> = {
   SCOPE_FORBIDDEN: 'Kho gửi nằm ngoài phạm vi bạn được thao tác',
   IDEMPOTENCY_CONFLICT: 'Mã đơn nguồn đã nhận với nội dung khác',
   DUPLICATE_ORDER_CODE: 'Mã đơn đã dùng cho đơn khác của cửa hàng',
+  SOURCE_ROW_CONFLICT: 'Số dòng tệp đã gắn với mã đơn nguồn khác',
 };
 
 export const BATCH_PROBLEM_TEXT: Record<BatchProblem, string> = {
@@ -95,5 +97,14 @@ export const HISTORY_FAILURE_TEXT: Record<HistoryFailure, [string, string]> = {
   unavailable: [
     'Chưa tải được lịch sử nhận đơn',
     'Không nhận được dữ liệu hợp lệ từ máy chủ. Hãy thử lại.',
+  ],
+};
+
+/** FEAT-SRC-02 Slice B5: file-channel ingestion failure states. */
+export const FILE_FAILURE_TEXT: Record<FileIngestFailure, [string, string]> = {
+  ...FAILURE_TEXT,
+  raw_import_not_found: [
+    'Không tìm thấy tệp nguồn (404)',
+    'Mã tệp nguồn không tồn tại, không thuộc loại SOURCE_ORDER hoặc không thuộc cửa hàng của bạn. Chưa có đơn nào được lưu.',
   ],
 };

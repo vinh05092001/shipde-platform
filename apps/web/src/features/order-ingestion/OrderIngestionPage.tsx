@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { OrderFileIngestionPanel } from './OrderFileIngestionPanel';
 import { OrderIngestionHistoryPanel } from './OrderIngestionHistoryPanel';
 import { OrderIngestionPanel } from './OrderIngestionPanel';
 
-type IngestionTab = 'send' | 'history';
+type IngestionTab = 'send' | 'file' | 'history';
 
-/** `/orders/ingestions` (FEAT-SRC-02 Slice B, D20; Slice B4 history tab, D30). */
+/** `/orders/ingestions` (FEAT-SRC-02 Slice B send, B4 history, B5 stored file ingestion). */
 export function OrderIngestionPage() {
   const { token, isHydrating, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<IngestionTab>('send');
@@ -18,8 +19,8 @@ export function OrderIngestionPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-bold">Nhận đơn từ OMS/POS</h1>
         <p className="text-sm text-(--text-secondary)">
-          Gửi một lô đơn xuất từ OMS/POS hoặc tra cứu lịch sử các lô đã nhận. Mỗi đơn chỉ được tạo
-          một lần theo mã đơn nguồn.
+          Gửi một lô đơn xuất từ OMS/POS, nhận đơn từ tệp nguồn đã lưu hoặc tra cứu lịch sử các lô
+          đã nhận. Mỗi đơn chỉ được tạo một lần theo mã đơn nguồn.
         </p>
       </header>
       {token ? (
@@ -27,7 +28,7 @@ export function OrderIngestionPage() {
           <div
             role="tablist"
             aria-label="Chế độ nhận đơn"
-            className="flex gap-2 border-b border-(--border-subtle) pb-2"
+            className="flex flex-wrap gap-2 border-b border-(--border-subtle) pb-2"
           >
             <button
               type="button"
@@ -42,6 +43,16 @@ export function OrderIngestionPage() {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'file'}
+              data-testid="ingest-tab-file"
+              className={activeTab === 'file' ? 'btn-primary text-sm' : 'btn-secondary text-sm'}
+              onClick={() => setActiveTab('file')}
+            >
+              Nhận từ tệp nguồn
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'history'}
               data-testid="ingest-tab-history"
               className={activeTab === 'history' ? 'btn-primary text-sm' : 'btn-secondary text-sm'}
@@ -50,9 +61,13 @@ export function OrderIngestionPage() {
               Lịch sử lô đã nhận
             </button>
           </div>
-          {activeTab === 'send' ? (
+          {activeTab === 'send' && (
             <OrderIngestionPanel key={token} token={token} onSignedOut={logout} />
-          ) : (
+          )}
+          {activeTab === 'file' && (
+            <OrderFileIngestionPanel key={token} token={token} onSignedOut={logout} />
+          )}
+          {activeTab === 'history' && (
             <OrderIngestionHistoryPanel key={token} token={token} onSignedOut={logout} />
           )}
         </div>
