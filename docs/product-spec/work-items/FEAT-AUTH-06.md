@@ -170,6 +170,13 @@ Exit code: 1 (Negative test cleanly caught deliberate violation)
 
 - `bun run typecheck` + `bun run lint` — verifies zero TypeScript errors and resolves the `next(no-html-link-for-pages)` warning in `SessionsTab.tsx`.
 
+## Browser follow-up — Sign-in recovery
+
+The session-expired action opens the canonical sign-in page. Leaving a stale tab preserves a newer stored login. The recovery control uses the primary button contrast and a visible focus indicator. The confirmation dialog close button has an accessible name.
+
+Production-build Chromium with synthetic sessions passed 10 serial cases. The recovery and sign-in screens were captured at 1440 and 390, with Axe passing for the recovery alert and confirmation controls. Keyboard activation, refusal, request retry, and stale-tab handling passed.
+
+
 ## Open questions
 
 1. **Canonical Error Catalog Alignment:** `docs/product-spec/docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md` does not catalog `SESSION_NOT_FOUND`, `SESSION_NOT_ACTIVE`, or `SESSION_INVALID`. While implemented and tested in OpenAPI contracts, formal catalog inclusion requires product sign-off.

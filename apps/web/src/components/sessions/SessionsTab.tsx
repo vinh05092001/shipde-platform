@@ -764,7 +764,7 @@ export function SessionsTab({
               window.location.assign('/');
             }}
             data-testid="login-recovery-button"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 active:bg-amber-800 transition-colors shadow-xs"
+            className="btn-primary inline-flex min-h-10 items-center justify-center rounded-lg px-4 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Đăng nhập lại
           </Link>
@@ -1011,11 +1011,12 @@ export function SessionsTab({
               </div>
               <button
                 type="button"
+                aria-label="Đóng hộp thoại xác nhận"
                 onClick={() => setRevokeAllOpen(false)}
                 disabled={revokeAllLoading}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
