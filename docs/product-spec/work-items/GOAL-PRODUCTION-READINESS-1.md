@@ -84,3 +84,9 @@ bun infra/prod/verify-edge.mjs
 - Windows loopback proof against synthetic HTTP responders does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN caching, or production traffic.
 - The Docker/OCI packaging recipe is deferred to a separate pending OCI Work Item on an approved isolated Linux builder.
 - Codex independently reviewed the Gemini-authored Caddy configuration, fixture, and scope against the final loopback run.
+
+## Actual replica loopback verification (2026-12-07)
+
+- The Windows harness in `infra/prod/load/native/` exercised two production-built APIs and two production-built Next replicas at app SHA `112c28544091665e94bfaadf7e0d4633519a39c7` behind Caddy 2.11.9. Both APIs passed direct readiness with PostgreSQL, authenticated Redis, object storage and RBAC. The edge denied public readiness.
+- Each run attributed 32 authenticated order reads and 32 web reads across their correct replica pairs. Eight requests succeeded through API B while A was stopped, and 32 additional requests verified restored distribution. Smoke completed 4 k6 requests at p95 97.69 ms. Stress completed 64 at p95 286.80 ms. Both reported zero request errors and cleared their owned listeners and scratch data.
+- The runbook specifies prerequisites, hashes and operator steps. Public TLS, CDN behavior, staging load capacity and multi-worker behavior require separate evidence.

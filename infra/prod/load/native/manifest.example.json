@@ -1,0 +1,34 @@
+{
+  "run_id": "phase4a01",
+  "scratch_parent": "C:/ShipDeScratch/runs",
+  "asset_root": "C:/ShipDeScratch/built-checkout",
+  "asset_commit": "112c28544091665e94bfaadf7e0d4633519a39c7",
+  "caddyfile": "C:/ShipDeScratch/built-checkout/infra/prod/Caddyfile",
+  "profile": "smoke",
+  "p95_ms": 1000,
+  "ports": {
+    "edge": 48100,
+    "api_a": 48101,
+    "api_b": 48102,
+    "web_a": 48111,
+    "web_b": 48112,
+    "pg": 48120,
+    "redis": 48121,
+    "s3": 48122,
+    "console": 48123
+  },
+  "tools": {
+    "git": "C:/Program Files/Git/cmd/git.exe",
+    "bun": "C:/ShipDeWorker/npm/bun.exe",
+    "node": "C:/Program Files/nodejs/node.exe",
+    "caddy": "C:/ShipDeScratch/bin/caddy.exe",
+    "k6": "C:/Program Files/k6/k6.exe",
+    "initdb": "C:/Program Files/PostgreSQL/16/bin/initdb.exe",
+    "postgres": "C:/Program Files/PostgreSQL/16/bin/postgres.exe",
+    "psql": "C:/Program Files/PostgreSQL/16/bin/psql.exe",
+    "redis": "C:/ShipDeScratch/bin/redis/redis-server.exe",
+    "redis_cli": "C:/ShipDeScratch/bin/redis/redis-cli.exe",
+    "minio": "C:/ShipDeScratch/bin/minio.exe",
+    "mc": "C:/ShipDeScratch/bin/mc.exe"
+  }
+}
