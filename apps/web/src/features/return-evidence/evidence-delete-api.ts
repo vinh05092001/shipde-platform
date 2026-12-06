@@ -157,8 +157,28 @@ function classifyBulkFailure(
  * Validates the exact requested ID and DELETED status; any mismatch or transport uncertainty
  * throws EvidenceDeleteError('unknown') so the caller reconciles before further deletes.
  */
-export async function deleteReturnEvidence(
+export function deleteReturnEvidence(
   token: string,
+  id: string,
+  confirm: true,
+  signal: AbortSignal
+): Promise<SingleDeleteResult> {
+  return deleteEvidence(token, null, id, confirm, signal);
+}
+
+export function deleteClaimAttachment(
+  token: string,
+  claimId: string,
+  id: string,
+  confirm: true,
+  signal: AbortSignal
+): Promise<SingleDeleteResult> {
+  return deleteEvidence(token, claimId, id, confirm, signal);
+}
+
+async function deleteEvidence(
+  token: string,
+  claimId: string | null,
   id: string,
   confirm: true,
   signal: AbortSignal
@@ -167,13 +187,14 @@ export async function deleteReturnEvidence(
   if (confirm !== true) {
     throw new EvidenceDeleteError('confirmation_required', fallback);
   }
-  if (typeof id !== 'string' || !UUID.test(id)) {
+  if (typeof id !== 'string' || !UUID.test(id) || (claimId !== null && !UUID.test(claimId))) {
     throw new EvidenceDeleteError('rejected', fallback);
   }
 
+  const prefix = claimId === null ? '' : `/claims/${encodeURIComponent(claimId)}`;
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}/api/v1/attachments/${encodeURIComponent(id)}`, {
+    response = await fetch(`${API_BASE}/api/v1${prefix}/attachments/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       cache: 'no-store',
       signal,

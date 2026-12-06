@@ -8,6 +8,8 @@ import {
   screenOwner,
   stillOwns,
 } from '../claim-policies/session-request';
+import { deleteClaimAttachment, EvidenceDeleteError } from '../return-evidence/evidence-delete-api';
+import { EvidenceDeleteDialog } from '../return-evidence/EvidenceDeleteDialog';
 import {
   downloadClaimAttachment,
   EvidenceReadError,
@@ -31,11 +33,22 @@ const MESSAGES = {
   unexpected_json: 'Máy chủ chưa trả về tệp. Vui lòng thử lại.',
   unavailable: 'Chưa nhận được dữ liệu tệp đính kèm. Vui lòng thử lại.',
 };
+const DELETE_MESSAGES: Record<EvidenceDeleteError['kind'], string> = {
+  unauthenticated: MESSAGES.unauthenticated,
+  forbidden: 'Bạn không có quyền xóa tệp đính kèm của khiếu nại này.',
+  scope_forbidden: MESSAGES.scope_forbidden,
+  not_found: MESSAGES.not_found,
+  delete_pending: 'Tệp đang được xử lý xóa. Danh sách tệp sẽ được tải lại.',
+  confirmation_required: 'Hãy xác nhận lại trước khi xóa tệp.',
+  rejected: 'Yêu cầu xóa tệp chưa được chấp nhận.',
+  storage_unavailable: 'Chưa xác nhận được kết quả xóa từ kho lưu trữ.',
+  unknown: 'Chưa xác nhận được kết quả xóa. Hãy kiểm tra danh sách tệp đã tải lại.',
+};
 
 type FileState =
   | { kind: 'loading' }
   | { kind: 'ready'; listing: ReturnEvidenceListPage }
-  | { kind: 'failed'; page: number; failure: EvidenceReadError }
+  | { kind: 'failed'; page: number; failure: EvidenceReadError; message?: string }
   | { kind: 'replaced' };
 
 export function ClaimAttachmentsPanel({
@@ -51,13 +64,26 @@ export function ClaimAttachmentsPanel({
   const [state, setState] = useState<FileState>(owner ? { kind: 'loading' } : { kind: 'replaced' });
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<EvidenceReadError | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ReturnEvidenceItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteFeedback, setDeleteFeedback] = useState<{
+    message: string;
+    correlationId: string;
+    failed: boolean;
+  } | null>(null);
   const current = useRef<AbortController | null>(null);
+  const currentDelete = useRef<AbortController | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
   const replaced = useCallback(() => {
     current.current?.abort();
+    currentDelete.current?.abort();
+    currentDelete.current = null;
     setDownloading(null);
     setDownloadError(null);
+    setDeleteTarget(null);
+    setDeleting(false);
+    setDeleteFeedback(null);
     setState({ kind: 'replaced' });
   }, []);
 
@@ -95,6 +121,8 @@ export function ClaimAttachmentsPanel({
     return () => {
       window.removeEventListener('storage', onStorage);
       current.current?.abort();
+      currentDelete.current?.abort();
+      currentDelete.current = null;
     };
   }, [read, replaced]);
 
@@ -106,7 +134,7 @@ export function ClaimAttachmentsPanel({
   };
 
   const download = async (item: ReturnEvidenceItem, page: number) => {
-    if (!owner || downloading || item.clearance !== 'cleared') return;
+    if (!owner || downloading || deleteTarget || item.clearance !== 'cleared') return;
     const since = ownerEpoch();
     if (!stillOwns(owner, since)) return replaced();
     current.current?.abort();
@@ -137,6 +165,70 @@ export function ClaimAttachmentsPanel({
   };
 
   const listing = state.kind === 'ready' ? state.listing : null;
+  const confirmDelete = async () => {
+    if (!owner || !listing || !deleteTarget || currentDelete.current) return;
+    const since = ownerEpoch();
+    if (!stillOwns(owner, since)) return replaced();
+    const request = new AbortController();
+    const page = listing.page;
+    currentDelete.current = request;
+    setDeleting(true);
+    setDownloadError(null);
+    setDeleteFeedback(null);
+    try {
+      const result = await deleteClaimAttachment(
+        owner.token,
+        claimId,
+        deleteTarget.id,
+        true,
+        request.signal
+      );
+      if (request.signal.aborted) return;
+      if (!stillOwns(owner, since)) return replaced();
+      setDeleteFeedback({
+        message: 'Đã xóa tệp đính kèm.',
+        correlationId: result.correlationId,
+        failed: false,
+      });
+      navigate(page > 1 && listing.items.length === 1 ? page - 1 : page);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (!stillOwns(owner, since)) return replaced();
+      const failure =
+        error instanceof EvidenceDeleteError ? error : new EvidenceDeleteError('unknown', '');
+      const { kind, correlationId } = failure;
+      if (kind === 'unauthenticated') {
+        onSessionInvalid(correlationId);
+        return;
+      }
+      if (kind === 'forbidden' || kind === 'scope_forbidden') {
+        current.current?.abort();
+        setState({
+          kind: 'failed',
+          page,
+          failure: new EvidenceReadError(kind, correlationId),
+          message: DELETE_MESSAGES[kind],
+        });
+        return;
+      }
+      setDeleteFeedback({ message: DELETE_MESSAGES[kind], correlationId, failed: true });
+      if (
+        kind === 'not_found' ||
+        kind === 'unknown' ||
+        kind === 'delete_pending' ||
+        kind === 'storage_unavailable'
+      ) {
+        navigate(page);
+      }
+    } finally {
+      if (!request.signal.aborted) {
+        currentDelete.current = null;
+        setDeleting(false);
+        setDeleteTarget(null);
+      }
+    }
+  };
+
   const retryable = state.kind === 'failed' && state.failure.kind === 'unavailable';
   return (
     <section
@@ -154,7 +246,7 @@ export function ClaimAttachmentsPanel({
       )}
       {state.kind === 'failed' && (
         <div className="space-y-2">
-          <FileError failure={state.failure} />
+          <FileError failure={state.failure} message={state.message} />
           {retryable && (
             <button type="button" className="btn-secondary" onClick={() => navigate(state.page)}>
               Thử tải lại danh sách tệp
@@ -163,6 +255,21 @@ export function ClaimAttachmentsPanel({
         </div>
       )}
       {downloadError && <FileError failure={downloadError} />}
+      {deleteFeedback && (
+        <div
+          role={deleteFeedback.failed ? 'alert' : 'status'}
+          className="space-y-1 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3"
+        >
+          <p
+            className={
+              deleteFeedback.failed ? 'text-(--status-risk-text)' : 'text-(--status-ok-text)'
+            }
+          >
+            {deleteFeedback.message}
+          </p>
+          <CorrelationId value={deleteFeedback.correlationId} />
+        </div>
+      )}
       {listing && (
         <>
           {(listing.page > 1 || listing.total > PAGE_SIZE) && (
@@ -170,7 +277,7 @@ export function ClaimAttachmentsPanel({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={downloading !== null || listing.page === 1}
+                disabled={downloading !== null || deleteTarget !== null || listing.page === 1}
                 onClick={() => navigate(listing.page - 1)}
               >
                 Trang trước
@@ -179,7 +286,11 @@ export function ClaimAttachmentsPanel({
               <button
                 type="button"
                 className="btn-secondary"
-                disabled={downloading !== null || listing.page * PAGE_SIZE >= listing.total}
+                disabled={
+                  downloading !== null ||
+                  deleteTarget !== null ||
+                  listing.page * PAGE_SIZE >= listing.total
+                }
                 onClick={() => navigate(listing.page + 1)}
               >
                 Trang sau
@@ -203,24 +314,47 @@ export function ClaimAttachmentsPanel({
                       {new Intl.NumberFormat('vi-VN').format(item.fileSize)} byte
                     </p>
                   </div>
-                  {item.clearance === 'cleared' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.clearance === 'cleared' ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        aria-label={`Tải tệp ${item.fileName}`}
+                        disabled={downloading !== null || deleteTarget !== null}
+                        onClick={() => void download(item, listing.page)}
+                      >
+                        {downloading === item.id ? 'Đang tải…' : 'Tải tệp'}
+                      </button>
+                    ) : (
+                      <span className="text-(--text-muted)">Chưa được phép tải</span>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={`Tải tệp ${item.fileName}`}
+                      aria-label={`Xóa tệp ${item.fileName}`}
                       disabled={downloading !== null}
-                      onClick={() => void download(item, listing.page)}
+                      onClick={() => {
+                        setDeleteFeedback(null);
+                        setDeleteTarget(item);
+                      }}
                     >
-                      {downloading === item.id ? 'Đang tải…' : 'Tải tệp'}
+                      Xóa tệp
                     </button>
-                  ) : (
-                    <span className="text-(--text-muted)">Chưa được phép tải</span>
-                  )}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
         </>
+      )}
+      {deleteTarget && (
+        <EvidenceDeleteDialog
+          scope="claim"
+          target={{ mode: 'single', items: [deleteTarget] }}
+          deleting={deleting}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setDeleteTarget(null)}
+        />
       )}
       {owner && (
         <ClaimAttachmentUpload
@@ -235,13 +369,13 @@ export function ClaimAttachmentsPanel({
   );
 }
 
-function FileError({ failure }: { failure: EvidenceReadError }) {
+function FileError({ failure, message }: { failure: EvidenceReadError; message?: string }) {
   return (
     <div
       role="alert"
       className="rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3"
     >
-      <p className="text-(--status-risk-text)">{MESSAGES[failure.kind]}</p>
+      <p className="text-(--status-risk-text)">{message ?? MESSAGES[failure.kind]}</p>
       <CorrelationId value={failure.correlationId} />
     </div>
   );

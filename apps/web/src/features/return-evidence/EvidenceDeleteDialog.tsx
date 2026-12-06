@@ -13,11 +13,13 @@ export interface DeleteConfirmationTarget {
 /** Accessible confirmation dialog for single DELETE /attachments/{id} and POST /attachments/bulk-delete. */
 export function EvidenceDeleteDialog({
   target,
+  scope = 'return',
   deleting,
   onConfirm,
   onCancel,
 }: {
   target: DeleteConfirmationTarget;
+  scope?: 'return' | 'claim';
   deleting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -25,6 +27,8 @@ export function EvidenceDeleteDialog({
   const count = target.items.length;
   const isSingle = target.mode === 'single';
   const title = isSingle ? 'Xác nhận xóa 1 tệp bằng chứng' : `Xác nhận xóa ${count} tệp bằng chứng`;
+  const singleScope =
+    scope === 'claim' ? 'Xóa 1 tệp đính kèm khiếu nại' : 'Xóa 1 tệp bằng chứng hàng hoàn';
 
   return (
     <Sheet
@@ -43,7 +47,7 @@ export function EvidenceDeleteDialog({
           <div className="min-w-0 space-y-0.5">
             <dt className="text-xs font-semibold text-(--text-secondary)">Phạm vi thao tác</dt>
             <dd className="font-medium text-(--text-primary)">
-              {isSingle ? 'Xóa 1 tệp bằng chứng hàng hoàn' : 'Xóa hàng loạt trên trang hiện tại'}
+              {isSingle ? singleScope : 'Xóa hàng loạt trên trang hiện tại'}
             </dd>
           </div>
           <div className="min-w-0 space-y-0.5">
