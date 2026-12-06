@@ -75,7 +75,7 @@ export const CreateOrderModal: React.FC<Props> = ({ isOpen, onClose, onOrderCrea
       deliveryTime: isIntraProvince ? 'Hỏa tốc trong 24h (Sáng mai)' : '1 - 2 ngày làm việc',
       tier: 'L2' as const,
       tierLabel: 'Tự động gọi API (L2)',
-      badge: '⚡ Giao Nhanh Nhất',
+      badge: 'Giao Nhanh Nhất',
       badgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       logoBg: 'bg-[#FFF5F0] text-[#c23807]',
     },
@@ -164,7 +164,7 @@ export const CreateOrderModal: React.FC<Props> = ({ isOpen, onClose, onOrderCrea
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl text-xs animate-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-slate-100 bg-[#FDFCFB] flex justify-between items-center shrink-0">
@@ -188,9 +188,10 @@ export const CreateOrderModal: React.FC<Props> = ({ isOpen, onClose, onOrderCrea
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại tạo đơn"
             className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs cursor-pointer transition"
           >
-            ✕
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
