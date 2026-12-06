@@ -1,24 +1,33 @@
 import React from 'react';
 import Link from 'next/link';
 
-const TABS = [
-  { key: 'claims', href: '/reconciliation/rates/claims', label: 'Chính sách khiếu nại' },
-  { key: 'settlement', href: '/reconciliation/rates/settlement', label: 'Chính sách đối soát' },
+export const RATES_TABS = [
+  { key: 'documents', href: '/reconciliation/rates/documents', label: 'Hợp đồng & phụ lục' },
   { key: 'versions', href: '/reconciliation/rates/versions', label: 'Biểu giá' },
+  { key: 'effective', href: '/reconciliation/rates/effective', label: 'Biểu giá hiệu lực' },
   { key: 'simulator', href: '/reconciliation/rates/simulator', label: 'Mô phỏng cước' },
+  { key: 'settlement', href: '/reconciliation/rates/settlement', label: 'Chính sách đối soát' },
+  { key: 'claims', href: '/reconciliation/rates/claims', label: 'Chính sách khiếu nại' },
+  {
+    key: 'effective-claims',
+    href: '/reconciliation/rates/claims/effective',
+    label: 'Khiếu nại hiệu lực',
+  },
 ] as const;
 
+export type RatesTabKey = (typeof RATES_TABS)[number]['key'];
+
 /**
- * SCR-RATE-01 tab bar: only the tabs that are built (FEAT-CLP-01 B1, FEAT-SET-01 B1, FEAT-RATE-03 B1,
- * FEAT-RATE-05 B1).
+ * SCR-RATE-01 tab bar linking all built rate contract, version, simulation, settlement, and claim
+ * policy tabs.
  */
-export function RatesTabs({ current }: { current: (typeof TABS)[number]['key'] }) {
+export function RatesTabs({ current }: { current: RatesTabKey }) {
   return (
     <nav
       aria-label="Biểu giá và chính sách"
-      className="flex gap-2 border-b border-(--border-subtle)"
+      className="flex flex-wrap gap-2 border-b border-(--border-subtle)"
     >
-      {TABS.map((tab) => (
+      {RATES_TABS.map((tab) => (
         <Link
           key={tab.key}
           href={tab.href}
