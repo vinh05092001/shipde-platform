@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 117, S10, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on `FEAT-CAS-01` A1 (the `finding_cases` table, open and read, merged #793) and, for Slice B, on the `FEAT-CAS-01` Slice B case panel (merged #1001). Slice A2 builds on the `FEAT-CAS-02` A1 money levels (merged #957) and the `FEAT-BNK-03` bank lines and allocations (merged). Uses merged sessions, RBAC and the order scope rule (`FEAT-SRC-01`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B and Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `MIMI` (Slice B2 UI, 2026-12-06; Slices A1, B, A2 by `CLAUDE`) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong or concurrent decision misstates whether a carrier owes the shop money; a leaked transition changes another shop's or warehouse's case. No carrier call, no money movement. |
-| Allowed paths | Slice A2: `apps/api/src/finding-cases/**`, the line total in `apps/api/src/bank-allocations/bank-allocations.service.ts`, `prisma/schema.prisma` (the new model and its two back relations), `prisma/migrations/20261206310000_feat_cas_03_a2_case_recoveries/**`, `apps/api/test-manifest/1335-finding-case-recoveries.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/finding-cases/**` (the decision section, its request and the in-tab outcome hand-off in new files; one entry and its import in `case-sections.tsx`; one subscription in `useFindingCase.ts`; `codeOf` exported from `finding-case-api.ts`), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
+| Allowed paths | Slice B2: `apps/web/src/features/finding-case-recoveries/**`, `apps/web/src/app/reconciliation/findings/[id]/recoveries/page.tsx`, `apps/web/src/tests/finding-case-recoveries.test.ts`, `apps/web/e2e/finding-case-recoveries.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2: `apps/api/src/finding-cases/**`, the line total in `apps/api/src/bank-allocations/bank-allocations.service.ts`, `prisma/schema.prisma` (the new model and its two back relations), `prisma/migrations/20261206310000_feat_cas_03_a2_case_recoveries/**`, `apps/api/test-manifest/1335-finding-case-recoveries.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/features/finding-cases/**` (the decision section, its request and the in-tab outcome hand-off in new files; one entry and its import in `case-sections.tsx`; one subscription in `useFindingCase.ts`; `codeOf` exported from `finding-case-api.ts`), `apps/web/src/tests/finding-case-decision*.test.ts`, `apps/web/e2e/finding-case-decision.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/finding-cases/**`, the parser registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1330-finding-case-outcomes.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. No migration. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cas-03-a2` |
-| Implementation checkout | A1 (`feat/feat-cas-03-a1`) in `.worktrees/cas03` (merged #959); Slice B (`feat/feat-cas-03-b`) in `.worktrees/cas03b` (merged #1014); Slice A2 in `.worktrees/cas03a2` from main `6171b3e3`. |
-| Pull Request | A1 merged as #959. Slice B merged as #1014. Slice A2 pending, proposed title `[FEAT-CAS-03] Slice A2: finance staff record the carrier's recovery installments on a case from bank lines`. |
+| Branch | `feat/feat-cas-03-b2-recoveries-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from origin/main. |
+| Pull Request | A1 #959, B #1014, A2 merged. Slice B2 pending (`[FEAT-CAS-03] Slice B2: finding case bank-proven recovery installments UI (/reconciliation/findings/[id]/recoveries)`). |
 
 ## Business outcome
 
@@ -137,6 +137,7 @@ Decisions (author, 2026-12-04, under the Operator's standing authorization; the 
 | AC-CAS-03-17 | A2. Missing, unknown or invalid fields; a GET with a body. | 400 VALIDATION_ERROR with field codes, values never echoed. | unit |
 | AC-CAS-03-18 | A2. Closing and the frozen accepted amount. | RECOVERED_FULL to CLOSED_RECOVERED is 200 when totals match and 409 otherwise; an accepted amount change after an installment is 409 RECOVERY_STARTED. | unit |
 | AC-CAS-03-19 | A2. The installments are read. | 200 with the case and its installments, oldest first. | unit + integration |
+| AC-CAS-03-20 | B2. Finance opens `/reconciliation/findings/[id]/recoveries`, reviews the four separate money levels and installment history, and records a bank-proven installment moving the case to `PARTIALLY_RECOVERED` or `RECOVERED_FULL`; forbidden and unauthenticated calls are handled safely. | Strict closed-schema decoding enforcing `received_vnd` sum integrity, UUID + positive integer VND validation, AxeBuilder 0 violations; 403/401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
 
 Deferred: installment entry on the case panel (Slice B2), a correction or reversal of a recorded installment, and the FEAT-BNK-03 line list display of installments (its write already counts them).
 
@@ -147,7 +148,7 @@ Deferred: installment entry on the case panel (Slice B2), a correction or revers
 | A1 — Decided transitions (this branch) | Transition operation, body reader, contract, AC-01…07. About 300 production lines incl. contract. |
 | A2 — Recovery installments (`feat/feat-cas-03-a2`) | D14–D21, AC-13…19. Recovery receipts (amount, date, bank proof) on an ACCEPTED_UNPAID case, moving it to PARTIALLY_RECOVERED, RECOVERED_FULL and CLOSED_RECOVERED from the recorded totals. |
 | B — Decisions on the panel (`feat/feat-cas-03-b`) | "Quyết định" section of the case panel: D9–D13, AC-08…12. |
-| B2 — Installment entry | Recovery installment entry on the case panel, after A2. |
+| B2 — Installment entry (this branch) | `/reconciliation/findings/[id]/recoveries` displaying 4 separate money levels, remaining balance, bank-proven recovery installment entry and history, unit + Chromium/AxeBuilder specs (AC-CAS-03-20). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
