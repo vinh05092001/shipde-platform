@@ -31,6 +31,17 @@ import { type SyncDb, dispatchSourceOrderSync } from './source-order-sync';
 const notificationJobId = (event: Pick<OutboxEvent, 'id' | 'attempts'>) =>
   `notif-${event.id}-del-${event.attempts}`;
 
+type SmokeClaim = Pick<
+  OutboxEvent,
+  | 'id'
+  | 'event_type'
+  | 'payload'
+  | 'correlation_id'
+  | 'idempotency_key'
+  | 'attempts'
+  | 'scheduled_at'
+>;
+
 @Injectable()
 export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private queue: Queue<SmokeJobData> | null = null;
@@ -100,43 +111,40 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
    * Scans for pending outbox events and dispatches them to BullMQ.
    * Guarantees at-least-once dispatch with bounded retries and OpenTelemetry distributed tracing (Finding 10).
    */
-  async dispatchPending(limit = 10): Promise<{ dispatched: number; failed: number }> {
+  async dispatchPending(
+    limit = 10,
+    correlationScope?: string
+  ): Promise<{ dispatched: number; failed: number }> {
     const tracer = getTracer('shipde-worker');
     return withSpan(tracer, 'outbox.dispatch_pending', async () => {
-      const now = new Date();
-      const pendingEvents = await this.prisma.outboxEvent.findMany({
-        where: {
-          event_type: QUEUE_SMOKE_EVENT_TYPE,
-          status: OutboxStatusEnum.PENDING,
-          scheduled_at: { lte: now },
-        },
-        take: limit,
-        orderBy: { scheduled_at: 'asc' },
-      });
-
+      const dueBy = new Date().toISOString();
+      const scope =
+        correlationScope === undefined
+          ? Prisma.empty
+          : Prisma.sql`AND correlation_id = ${correlationScope}`;
+      const batchSize = Number.isSafeInteger(limit) ? Math.min(limit, 100) : 0;
       let dispatched = 0;
       let failed = 0;
 
-      for (const event of pendingEvents) {
+      for (let i = 0; i < batchSize; i++) {
+        // Start the visibility window only for the row about to be enqueued. The statement
+        // commits and releases its row lock before BullMQ can observe the job.
+        const [event] = await this.prisma.$queryRaw<SmokeClaim[]>(Prisma.sql`
+          WITH due AS (
+            SELECT id FROM outbox_events
+            WHERE event_type = ${QUEUE_SMOKE_EVENT_TYPE} AND status = 'PENDING'
+              AND scheduled_at <= ${dueBy}::timestamptz ${scope}
+            ORDER BY scheduled_at, id
+            LIMIT 1 FOR UPDATE SKIP LOCKED
+          )
+          UPDATE outbox_events AS e
+          SET status = 'PROCESSING', scheduled_at = ${new Date().toISOString()}::timestamptz
+          FROM due WHERE e.id = due.id AND e.status = 'PENDING'
+          RETURNING e.id, e.event_type, e.payload, e.correlation_id, e.idempotency_key,
+                    e.attempts, e.scheduled_at`);
+        if (!event) break;
         const correlationId = normalizeCorrelationId(event.correlation_id);
         try {
-          // Atomically claim only PENDING record to PROCESSING and record processing-start timestamp
-          const claimResult = await this.prisma.outboxEvent.updateMany({
-            where: {
-              id: event.id,
-              status: OutboxStatusEnum.PENDING,
-            },
-            data: {
-              status: OutboxStatusEnum.PROCESSING,
-              scheduled_at: new Date(),
-            },
-          });
-
-          if (claimResult.count === 0) {
-            // Event was concurrently claimed or completed, skip
-            continue;
-          }
-
           const queue = this.getQueue();
           const payloadObj = event.payload as Record<string, unknown>;
           const attemptJobId = `${event.idempotency_key || event.id}-del-${event.attempts}-${Date.now()}`;
@@ -196,6 +204,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
               where: {
                 id: event.id,
                 status: OutboxStatusEnum.PROCESSING,
+                attempts: event.attempts,
+                scheduled_at: event.scheduled_at,
               },
               data: {
                 status: isExhausted ? OutboxStatusEnum.FAILED : OutboxStatusEnum.PENDING,

@@ -13,7 +13,7 @@ import { SmokeWorker, SmokeJobData } from './queue/smoke.worker';
 import { OutboxDispatcher } from './dispatcher/outbox.dispatcher';
 import { QUEUE_SMOKE_EVENT_TYPE, SMOKE_QUEUE_NAME } from '@shipde/contracts';
 import { StorageService } from './storage/storage.service';
-import { OutboxStatusEnum } from '@prisma/client';
+import { OutboxStatusEnum, type Prisma } from '@prisma/client';
 import {
   CORRELATION_ID_HEADER,
   validateConfig,
@@ -375,38 +375,31 @@ async function runWorkerTests() {
       getJobs: async () => [],
     };
 
-    let findManyWhere: any = null;
+    const claimTime = new Date();
     const mockPrismaDispatcher: any = {
-      outboxEvent: {
-        findMany: async (args: any) => {
-          findManyWhere = args.where;
-          return [
-            {
-              id: 'outbox-disp-1',
-              event_type: QUEUE_SMOKE_EVENT_TYPE,
-              payload: { smokeId: 'smoke-disp-1' },
-              correlation_id: 'corr-disp-prop-123',
-              idempotency_key: 'idemp-disp-1',
-              attempts: 0,
-              status: OutboxStatusEnum.PENDING,
-            },
-          ];
-        },
-        updateMany: async () => ({ count: 1 }),
+      $queryRaw: async (claim: Prisma.Sql) => {
+        if (!claim.values.includes(QUEUE_SMOKE_EVENT_TYPE)) {
+          throw new Error('Smoke claim must bind QUEUE_SMOKE_EVENT_TYPE');
+        }
+        return [
+          {
+            id: 'outbox-disp-1',
+            event_type: QUEUE_SMOKE_EVENT_TYPE,
+            payload: { smokeId: 'smoke-disp-1' },
+            correlation_id: 'corr-disp-prop-123',
+            idempotency_key: 'idemp-disp-1',
+            attempts: 0,
+            scheduled_at: claimTime,
+          },
+        ];
       },
+      outboxEvent: { updateMany: async () => ({ count: 1 }) },
     };
 
     const dispatcherUnit = new OutboxDispatcher(config, mockPrismaDispatcher);
     (dispatcherUnit as any).queue = mockQueue;
 
-    await dispatcherUnit.dispatchPending(10);
-
-    // Verify filter restricts strictly to QUEUE_SMOKE_EVENT_TYPE (Finding 5)
-    if (findManyWhere?.event_type !== QUEUE_SMOKE_EVENT_TYPE) {
-      throw new Error(
-        `Expected findMany to filter by QUEUE_SMOKE_EVENT_TYPE, got ${findManyWhere?.event_type}`
-      );
-    }
+    await dispatcherUnit.dispatchPending(1);
 
     // Verify correlation ID is propagated to BullMQ job data (Finding 7)
     if (enqueuedJobData?.correlationId !== 'corr-disp-prop-123') {
@@ -427,11 +420,14 @@ async function runWorkerTests() {
       revertUpdateArgs = args;
       return { count: 1 };
     };
-    const failResult = await dispatcherUnit.dispatchPending(10);
+    const failResult = await dispatcherUnit.dispatchPending(1);
     if (failResult.failed !== 1 || failResult.dispatched !== 0) {
       throw new Error(`Expected failed=1, dispatched=0, got ${JSON.stringify(failResult)}`);
     }
     if (
+      revertUpdateArgs?.where?.status !== OutboxStatusEnum.PROCESSING ||
+      revertUpdateArgs?.where?.attempts !== 0 ||
+      revertUpdateArgs?.where?.scheduled_at !== claimTime ||
       revertUpdateArgs?.data?.status !== OutboxStatusEnum.PENDING ||
       revertUpdateArgs?.data?.attempts !== 1 ||
       !revertUpdateArgs?.data?.last_error?.includes('Redis connection failed')
@@ -445,7 +441,7 @@ async function runWorkerTests() {
     mockPrismaDispatcher.outboxEvent.updateMany = async () => {
       throw new Error('Database connection lost during updateMany');
     };
-    const doubleFaultResult = await dispatcherUnit.dispatchPending(10);
+    const doubleFaultResult = await dispatcherUnit.dispatchPending(1);
     if (doubleFaultResult.failed !== 1 || doubleFaultResult.dispatched !== 0) {
       throw new Error(
         `Expected failed=1 on double fault, got ${JSON.stringify(doubleFaultResult)}`
