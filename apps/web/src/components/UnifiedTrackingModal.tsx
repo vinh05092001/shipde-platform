@@ -43,7 +43,7 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
   const timelineEvents = getMockUnifiedTimeline(trackingCode);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 animate-in fade-in duration-150">
       <div
         className="bg-white rounded-2xl max-w-3xl w-full flex flex-col max-h-[90vh] overflow-hidden shadow-2xl border border-slate-200 text-xs animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
@@ -84,9 +84,10 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onClose}
+              aria-label="Đóng hộp thoại theo dõi vận đơn"
               className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs cursor-pointer"
             >
-              ✕
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>

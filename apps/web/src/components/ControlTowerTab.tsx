@@ -38,7 +38,7 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
   return (
     <div className="w-full space-y-6">
       {/* Operational Header Bar */}
-      <div className="modern-card p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-gradient-to-r from-white via-white to-[#FFF5F0] border-l-4 border-l-[#c23807]">
+      <div className="modern-card p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-orange-50 border-l-4 border-l-orange-700">
         <div>
           <h1 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <span>Bàn Điều Khiển Vận Hành & Đối Soát Ba Sổ</span>

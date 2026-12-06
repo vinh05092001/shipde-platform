@@ -112,7 +112,7 @@ export const MobileSimulatorTab: React.FC = () => {
               {currentScreen === 1 && (
                 <div className="space-y-5 pt-8">
                   <div className="text-center space-y-1.5">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold text-2xl mx-auto flex items-center justify-center shadow-md">
+                    <div className="w-14 h-14 rounded-2xl bg-orange-700 text-white font-bold text-2xl mx-auto flex items-center justify-center shadow-md">
                       S
                     </div>
                     <h3 className="font-bold text-lg text-slate-900">Ship Dễ Mobile</h3>
@@ -144,7 +144,7 @@ export const MobileSimulatorTab: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setCurrentScreen(2);
-                        showMobileToast('✓ Đăng nhập CSKH thành công');
+                        showMobileToast('Đăng nhập CSKH thành công');
                       }}
                       className="btn-primary w-full h-12 text-sm justify-center font-bold mt-2"
                     >
@@ -389,7 +389,7 @@ export const MobileSimulatorTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        showMobileToast('✓ Đã gọi API GHN gửi lệnh giao lại thành công!');
+                        showMobileToast('Đã gọi API GHN gửi lệnh giao lại thành công!');
                         setCurrentScreen(3);
                       }}
                       className="btn-primary w-full h-12 text-xs font-bold justify-center mt-2"
@@ -432,7 +432,7 @@ export const MobileSimulatorTab: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setOfflineQueueCount((c) => c + 1);
-                        showMobileToast(`✓ [BEEP!] Đã lưu mã ${scannedCode} vào SQLite.`);
+                        showMobileToast(`[BEEP!] Đã lưu mã ${scannedCode} vào SQLite.`);
                       }}
                       className="btn-primary w-full h-12 text-sm font-bold justify-center"
                     >
@@ -469,7 +469,7 @@ export const MobileSimulatorTab: React.FC = () => {
                     <div className="text-xs text-slate-600">Yêu cầu bồi thường cước: 35.000 đ</div>
                     <button
                       type="button"
-                      onClick={() => showMobileToast('✓ Đã nộp gói ZIP chứng cứ sang hãng')}
+                      onClick={() => showMobileToast('Đã nộp gói ZIP chứng cứ sang hãng')}
                       className="btn-primary w-full text-xs py-2 justify-center bg-rose-600 hover:bg-rose-700 border-rose-700 font-bold"
                     >
                       Nộp Chứng Cứ Ngay
