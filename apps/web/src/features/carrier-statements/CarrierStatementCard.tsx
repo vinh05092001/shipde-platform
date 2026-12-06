@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Upload } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { FAILURE_TEXT, FAILURE_TITLE, FILE_PROBLEM_TEXT, fieldMessages } from './labels';
+import { StatementPromotionSection } from './StatementPromotionSection';
 import { StatementResult } from './StatementResult';
 import { isAccountId, readStatementFile, type ReadFile } from './statement-file';
 import type { StatementUploadBody, UploadFailure, UploadResult } from './statement-upload-api';
@@ -173,6 +174,15 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
           data={result.data}
           duplicate={result.duplicate}
           correlationId={result.correlationId}
+        />
+      )}
+      {result?.ok === true && (
+        // FEAT-IMP-04 Slice B3 (D39): promotion action for STAGED, read-only no-write for BLOCKED.
+        <StatementPromotionSection
+          key={`${result.data.id}:${result.data.revision}`}
+          token={token}
+          statement={result.data}
+          onSignIn={onSignIn}
         />
       )}
       {result?.ok === true && (
