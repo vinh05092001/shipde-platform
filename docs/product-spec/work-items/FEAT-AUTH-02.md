@@ -71,6 +71,23 @@ Platform operator provisions initial shop owner accounts without exposing public
 - `bun --cwd apps/web src/tests/admin-shops.test.ts` passed. Web lint passed with three existing warnings outside the route. The synthetic regression and raw logs are in the local `.turbo/auth02-proof` directory.
 - AC-ADMIN-15 still has a first-paint limitation. The JavaScript-disabled request renders the shared shell skeleton before the create route can render its forbidden state. The local proof used a synthetic loopback upstream.
 
+## Phase 2 browser proof for `/admin/shops/new`
+
+The focused Chromium spec at `apps/web/e2e/admin-shop-create.responsive.spec.ts` uses the production Next route with synthetic browser sessions. At 1440×900 and 390×844 it tabs through the form, submits with contact information missing, checks the visible and accessible error and zero POSTs, then corrects the email by keyboard. It expects exactly one intercepted POST with the intended fields and a confirmation containing the fixture shop code. A tenant-owner case checks the sign-in guidance and absence of the create action. The spec runs full-page WCAG A/AA Axe checks on these states and saves form, validation and confirmation screenshots.
+
+The existing 13-case production acceptance run recorded above covers overlapping submissions, refused and uncertain outcomes, and session replacement with a draft, a displayed result or a pending response. The following full-page captures come from that run. The create page and shell component match this checkout byte for byte.
+
+| Production viewport | Form | Synthetic confirmation |
+| --- | --- | --- |
+| 1440×900 | [Desktop form](../evidence/FEAT-AUTH-02/session-green-form-1440x900.png) | [Desktop confirmation](../evidence/FEAT-AUTH-02/session-green-success-1440x900.png) |
+| 390×844 | [Mobile form](../evidence/FEAT-AUTH-02/session-green-form-390x844.png) | [Mobile confirmation](../evidence/FEAT-AUTH-02/session-green-success-390x844.png) |
+
+On base `78b65590e`, the native Next production build and official UI audit passed. The focused Chromium suite passed 3/3 with one worker. Both widths passed Axe and horizontal-overflow checks. Six fresh PNGs for the form, validation and confirmation are archived under `shipde-ops/shots/20261206-auth02-admin-shop`. Against a built checkout, the focused browser command from `apps/web` is:
+
+```bash
+HEAVY_SLOTS=3 bash C:/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh bun x playwright test e2e/admin-shop-create.responsive.spec.ts --workers=1
+```
+
 ## WHERE
 
 - `apps/web/src/app/admin/shops/new/page.tsx:433` — session boundary for administrator provisioning.
