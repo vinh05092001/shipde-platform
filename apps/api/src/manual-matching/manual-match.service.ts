@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import type { CarrierStatementLineMatch } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
+import { sweepMissingStatementsAfterCommit } from '../missing-statements/missing-statement-sweep';
 import { orderOrigin, orderScopes } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -26,6 +27,7 @@ import {
 export type MatchActor = ActorContext & { merchantId: string; userId: string };
 type Tx = Prisma.TransactionClient;
 type Result = { created: boolean; data: CarrierStatementLineMatch };
+type WriteResult = Result & { changed: boolean };
 type Authorized = { actor: ActorContext; perms: Set<string>; owner: boolean };
 
 const ATTEMPTS = 3;
@@ -55,7 +57,7 @@ export class ManualMatchService {
           })
         : null;
       if (linkDecision(active, input.shipment_id) === 'REPLAY') {
-        return { created: false, data: toMatch(active!, line) };
+        return { created: false, data: toMatch(active!, line), changed: false };
       }
       const row = await tx.carrierStatementLineMatch.create({
         data: {
@@ -68,7 +70,7 @@ export class ManualMatchService {
         },
       });
       await this.audit(tx, actor, 'linked', row.id, line, row.shipment_id, correlationId);
-      return { created: true, data: toMatch(row, line) };
+      return { created: true, data: toMatch(row, line), changed: true };
     });
   }
 
@@ -92,7 +94,8 @@ export class ManualMatchService {
       });
       if (!shipment || !(await this.writable(tx, auth, shipment))) notFound();
       // D7: unlinking an unlinked match replays the stored unlink.
-      if (match.status === 'UNLINKED') return { created: false, data: toMatch(match, line) };
+      if (match.status === 'UNLINKED')
+        return { created: false, data: toMatch(match, line), changed: false };
       // unlinked_at comes from the DB clock like linked_at (never the app clock), floored at
       // linked_at, so the CHECK unlinked_at >= linked_at cannot fail on clock skew.
       await tx.$executeRaw`
@@ -103,7 +106,7 @@ export class ManualMatchService {
         WHERE id = ${match.id}::uuid AND merchant_id = ${actor.merchantId}::uuid`;
       const row = await tx.carrierStatementLineMatch.findFirstOrThrow({ where });
       await this.audit(tx, actor, 'unlinked', row.id, line, row.shipment_id, correlationId);
-      return { created: false, data: toMatch(row, line) };
+      return { created: false, data: toMatch(row, line), changed: true };
     });
   }
 
@@ -114,11 +117,12 @@ export class ManualMatchService {
    */
   private async write(
     actor: MatchActor,
-    run: (tx: Tx, auth: Authorized) => Promise<Result>
+    run: (tx: Tx, auth: Authorized) => Promise<WriteResult>
   ): Promise<Result> {
+    let result: WriteResult;
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.db.$transaction(
+        result = await this.db.$transaction(
           async (tx) => {
             const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, [
               MATCH_PERMISSION,
@@ -128,6 +132,7 @@ export class ManualMatchService {
           },
           { isolationLevel: 'RepeatableRead', maxWait: 10_000, timeout: 30_000 }
         );
+        break;
       } catch (err) {
         if (err instanceof CanonicalApiException) throw err;
         const raced =
@@ -144,6 +149,15 @@ export class ManualMatchService {
         }
       }
     }
+    const { changed, created, data } = result;
+    if (changed) {
+      await sweepMissingStatementsAfterCommit(this.db, {
+        merchant_id: actor.merchantId,
+        carrier_account_id: data.carrier_account_id,
+        shipment_id: data.shipment_id,
+      });
+    }
+    return { created, data };
   }
 
   /**
