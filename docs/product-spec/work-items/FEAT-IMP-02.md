@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 90, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged carrier statement staging of `FEAT-IMP-04` A1 (tables `carrier_statement_imports` and `carrier_statement_import_lines`, its error filter and permission), sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `GEMINI` (Slice B2, 2026-12-06); `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; Slice B1, 2026-12-04; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A staged statement is the input of COD and fee audits; a line that vanished or an error shown as a warning would let a wrong statement be promoted, and another shop's import is confidential. |
-| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts` (A2: two more), the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, A2: `apps/api/src/carrier-statements/statement-validation-issues*.ts` and `apps/api/test-manifest/1155-statement-validation-issues.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1: `apps/web/src/features/carrier-statements/{validation-api,validation-decode,validation-labels,useStatementValidation}.ts`, `apps/web/src/features/carrier-statements/{ValidationPanel,CarrierStatementCard}.tsx`, `apps/web/src/tests/carrier-statement-validation*.ts*`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/carrier-statements/statement-validation*.ts`, `apps/api/src/carrier-statements/statement-read-guard.ts`, two lines in `apps/api/src/carrier-statements/carrier-statements.module.ts` (A2: two more), the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1150-statement-validation.txt`, A2: `apps/api/src/carrier-statements/statement-validation-issues*.ts` and `apps/api/test-manifest/1155-statement-validation-issues.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, B1/B2: `apps/web/src/features/carrier-statements/{validation-api,validation-decode,validation-issues-api,validation-issues-decode,validation-labels,useStatementValidation,useValidationIssues}.ts`, `apps/web/src/features/carrier-statements/{ValidationPanel,ValidationIssuesSection,CarrierStatementCard}.tsx`, `apps/web/src/tests/carrier-statement-validation*.ts*`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-02-b` |
-| Implementation checkout | A1 `.worktrees/imp02` from main `7f3f7a28`; A2 `.worktrees/imp02a2` from main `6b335c6e`; B1 `.worktrees/imp02b` from main `61b5d187` |
-| Pull Request | A1 #847 (merged); A2 #991 (merged); B1 #1009, proposed title `[FEAT-IMP-02] Slice B1: see on the statement card whether a carrier statement can go forward, with its blocking and non-blocking issues` |
+| Branch | `feat/feat-imp-02-b2-validation-issue-lines` |
+| Implementation checkout | A1 `.worktrees/imp02` from main `7f3f7a28`; A2 `.worktrees/imp02a2` from main `6b335c6e`; B1 `.worktrees/imp02b` from main `61b5d187`; B2 `.worktrees/20261206-imp02b2-delivery` from main `6e165132d` |
+| Pull Request | A1 #847 (merged); A2 #991 (merged); B1 #1009 (merged); B2 pending, proposed title `[FEAT-IMP-02] Slice B2: page and filter carrier statement validation issue lines on SCR-IMPORT-01` |
 
 ## Business outcome
 
@@ -145,7 +145,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | A1 — Validation report (this branch) | One read endpoint, contract, AC-01…05: about 625 production lines (round 7: about 790, with the derivation module 137, checks 39 and the shape and sum queries; round 8: about 1 210, with the replay 280, lost lines and aggregate pins 136 and the line read; round 9: about 1 300, with the lost-row anchors 87; round 10: about 1 340, anchors 122; round 11: about 1 355, anchors 132) (report 101, stored-value checks 244, service 156, controller 44, guard 73, wiring 6) plus OpenAPI 160. |
 | A2 — Issue lines (`feat/feat-imp-02-a2`) | Page the issue lines of one import by severity, field and code with their row numbers (no values), AC-06…08: about 250 production lines plus OpenAPI. |
 | B1 — SCR-IMPORT-01 validation panel (`feat/feat-imp-02-b`) | Blocking and non-blocking groups, line accounting and the promotable state on the statement card, AC-09…12, D13–D17. Web only, 519 production lines (panel 179, decoder 116, labels 94, request 80, hook 40, card wiring 10) and 388 test lines. |
-| B2 — Issue lines on the panel | Page the issue lines by severity, field and code on the panel once A2 is on main. |
+| B2 — Issue lines on the panel (`feat/feat-imp-02-b2-validation-issue-lines`) | Paged, filterable issue lines (`severity`, `field`, `code`) inside the existing `SCR-IMPORT-01` validation panel against A2 `GET /carrier-statements/imports/{id}/validation/issues`, AC-13…16, D18–D21. Web only (no separate page, no API/contract/migration change). |
 
 ## In scope
 
@@ -184,7 +184,24 @@ After a carrier statement upload, the accountant sees on the same SCR-IMPORT-01 
 16. **D16 — What the panel says.** The headline is one of: ready for reconciliation (STAGED, promotable; it says the statement is not promoted yet), ready with warnings (promotable with non-blocking issues, which affect only the checks that need the missing data, BR-AUD-02), or not usable with each blocking reason as a fixed sentence. Unaccounted lines are a separate risk alert. Then the line accounting (declared, stored, valid, warning, error, blank records skipped), the batch control counts, and the blocking and then the non-blocking groups: column, issue text (the FEAT-IMP-04 B1 labels), issue and line counts, the first rows and "and N more lines" when the group has more lines than rows shown. No stored value is shown (A1 returns none).
 17. **D17 — Failure states.** 403 names the missing grant and locks the panel; 404 says the import is not in the user's scope and locks it; 400, 409, 5xx, a network failure and an off-contract 200 are "unknown" with "Tải lại" (a read changes nothing); a replaced session asks to reload the page. Each shows the lookup code (body `meta.correlation_id`, else the `x-correlation-id` header, else the client's own id). Server text is never shown.
 
-Deferred to B2: the paged issue lines by severity, field and code (needs A2 on main). Also deferred: opening an earlier import by id or from the import list, and promotion (FEAT-IMP-04 A3) from the card.
+Deferred to B2: the paged issue lines by severity, field and code (delivered in Slice B2 below). Still deferred: opening an earlier import by id or from the import list, and promotion (FEAT-IMP-04 A3) from the card.
+
+## Slice B2 — Paged issue lines on the validation panel (2026-12-06)
+
+Inside the existing `StatementValidationPanel` on `SCR-IMPORT-01` (`/reconciliation/carrier-statements`), once the A1 validation report loads, the accountant can inspect every issue line returned by `GET /api/v1/carrier-statements/imports/{id}/validation/issues` narrowed by `severity`, `field`, and `code`, with forward/back paging and actionable Vietnamese summaries. No separate route or page is added; B1's non-blocking report and promotion gating remain intact. Covers AC-IMP-02-13 to AC-IMP-02-16. Web only; no API, contract, or migration change.
+
+### 5-line Design Plan (DESIGN.md §3.1)
+
+1. **Primary task:** Pinpoint exact CSV row numbers and matching issue codes inside the existing `StatementValidationPanel` without leaving `SCR-IMPORT-01`, starting unfiltered or jumping directly from a B1 issue-group row (`Xem các dòng`).
+2. **Layout & controls:** Separated from the B1 summary by a `1px` `--border-subtle` hairline (no nested card inside card), with a 3-column filter bar (`Lọc theo mức độ`, `Lọc theo cột`, `Lọc theo mã lỗi`, plus `Xóa bộ lọc`), an actionable page summary strip, a responsive data table (`Dòng`, `Trạng thái dòng`, `Vấn đề khớp bộ lọc`), and single-row pagination (`Trang trước` / `Trang N` / `Trang sau`).
+3. **Tokens & typography:** Reuses `globals.css` tokens (`--border-subtle`, `--bg-subtle`, `--text-primary`, `--text-secondary`, `--status-warn-*`, `--status-risk-*`, `.modern-input`, `.btn-secondary`, `.btn-primary`, `.badge-warn`, `.badge-risk`), `tabular-nums` for row numbers and counts, `font-mono` for field keys and error codes, explicit `type="button"`, and `>= 40px` (`min-h-10`) touch targets.
+4. **States:** Loading skeleton, clean empty, filtered empty with `Xóa bộ lọc`, populated paged table, stale cursor (`400 cursor:INVALID_CURSOR` + `Tải lại từ trang đầu`), forbidden (`403` locked), not-found (`404` locked), session expired (`401` + `Đăng nhập lại`), replaced session (reload-page notice, keeps newer session), and retryable error (`5xx`/network/off-contract `200` + `Thử lại`).
+5. **Safety & generation discipline:** Only closed enum values, bounded `limit` (20), encoded `importId`, and opaque `cursor` enter the API URL; browser URL stays `/reconciliation/carrier-statements` with zero shipment/waybill/payer data; every response is decoded strictly and bound to `(importId, generation, session owner)`, cancelling stale reads on filter change, page change, import switch, report reload, or cross-tab `storage` session change, and resetting to page 1 on any filter change.
+
+18. **D18 — Inline on `SCR-IMPORT-01`, generation-bound paging.** `useValidationIssues` starts page 1 (`limit=20`, no `cursor`) once the A1 report loads, and resets to page 1 whenever any filter changes or the A1 report reloads. Every read increments a generation counter and aborts the prior `AbortController`; stale responses are ignored even if they resolve later. Cross-tab `storage` owner changes (`ownerChangeIn`) immediately abort in-flight reads and replace displayed rows with the `replaced` notice.
+19. **D19 — Strict closed issue-line decoder.** `decodeValidationIssues` requires closed `{data, meta}` and `{import_id, items, next_cursor}` with `import_id === requestedImportId`, `items.length <= limit`, `next_cursor === null` when `items.length === 0`, closed item keys `{row_number, status, issues}` (rejecting any leaked waybill/amount/payer key), strictly ascending INT4 `row_number > afterRow`, closed issue keys `{field, code, severity}` matching the exact A2 D6/D11 writer pairs with no duplicate `(field, code)` per line, every issue matching the active filter, `WARNING` lines never carrying a `BLOCKING` issue, and unfiltered `ERROR` lines carrying at least one `BLOCKING` issue.
+20. **D20 — Failure states and privacy.** `403` and `404` lock the issue-lines section (disabling filters, no retry) while keeping the B1 report visible; `401` for the stored session shows `Đăng nhập lại` clearing stored auth; `replaced` asks to reload without signing out and sends zero requests; `400` with `cursor:INVALID_CURSOR` offers `Tải lại từ trang đầu`; other `4xx`/`5xx`, network failures, and off-contract `200` responses show retryable `unknown` (`Thử lại`, plus `Tải lại từ trang đầu` on page 2+). Raw backend `error.message` is never displayed; every failure carries a lookup code (`meta.correlation_id` → `x-correlation-id` → client UUID).
+21. **D21 — Vietnamese labels and B1 preservation.** All 15 closed columns carry Vietnamese labels alongside their mono field key (`ISSUE_FIELD_LABELS`), paired with existing `issueCodeText` and `SEVERITY_TEXT` labels. Actionable summaries distinguish blocked statements (fix CSV rows and upload a new revision; promotion stays blocked) from warning-only statements (non-blocking per BR-AUD-02). Clicking `Xem các dòng` on any B1 issue-group row applies its `(severity, field, code)` filter and resets to page 1.
 
 ## API, event and data impact
 
@@ -206,6 +223,10 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 | AC-IMP-02-10 | B1. A 200 that is off-contract or incoherent: an extra or missing key, another import id, an unknown enum, an unsafe or negative count, more than 5 or unsorted first rows, promotable on a BLOCKED import, `accounted` disagreeing with `LINES_UNACCOUNTED`, counts that do not add up, a warning group before a blocking one. | Refused: "unknown" with reload, never a partial panel. | unit (web) |
 | AC-IMP-02-11 | B1. 401 for the stored session, 403, 404, 400, 409, 5xx, a network failure, a replaced session. | Session expired with the sign-in action; forbidden and not found lock the panel; the rest are reloadable "unknown", a replaced session asks to reload the page; each shows its lookup code and never server text. | unit (web) |
 | AC-IMP-02-12 | B1. The read itself. | One GET to `/api/v1/carrier-statements/imports/{id}/validation` with the id encoded, the bearer token, no body, `cache: no-store`; nothing is sent for a replaced session. | unit (web) |
+| AC-IMP-02-13 | B2. Paged issue lines on `SCR-IMPORT-01` validation panel for BLOCKED, STAGED warning-only, clean empty, and filtered empty statements; forward/back paging and B1 group shortcut (`Xem các dòng`). | Renders ascending row numbers, Vietnamese column/code/severity labels, actionable summary preserving B1 non-blocking report and promotion gating, pagination (`Trang trước`/`Trang sau`), empty states with `Xóa bộ lọc`, and passes `axe-core` WCAG 2.1 A/AA. | unit + Playwright interaction (web) |
+| AC-IMP-02-14 | B2. Off-contract or incoherent 200 on `/validation/issues` (extra waybill/payer key, mismatched `import_id`, non-null `next_cursor` on empty page, out-of-order or non-advancing `row_number`, invalid `(code, field, severity)` pair, filter mismatch, `WARNING` line carrying `BLOCKING`, unfiltered `ERROR` without `BLOCKING`) and stale out-of-order responses. | Off-contract/incoherent 200 refused as retryable `unknown` without showing leaked values; stale responses from earlier filter or import generation are cancelled/ignored and never overwrite newer state. | unit + Playwright interaction (web) |
+| AC-IMP-02-15 | B2. `400 cursor:INVALID_CURSOR`, `401` (stored session), `403`, `404`, `5xx`, network failure, and cross-tab session replacement during issue-line paging. | Stale cursor offers `Tải lại từ trang đầu`; `403`/`404` lock the issue-lines section while keeping the B1 report visible; `401` offers `Đăng nhập lại` clearing auth; `replaced` cancels in-flight reads, sends nothing, and preserves the newer session; every state shows a lookup code and never raw backend text. | unit + Playwright interaction (web) |
+| AC-IMP-02-16 | B2. Query construction, page reset on filter change, and URL privacy. | `GET /api/v1/carrier-statements/imports/{id}/validation/issues` carries only closed enum filters (`severity`, `field`, `code`), bounded `limit`, and opaque `cursor` (omitted when reset to page 1 on filter change), bearer token, `cache: no-store`, no body; browser URL and API query never carry shipment, waybill, or payer data. | unit + Playwright interaction (web) |
 
 ## Task breakdown
 
@@ -217,6 +238,9 @@ New operation `getCarrierStatementValidation` and schemas `CarrierStatementValid
 - [x] T06 — A2: implement the issue-line page, contract and tests.
 - [x] T07 — B1: record D13–D17 and AC-IMP-02-09…12.
 - [x] T08 — B1: validation panel on the carrier statement card and web unit tests (`bun test` from `apps/web`).
+- [x] T09 — B2: record D18–D21, 5-line design plan, and AC-IMP-02-13…16.
+- [x] T10 — B2: implement strict decoder, session-bound API client, generation-scoped paging hook, and inline `ValidationIssuesView` inside `StatementValidationPanel`, with unit tests (causal RED/GREEN).
+- [x] T11 — B2: expand Playwright interaction suite (`--workers=1`, OpenAPI + `axe-core`), run `ui-audit`, `lint`, `typecheck`, `format:check`, `check-no-hardcode`, `next build`, and visually inspect 1440×900 & 390×844 compiled screenshots.
 
 ## Author checklist
 
@@ -253,7 +277,11 @@ git diff --check
 - B1 `apps/web/src/features/carrier-statements/validation-api.ts` — the session-bound GET and its outcomes (D14, D17).
 - B1 `apps/web/src/features/carrier-statements/ValidationPanel.tsx` — the panel and the report view (D16); `validation-labels.ts` its fixed text; `useStatementValidation.ts` the read on mount and reload.
 - B1 `apps/web/src/features/carrier-statements/CarrierStatementCard.tsx` — mounts the panel under an upload answer, keyed by the import id (D13).
-- B1 `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` — focused Playwright interaction spec (7 tests, AC-IMP-02-09…12, D13–D17) against the bundled `CarrierStatementsPage` + `AuthProvider`, reusing `carrier-statement-validation-fixture.ts` and validating on-contract stubs with `openapi-response.ts`.
+- B2 `apps/web/src/features/carrier-statements/validation-issues-decode.ts` — closed issue-line page decoder, exact A2 writer `(code, field, severity)` pairs, filter match, and row-order checks (D19).
+- B2 `apps/web/src/features/carrier-statements/validation-issues-api.ts` — session-bound `GET .../validation/issues` client, closed query builder, and failure/stale-cursor outcome mapper (D20).
+- B2 `apps/web/src/features/carrier-statements/useValidationIssues.ts` — generation-scoped paging and filter hook, stale-read abort on filter/page/import/session change, page reset on filter change (D18).
+- B2 `apps/web/src/features/carrier-statements/ValidationIssuesSection.tsx` — inline `ValidationIssuesView` rendered inside `StatementValidationPanel`, with 3-column filters, actionable summary, responsive table, pagination, and all empty/loading/permission/error states (D21).
+- B1+B2 `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` — focused Playwright interaction spec (11 tests: 7 B1 + 4 B2, AC-IMP-02-09…16, D13–D21) against the bundled `CarrierStatementsPage` + `AuthProvider`, reusing `carrier-statement-validation-fixture.ts` and validating on-contract stubs with `openapi-response.ts`.
 
 ## Verify & RED
 
@@ -317,6 +345,34 @@ B1 Playwright interaction spec: `apps/web/e2e/carrier-statement-validation.inter
 | AC-IMP-02-11 | `carrier-statement-validation-outcome.test.ts`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit GREEN: 200 loaded; off-contract 200, 400, 409, 500, 503 unknown and reloadable; 401 session, 403 and 404 locked, replaced; lookup code from the body, the header or the client; server text never in a message. Browser interaction spec covers failed-load retry, 403/404 lock, 401 sign-in link, and replaced-session handling; Chromium passed. |
 | AC-IMP-02-12 | `carrier-statement-validation-outcome.test.ts`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit GREEN: one GET to the encoded path with the bearer token, no body, `cache: no-store`; nothing sent for a replaced session; a network failure is unknown with the client's lookup code. Browser interaction spec asserts exact POST + GET requests, bearer header, no body, no query, remount on new upload, and zero GET on replaced-session reload; Chromium passed. |
 
+### Slice B2 evidence
+
+Web unit rows, from `apps/web`: `bun test ./src/tests/carrier-statement-validation-decode.test.ts ./src/tests/carrier-statement-validation-outcome.test.ts ./src/tests/carrier-statement-validation-panel.test.tsx ./src/tests/carrier-statement-validation-issues-decode.test.ts ./src/tests/carrier-statement-validation-issues-outcome.test.ts ./src/tests/carrier-statement-validation-issues-panel.test.tsx` — **19 pass, 0 fail** (10 B1 + 9 B2). Causal RED observed before adding `VALIDATION_ISSUES_MESSAGES` (`SyntaxError: Export named 'VALIDATION_ISSUES_MESSAGES' not found` in `carrier-statement-validation-issues-outcome.test.ts`; GREEN after implementation).
+
+Native single-worker Playwright interaction suite, from `apps/web`: `bunx playwright test -c playwright.interactions.config.ts e2e/carrier-statement-validation.interactions.spec.ts --workers=1` — **11 passed (0 failed)** in native Windows Chromium (`bun build --target=browser --format=iife` harness avoiding `esbuild` parent-directory ACL block while preserving `<React.StrictMode>`). All on-contract stubs verified with 0 errors against `docs/product-spec/contracts/openapi.yaml` (`importCarrierStatement`, `getCarrierStatementValidation`, `listCarrierStatementValidationIssues`), 0 `axe-core` WCAG 2.1 A/AA violations, 0 console/page errors, and 0 echoed server diagnostic strings.
+
+Layer 1 static gates & build:
+- `bun C:/ShipDeWorker/npm/ui-audit.mjs . origin/main`: **PASS** (9 changed web/ui files, 0 UI craft issues, `Style and VND guard checked 677 findings, 0 violations`).
+- `bun run format:check`: **PASS** (11/11 changed Biome files compliant).
+- `bun scripts/ai/check-no-hardcode.mjs`: **PASS** (0 new raw instances).
+- `bun run --cwd apps/web lint`: **PASS** (`oxlint` 0 errors, 4 pre-existing unrelated warnings; `biome lint` 0 errors).
+- `bun run --cwd apps/web typecheck`: **PASS** (`tsgo --noEmit`, 0 errors).
+- `bun run --cwd apps/web build`: **PASS** (Next.js 16.4.6 production build, 92 routes compiled).
+
+Real compiled Next (`next start`) visual inspection (`/reconciliation/carrier-statements`, saved to `C:\Users\agy02\shipde-ops\shots\20261206-imp02b2`, server stopped cleanly after capture):
+- `01-populated-desktop-1440x900.png`: `1440×900`, `overflowX=0`, `unlabeledButtonsInMain=0`, `rawLeaked=false`, `axeViolations=0`, `errors=[]`.
+- `02-populated-mobile-390x844.png`: `390×844`, `overflowX=0`, `unlabeledButtonsInMain=0`, `rawLeaked=false`, `axeViolations=0`, `errors=[]`. (Initial capture caught a 129px mobile horizontal overflow from `whitespace-nowrap` table cells; fixed by keeping `Xem các dòng` cleanly inside `Các dòng đầu`, rebuilt and re-captured to verify `overflowX=0`.)
+- `03-filtered-empty-desktop-1440x900.png`: `1440×900`, `overflowX=0`, `unlabeledButtonsInMain=0`, `rawLeaked=false`, `axeViolations=0`, `errors=[]`.
+- `04-forbidden-desktop-1440x900.png`: `1440×900`, `overflowX=0`, `unlabeledButtonsInMain=0`, `rawLeaked=false`, `axeViolations=0`, `errors=[]`.
+- `05-forbidden-mobile-390x844.png`: `390×844`, `overflowX=0`, `unlabeledButtonsInMain=0`, `rawLeaked=false`, `axeViolations=0`, `errors=[]`.
+
+| AC | Test location | Observed evidence |
+|---|---|---|
+| AC-IMP-02-13 | `carrier-statement-validation-issues-panel.test.tsx`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit + Chromium GREEN: renders paged issue lines with Vietnamese column/code/severity labels, actionable summary preserving B1 non-blocking report and promotion gating, forward/back pagination, B1 group shortcut (`Xem các dòng`), clean and filtered empty states with `Xóa bộ lọc`, and 0 `axe-core` WCAG 2.1 A/AA violations. |
+| AC-IMP-02-14 | `carrier-statement-validation-issues-decode.test.ts`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit + Chromium GREEN: refuses extra shipment/payer keys (`waybill`, `payer_name`), mismatched `import_id`, non-null `next_cursor` on empty page, out-of-order / non-advancing `row_number`, invalid `(code, field, severity)` pairs, duplicate issues, status conflicts, and filter mismatches; cancels stale in-flight reads on filter change and import switch so older responses never overwrite newer state. |
+| AC-IMP-02-15 | `carrier-statement-validation-issues-outcome.test.ts`, `carrier-statement-validation-issues-panel.test.tsx`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit + Chromium GREEN: `503` retryable with lookup code and zero server text; `400 cursor:INVALID_CURSOR` offers `Tải lại từ trang đầu`; `403`/`404` lock issue section while keeping B1 report visible; cross-tab `StorageEvent` immediately cancels in-flight read and shows `replaced` without signing out; `401` offers `Đăng nhập lại` clearing auth. |
+| AC-IMP-02-16 | `carrier-statement-validation-issues-outcome.test.ts`, `apps/web/e2e/carrier-statement-validation.interactions.spec.ts` | Unit + Chromium GREEN: `GET .../validation/issues` encodes `importId`, sends only closed enums (`severity`, `field`, `code`), bounded `limit=20`, and opaque `cursor`, with bearer token, `cache: no-store`, and no body; resets page to Trang 1 and omits `cursor` on filter change; browser URL stays `/reconciliation/carrier-statements` with zero shipment/payer data. |
+
 ## Codex review record
 
 - Round 1 (Codex, `a4fa85f0`): CHANGES_REQUIRED, four P1s, all fixed:
@@ -352,8 +408,9 @@ B1 Playwright interaction spec: `apps/web/e2e/carrier-statement-validation.inter
   1. A batch with a missing line bypassed the stored-record shape check. A two-line MATCHED batch with its second line lost and `unexpected_count: 1` added to the batch JSON read as 200 `LINES_UNACCOUNTED`: `batchRecord` dropped the extra key, and the replay skips `sameRecord` for a batch with lost lines. Fix: `batchRecord` requires exactly the seven `BatchTotals` keys (typed against `BatchTotals`), independent of the lost-line path, else 500 (D6 round 12).
 - Round 12: CHANGES_REQUIRED (agy15 on `3323771f`). Prior finding resolved. 1 P1 (spec consistency): AC-IMP-02-03 still said an ERROR line with no blocking issue reads as `LINES_UNACCOUNTED`, while D3/D6 round 7 make it 500. Fix: AC-IMP-02-03 now covers lost lines only (D3 round 8); the underivable ERROR line moved to AC-IMP-02-04 (500). Code unchanged; the tests citing both cases are labelled AC-IMP-02-03/04.
 - Round 13: pending.
-- Slice A2: independent review pending.
-- Slice B1: independent review pending.
+- Slice A2: merged (`#991`).
+- Slice B1: merged (`#1009`).
+- Slice B2: independent review pending.
 
 ## PR receipt metrics
 
