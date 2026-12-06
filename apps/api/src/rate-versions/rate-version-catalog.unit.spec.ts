@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { CATALOG_REVISION } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APPROVE_PERMISSION, RateVersionReviewService } from './rate-version-review.service';
 import type { RateActor } from './rate-versions.service';
@@ -11,6 +10,7 @@ const merchantId = randomUUID();
 const author = randomUUID();
 const reviewer = randomUUID();
 const accountId = randomUUID();
+const liveRevision = 'CATALOG-2027-01-01';
 
 /** The live catalog as `carrier_services` rows: carrier, code, active. */
 const CATALOG = [
@@ -75,12 +75,13 @@ function harness(serviceCode: string) {
             : null
         ),
     },
+    carrierCatalogLive: { findUniqueOrThrow: async () => ({ catalogRevision: liveRevision }) },
     carrierService: {
       findFirst: ({ where }: { where: Where }) => {
         lookups.push(where);
         const hit = CATALOG.find(
           (s) =>
-            where.catalogRevision === CATALOG_REVISION &&
+            where.catalogRevision === liveRevision &&
             s.carrierCode === where.carrierCode &&
             s.code === where.code &&
             s.isActive === where.isActive
@@ -139,7 +140,7 @@ test('AC-RATE-03-06 approval refuses a service missing from, or inactive in, the
   const view = await ok.service.approve(actor, randomUUID(), 'c');
   assert.equal(view.status, 'APPROVED');
   assert.deepEqual(ok.lookups, [
-    { catalogRevision: CATALOG_REVISION, carrierCode: 'GHN', code: 'GHN_STANDARD', isActive: true },
+    { catalogRevision: liveRevision, carrierCode: 'GHN', code: 'GHN_STANDARD', isActive: true },
   ]);
 
   // Reject never consults the catalog, so a version with a wrong code can always be closed.

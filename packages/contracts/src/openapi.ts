@@ -1842,6 +1842,26 @@ export interface paths {
     patch: operations['editAdminCarrierCatalogDraftRow'];
     trace?: never;
   };
+  '/admin/carrier-catalog/revisions/{revision}/publish': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Công bố phiên bản nháp danh mục (quản trị nền tảng)
+     * @description FEAT-ADM-01 A3. Publishes a complete draft whose source is still live. The draft becomes immutable, tenant reads switch atomically, and one platform audit records the change. Repeating the command for a published draft returns its original publication, even after a successor is live. 404 RESOURCE_NOT_FOUND for a malformed or unregistered revision. 409 CATALOG_DRAFT_STALE when another revision replaced its source, or CATALOG_DRAFT_INCOMPLETE when the draft does not contain a complete and consistent copy of the source row set. The UTF-8 JSON body is an empty object of at most 4096 bytes.
+     */
+    post: operations['publishAdminCarrierCatalogDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-address-mappings/resolve': {
     parameters: {
       query?: never;
@@ -7315,6 +7335,17 @@ export interface components {
     };
     CarrierCatalogDraftResponse: {
       data: components['schemas']['CarrierCatalogDraft'];
+      meta: {
+        correlation_id: string;
+      };
+    };
+    CarrierCatalogPublishResponse: {
+      data: {
+        catalog_revision: string;
+        previous_live_revision: string;
+        /** @enum {string} */
+        status: 'PUBLISHED';
+      };
       meta: {
         correlation_id: string;
       };
@@ -18030,6 +18061,39 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CarrierCatalogRowResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  publishAdminCarrierCatalogDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        revision: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description The committed publication, or its original result on replay */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCatalogPublishResponse'];
         };
       };
       400: components['responses']['Error'];

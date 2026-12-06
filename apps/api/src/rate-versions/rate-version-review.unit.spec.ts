@@ -92,6 +92,9 @@ function harness(opts: {
     },
     // D9 (Slice A2): approval finds the service in the catalog; rate-version-catalog spec covers misses.
     carrierAccount: { findFirst: () => Promise.resolve({ carrier_code: 'GHN' }) },
+    carrierCatalogLive: {
+      findUniqueOrThrow: async () => ({ catalogRevision: 'CATALOG-2027-01-01' }),
+    },
     carrierService: { findFirst: () => Promise.resolve({ id: randomUUID() }) },
     auditLog: {
       create: ({ data }: { data: Record<string, any> }) => {

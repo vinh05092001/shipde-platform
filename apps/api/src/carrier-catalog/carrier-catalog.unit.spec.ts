@@ -75,6 +75,9 @@ function createMockPrismaService() {
   }));
 
   return {
+    carrierCatalogLive: {
+      findUniqueOrThrow: async () => ({ catalogRevision: CATALOG_REVISION_2026_10_31 }),
+    },
     carrier: {
       findMany: async (args?: any) => {
         let result = [...carriers];

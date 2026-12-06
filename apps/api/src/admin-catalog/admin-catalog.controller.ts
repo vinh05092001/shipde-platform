@@ -14,6 +14,7 @@ import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type {
   CarrierCatalogDraftResponse,
+  CarrierCatalogPublishResponse,
   CarrierCatalogRevisionListResponse,
   CarrierCatalogRowResponse,
 } from '@shipde/contracts';
@@ -21,6 +22,7 @@ import { SessionGuard } from '../session/session.guard';
 import { AdminCatalogExceptionFilter, sendJson } from './admin-catalog.filter';
 import { AdminCatalogService, type PlatformActor, sessionInvalid } from './admin-catalog.service';
 import { CatalogDraftService } from './catalog-draft.service';
+import { CatalogPublishService } from './catalog-publish.service';
 
 type OperatorRequest = Request & {
   correlationId?: string;
@@ -36,14 +38,15 @@ function operator(req: OperatorRequest): { actor: PlatformActor; correlation_id:
   return { actor: { userId, sessionId }, correlation_id };
 }
 
-/** FEAT-ADM-01: list revisions (A1), create a draft and edit its rows (A2). */
+/** FEAT-ADM-01: list, prepare and publish platform catalog revisions. */
 @Controller('api/v1/admin/carrier-catalog')
 @UseGuards(SessionGuard)
 @UseFilters(AdminCatalogExceptionFilter)
 export class AdminCatalogController {
   constructor(
     @Inject(AdminCatalogService) private readonly catalog: AdminCatalogService,
-    @Inject(CatalogDraftService) private readonly drafts: CatalogDraftService
+    @Inject(CatalogDraftService) private readonly drafts: CatalogDraftService,
+    @Inject(CatalogPublishService) private readonly publications: CatalogPublishService
   ) {}
 
   // D1: SessionGuard proves the session; the service re-reads it and the PLATFORM_ADMIN role.
@@ -80,6 +83,23 @@ export class AdminCatalogController {
     const input = { revision, kind, id, body: req.adminCatalogBody ?? null };
     const data = await this.drafts.edit(actor, input, correlation_id);
     const body: CarrierCatalogRowResponse = { data, meta: { correlation_id } };
+    sendJson(res, 200, body);
+  }
+
+  @Post('revisions/:revision/publish')
+  async publishDraft(
+    @Req() req: OperatorRequest,
+    @Res() res: Response,
+    @Param('revision') revision: string
+  ): Promise<void> {
+    const { actor, correlation_id } = operator(req);
+    const data = await this.publications.publish(
+      actor,
+      revision,
+      req.adminCatalogBody ?? null,
+      correlation_id
+    );
+    const body: CarrierCatalogPublishResponse = { data, meta: { correlation_id } };
     sendJson(res, 200, body);
   }
 }
