@@ -6,13 +6,15 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-RBAC-02` |
 | Feature ID      | `FEAT-RBAC-02` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 14 |
 | Dependencies    | `TASK-FOUND-04`, `FEAT-RBAC-01`, `FEAT-USR-01` |
 | Assigned author | `GEMINI` |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Risk            | `HIGH` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership`, `rbac` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-02.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/api/package.json`, `apps/web/package.json`, `apps/web/src/tests/user-scopes-states.test.ts`, `apps/api/src/users/users.scopes.supertest.spec.ts`, `apps/api/src/users/users.scopes.unit.spec.ts` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-02.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/settings/users/check-scope/*`, `apps/web/src/features/scope-check/*`, `apps/web/src/tests/scope-check-api.test.ts`, `apps/web/e2e/scope-check.interactions.spec.ts`, `apps/api/package.json`, `apps/web/package.json`, `apps/web/src/tests/user-scopes-states.test.ts`, `apps/api/src/users/users.scopes.supertest.spec.ts`, `apps/api/src/users/users.scopes.unit.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-rbac-02-scope-assignment` |
 | Pull Request    | Pending |
@@ -148,6 +150,20 @@ The user scope assignment interface in `SCR-USR-01` (`/settings/users`) implemen
 | `AC-RBAC-02-19` | Audit failure during scope update transaction | Transaction rolls back; 500 error returned; user scopes unchanged | Supertest integration test | PASS |
 | `AC-RBAC-02-20` | Web UI renders Loading, Empty, Validation, Error, Forbidden, and Success states | All component state snapshots & live canonical error mapping verified | Web test harness (`user-scopes-states.test.ts`) | PASS |
 | `AC-RBAC-02-21` | Security secret scanner run | 0 secrets or sensitive tokens detected | `pnpm security:secrets` | PASS |
+| `AC-RBAC-02-22` | Slice B2: `/settings/users/check-scope` UI validates inputs, submits `POST /api/v1/users/check-scope`, displays authorized scopes or closed 403/401/400/503 states without leaking server messages | Valid scope renders role, user ID, wildcard/explicit scopes, correlation ID, 0 axe violations; empty/bad inputs blocked client-side | `apps/web/src/tests/scope-check-api.test.ts` + `apps/web/e2e/scope-check.interactions.spec.ts` | PASS |
+
+## WHERE
+
+- `apps/api/src/users/users.controller.ts:126` — `POST /api/v1/users/check-scope`, `GET/PATCH /api/v1/users/:id/scopes`.
+- `apps/api/src/users/users.service.ts:1457` — `checkScopeAccess` (`BR-SCOPE-05`) and scope mutation transaction.
+- `apps/web/src/features/scope-check/scope-check-api.ts:40` — `validateScopeCheckForm`, `decodeCheckScopeResponse`, `scopeCheckFailureOf`, `checkUserScope`.
+- `apps/web/src/features/scope-check/ScopeCheckPanel.tsx:48` — interactive scope verification form, result summary, and closed error states.
+- `apps/web/src/app/settings/users/check-scope/page.tsx:8` — `/settings/users/check-scope` Next.js route.
+
+## Verify & RED
+
+- `bun test apps/web/src/tests/scope-check-api.test.ts` — validates empty/invalid scope rejection, strict `CheckScopeResponse` decoding, and closed HTTP status mapping.
+- `bunx playwright test -c playwright.interactions.config.ts e2e/scope-check.interactions.spec.ts --workers=1` — verifies `/settings/users/check-scope` client validation, authorized 200 wildcard/explicit scopes, 403/401 closed states with correlation ID and zero server-message leakage, and 0 axe violations.
 
 ## Verification commands
 
