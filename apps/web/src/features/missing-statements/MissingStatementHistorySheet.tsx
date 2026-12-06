@@ -35,6 +35,12 @@ function outcomeBadge(outcome: MissingStatementHistoryEntry['outcome']): string 
   return 'badge-info';
 }
 
+function outcomeLabel(outcome: MissingStatementHistoryEntry['outcome']): string {
+  if (outcome === 'STATEMENT_RECEIVED') return 'Đã nhận bảng kê';
+  if (outcome === 'SHIPMENT_NOT_DELIVERED') return 'Vận đơn rời trạng thái Đã giao';
+  return STATE_TEXT[outcome].label;
+}
+
 function Moment({ at }: { at: string | null }) {
   if (at === null) return <span>Chưa có</span>;
   return (
@@ -45,13 +51,11 @@ function Moment({ at }: { at: string | null }) {
 }
 
 function Evaluation({ item }: { item: MissingStatementHistoryEntry }) {
-  const outcome =
-    item.outcome === 'STATEMENT_RECEIVED' ? 'Đã nhận bảng kê' : STATE_TEXT[item.outcome].label;
   return (
     <li className="space-y-2 py-3 text-sm" data-testid="history-entry" data-seq={item.sequence}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={outcomeBadge(item.outcome)}>{outcome}</span>
+          <span className={outcomeBadge(item.outcome)}>{outcomeLabel(item.outcome)}</span>
           <span className="font-mono text-xs text-(--text-secondary)">#{item.sequence}</span>
         </div>
         <div className="text-xs text-(--text-secondary)">

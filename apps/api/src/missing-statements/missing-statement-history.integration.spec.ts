@@ -100,7 +100,7 @@ const request = (s: { merchant: string; id: string }, now: Date, patch = {}) => 
   ...patch,
 });
 
-test('AC-MIS-02-15 only a canonical exit appends once, and a new delivery reopens history', async () => {
+test('AC-MIS-02-20 only a canonical exit appends once, and a new delivery reopens history', async () => {
   const tracked = await shipment();
   const otherShop = await shipment();
   const untracked = await shipment();
@@ -168,7 +168,7 @@ test('AC-MIS-02-15 only a canonical exit appends once, and a new delivery reopen
   );
 });
 
-test('AC-MIS-02-15 recorded status is authoritative without tracking events', async () => {
+test('AC-MIS-02-20 recorded status is authoritative without tracking events', async () => {
   const tracked = await shipment();
   await reevaluateMissingStatement(db, request(tracked, at(M.a)));
   await db.shipment.update({ where: { id: tracked.id }, data: { current_status: 'RETURNED' } });
