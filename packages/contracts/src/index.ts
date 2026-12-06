@@ -1465,6 +1465,10 @@ export type SettlementPolicyEmptyActionInput =
 export type SettlementPolicyRejectInput = components['schemas']['SettlementPolicyRejectInput'];
 export type MissingStatementItem = components['schemas']['MissingStatementItem'];
 export type MissingStatementListResponse = components['schemas']['MissingStatementListResponse'];
+export type MissingStatementHistoryEntry = components['schemas']['MissingStatementHistoryEntry'];
+export type MissingStatementHistory = components['schemas']['MissingStatementHistory'];
+export type MissingStatementHistoryResponse =
+  components['schemas']['MissingStatementHistoryResponse'];
 export type CarrierHealth = components['schemas']['CarrierHealth'];
 export type CarrierHealthListResponse = components['schemas']['CarrierHealthListResponse'];
 export type CarrierCatalogRevisionSummary = components['schemas']['CarrierCatalogRevisionSummary'];
