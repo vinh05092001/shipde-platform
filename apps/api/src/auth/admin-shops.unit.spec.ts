@@ -1,13 +1,21 @@
+import 'reflect-metadata';
 import { test, describe, it } from 'node:test';
 import * as assert from 'node:assert';
+import { Test } from '@nestjs/testing';
+import { AuthModule } from './auth.module';
 import { AuthService, CanonicalApiException } from './auth.service';
 import { AdminAuthGuard } from './admin-auth.guard';
+import { VERIFICATION_ADAPTER } from './auth.tokens';
 import { signAccessToken, resolveAccessTokenSecret } from './token.util';
 import { AdminCreateShopDto } from './admin-shops.dto';
 import { RoleEnum, SessionStatusEnum } from '@prisma/client';
 import { verifyPassword } from './password.util';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { APP_CONFIG } from '../config.token';
+import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { INACTIVITY_DAYS, SessionService } from '../session/session.service';
 
 // In-memory mock Prisma for offline unit tests
 function createMockPrismaService() {
@@ -61,25 +69,49 @@ function createMockPrismaService() {
     },
     deviceSession: {
       findFirst: async ({ where, include }: any) => {
-        const found = deviceSessions.find((s) => {
-          if (where.status && s.status !== where.status) return false;
-          if (where.expires_at?.gt && !(s.expires_at > where.expires_at.gt)) return false;
-          if (where.OR) {
-            const matchesOr = where.OR.some((cond: any) => {
-              if (cond.session_token_hash && s.session_token_hash === cond.session_token_hash)
-                return true;
-              if (cond.id && s.id === cond.id) return true;
-              return false;
-            });
-            if (!matchesOr) return false;
-          }
+        const matchesSessionWhere = (s: any, clause: any): boolean => {
+          if (!clause) return true;
+          if (clause.id !== undefined && s.id !== clause.id) return false;
+          if (clause.user_id !== undefined && s.user_id !== clause.user_id) return false;
+          if ('merchant_id' in clause && (s.merchant_id ?? null) !== (clause.merchant_id ?? null))
+            return false;
+          if (
+            clause.session_token_hash !== undefined &&
+            s.session_token_hash !== clause.session_token_hash
+          )
+            return false;
+          if (clause.status !== undefined && s.status !== clause.status) return false;
+          if (clause.is_revoked !== undefined && Boolean(s.is_revoked) !== clause.is_revoked)
+            return false;
+          if (clause.expires_at?.gt && !(s.expires_at > clause.expires_at.gt)) return false;
+          if (clause.last_active_at?.gt && !(s.last_active_at > clause.last_active_at.gt))
+            return false;
+          if (clause.OR && !clause.OR.some((cond: any) => matchesSessionWhere(s, cond)))
+            return false;
           return true;
-        });
+        };
+        const found = deviceSessions.find((s) => matchesSessionWhere(s, where));
         if (!found) return null;
         return {
           ...found,
           user: include?.user ? users.find((u) => u.id === found.user_id) : undefined,
         };
+      },
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const s of deviceSessions) {
+          if (where?.id !== undefined && s.id !== where.id) continue;
+          if (
+            where &&
+            'merchant_id' in where &&
+            (s.merchant_id ?? null) !== (where.merchant_id ?? null)
+          )
+            continue;
+          if (where?.status !== undefined && s.status !== where.status) continue;
+          Object.assign(s, data);
+          count++;
+        }
+        return { count };
       },
       create: async ({ data }: any) => {
         const record = {
@@ -216,30 +248,45 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
     );
   });
 
+  const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
   // AC-ADMIN-02: Missing PLATFORM_ADMIN role returns 403 FORBIDDEN
   it('AC-ADMIN-02: Merchant OWNER role returns 403 FORBIDDEN', async () => {
     const mockPrisma = createMockPrismaService();
-    const guard = new AdminAuthGuard(mockPrisma as any);
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
     const sessionId = randomUUID();
     const userId = 'u-merchant-owner';
-    mockPrisma.users.push({ id: userId, role: RoleEnum.OWNER });
-    mockPrisma.deviceSessions.push({
-      id: sessionId,
-      user_id: userId,
-      status: SessionStatusEnum.ACTIVE,
-      expires_at: new Date(Date.now() + 3600 * 1000),
-    });
+    const merchantId = 'm-tenant-123';
     const { token } = signAccessToken(
       {
         sub: userId,
         sid: sessionId,
-        mid: 'm-tenant-123',
+        mid: merchantId,
         role: RoleEnum.OWNER,
         st: 'active',
       },
       TEST_SECRET,
       3600
     );
+    mockPrisma.users.push({
+      id: userId,
+      role: RoleEnum.OWNER,
+      status: 'active',
+      merchant_id: merchantId,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: userId,
+      merchant_id: merchantId,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
 
     const { context } = createMockContext({ authorization: `Bearer ${token}` });
     await assert.rejects(
@@ -256,16 +303,16 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
   // AC-ADMIN-03: PLATFORM_ADMIN role is authorized (200/true) with actor from session
   it('AC-ADMIN-03: Valid PLATFORM_ADMIN session is authorized and sets actor from session', async () => {
     const mockPrisma = createMockPrismaService();
-    const guard = new AdminAuthGuard(mockPrisma as any);
+    const sessionService = new SessionService(mockPrisma as any);
+    let validateCalls = 0;
+    const origValidate = sessionService.validateSession.bind(sessionService);
+    sessionService.validateSession = async (tokenHash, scope) => {
+      validateCalls++;
+      return origValidate(tokenHash, scope);
+    };
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
     const operatorId = 'u-operator-admin-uuid';
     const sessionId = randomUUID();
-    mockPrisma.users.push({ id: operatorId, role: RoleEnum.PLATFORM_ADMIN });
-    mockPrisma.deviceSessions.push({
-      id: sessionId,
-      user_id: operatorId,
-      status: SessionStatusEnum.ACTIVE,
-      expires_at: new Date(Date.now() + 3600 * 1000),
-    });
     const { token } = signAccessToken(
       {
         sub: operatorId,
@@ -276,27 +323,42 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
       TEST_SECRET,
       3600
     );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
 
     const { context, req } = createMockContext({ authorization: `Bearer ${token}` });
     const isAllowed = await guard.canActivate(context);
     assert.strictEqual(isAllowed, true);
+    assert.strictEqual(validateCalls, 1);
     assert.strictEqual(req.userId, operatorId);
     assert.strictEqual(req.adminActor, operatorId);
+    assert.strictEqual(req.sessionId, sessionId);
+    assert.strictEqual(req.merchantId, null);
   });
 
   // Finding 2 (Proving Test): Guard validates DB session; revoked session in DB returns 401 SESSION_INVALID
   it('Finding 2: Valid token signature but revoked/missing DB session returns 401 SESSION_INVALID', async () => {
     const mockPrisma = createMockPrismaService();
-    const guard = new AdminAuthGuard(mockPrisma as any);
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
     const operatorId = 'u-revoked-operator';
     const sessionId = randomUUID();
-    mockPrisma.users.push({ id: operatorId, role: RoleEnum.PLATFORM_ADMIN });
-    mockPrisma.deviceSessions.push({
-      id: sessionId,
-      user_id: operatorId,
-      status: SessionStatusEnum.REVOKED,
-      expires_at: new Date(Date.now() + 3600 * 1000),
-    });
     const { token } = signAccessToken(
       {
         sub: operatorId,
@@ -306,6 +368,380 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
       },
       TEST_SECRET,
       3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.REVOKED,
+      is_revoked: true,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 401);
+        assert.strictEqual(err.code, 'SESSION_INVALID');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: Stale platform session past 30-day inactivity returns 401 SESSION_INVALID and persists EXPIRED', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-stale-operator';
+    const sessionId = randomUUID();
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+      expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 401);
+        assert.strictEqual(err.code, 'SESSION_INVALID');
+        return true;
+      }
+    );
+    assert.strictEqual(mockPrisma.deviceSessions[0].status, SessionStatusEnum.EXPIRED);
+  });
+
+  it('Live guard: Revoked flag (is_revoked=true) returns 401 SESSION_INVALID even when status stayed ACTIVE', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-revoked-flag-operator';
+    const sessionId = randomUUID();
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: true,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 401);
+        assert.strictEqual(err.code, 'SESSION_INVALID');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: Rotated/superseded token with matching sid returns 401 SESSION_INVALID', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-rotated-operator';
+    const sessionId = randomUUID();
+    const { token: oldToken } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    const { token: newToken } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(newToken),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${oldToken}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 401);
+        assert.strictEqual(err.code, 'SESSION_INVALID');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: Suspended PLATFORM_ADMIN returns 403 FORBIDDEN even when session is ACTIVE', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-suspended-operator';
+    const sessionId = randomUUID();
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'suspended',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 403);
+        assert.strictEqual(err.code, 'FORBIDDEN');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: Tenant-scoped user with PLATFORM_ADMIN role returns 403 FORBIDDEN', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-scoped-admin';
+    const sessionId = randomUUID();
+    const merchantId = 'm-tenant-bound';
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        mid: merchantId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: merchantId,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: merchantId,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 403);
+        assert.strictEqual(err.code, 'FORBIDDEN');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: Opaque non-v1 bearer token returns 401 SESSION_INVALID', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const opaqueToken = 'opaque-non-v1-token';
+    const operatorId = 'u-opaque-operator';
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: randomUUID(),
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(opaqueToken),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context } = createMockContext({ authorization: `Bearer ${opaqueToken}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 401);
+        assert.strictEqual(err.code, 'SESSION_INVALID');
+        return true;
+      }
+    );
+  });
+
+  it('Live guard: MFA setup-only token returns 403 FORBIDDEN without DB lookup', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    let validateCalls = 0;
+    let findFirstCalls = 0;
+    const origValidate = sessionService.validateSession.bind(sessionService);
+    sessionService.validateSession = async (tokenHash, scope) => {
+      validateCalls++;
+      return origValidate(tokenHash, scope);
+    };
+    const origFindFirst = mockPrisma.deviceSession.findFirst;
+    mockPrisma.deviceSession.findFirst = async (args: any) => {
+      findFirstCalls++;
+      return origFindFirst(args);
+    };
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-setup-operator';
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: 'mfa-setup-session',
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+        scope: 'setup',
+      },
+      TEST_SECRET,
+      600
+    );
+
+    const { context } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 403);
+        assert.strictEqual(err.code, 'FORBIDDEN');
+        return true;
+      }
+    );
+    assert.strictEqual(validateCalls, 0);
+    assert.strictEqual(findFirstCalls, 0);
+  });
+
+  it('Live guard: Expired MFA setup-only token returns 401 SESSION_INVALID before scope check', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const { token } = signAccessToken(
+      {
+        sub: 'u-expired-setup-operator',
+        sid: 'mfa-setup-session',
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+        scope: 'setup',
+      },
+      TEST_SECRET,
+      -60
     );
 
     const { context } = createMockContext({ authorization: `Bearer ${token}` });
@@ -318,6 +754,275 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
         return true;
       }
     );
+  });
+
+  it('Live guard: Normal NestJS AuthModule DI injects container SessionService into AdminAuthGuard', async () => {
+    const mockPrisma = createMockPrismaService();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AuthModule],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(mockPrisma)
+      .overrideProvider(RedisService)
+      .useValue({})
+      .overrideProvider(APP_CONFIG)
+      .useValue({ AUTH_TOKEN_SECRET: TEST_SECRET })
+      .overrideProvider(VERIFICATION_ADAPTER)
+      .useValue(new MockVerificationDeliveryAdapter())
+      .compile();
+
+    try {
+      const guard = moduleRef.get(AdminAuthGuard);
+      const containerSessionService = moduleRef.get(SessionService);
+      let containerValidateCalls = 0;
+      const origValidate = containerSessionService.validateSession.bind(containerSessionService);
+      containerSessionService.validateSession = async (tokenHash, scope) => {
+        containerValidateCalls++;
+        return origValidate(tokenHash, scope);
+      };
+
+      const operatorId = 'u-di-operator';
+      const sessionId = randomUUID();
+      const { token } = signAccessToken(
+        {
+          sub: operatorId,
+          sid: sessionId,
+          role: RoleEnum.PLATFORM_ADMIN,
+          st: 'ACTIVE',
+        },
+        TEST_SECRET,
+        3600
+      );
+      mockPrisma.users.push({
+        id: operatorId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        status: 'ACTIVE',
+        merchant_id: null,
+      });
+      mockPrisma.deviceSessions.push({
+        id: sessionId,
+        user_id: operatorId,
+        merchant_id: null,
+        session_token_hash: hashToken(token),
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(),
+        expires_at: new Date(Date.now() + 3600 * 1000),
+        auth_assurance: 'MFA',
+        mfa_verified_at: new Date(),
+      });
+
+      const { context, req } = createMockContext({ authorization: `Bearer ${token}` });
+      const allowed = await guard.canActivate(context);
+      assert.strictEqual(allowed, true);
+      assert.strictEqual(containerValidateCalls, 1);
+      assert.strictEqual(req.userId, operatorId);
+      assert.strictEqual(req.sessionId, sessionId);
+      assert.strictEqual(req.merchantId, null);
+      assert.strictEqual(req.authAssurance, 'MFA');
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('Live guard: Non-active user statuses and live DB role demotion return 403 FORBIDDEN', async () => {
+    for (const badCase of [
+      { id: 'u-disabled-op', role: RoleEnum.PLATFORM_ADMIN, status: 'disabled' },
+      { id: 'u-pending-op', role: RoleEnum.PLATFORM_ADMIN, status: 'pending_verification' },
+      { id: 'u-demoted-op', role: RoleEnum.OWNER, status: 'active' },
+    ]) {
+      const mockPrisma = createMockPrismaService();
+      const sessionService = new SessionService(mockPrisma as any);
+      const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+      const sessionId = randomUUID();
+      const { token } = signAccessToken(
+        {
+          sub: badCase.id,
+          sid: sessionId,
+          role: RoleEnum.PLATFORM_ADMIN,
+          st: 'active',
+        },
+        TEST_SECRET,
+        3600
+      );
+      mockPrisma.users.push({
+        id: badCase.id,
+        role: badCase.role,
+        status: badCase.status,
+        merchant_id: null,
+      });
+      mockPrisma.deviceSessions.push({
+        id: sessionId,
+        user_id: badCase.id,
+        merchant_id: null,
+        session_token_hash: hashToken(token),
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(),
+        expires_at: new Date(Date.now() + 3600 * 1000),
+        auth_assurance: 'PASSWORD',
+        mfa_verified_at: null,
+      });
+
+      const { context } = createMockContext({ authorization: `Bearer ${token}` });
+      await assert.rejects(
+        async () => guard.canActivate(context),
+        (err: any) => {
+          assert.ok(err instanceof CanonicalApiException);
+          assert.strictEqual(err.getStatus(), 403);
+          assert.strictEqual(err.code, 'FORBIDDEN');
+          return true;
+        }
+      );
+    }
+  });
+
+  it('Live guard: Session with DB status EXPIRED or past absolute expires_at returns 401 SESSION_INVALID', async () => {
+    // 1. Pre-expired DB status
+    {
+      const mockPrisma = createMockPrismaService();
+      const sessionService = new SessionService(mockPrisma as any);
+      const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+      const operatorId = 'u-db-expired-status';
+      const sessionId = randomUUID();
+      const { token } = signAccessToken(
+        {
+          sub: operatorId,
+          sid: sessionId,
+          role: RoleEnum.PLATFORM_ADMIN,
+          st: 'active',
+        },
+        TEST_SECRET,
+        3600
+      );
+      mockPrisma.users.push({
+        id: operatorId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        status: 'active',
+        merchant_id: null,
+      });
+      mockPrisma.deviceSessions.push({
+        id: sessionId,
+        user_id: operatorId,
+        merchant_id: null,
+        session_token_hash: hashToken(token),
+        status: SessionStatusEnum.EXPIRED,
+        is_revoked: false,
+        last_active_at: new Date(),
+        expires_at: new Date(Date.now() + 3600 * 1000),
+        auth_assurance: 'PASSWORD',
+        mfa_verified_at: null,
+      });
+
+      const { context } = createMockContext({ authorization: `Bearer ${token}` });
+      await assert.rejects(
+        async () => guard.canActivate(context),
+        (err: any) => {
+          assert.ok(err instanceof CanonicalApiException);
+          assert.strictEqual(err.getStatus(), 401);
+          assert.strictEqual(err.code, 'SESSION_INVALID');
+          return true;
+        }
+      );
+    }
+
+    // 2. Active row past absolute DB expires_at despite fresh last_active_at & unexpired JWT
+    {
+      const mockPrisma = createMockPrismaService();
+      const sessionService = new SessionService(mockPrisma as any);
+      const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+      const operatorId = 'u-abs-expired';
+      const sessionId = randomUUID();
+      const { token } = signAccessToken(
+        {
+          sub: operatorId,
+          sid: sessionId,
+          role: RoleEnum.PLATFORM_ADMIN,
+          st: 'active',
+        },
+        TEST_SECRET,
+        3600
+      );
+      mockPrisma.users.push({
+        id: operatorId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        status: 'active',
+        merchant_id: null,
+      });
+      mockPrisma.deviceSessions.push({
+        id: sessionId,
+        user_id: operatorId,
+        merchant_id: null,
+        session_token_hash: hashToken(token),
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(),
+        expires_at: new Date(Date.now() - 1000),
+        auth_assurance: 'PASSWORD',
+        mfa_verified_at: null,
+      });
+
+      const { context } = createMockContext({ authorization: `Bearer ${token}` });
+      await assert.rejects(
+        async () => guard.canActivate(context),
+        (err: any) => {
+          assert.ok(err instanceof CanonicalApiException);
+          assert.strictEqual(err.getStatus(), 401);
+          assert.strictEqual(err.code, 'SESSION_INVALID');
+          return true;
+        }
+      );
+      assert.strictEqual(mockPrisma.deviceSessions[0].status, SessionStatusEnum.EXPIRED);
+    }
+
+    // 3. Exact 30-day inactivity boundary (<= threshold) expires and persists EXPIRED
+    {
+      const mockPrisma = createMockPrismaService();
+      const sessionService = new SessionService(mockPrisma as any);
+      const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+      const operatorId = 'u-boundary-inactive';
+      const sessionId = randomUUID();
+      const { token } = signAccessToken(
+        {
+          sub: operatorId,
+          sid: sessionId,
+          role: RoleEnum.PLATFORM_ADMIN,
+          st: 'active',
+        },
+        TEST_SECRET,
+        3600
+      );
+      mockPrisma.users.push({
+        id: operatorId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        status: 'active',
+        merchant_id: null,
+      });
+      mockPrisma.deviceSessions.push({
+        id: sessionId,
+        user_id: operatorId,
+        merchant_id: null,
+        session_token_hash: hashToken(token),
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(Date.now() - INACTIVITY_DAYS * 24 * 60 * 60 * 1000),
+        expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        auth_assurance: 'PASSWORD',
+        mfa_verified_at: null,
+      });
+
+      const { context } = createMockContext({ authorization: `Bearer ${token}` });
+      await assert.rejects(
+        async () => guard.canActivate(context),
+        (err: any) => {
+          assert.ok(err instanceof CanonicalApiException);
+          assert.strictEqual(err.getStatus(), 401);
+          assert.strictEqual(err.code, 'SESSION_INVALID');
+          return true;
+        }
+      );
+      assert.strictEqual(mockPrisma.deviceSessions[0].status, SessionStatusEnum.EXPIRED);
+    }
   });
 
   // AC-ADMIN-09: Missing both email and phone returns 400 VALIDATION_ERROR

@@ -175,20 +175,6 @@ async function runAdminShopsSupertestSuite() {
     });
 
     // 2. Fixture: Merchant OWNER user & session
-    const ownerId = randomUUID();
-    const ownerSessionId = randomUUID();
-    const { token: ownerToken } = signAccessToken(
-      {
-        sub: ownerId,
-        sid: ownerSessionId,
-        mid: 'm-dummy',
-        role: RoleEnum.OWNER,
-        st: 'active',
-      },
-      tokenSecret,
-      3600
-    );
-
     const testMerchant = await prisma.merchant.create({
       data: {
         id: randomUUID(),
@@ -197,6 +183,20 @@ async function runAdminShopsSupertestSuite() {
         status: 'active',
       },
     });
+
+    const ownerId = randomUUID();
+    const ownerSessionId = randomUUID();
+    const { token: ownerToken } = signAccessToken(
+      {
+        sub: ownerId,
+        sid: ownerSessionId,
+        mid: testMerchant.id,
+        role: RoleEnum.OWNER,
+        st: 'active',
+      },
+      tokenSecret,
+      3600
+    );
 
     await prisma.user.create({
       data: {
@@ -477,6 +477,92 @@ async function runAdminShopsSupertestSuite() {
     assert.ok(Array.isArray(resList.body?.data?.shops));
     assert.ok(resList.body?.data?.total >= 3);
     console.log('✅ GET /admin/shops passed');
+
+    // -------------------------------------------------------------------------
+    // Live AdminAuthGuard defense: stale, revoked, rotated, and suspended operator
+    // -------------------------------------------------------------------------
+    console.log(
+      '🧪 Testing live AdminAuthGuard denial of stale/revoked/rotated/suspended sessions...'
+    );
+    const rotatedHash = createHash('sha256').update(`rotated-${testSuffix}`).digest('hex');
+    await prisma.deviceSession.update({
+      where: { id: operatorSessionId },
+      data: { session_token_hash: rotatedHash },
+    });
+    const resRotated = await request(app.getHttpServer())
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${platformAdminToken}`);
+    assert.strictEqual(resRotated.status, 401);
+    assert.strictEqual(resRotated.body?.error?.code, 'SESSION_INVALID');
+
+    const operatorTokenHash = createHash('sha256').update(platformAdminToken).digest('hex');
+    await prisma.deviceSession.update({
+      where: { id: operatorSessionId },
+      data: {
+        session_token_hash: operatorTokenHash,
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: true,
+      },
+    });
+    const resRevokedFlag = await request(app.getHttpServer())
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${platformAdminToken}`);
+    assert.strictEqual(resRevokedFlag.status, 401);
+    assert.strictEqual(resRevokedFlag.body?.error?.code, 'SESSION_INVALID');
+
+    await prisma.deviceSession.update({
+      where: { id: operatorSessionId },
+      data: {
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+      },
+    });
+    const resStale = await request(app.getHttpServer())
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${platformAdminToken}`);
+    assert.strictEqual(resStale.status, 401);
+    assert.strictEqual(resStale.body?.error?.code, 'SESSION_INVALID');
+    const expiredDbSession = await prisma.deviceSession.findUnique({
+      where: { id: operatorSessionId },
+    });
+    assert.strictEqual(expiredDbSession?.status, SessionStatusEnum.EXPIRED);
+
+    await prisma.deviceSession.update({
+      where: { id: operatorSessionId },
+      data: {
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        last_active_at: new Date(),
+      },
+    });
+    await prisma.user.update({
+      where: { id: operatorId },
+      data: { status: 'suspended' },
+    });
+    const resSuspended = await request(app.getHttpServer())
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${platformAdminToken}`);
+    assert.strictEqual(resSuspended.status, 403);
+    assert.strictEqual(resSuspended.body?.error?.code, 'FORBIDDEN');
+
+    const { token: setupOnlyToken } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: 'mfa-setup-session',
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+        scope: 'setup',
+      },
+      tokenSecret,
+      600
+    );
+    const resSetupOnly = await request(app.getHttpServer())
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${setupOnlyToken}`);
+    assert.strictEqual(resSetupOnly.status, 403);
+    assert.strictEqual(resSetupOnly.body?.error?.code, 'FORBIDDEN');
+    console.log('✅ Live AdminAuthGuard defense checks passed');
 
     console.log('\n🎉 ALL FEAT-AUTH-02 SUPERTEST INTEGRATION TESTS PASSED!');
   } finally {
