@@ -3,6 +3,7 @@
 import type { RateEffectiveVersion } from '@shipde/contracts';
 import Link from 'next/link';
 import { useCallback, useRef, useState } from 'react';
+import { RatesTabs } from '@/components/rates/RatesTabs';
 import {
   CorrelationId,
   ErrorPanel,
@@ -340,6 +341,7 @@ export function EffectiveRatePanel() {
     <SessionScreen
       title="Tra cứu phiên bản bảng giá hiệu lực"
       intro="Xác định chính xác một phiên bản bảng giá APPROVED không chồng lấn theo ngày nghiệp vụ hoặc thời điểm Việt Nam (SCR-RATE-01)."
+      navigation={<RatesTabs current="effective" />}
     >
       {(token, onSessionInvalid) => (
         <EffectiveRateContent token={token} onSessionInvalid={onSessionInvalid} />

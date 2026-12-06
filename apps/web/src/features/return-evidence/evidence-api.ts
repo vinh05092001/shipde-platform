@@ -192,6 +192,17 @@ export async function postStatementEvidence(
   return postEvidence(owner.token, command, signal, () => undefined, owner.merchantId);
 }
 
+export async function postDiscrepancyEvidence(
+  owner: { token: string; merchantId: string },
+  command: EvidenceCommand,
+  signal: AbortSignal
+): Promise<EvidenceDone> {
+  if (command.entityType !== 'DISCREPANCY' || !UUID.test(command.returnRef) || !owner.merchantId) {
+    throw new EvidenceError('rejected', command.requestId);
+  }
+  return postEvidence(owner.token, command, signal, () => undefined, owner.merchantId);
+}
+
 async function postEvidence(
   token: string,
   command: EvidenceCommand,

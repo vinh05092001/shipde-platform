@@ -1,4 +1,5 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import { isStatementXlsx, STATEMENT_XLSX_MIME } from './statement-xlsx';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Attachment, Prisma } from '@prisma/client';
 import { type AppConfig, formatStructuredLog } from '@shipde/config';
@@ -33,6 +34,7 @@ import {
   storageUnavailable,
 } from './upload-request.store';
 import { UPLOAD_PUT_DEADLINE_MS } from './retention-claims';
+import { inspectPdf, RETURN_PDF_MIME } from './pdf-content';
 
 @Injectable()
 export class AttachmentsService {
@@ -122,6 +124,44 @@ export class AttachmentsService {
         `Mã kiểm tra SHA-256 không khớp. Nhận được: ${dto.checksum_sha256.trim().toLowerCase()}, Tính toán: ${computedSha256}.`,
         false,
         'Kiểm tra lại tệp tin gốc và mã SHA-256 trước khi tải lại.'
+      );
+    }
+
+    if (dto.mime_type.trim().toLowerCase() === RETURN_PDF_MIME) {
+      const problem = entityType === 'RETURN' ? await inspectPdf(buffer) : 'PDF_UNINSPECTABLE';
+      if (problem) {
+        const message =
+          problem === 'PDF_ACTIVE_CONTENT'
+            ? 'Tệp PDF chứa nội dung tương tác hoặc tài nguyên ngoài.'
+            : 'Không thể kiểm tra an toàn tệp PDF này.';
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'INVALID_FILE_TYPE',
+          message,
+          false,
+          'Xuất lại tệp PDF tĩnh và thử tải lại.',
+          [{ field: 'content_base64', code: problem, message }]
+        );
+      }
+    }
+
+    if (
+      dto.mime_type.trim().toLowerCase() === STATEMENT_XLSX_MIME &&
+      (entityType !== 'STATEMENT' || !(await isStatementXlsx(buffer)))
+    ) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_FILE_TYPE',
+        'Tệp XLSX bảng kê không hợp lệ.',
+        false,
+        undefined,
+        [
+          {
+            field: 'content_base64',
+            code: 'CORRUPTED_OR_INVALID_CONTENT',
+            message: 'Nội dung tệp không khớp định dạng XLSX được hỗ trợ.',
+          },
+        ]
       );
     }
 

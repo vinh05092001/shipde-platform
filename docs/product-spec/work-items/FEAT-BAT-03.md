@@ -123,6 +123,13 @@ b` note was accepted (AC-BAT-03-10). Full `oxlint`, `biome lint --diagnostic-lev
 
 Deferred from Slice B: the link from SCR-BATCH-01 and the navigation entry (after FEAT-BAT-01 Slice B merges), the transition history (no history endpoint yet) and a two-person reopen (D3).
 
+## Slice B3 — Responsive period actions
+
+The period list keeps the account, status and closing time next to each date range below the desktop breakpoint. Close and reopen remain visible at 390 px. Confirmation dialogs fit the viewport and restore background scrolling on dismissal. The route and permission handling follow D13.
+
+B3 adds `apps/web/e2e/settlement-periods-fixtures.ts` and `apps/web/e2e/settlement-periods.responsive.spec.ts` to the Slice B and B2 paths. Serial interaction coverage exercises close and reopen, an uncertain outcome and permission denial. Two production-build cases with a synthetic API verify both actions, reason submission, denial, viewport fit, scroll restoration and zero Axe violations at 1440 and 390 px. The list, close dialog, reopen dialog and forbidden state are captured at both widths.
+
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |

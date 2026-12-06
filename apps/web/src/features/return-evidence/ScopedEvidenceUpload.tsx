@@ -8,7 +8,12 @@ import {
   type SessionOwner,
   stillOwns,
 } from '../claim-policies/session-request';
-import { EvidenceError, postClaimEvidence, postStatementEvidence } from './evidence-api';
+import {
+  EvidenceError,
+  postClaimEvidence,
+  postDiscrepancyEvidence,
+  postStatementEvidence,
+} from './evidence-api';
 import {
   createEvidenceCommand,
   EVIDENCE_FILE_ACCEPT,
@@ -53,6 +58,32 @@ const STATEMENT_FAILED = {
   unauthenticated: 'Phiên đăng nhập đã hết hạn.',
 };
 
+const DISCREPANCY_FILE_PROBLEM = {
+  ...FILE_PROBLEM,
+  ref_empty: 'Không xác định được phát hiện.',
+  ref_invalid: 'Mã phát hiện không hợp lệ.',
+};
+
+const DISCREPANCY_FAILED = {
+  ...FAILED,
+  rejected: 'Máy chủ không chấp nhận ảnh hoặc phát hiện này.',
+  forbidden: 'Bạn không có quyền tải ảnh lên phát hiện này.',
+};
+
+const uploadBehavior = {
+  CLAIM: { problems: FILE_PROBLEM, messages: FAILED, post: postClaimEvidence },
+  STATEMENT: {
+    problems: STATEMENT_FILE_PROBLEM,
+    messages: STATEMENT_FAILED,
+    post: postStatementEvidence,
+  },
+  DISCREPANCY: {
+    problems: DISCREPANCY_FILE_PROBLEM,
+    messages: DISCREPANCY_FAILED,
+    post: postDiscrepancyEvidence,
+  },
+};
+
 export function ScopedEvidenceUpload({
   owner,
   entityId,
@@ -64,7 +95,7 @@ export function ScopedEvidenceUpload({
 }: {
   owner: SessionOwner;
   entityId: string;
-  entityType: 'CLAIM' | 'STATEMENT';
+  entityType: Exclude<EvidenceCommand['entityType'], 'RETURN'>;
   allowed: boolean;
   onSessionInvalid: (correlationId: string) => void;
   onScopeForbidden?: (correlationId: string) => void;
@@ -73,9 +104,7 @@ export function ScopedEvidenceUpload({
   const sizeHintId = useId();
   const isStatement = entityType === 'STATEMENT';
   const kind = isStatement ? 'tệp' : 'ảnh';
-  const problems = isStatement ? STATEMENT_FILE_PROBLEM : FILE_PROBLEM;
-  const messages = isStatement ? STATEMENT_FAILED : FAILED;
-  const post = isStatement ? postStatementEvidence : postClaimEvidence;
+  const { problems, messages, post } = uploadBehavior[entityType];
   const input = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
   const preparing = useRef(false);
@@ -170,35 +199,23 @@ export function ScopedEvidenceUpload({
           <span className="block font-semibold">
             {isStatement ? 'Tệp đính kèm (CSV, PNG, JPEG, WebP)' : 'Ảnh đính kèm (PNG, JPEG, WebP)'}
           </span>
-          {isStatement ? (
-            <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
-              <span aria-hidden="true" className="shrink-0 font-medium">
-                Chọn tệp
-              </span>
-              <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
-                {file?.name ?? 'Chưa chọn tệp'}
-              </span>
-              <input
-                ref={input}
-                type="file"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
-                aria-describedby={sizeHintId}
-                accept={STATEMENT_EVIDENCE_FILE_ACCEPT}
-                disabled={busy || frozen !== null || locked}
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              />
+          <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
+            <span aria-hidden="true" className="shrink-0 font-medium">
+              Chọn tệp
             </span>
-          ) : (
+            <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
+              {file?.name ?? 'Chưa chọn tệp'}
+            </span>
             <input
               ref={input}
               type="file"
-              className="modern-input w-full"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
               aria-describedby={sizeHintId}
-              accept={EVIDENCE_FILE_ACCEPT}
+              accept={isStatement ? STATEMENT_EVIDENCE_FILE_ACCEPT : EVIDENCE_FILE_ACCEPT}
               disabled={busy || frozen !== null || locked}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
-          )}
+          </span>
         </label>
         <button type="submit" className="btn-primary" disabled={locked} aria-disabled={busy}>
           {busy ? `Đang tải ${kind}…` : frozen ? `Gửi lại đúng ${kind} này` : `Tải ${kind} lên`}

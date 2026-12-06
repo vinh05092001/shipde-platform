@@ -6,7 +6,7 @@ import { withUpload } from './upload.supertest-support';
 test('AC-COM-06-46 makes quarantined return evidence visible but unavailable for download', async () => {
   await withUpload(
     process.env.DATABASE_URL,
-    async ({ db, upload, storage, merchant, server, token, secondToken }) => {
+    async ({ db, upload, storage, merchant, user, server, token, secondToken }) => {
       const row = (await upload().expect(201)).body.data;
       const path = '/api/v1/attachments/' + row.id;
       const quarantine = (body: Record<string, unknown>, bearer = token) =>
@@ -32,6 +32,19 @@ test('AC-COM-06-46 makes quarantined return evidence visible but unavailable for
         (await access('/download').expect(409)).body.error.code,
         'ATTACHMENT_NOT_CLEARED'
       );
+      const actor = { id: user, merchant_id: merchant };
+      const role = await db.role.create({
+        data: { merchant_id: merchant, name: 'No evidence permissions' },
+      });
+      await db.user.update({ where: actor, data: { custom_role_id: role.id } });
+      try {
+        const denied = await quarantine({ confirm: true }).expect(403);
+        assert.equal(denied.body.error.code, 'FORBIDDEN');
+        const downloadDenied = await access('/download').expect(403);
+        assert.equal(downloadDenied.body.error.code, 'FORBIDDEN');
+      } finally {
+        await db.user.update({ where: actor, data: { custom_role_id: null } });
+      }
       const where = { merchant_id: merchant, entity_id: row.id };
       assert.equal(
         await db.auditLog.count({ where: { ...where, action: 'ATTACHMENT_ACCESSED' } }),

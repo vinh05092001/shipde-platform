@@ -112,6 +112,7 @@ Base `ac11a2e6` (origin/main, A1 merged in #738). Read only: no button changes a
 - **B4 Strict decode.** Items and `meta` are closed; `meta.status`, `page` and `page_size` must echo the request, `total` must equal the count for the status, every item status must match, the page holds exactly `min(50, max(0, total − (page − 1) × 50))` rows (D2: one snapshot), `event_type` is null or a plain name matching the API's own pattern (D4), date-times are RFC 3339 on a real calendar day with seconds below 60 and any four-digit year (0000–9999), `correlation_id` is a UUID or null, `version` (added by A2) is a safe integer ≥ 0. Anything else is the 503-style error, never partial data.
 - **B5 Display.** Counts per status as toggle buttons (`aria-pressed`), FAILED first and default. Times in Asia/Ho_Chi_Minh. A null `event_type` or `correlation_id` shows a plain "not shown"/"no valid ID" text. `has_error` shows "Có lỗi (ẩn nội dung)"; error text never reaches the browser. Paging by `total`; a page past the end offers "Về trang đầu". A 400 offers "Về danh sách mặc định".
 - **B6 AC-08 evidence (round 1, 2026-12-03).** AC-08 requires a browser journey against the live API. This slice proves the screen in Chromium with stubbed HTTP answers (the route path, query and bearer header are asserted by the stub) and the live route by the A1 HTTP + PostgreSQL Supertests (AC-01 to AC-03). The browser + live API journey is not part of this slice: GitHub CI does not run the `e2e/live` suite (no workflow invokes `test:live`) and it needs its own PostgreSQL, Redis and built apps, so it is tracked as `T05` and AC-08 stays open until it runs.
+- **B7 Command denial lock (2026-12-06, base `a57dc747c`).** `POST /api/v1/admin/jobs/outbox-events/{id}/requeue` and `/discard` call the same D1 `authorizePlatformAdmin` check as `GET /api/v1/admin/jobs/outbox-events` (no distinct command-only privilege). `runOutboxCommand` therefore authenticates strictly with the caller's session `token` (never substituting a newer tab's `storedToken()`) and decides `401` and `403` on the status line without reading the response body (cancelling the body stream and keeping `x-correlation-id`). `OutboxQueue` routes command `401` and `403` into `useOutboxEvents.deny` synchronously (locking and bumping the epoch, clearing loaded FAILED rows, status counts, banners, and destructive row controls regardless of stale/aborted state). Late `200` list or command responses from an earlier epoch are dropped until `Kiểm tra lại quyền` (`recheck`), and B3 scoped `401` logs out only when `storedToken() === token` so a newer login in another tab is never cleared.
 
 ## API, event and data impact
 
@@ -181,8 +182,9 @@ git diff --check
 - A2: `prisma/migrations/20261205090000_feat_adm_02_outbox_discarded/migration.sql` — D8 status.
 - A2: `prisma/migrations/20261205090100_feat_adm_02_outbox_version/migration.sql` — D8 version column and trigger; projection at `apps/api/src/admin-jobs/outbox-view.ts:92`, safe-integer guard at `:74`.
 - `apps/web/src/features/admin-jobs/outbox-api.ts` — B2 status-first fetch, B4 strict decode.
-- `apps/web/src/features/admin-jobs/useOutboxEvents.ts` — B2 lock and B3 stored-token guard.
-- `apps/web/src/features/admin-jobs/OutboxQueue.tsx`, `OutboxRow.tsx` — B5 states and table.
+- `apps/web/src/features/admin-jobs/outbox-command-api.ts` — B2 status-first 401/403 command fetch (header correlation, no body read), B3 explicit `token` binding, strict response decode.
+- `apps/web/src/features/admin-jobs/useOutboxEvents.ts` — shared B2 denial/epoch lock (`deny`, `isLocked`, `currentEpoch`, `isEpochOpen`) and B3 scoped `sessionInvalid` guard for list + commands.
+- `apps/web/src/features/admin-jobs/OutboxQueue.tsx`, `OutboxRow.tsx` — B5 states, table, dead-letter commands routed into shared denial lock on 401/403, and stale-epoch result suppression.
 - `apps/web/src/app/admin/jobs/page.tsx` — B3 logout only for the current token.
 
 ## Verify & RED
@@ -217,6 +219,19 @@ Round 1 fixes, from `apps/web`: `tsx src/tests/admin-jobs-outbox-decode.test.ts`
 
 The hook lock/epoch (B2) and the full-load sign-in (B3) depend on React effect timing and on `AuthProvider` state across a Next client navigation, which the stubbed harness (no Next router, abort before any stubbed status) cannot order; they are covered by web typecheck and review.
 
+Command denial lock (2026-12-06, base `a57dc747c`, branch `feat/feat-adm-02-command-denial-lock`):
+
+- Causal RED — unit (`bun test ./apps/web/src/tests/admin-jobs-outbox-command.test.ts` on unmodified `a57dc747c`): 3 pass, 2 fail (`runOutboxCommand` called `res.json()` before status-line 403/401 check: `actual 'should-not-be-read' expected 'corr-hdr-403'`; `runOutboxCommand` sent `Authorization: Bearer newer-tab-token` instead of explicit `Bearer operator-token`).
+- Causal RED — real compiled Next.js (`next build` + `next start` `/admin/jobs` on unmodified `a57dc747c`, serial headless Chromium with fake operator & stubbed HTTP replies): 1 pass, 3 fail:
+  - 403 requeue denial: FAIL (`waiting for getByTestId('state-forbidden') to be visible` — loaded FAILED queue and destructive row controls remained active).
+  - Late 200 command after list 403: FAIL (`late 200 command must not trigger reload while locked: 3 !== 2`).
+  - B3 401 command after newer token stored: FAIL (`stale queue must be cleared: 1 !== 0`).
+- GREEN after fix:
+  - Unit tests: `admin-jobs-outbox-command.test.ts` 5/5 pass, `admin-jobs-outbox-decode.test.ts` all assertions pass.
+  - Real compiled Next.js (`next build` 101 routes + `next start` `/admin/jobs`, serial headless Chromium + `@axe-core/playwright`): 5/5 pass (403 requeue + late 200 list dropped + recheck + 403 discard + recheck; late 200 command after list 403 dropped + no stale banner after recheck; scoped 401 same-session sign-out; B3 401 superseded-session clears stale queue without wiping `newer-token`; 1440×900 and 390×844 visual captures for loaded, 403 forbidden, and rechecked states — 0px horizontal overflow, 0 unlabeled buttons, 0 axe violations, 0 console/page errors).
+  - Gates: `apps/web typecheck` (`tsgo --noEmit` PASS), `apps/web lint` (`oxlint` 0 errors / 0 warnings in touched files + `biome lint` 0 errors), `format:check` (5/5 PASS), `check-no-hardcode.mjs` (PASS), `bun C:/ShipDeWorker/npm/ui-audit.mjs . origin/main` (3 changed web/ui files, 0 UI craft issues, style-money 677 findings / 0 violations), `contract:check` (285 endpoints, 0 drift), `test:baseline` (10/10 PASS), `test:specs` (0 failing), `validate-work-item.js --strict` (`ok: true`), `git diff --check` (clean).
+  - Sandbox restrictions recorded: `esbuild`-based `admin-jobs-harness.ts` (`playwright.interactions.config.ts`) cannot walk up past the worktree because `Cannot read directory "../../../../..": Access is denied` (`C:\Users\gumac`) in this isolated writer sandbox (not retried; new specs added in `apps/web/e2e/admin-jobs-commands.interactions.spec.ts` and proven live against compiled `next start` instead); native `gitleaks` CLI and `python` are not installed in PATH in this sandbox; screenshots saved to the conversation scratch directory because parent ops paths are outside the writable sandbox.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -236,7 +251,6 @@ The hook lock/epoch (B2) and the full-load sign-in (B3) depend on React effect t
 
 ## Residual limitations
 
-- The screen (B) only reads; the A2 requeue and discard commands are API only, with no buttons yet. Owner: this Work Item.
 - A 403 whose request is superseded after its status arrived is applied by the hook (B2), but `page.route` cannot deliver a status before an abort, so no stubbed test drives that order. Owner: this Work Item.
 - AC-08 is proven against stubbed HTTP answers in Chromium plus the A1 live-route Supertests; the browser + live API journey (`T05`) is not written or run, because no CI stage runs `test:live`. AC-08 stays open until it does. Owner: this Work Item.
 - Only the queue smoke event is requeueable; notification events need FEAT-COM-09 recovery. A new type joins `REQUEUEABLE_EVENT_TYPES` once its worker is proven idempotent. Owner: the feature adding the event type.

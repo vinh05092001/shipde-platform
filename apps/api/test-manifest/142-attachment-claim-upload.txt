@@ -4,3 +4,4 @@ bun test ./src/attachments/claim-upload.http.unit.spec.ts
 bun test ./src/attachments/statement-upload.unit.spec.ts
 bun test ./src/attachments/statement-csv.unit.spec.ts
 bun test ./src/attachments/claim-upload.supertest.spec.ts
+bun test ./src/attachments/statement-xlsx.unit.spec.ts

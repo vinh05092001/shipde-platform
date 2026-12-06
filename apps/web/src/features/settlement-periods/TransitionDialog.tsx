@@ -43,10 +43,14 @@ export function TransitionDialog(props: {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const dialog = ref.current;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = 'hidden';
     if (dialog && !dialog.open) dialog.showModal();
     return () => {
       abort.current?.abort();
       dialog?.close();
+      root.style.overflow = overflow;
     };
   }, []);
 
@@ -96,7 +100,7 @@ export function TransitionDialog(props: {
         if (held.current) onStale();
         onClose();
       }}
-      className="modern-card m-auto w-full max-w-md space-y-4 p-6 backdrop:bg-black/40"
+      className="modern-card m-auto max-h-11/12 w-11/12 max-w-md space-y-4 overflow-y-auto overscroll-contain p-4 backdrop:bg-black/40 sm:p-6"
     >
       <DialogBody
         period={period}

@@ -46,9 +46,13 @@ describe('AppShell navigation targets (FEAT-DASH-01 Slice B2)', () => {
 
     const reconItems = getNavigation(['reconciliation:run_review_audit']).map((t) => t.href);
     assert.ok(reconItems.includes('/reconciliation/rates'));
-    assert.ok(reconItems.includes('/reconciliation/periods'));
+    assert.ok(reconItems.includes('/reconciliation/settlement-periods'));
+    assert.ok(!reconItems.includes('/reconciliation/periods'));
     assert.ok(reconItems.includes('/reconciliation/settlement-thresholds'));
     assert.ok(reconItems.includes('/reconciliation/waybill-matches'));
+
+    const auditOnlyItems = getNavigation(['reconciliation:view_audit']).map((t) => t.href);
+    assert.ok(!auditOnlyItems.includes('/reconciliation/settlement-periods'));
 
     const cfgItems = getNavigation(['iam:shop_config']).map((t) => t.href);
     assert.ok(cfgItems.includes('/settings/address-mappings'));
@@ -68,6 +72,12 @@ describe('AppShell navigation targets (FEAT-DASH-01 Slice B2)', () => {
     assert.deepEqual(
       nestedCrumbs.map((c) => c.label),
       ['Ship Dễ', 'Đối soát', 'Bảng giá & chính sách', 'Chi tiết']
+    );
+
+    const periodsCrumbs = deriveBreadcrumbs('/reconciliation/settlement-periods', '', permitted);
+    assert.deepEqual(
+      periodsCrumbs.map((c) => c.label),
+      ['Ship Dễ', 'Đối soát', 'Đóng / mở kỳ đối soát']
     );
   });
 });
