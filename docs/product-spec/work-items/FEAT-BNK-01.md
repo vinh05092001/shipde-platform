@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 111, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `2196ca50`, bank statement lines) merged with main `539302b1`, which carries the merged `FEAT-IMP-04` A1 carrier statement batches (#783). Does not use the unmerged `FEAT-BAT-01` settlement periods (no batch entity there). Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Plan + Slice A2, 2026-12-04, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Plan + Slice A2, 2026-12-04); `MIMI` (Slice B exact-reference match run, link list & unlink UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A bank receipt linked to the wrong batch would later prove that a carrier paid money it did not pay (BR-BNK-04), and a link to another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-matches/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1060-bank-exact-match.txt`, A2: `apps/api/test-manifest/1062-bank-reference-unlink.txt`, `prisma/schema.prisma` (one model, relation lines on Merchant, CarrierAccount, CarrierStatementImport and BankStatementImportLine, and a `(id, merchant_id)` unique on BankStatementImportLine; A2: the `BankReferenceUnlink` model and its relation lines), `prisma/migrations/20261203201000_feat_bnk_01_bank_reference_matches/`, A2: `prisma/migrations/20261206150000_feat_bnk_01_bank_reference_unlinks/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-matches/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1060-bank-exact-match.txt`, A2: `apps/api/test-manifest/1062-bank-reference-unlink.txt`, `prisma/schema.prisma` (one model, relation lines on Merchant, CarrierAccount, CarrierStatementImport and BankStatementImportLine, and a `(id, merchant_id)` unique on BankStatementImportLine; A2: the `BankReferenceUnlink` model and its relation lines), `prisma/migrations/20261203201000_feat_bnk_01_bank_reference_matches/`, A2: `prisma/migrations/20261206150000_feat_bnk_01_bank_reference_unlinks/`, `apps/web/src/features/bank-reference-matches/**`, `apps/web/src/app/reconciliation/bank-reference-matches/page.tsx`, `apps/web/src/tests/bank-reference-matches.test.ts`, `apps/web/e2e/bank-reference-matches.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-01-a2` |
-| Implementation checkout | A1: `.worktrees/bnk01` from `feat/feat-imp-05-a1` `2196ca50` merged with main `539302b1`. A2: `.worktrees/bnk01a2` from origin/main `6ae4dc24` |
-| Pull Request | A1: #796 (merged). A2: pending, proposed title `[FEAT-BNK-01] Slice A2: see a bank import's or a batch's exact-reference links and let a Finance approver unlink a wrong one` |
+| Branch | `feat/feat-bnk-01-b-exact-matches-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `1a0e145da` |
+| Pull Request | A1: #796 (merged). A2: merged (`feat/feat-bnk-01-a2`). B: pending, proposed title `[FEAT-BNK-01] Slice B: exact-reference bank match run, link list and approver unlink UI (/reconciliation/bank-reference-matches)` |
 
 ## Business outcome
 
@@ -72,7 +72,7 @@ Claude authors the plan and Slices A1 and A2. Codex reviews independently. No ch
 | A1 — Exact-reference link (merged #796) | Table, command, contract, AC-BNK-01-01…06. Module about 416 production lines (service 211, route guard 80, pure decision 71, controller 41, module 13), migration 50, OpenAPI about 135. |
 | A2 — Read links and unlink (this branch) | List a bank import's or a batch's links (D12); a Finance approver unlinks with reason and audit, and the run never relinks it (D13–D16); AC-BNK-01-07…11. |
 | A3 — Promoted sources | Move links to promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; emit `EVT-COM-09-10` for unmatched receipts. |
-| B — SCR-BATCH-01 | Run the match and show linked, ambiguous and unmatched receipts. |
+| B — SCR-BATCH-01 (`/reconciliation/bank-reference-matches`, this branch) | Run body-free exact-reference matching, browse in-scope links by import or by batch, and let Finance approvers unlink mistaken links with mandatory reason and note (`AC-BNK-01-12`). |
 
 ## In scope
 
@@ -99,7 +99,7 @@ Suggestions (FEAT-BNK-02), allocation amounts and confirmation (FEAT-BNK-03), sh
 
 ## UI states
 
-No UI in A1. Slice B (SCR-BATCH-01) covers run, linked, ambiguous, unmatched, blocked import, forbidden, session expired and retryable errors.
+Slice B (`/reconciliation/bank-reference-matches`) implements body-free exact-reference match trigger with 6-count summary and outcome table, exclusive selector lookup (`import_id` vs `carrier_account_id` + `batch_ref`), inline Finance-approver unlink form (`reason_code` + NFC `note`), `IMPORT_NOT_STAGED` / `MATCH_UNLINKED` conflict notices, `ForbiddenPanel` (403), `SessionScreen` (401), and retryable `ErrorPanel`.
 
 ## API, event and data impact
 
@@ -120,6 +120,7 @@ New table `bank_reference_matches` and a unique `(id, merchant_id)` index on `ba
 | AC-BNK-01-09 | A2. A Finance approver unlinks with a reason. | 200; the link is copied to `bank_reference_unlinks` and deleted; one masked audit row (ids and reason code, no note, transaction id or reference); the same replay is 200 with no write, a different one 409 `MATCH_UNLINKED`. | unit |
 | AC-BNK-01-10 | A2. The match is run again after an unlink. | The transaction is `UNLINKED`, counted in `unlinked_count`; no new link. | unit |
 | AC-BNK-01-11 | A2. Unlink by an Accountant, a shopless session; a foreign, unknown or out-of-scope link; a bad reason code, a blank note, an unknown key, an oversized body, an undecodable id. | 403, 403 before the body is read; identical 404; 400 `VALIDATION_ERROR` naming the field, 413; `%FF` reaches the canonical 404; no value echoed. | unit |
+| AC-BNK-01-12 | B. Finance runs body-free exact-reference matching on `/reconciliation/bank-reference-matches`, lists links by import or batch, unlinks a mistaken link with reason and note, handles 401/403/409 safely, and passes axe WCAG 2.1 AA. | Strict decoder validates count sums and D11 batch nullability; UI sends body-free run POST, lists links, unlinks cleanly, and passes axe with zero violations. | unit (`bank-reference-matches.test.ts`) + Playwright Chromium & AxeBuilder (`bank-reference-matches.interactions.spec.ts`) |
 
 ## Task breakdown
 
