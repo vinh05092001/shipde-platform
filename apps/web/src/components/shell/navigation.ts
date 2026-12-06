@@ -254,7 +254,7 @@ const targets: NavTarget[] = [
   {
     id: 'settlement-periods',
     label: 'Đóng / mở kỳ đối soát',
-    href: '/reconciliation/periods',
+    href: '/reconciliation/settlement-periods',
     group: 'Đối soát',
     icon: DollarSign,
     permissions: ['reconciliation:run_review_audit'],
