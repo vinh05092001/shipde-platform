@@ -4968,7 +4968,7 @@ export interface paths {
     put?: never;
     /**
      * Upload attachment (FEAT-COM-06)
-     * @description Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 CSV with a .csv file name. RETURN requires shipment:receive_return or iam:shop_config and accepts a return UUID or tracking code. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
+     * @description Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 CSV with a .csv file name. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
      */
     post: operations['uploadAttachment'];
     delete?: never;
@@ -14389,10 +14389,10 @@ export interface components {
     UploadAttachmentRequest: {
       file_name: string;
       /**
-       * @description Compared after trimming and lower-casing and stored in canonical form. text/csv requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values.
+       * @description Compared after trimming and lower-casing and stored in canonical form. text/csv requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values. application/pdf requires entity_type RETURN, a .pdf file name, and a passive document with a single classic cross-reference table and inspectable inline streams. Active or uninspectable content gives INVALID_FILE_TYPE with PDF_ACTIVE_CONTENT or PDF_UNINSPECTABLE on content_base64.
        * @enum {string}
        */
-      mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'text/csv';
+      mime_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'text/csv' | 'application/pdf';
       content_base64: string;
       checksum_sha256?: string;
       /**
@@ -25182,6 +25182,7 @@ export interface operations {
           'image/png': string;
           'image/jpeg': string;
           'image/webp': string;
+          'application/pdf': string;
         };
       };
       400: components['responses']['Error'];
