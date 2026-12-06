@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
@@ -243,8 +244,20 @@ async function ensureBundle(): Promise<{ bundleScript: string; tokenCss: string 
     return { bundleScript, tokenCss };
   }
   const webRoot = resolve(process.cwd());
-  const globalsRaw = readFileSync(resolve(webRoot, 'src/app/globals.css'), 'utf8');
-  const css = globalsRaw.replace(/@import[^;]+;/g, '');
+  const require = createRequire(resolve(webRoot, 'package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = require(
+    createRequire(require.resolve('@tailwindcss/postcss')).resolve('postcss')
+  );
+  const globalsPath = resolve(webRoot, 'src/app/globals.css');
+  const globalsSource = readFileSync(globalsPath, 'utf8').replace(
+    /^@import url\([^)]*\);\r?\n/m,
+    ''
+  );
+  const compiled = await postcss([tailwind({ base: webRoot })]).process(globalsSource, {
+    from: globalsPath,
+  });
+  const css = compiled.css as string;
   const cacheDir = resolve(webRoot, 'node_modules', '.cache');
   mkdirSync(cacheDir, { recursive: true });
   const entry = resolve(
@@ -868,4 +881,130 @@ test('AC-IMP-04-28/29: 403 on period list enables manual UUID fallback; 403 on p
     ['shipde_token', 'shipde_user', 'shipde_merchant'].map((k) => localStorage.getItem(k))
   );
   expect(stored).toEqual([null, null, null]);
+});
+
+test('AC-IMP-04-26: StatementResult batches and row issues stay readable at 390px mobile and 1440px desktop without overlapping amounts or headers', async ({
+  page,
+}) => {
+  h.uploads = [
+    {
+      status: 201,
+      json: {
+        data: makeImportPayload('BLOCKED'),
+        meta: { correlation_id: 'corr-responsive-blocked' },
+      },
+    },
+  ];
+  h.validations = [{ status: 200, json: ok(blockedReport(), 'corr-val-responsive') }];
+  h.issuePages = [{ status: 200, json: ok(blockedIssuesPage1(), 'corr-iss-responsive') }];
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, h);
+  await submitUpload(page, 'bang-ke-responsive.csv');
+
+  const result = page.getByTestId('statement-result');
+  await expect(result).toBeVisible();
+
+  // Mobile 390px: stacked cards replace the wide tables with unambiguous VND labels and zero overflow.
+  const mobileBatches = result.getByTestId('statement-batches-mobile');
+  const mobileIssues = result.getByTestId('statement-issues-mobile');
+  await expect(mobileBatches).toBeVisible();
+  await expect(result.getByTestId('statement-batches-table')).toBeHidden();
+  await expect(mobileBatches.getByTestId('statement-batch-card')).toHaveCount(2);
+  await expect(mobileBatches).toContainText('LOT-01');
+  await expect(mobileBatches).toContainText('COD cộng dòng');
+  await expect(mobileBatches).toContainText('1.500.000 ₫');
+  await expect(mobileBatches).toContainText('COD hãng khai');
+  await expect(mobileBatches).toContainText('1.400.000 ₫');
+  await expect(mobileBatches).toContainText('Phí cộng dòng');
+  await expect(mobileBatches).toContainText('45.000 ₫');
+  await expect(mobileBatches).toContainText('Phí hãng khai');
+
+  await expect(mobileIssues).toBeVisible();
+  await expect(result.getByTestId('statement-issues-table')).toBeHidden();
+  await expect(mobileIssues.getByTestId('statement-issue-card')).toHaveCount(1);
+  await expect(mobileIssues).toContainText('Dòng');
+  await expect(mobileIssues).toContainText('Cột');
+  await expect(mobileIssues).toContainText('cod_vnd');
+  await expect(mobileIssues).toContainText('Số tiền không phải số nguyên VND hợp lệ');
+  await expect(mobileIssues).toContainText('Chặn');
+
+  const mobileLayout = await page.evaluate(() => {
+    const overflowX = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    const dlOverlaps: string[] = [];
+    for (const sel of [
+      '[data-testid="statement-batch-card"]',
+      '[data-testid="statement-issue-card"]',
+    ]) {
+      for (const card of document.querySelectorAll(sel)) {
+        const cardRect = card.getBoundingClientRect();
+        let prevBottom = -Infinity;
+        for (const row of card.querySelectorAll('dl > div')) {
+          const r = row.getBoundingClientRect();
+          if (r.top < prevBottom - 1) dlOverlaps.push(`${sel}:row-vertical-overlap`);
+          prevBottom = r.bottom;
+          const dt = row.querySelector('dt')?.getBoundingClientRect();
+          const dd = row.querySelector('dd')?.getBoundingClientRect();
+          if (dt && dd) {
+            const sideBySide = Math.abs(dt.top - dd.top) < 8;
+            if (sideBySide && dd.left < dt.right + 4) {
+              dlOverlaps.push(`${sel}:dt-dd-horizontal-collision`);
+            }
+            if (!sideBySide && dd.top < dt.bottom - 1) {
+              dlOverlaps.push(`${sel}:dt-dd-vertical-overlap`);
+            }
+            if (dd.right > cardRect.right + 1) {
+              dlOverlaps.push(`${sel}:dd-overflows-card`);
+            }
+          }
+        }
+      }
+    }
+    return { overflowX, dlOverlaps };
+  });
+  expect(mobileLayout.overflowX).toBeLessThanOrEqual(2);
+  expect(mobileLayout.dlOverlaps).toEqual([]);
+
+  const mobileAxe = await new AxeBuilder({ page }).include('main').analyze();
+  expect(mobileAxe.violations).toEqual([]);
+
+  // Desktop 1440px: semantic tables stay visible with separated headers and integer VND columns.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktopBatches = result.getByTestId('statement-batches-table');
+  const desktopIssues = result.getByTestId('statement-issues-table');
+  await expect(desktopBatches).toBeVisible();
+  await expect(mobileBatches).toBeHidden();
+  await expect(desktopIssues).toBeVisible();
+  await expect(mobileIssues).toBeHidden();
+  await expect(desktopBatches.getByTestId('statement-batch')).toHaveCount(2);
+  await expect(desktopIssues.getByTestId('statement-issue')).toHaveCount(1);
+
+  const desktopLayout = await page.evaluate(() => {
+    const overflowX = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    const tableOverlaps: string[] = [];
+    for (const tableSel of [
+      '[data-testid="statement-batches-table"]',
+      '[data-testid="statement-issues-table"]',
+    ]) {
+      const table = document.querySelector(tableSel);
+      if (!table) {
+        tableOverlaps.push(`${tableSel}:missing`);
+        continue;
+      }
+      for (const tr of table.querySelectorAll('tr')) {
+        const cells = [...tr.querySelectorAll('th, td')].map((el) => el.getBoundingClientRect());
+        for (let i = 1; i < cells.length; i += 1) {
+          if (cells[i].left < cells[i - 1].right - 0.5) {
+            tableOverlaps.push(`${tableSel}:col-${i - 1}-${i}-overlap`);
+          }
+        }
+      }
+    }
+    return { overflowX, tableOverlaps };
+  });
+  expect(desktopLayout.overflowX).toBeLessThanOrEqual(2);
+  expect(desktopLayout.tableOverlaps).toEqual([]);
+
+  const desktopAxe = await new AxeBuilder({ page }).include('main').analyze();
+  expect(desktopAxe.violations).toEqual([]);
 });

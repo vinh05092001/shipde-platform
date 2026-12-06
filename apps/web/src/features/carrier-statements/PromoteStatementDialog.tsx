@@ -275,7 +275,7 @@ export function PromoteStatementDialogBody({
             <p className="font-semibold">Xác nhận phạm vi, bản nhập và quy tắc áp dụng</p>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3 sm:grid-cols-2">
               <div>
-                <dt className="text-xs text-(--text-muted)">Kỳ đối soát đích</dt>
+                <dt className="text-xs text-(--text-secondary)">Kỳ đối soát đích</dt>
                 <dd data-testid="promotion-summary-period" className="break-all font-medium">
                   {selectedPeriod ? (
                     <span>
@@ -287,12 +287,12 @@ export function PromoteStatementDialogBody({
                   ) : activePeriodId ? (
                     <span className="font-mono text-xs">{activePeriodId}</span>
                   ) : (
-                    <span className="text-(--text-muted)">Chưa chọn kỳ</span>
+                    <span className="text-(--text-secondary)">Chưa chọn kỳ</span>
                   )}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-(--text-muted)">Tài khoản hãng</dt>
+                <dt className="text-xs text-(--text-secondary)">Tài khoản hãng</dt>
                 <dd
                   data-testid="promotion-summary-account"
                   className="break-all font-mono text-xs font-medium"
@@ -301,7 +301,7 @@ export function PromoteStatementDialogBody({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-(--text-muted)">Bảng kê &amp; phiên bản</dt>
+                <dt className="text-xs text-(--text-secondary)">Bảng kê &amp; phiên bản</dt>
                 <dd data-testid="promotion-summary-revision" className="tabular-nums font-medium">
                   Bản {statement.revision}
                   <span className="mt-0.5 block break-all font-mono text-xs font-normal text-(--text-secondary)">
@@ -310,7 +310,7 @@ export function PromoteStatementDialogBody({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-(--text-muted)">
+                <dt className="text-xs text-(--text-secondary)">
                   Quy mô &amp; tổng ròng dự kiến (VND)
                 </dt>
                 <dd data-testid="promotion-summary-totals" className="tabular-nums">
