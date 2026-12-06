@@ -17,6 +17,7 @@ import { AttachmentReadService } from './attachment-read.service';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
 import { ClaimAttachmentsController } from './claim-attachments.controller';
+import { registerAttachmentDeleteParser } from './delete-confirmation';
 import { jpeg, webp } from './format.unit-support';
 import { matches } from './read.unit-support';
 import { png } from './upload.unit-support';
@@ -251,15 +252,33 @@ const dbClient = {
       return data;
     },
   },
+  $queryRaw: async (_sql: TemplateStringsArray, id: string, merchantId: string) => {
+    const row = rows.find((item) => item.id === id && item.merchant_id === merchantId);
+    if (!row || row.status !== 'ACTIVE') return [];
+    row.status = 'PURGING';
+    return [{ claimed_at: row.updated_at }];
+  },
+  $executeRaw: async (_sql: TemplateStringsArray, id: string, merchantId: string) => {
+    const row = rows.find((item) => item.id === id && item.merchant_id === merchantId);
+    if (!row || row.status !== 'PURGING') return 0;
+    row.status = 'DELETED';
+    row.deleted_at = new Date();
+    return 1;
+  },
   $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(dbClient),
 };
 
 before(async () => {
   const rbacMock = {
+    lockAndAuthorizeActor: async () => undefined,
     resolveActorFromSession: async (req: any) => req.actorContext,
     getActorPermissions: async (actor: ActorContext) => actorById(actor.userId)?.permissions ?? [],
   };
   const storageMock = {
+    deleteObject: async (key: string) => {
+      if (forceStorageFailure) throw new Error('Storage unavailable');
+      objects.delete(key);
+    },
     readPrivateObject: async (key: string, maxBytes: number) => {
       if (forceStorageFailure) throw new Error(`driver error on ${key}`);
       const bytes = objects.get(key);
@@ -272,8 +291,8 @@ before(async () => {
     providers: [
       { provide: AttachmentsService, useValue: {} },
       AttachmentReadService,
-      { provide: AttachmentDeleteService, useValue: {} },
-      { provide: PrismaService, useValue: dbClient },
+      AttachmentDeleteService,
+      { provide: PrismaService, useValue: { ...dbClient, extended: dbClient } },
       { provide: StorageService, useValue: storageMock },
       { provide: RbacService, useValue: rbacMock },
       { provide: APP_CONFIG, useValue: { S3_BUCKET: 'test-bucket' } },
@@ -304,11 +323,72 @@ before(async () => {
     .compile();
 
   app = moduleRef.createNestApplication<NestExpressApplication>();
+  registerAttachmentDeleteParser(app);
   await app.init();
 });
 
 after(async () => {
   await app.close();
+});
+
+test('HTTP requires confirmation on the scoped claim attachment delete route', async () => {
+  const row = seedAttachment();
+  const response = await request(app.getHttpServer())
+    .delete(`/api/v1/claims/${CLAIM_A}/attachments/${row.id}`)
+    .set('x-test-actor', 'accountantWhA')
+    .send({ confirm: false })
+    .expect(400);
+  assert.equal(response.body.error.code, 'CONFIRMATION_REQUIRED');
+  assert.equal(row.status, 'ACTIVE');
+  assert.equal(objects.has(row.storage_key), true);
+});
+
+test('HTTP confirmed claim deletion checks tenant, parent, entity, row scope and storage ownership', async () => {
+  const server = request(app.getHttpServer());
+  const remove = (actor: string, row: { id?: string }, claim = CLAIM_A) =>
+    server
+      .delete(`/api/v1/claims/${claim}/attachments/${row.id}`)
+      .set('x-test-actor', actor)
+      .send({ confirm: true });
+  const owned = seedAttachment();
+  const wrongParent = seedAttachment({ entity_id: CLAIM_B });
+  const wrongType = seedAttachment({ entity_type: 'RETURN' });
+  const outsideScope = seedAttachment({ warehouse_id: WH_B });
+  const wrongOwner = seedAttachment({ storage_bucket: 'another-bucket' });
+
+  await remove('warehouseOnly', owned).expect(403);
+  await remove('revokedSession', owned).expect(401);
+  await remove('foreignOwner', owned).expect(404);
+  await remove('accountantWhA', owned, CLAIM_B).expect(403);
+  await remove('accountantWhA', wrongParent).expect(404);
+  await remove('accountantWhA', wrongType).expect(404);
+  await remove('accountantTenantWide', outsideScope).expect(403);
+  await remove('accountantWhA', wrongOwner).expect(404);
+  for (const row of [owned, wrongParent, wrongType, outsideScope, wrongOwner]) {
+    assert.equal(row.status, 'ACTIVE');
+    assert.equal(objects.has(row.storage_key), true);
+  }
+
+  const before = audits.length;
+  const done = await remove('accountantWhA', owned).expect(200);
+  assert.deepEqual(done.body.data, { id: owned.id, status: 'DELETED' });
+  assert.equal(owned.status, 'DELETED');
+  assert.equal(objects.has(owned.storage_key), false);
+  assert.equal(audits.length - before, 2);
+  await remove('accountantWhA', owned).expect(404);
+
+  const pending = seedAttachment();
+  forceStorageFailure = true;
+  try {
+    const failed = await remove('accountantWhA', pending).expect(503);
+    assert.equal(failed.body.error.code, 'STORAGE_UNAVAILABLE');
+  } finally {
+    forceStorageFailure = false;
+  }
+  assert.equal(pending.status, 'PURGING');
+  const retry = await remove('accountantWhA', pending).expect(409);
+  assert.equal(retry.body.error.code, 'ATTACHMENT_DELETE_PENDING');
+  assert.equal(objects.has(pending.storage_key), true);
 });
 
 test('HTTP AC-COM-06-31 scoped ACCOUNTANT lists, reads metadata and downloads PNG/JPEG/WebP CLAIM attachments with hardened headers and audit', async () => {

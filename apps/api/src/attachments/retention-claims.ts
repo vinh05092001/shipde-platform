@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -64,11 +64,14 @@ export function claimExpired(db: Db, limit: number, scope: ClaimScope = {}) {
 }
 
 /** User and retention claims compete for the same ACTIVE row and settle with the same fence. */
-export function claimConfirmed(db: Db, merchantId: string, id: string) {
+export function claimConfirmed(db: Db, merchantId: string, id: string, claimId?: string) {
+  const target = claimId
+    ? Prisma.sql`entity_type = 'CLAIM' AND entity_id = ${claimId} AND deleted_at IS NULL`
+    : Prisma.sql`entity_type = 'RETURN'`;
   return db.$queryRaw<{ claimed_at: Date }[]>`
     UPDATE attachments SET status = 'PURGING', updated_at = date_trunc('milliseconds', clock_timestamp())
     WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
-      AND entity_type = 'RETURN' AND status = 'ACTIVE'
+      AND ${target} AND status = 'ACTIVE'
     RETURNING updated_at AS claimed_at`;
 }
 

@@ -12,6 +12,7 @@ import {
 export const MAX_BULK_DELETE_IDS = 100;
 
 const SINGLE_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/[^/]+\/?$/i;
+const CLAIM_DELETE_PATH = /^(?:\/api\/v1)?\/claims\/[^/]+\/attachments\/[^/]+\/?$/i;
 const BULK_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/bulk-delete\/?$/i;
 const SINGLE_DELETE_LIMIT = 4096;
 const BULK_DELETE_LIMIT = 16 * 1024;
@@ -19,12 +20,15 @@ const BULK_DELETE_LIMIT = 16 * 1024;
 export function registerAttachmentDeleteParser(app: Pick<NestExpressApplication, 'use'>): void {
   app.use((req: BankBodyRequest, _res: unknown, next: () => void) => {
     const path = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method === 'DELETE' && SINGLE_DELETE_PATH.test(path)) {
+    const claimDelete = CLAIM_DELETE_PATH.test(path);
+    if (req.method === 'DELETE' && (claimDelete || SINGLE_DELETE_PATH.test(path))) {
       // Express decodes :id before the guards. Route an undecodable segment through our UUID check.
       try {
         decodeURIComponent(path);
       } catch {
-        req.url = '/api/v1/attachments/invalid';
+        req.url = claimDelete
+          ? '/api/v1/claims/invalid/attachments/invalid'
+          : '/api/v1/attachments/invalid';
       }
       setBankBodyAside(req, SINGLE_DELETE_LIMIT);
       return next();

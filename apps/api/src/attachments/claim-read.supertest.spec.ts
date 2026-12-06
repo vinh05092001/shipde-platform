@@ -403,6 +403,41 @@ test('AC-COM-06-31 authenticated CLAIM attachment list, metadata and PNG/JPEG/We
         await authGet(server, `/api/v1/claims/${claimA.claimId}/evidence`, token).expect(200)
       ).body;
       assert.equal(checklist.data.available_count, 0);
+
+      // The claim path alone may delete this file, with a durable claim before storage.
+      const stored = await db.attachment.findFirstOrThrow({
+        where: { id: pngRow.id, merchant_id: merchant },
+      });
+      const remove = (path: string, actorToken = accountant.token) =>
+        request(server)
+          .delete(path)
+          .set('Authorization', `Bearer ${actorToken}`)
+          .send({ confirm: true });
+      await remove(`/api/v1/attachments/${stored.id}`, token).expect(404);
+      const deletePath = `/api/v1/claims/${claimA.claimId}/attachments/${stored.id}`;
+      assert.equal((await storage.headObject(stored.storage_key)).exists, true);
+      const deletion = await remove(deletePath).expect(200);
+      assert.deepEqual(deletion.body.data, { id: stored.id, status: 'DELETED' });
+      const deleted = await db.attachment.findFirstOrThrow({
+        where: { id: stored.id, merchant_id: merchant },
+      });
+      assert.equal(deleted.status, 'DELETED');
+      assert.ok(deleted.deleted_at);
+      assert.equal((await storage.headObject(stored.storage_key)).exists, false);
+      const deletionAudits = await db.auditLog.findMany({
+        where: {
+          merchant_id: merchant,
+          entity_id: stored.id,
+          action: { in: ['ATTACHMENT_DELETE_CONFIRMED', 'ATTACHMENT_DELETED'] },
+        },
+        select: { action: true, user_id: true },
+      });
+      assert.deepEqual(deletionAudits.map(({ action }) => action).sort(), [
+        'ATTACHMENT_DELETED',
+        'ATTACHMENT_DELETE_CONFIRMED',
+      ]);
+      assert.ok(deletionAudits.every(({ user_id }) => user_id === accountant.userId));
+      await remove(deletePath).expect(404);
     }
   );
 });

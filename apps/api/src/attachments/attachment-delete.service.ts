@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import type { Attachment, Prisma } from '@prisma/client';
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../branches/branches.service';
@@ -11,8 +12,14 @@ import { RbacService } from '../rbac/rbac.service';
 import { StorageService } from '../storage/storage.service';
 import { assertLiveSession } from '../tracking/tracking-actor';
 import { attachmentNotFound, ownsObject } from './attachment-read.service';
+import {
+  authorizeClaimParent,
+  authorizeClaimReadActor,
+  claimAttachmentRowInScope,
+  claimScopeForbidden,
+} from './claim-scope';
 import { requireBulkDeleteRequest, requireDeleteConfirmation } from './delete-confirmation';
-import { attachmentId } from './read-query';
+import { attachmentId, claimIdParam } from './read-query';
 import { claimConfirmed, markPurged } from './retention-claims';
 import { returnScopes, rowInScope } from './return-scope';
 import { writeAttachmentAudit } from './upload-audit';
@@ -149,7 +156,7 @@ export class AttachmentDeleteService {
     ip: string,
     correlationId: string
   ) {
-    const { row, claimed_at } = await inScopeSnapshot(this.db, async (tx) => {
+    const claimed = await inScopeSnapshot(this.db, async (tx) => {
       if (!actor.merchantId || !actor.userId)
         throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng.');
       await this.rbac.lockAndAuthorizeActor(tx, actor, []);
@@ -195,19 +202,72 @@ export class AttachmentDeleteService {
         )
       )
         throw outsideScope();
-      if (row.status === 'PURGING') throw pending();
-      const [claim] = await claimConfirmed(tx, actor.merchantId, id);
-      if (!claim) throw pending();
-      await writeAttachmentAudit(tx, actor, row, ip, correlationId, 'ATTACHMENT_DELETE_CONFIRMED');
-      return { row, claimed_at: claim.claimed_at };
+      return this.claimDeletion(tx, actor, row, ip, correlationId);
     });
+    return this.finishDeletion(actor, claimed, ip, correlationId);
+  }
 
+  async removeClaim(
+    actor: ActorContext,
+    rawClaimId: string,
+    rawId: string,
+    body: unknown,
+    ip: string,
+    correlationId: string
+  ) {
+    const claimed = await inScopeSnapshot(this.db, async (tx) => {
+      await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+      const { merchantId, liveActor, scopes } = await authorizeClaimReadActor(tx, this.rbac, actor);
+      const id = attachmentId(rawId);
+      const claimId = claimIdParam(rawClaimId);
+      requireDeleteConfirmation(body);
+      await authorizeClaimParent(tx, merchantId, scopes, claimId, attachmentNotFound);
+      const row = await tx.attachment.findFirst({
+        where: {
+          id,
+          merchant_id: merchantId,
+          entity_type: 'CLAIM',
+          entity_id: claimId,
+          status: { in: ['ACTIVE', 'PURGING'] },
+          deleted_at: null,
+        },
+      });
+      if (!row || !ownsObject(row, merchantId, this.config.S3_BUCKET)) throw attachmentNotFound();
+      if (!(await claimAttachmentRowInScope(tx, merchantId, scopes, row))) {
+        throw claimScopeForbidden();
+      }
+      return this.claimDeletion(tx, liveActor, row, ip, correlationId, claimId);
+    });
+    return this.finishDeletion(actor, claimed, ip, correlationId);
+  }
+
+  private async claimDeletion(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    row: Attachment,
+    ip: string,
+    correlationId: string,
+    claimId?: string
+  ) {
+    if (row.status === 'PURGING') throw pending();
+    const [claim] = await claimConfirmed(tx, row.merchant_id, row.id, claimId);
+    if (!claim) throw pending();
+    await writeAttachmentAudit(tx, actor, row, ip, correlationId, 'ATTACHMENT_DELETE_CONFIRMED');
+    return { row, claimed_at: claim.claimed_at };
+  }
+
+  private async finishDeletion(
+    actor: ActorContext,
+    { row, claimed_at }: { row: Attachment; claimed_at: Date },
+    ip: string,
+    correlationId: string
+  ) {
     // Only a committed claim can touch storage. An ambiguous outcome stays hidden for A4a recovery.
     await this.storage.deleteObject(row.storage_key).catch(() => {
       throw storageUnavailable();
     });
     await this.db.$transaction(async (tx) => {
-      if ((await markPurged(tx, { id: row.id, merchant_id: actor.merchantId, claimed_at })) !== 1)
+      if ((await markPurged(tx, { id: row.id, merchant_id: row.merchant_id, claimed_at })) !== 1)
         throw pending();
       await writeAttachmentAudit(tx, actor, row, ip, correlationId, 'ATTACHMENT_DELETED');
     });
