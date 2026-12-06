@@ -15,7 +15,7 @@
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
 | Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
 | Reviewer | Claude reviewed the plan. Slices A1, A2a, A2b and B contain Claude-written code, so Codex performs the cross-family exact-head review |
-| Branch | `feat/feat-car-02-b3-accounts-pagination` |
+| Branch | `feat/feat-car-02-b4-carrier-guidance` |
 | Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B merged as #729 (`e79843e0`, `feat/feat-car-02-b`). Slice A2b merged as #938 (`875f3f35`, `feat/feat-car-02-a2b`). Slice A2a merged as #779 (`feat/feat-car-02-a2`). |
 
 Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 was authored in `.worktrees/car02-a1` on base `02a81254` and merged as #709. Slice A2a is authored in `.worktrees/car02-a2` on base `10c316ce` (`origin/main`). Slice B was authored in `.worktrees/car02-b` on base `6ccd8ad0`. Slice A2b was authored in `.worktrees/car02a2b` on base `1b380748` and merged as #938. D1–D4 are decided below; Slice A2a decisions are D12–D19 (plus D23 Operator Decision 2026-12-05); Slice A2b decisions are D20–D22; Slice B decisions B1–B6 follow.
@@ -280,7 +280,7 @@ Slice B limits:
 
 - L1 — AC-13 partial live proof (2026-12-06): Chromium drove whole-shop and warehouse OBSERVE connects against native Next, Nest and PostgreSQL. The warehouse response was lost after Nest returned 202. Replaying the exact body and key returned the same command and resource IDs and left precisely two account, credential and test request rows. Synthetic sandbox availability enabled the durable requests without contacting GHN. Deployed carrier verification and the remaining catalog and reload acceptance are separate.
 - L2 — B2 has four Chromium screenshots from the compiled Next.js application at 1440 and 390 px showing whole-shop and warehouse scope. The native local capture uses synthetic accounts. The pinned Linux baseline remains separate.
-- L3 — GHTK and partner guidance (B1) remain open.
+- L3 — B4 explains the available paths. GHTK awaits a verification consumer. Viettel Post and J&T Express await carrier confirmation.
 - L4 — The legacy Next route `apps/web/src/app/api/carrier-accounts/route.ts` is unchanged. Its closure is AC-12 in A2; the page does not call it.
 
 Slice B2 verification (2026-12-06). The UI audit, web typecheck, the form assertions and 13 single-worker Chromium interactions passed. Coverage includes selecting the warehouse by keyboard, preventing a submit while its list loads, discarding a response with another merchant, retry and empty states, forbidden lookup, session expiry, and a replay with the same scope and idempotency key. Four reviewed 1440/390 captures from the production build cover whole-shop and warehouse scope. Axe found zero violations in the dialog at both widths. No page errors or horizontal overflow occurred.
@@ -290,6 +290,13 @@ Slice B2 verification (2026-12-06). The UI audit, web typecheck, the form assert
 The Accounts tab uses the existing server ordering and 50-row page contract. Previous and next stay available when useful, and a full page permits one more request because the API does not return a total. An empty later page can return to the previous one. A failed request retries the same page. When the active merchant or token changes, the previous list and pending page are discarded. Row refreshes preserve the connection-test result during transient failures and clear rows when access is denied or the session expires.
 
 Verification (2026-12-06): the causal Chromium test expected previous and next controls after receiving 50 accounts and failed because the controls did not exist. The new page transition and retry cases passed in the 35-case single-worker carrier interaction run. The form assertions verify a silent refresh retains rows on 5xx and clears them on 401/403. Four inspected production-build captures at 1440 and 390 px show the first and last pages with synthetic accounts. Axe reported zero violations and neither width had page errors or horizontal overflow.
+
+### Slice B4 — Setup guidance for other carriers
+
+The Accounts tab offers a keyboard-accessible disclosure below the GHN action. It explains that GHTK connection verification is unavailable and that Viettel Post and J&T Express need carrier confirmation. Operators can open the existing catalog detail for each carrier and use manual waybill input or statement files where supported. This entry point collects no credentials and sends no connect request.
+
+Verification (2026-12-06): the new Chromium interaction first failed because the disclosure was missing. All 21 one-worker Chromium cases then passed, including navigation into all three catalog details and the absence of connect requests. Web typecheck and the UI audit passed. Inspected production-build captures at 1440 and 390 px use synthetic accounts and show zero axe violations, page errors or horizontal overflow.
+
 ## Verification commands
 
 Planning checks, from this checkout:

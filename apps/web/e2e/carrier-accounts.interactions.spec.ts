@@ -32,6 +32,36 @@ const warehouseEnvelope = (data: (typeof warehouse)[]) => ({
   meta: { correlation_id: 'warehouse-fixture' },
 });
 
+test('other carriers show their available setup paths without collecting credentials', async ({
+  page,
+}) => {
+  await mount(page);
+  const guidance = page.getByRole('group', { name: 'Kết nối với hãng khác' });
+  await guidance.getByText('Kết nối với hãng khác', { exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
+  await expect(guidance.getByText('Cần hãng xác nhận quyền kết nối.')).toHaveCount(2);
+  await expect(guidance.getByRole('textbox')).toHaveCount(0);
+  for (const [name, carrier] of [
+    ['GHTK', 'GHTK'],
+    ['Viettel Post', 'VIETTEL_POST'],
+    ['J&T Express', 'JT'],
+  ]) {
+    await page.route(`**/carrier-catalog/carriers/${carrier}`, (route) =>
+      route.fulfill({ json: { data: { code: carrier, name, services: [] } } })
+    );
+    await guidance.getByRole('button', { name: `Xem khả năng của ${name}` }).click();
+    await expect(page).toHaveURL(new RegExp(`[?&]carrier=${carrier}(?:&|$)`));
+    await expect(page.getByTestId('tab-catalog')).toHaveAttribute('aria-pressed', 'true');
+    const services = page.getByRole('dialog', { name: `Dịch vụ của ${name} (${carrier})` });
+    await expect(services).toBeVisible();
+    await services.getByRole('button', { name: 'Đóng danh sách dịch vụ' }).click();
+    await page.getByTestId('tab-accounts').click();
+    await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+  }
+  expect(apis.get(page)!.posts).toHaveLength(0);
+});
+
 test('account pages preserve server order and let the operator return to the first page', async ({
   page,
 }) => {

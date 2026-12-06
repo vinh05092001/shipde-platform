@@ -144,6 +144,53 @@ export function CarrierAccountsPanel(props: Props) {
       {state.phase === 'failed' && (
         <ListFailure failure={state.failure} onRetry={load} onSignIn={onSignIn} />
       )}
+      {canConnect && (
+        <details
+          aria-label="Kết nối với hãng khác"
+          className="rounded-lg border border-(--border-subtle) bg-(--bg-card) p-4"
+        >
+          <summary className="cursor-pointer font-semibold text-(--text-primary)">
+            Kết nối với hãng khác
+          </summary>
+          <p className="my-3 text-sm text-(--text-muted)">
+            Có thể nhập mã vận đơn thủ công và dùng tệp sao kê để đối soát.
+          </p>
+          <ul className="divide-y divide-(--border-subtle)">
+            {[
+              {
+                code: 'GHTK',
+                name: 'GHTK',
+                status: 'Chưa hỗ trợ xác minh kết nối GHTK.',
+              },
+              {
+                code: 'VIETTEL_POST',
+                name: 'Viettel Post',
+                status: 'Cần hãng xác nhận quyền kết nối.',
+              },
+              {
+                code: 'JT',
+                name: 'J&T Express',
+                status: 'Cần hãng xác nhận quyền kết nối.',
+              },
+            ].map(({ code, name, status }) => (
+              <li key={code} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div>
+                  <p className="text-sm font-semibold text-(--text-primary)">{name}</p>
+                  <p className="text-sm text-(--text-muted)">{status}</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onOpenCatalog(code)}
+                  aria-label={`Xem khả năng của ${name}`}
+                >
+                  Xem khả năng
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {state.phase === 'ready' && (canGoBack || canGoForward) && (
         <nav aria-label="Phân trang tài khoản hãng" className="flex flex-wrap items-center gap-2">
           <button
