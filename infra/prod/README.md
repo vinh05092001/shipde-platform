@@ -18,13 +18,13 @@ bun infra/prod/verify-edge.mjs
 - `--contract-only` validates CRLF-safe source anchors across `apps/web`, `apps/api`, and `infra/prod/Caddyfile` without starting Caddy.
 - The full command requires native Caddy v2.11.9 on `PATH`. It runs `caddy validate`, starts disposable synthetic loopback upstreams and a synthetic `<STATIC_ROOT>/next-static` fixture, verifies every routing/cache/header/readiness invariant, and tears down all child processes and temporary files on exit.
 
-| Host and request | Destination | Cache policy |
-|---|---|---|
-| Web `GET` or `HEAD` at `/_next/static/*` | Exported release assets under `<STATIC_ROOT>/next-static` | `200`, `206`, `304` use `public, max-age=31536000, immutable`. Misses (`404`) and errors use `no-store`. |
-| Web `/api/admin/shops` | Next bridge (`apps/web/src/app/api/admin/shops/route.ts`), then private Nest `/admin/shops` | `no-store` |
-| Web pages (including recipient and invite pages) and other Web routes | Next (`WEB_UPSTREAM`) | `no-store` |
-| API `/api/v1/*` and `/auth/*` | Nest API (`API_UPSTREAM`) | `no-store` |
-| Unassigned hosts, other Web `/api/*` paths, direct `/health*` and unversioned `/admin/*` on API host | Edge `404` | `no-store` |
+| Host and request                                                                                     | Destination                                                                                 | Cache policy                                                                                             |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Web `GET` or `HEAD` at `/_next/static/*`                                                             | Exported release assets under `<STATIC_ROOT>/next-static`                                   | `200`, `206`, `304` use `public, max-age=31536000, immutable`. Misses (`404`) and errors use `no-store`. |
+| Web `/api/admin/shops`                                                                               | Next bridge (`apps/web/src/app/api/admin/shops/route.ts`), then private Nest `/admin/shops` | `no-store`                                                                                               |
+| Web pages (including recipient and invite pages) and other Web routes                                | Next (`WEB_UPSTREAM`)                                                                       | `no-store`                                                                                               |
+| API `/api/v1/*` and `/auth/*`                                                                        | Nest API (`API_UPSTREAM`)                                                                   | `no-store`                                                                                               |
+| Unassigned hosts, other Web `/api/*` paths, direct `/health*` and unversioned `/admin/*` on API host | Edge `404`                                                                                  | `no-store`                                                                                               |
 
 ### Header and readiness invariants
 
