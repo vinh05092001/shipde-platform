@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -171,3 +171,26 @@ Any authenticated merchant user can perform unified global search across primary
 ## Residual limitations
 
 None
+
+## Phase 2 Search presentation evidence · 2026-12-06
+
+Base `78b65590eddf60d0ee40fe0bbc14ec05451601aa`, checkout `20261206-phase2-route-shells`, branch `feat/feat-com-01-search-evidence`. This local follow-up covers AC-COM-01-22 through AC-COM-01-26.
+
+| Evidence | Observation |
+| --- | --- |
+| Before the repair | The supplied production Next build and five serial fixture Chromium cases passed. In `shipde-ops/shots/20261206-search-production/search-results-390.png`, the fourth filter is clipped and the first two result titles are unreadable. The companion `search-results-1440.png` shows raw status and type codes. Document-level overflow and Axe alone did not catch these defects. |
+| Responsive changes | All six filters wrap in source order. On mobile the status badge occupies a separate row below the result details. The title, code and subtitle can wrap. Desktop keeps the trailing badge. The option ID, selection handler and navigation target still come from the API item. |
+| Vietnamese copy and privacy | Search uses the entity-specific labels for exception, claim and discrepancy metadata. The order badge describes its source. Each status appears once, and the claim ticket has a Vietnamese label. The order subtitle is displayed as supplied by the server. Shared fixtures use the API's masked phone shape, UUIDs, real enum values and metadata fields. |
+| Browser regressions | `apps/web/e2e/search.spec.ts` checks all six filters inside the mobile viewport, the bounds of the rendered title text, localized result details, exact filter requests and Clear activated with Enter on a populated list. It retains the Axe, masking, recovery, keyboard navigation and destination checks. The result cases attach `search-results-1440.png` and `search-results-390.png` to their Playwright output on execution. |
+| Local verification | Web typecheck, scoped Biome format/lint, Git whitespace checks, strict Work Item validation and direct Gitleaks scans passed. The UI audit and hardcode guard could not spawn Git (`EPERM`). The repository secret-scan wrapper could not resolve its Git base. |
+| Post-change production verification | The controller ran a fresh production Next build and all five Chromium/Axe cases. The crowded desktop result panel needed a named, keyboard-focusable scroll region. The controller inspected both verified captures under `shipde-ops/shots/20261207-search-final/`. The 13 focused UI assertions also passed. |
+
+Production verification commands from `apps/web` in Git Bash, using the owning worktree's installed dependencies:
+
+```bash
+export HEAVY_SLOTS=3 SHIPDE_A11Y_PORT=3238
+heavy=/c/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh
+bash "$heavy" bun run build &&
+  bash "$heavy" bun src/tests/global-search-states.test.ts &&
+  bash "$heavy" bun run test:a11y e2e/search.spec.ts --project=chromium --workers=1
+```

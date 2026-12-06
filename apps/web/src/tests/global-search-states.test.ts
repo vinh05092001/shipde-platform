@@ -8,6 +8,7 @@ import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
 import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ClaimCasesTab } from '@/components/ClaimCasesTab';
 import { handleSearchResultActivation } from '@/app/page';
+import { SAMPLE_ITEMS as mockItems } from './search-results-fixture';
 import type { SearchResultItem } from '@shipde/contracts';
 
 /**
@@ -29,72 +30,6 @@ async function runGlobalSearchTestSuite() {
   console.log('================================================================');
   console.log('SHIP DỄ — GLOBAL SEARCH UI STATES TEST SUITE (FEAT-COM-01)');
   console.log('================================================================');
-
-  const mockItems: SearchResultItem[] = [
-    {
-      id: 'ord-1111-2222',
-      type: 'ORDER',
-      title: 'Đơn hàng ORD-2026-001',
-      subtitle: 'Khách hàng: Nguyễn Văn A | SĐT: 0901****567',
-      code: 'ORD-2026-001',
-      status: 'DELIVERED',
-      url: '/orders/ord-1111-2222',
-      metadata: {
-        order_code: 'ORD-2026-001',
-        recipient_name: 'Nguyễn Văn A',
-        recipient_phone: '0901****567',
-      },
-    },
-    {
-      id: 'ship-3333-4444',
-      type: 'WAYBILL',
-      title: 'Vận đơn GHN88291042 (GHN)',
-      subtitle: 'Đơn gốc: ORD-2026-001 | Trạng thái: DELIVERED',
-      code: 'GHN88291042',
-      status: 'DELIVERED',
-      url: '/shipments/ship-3333-4444',
-      metadata: {
-        tracking_code: 'GHN88291042',
-        carrier_code: 'GHN',
-      },
-    },
-    {
-      id: 'stmt-5555-6666',
-      type: 'BATCH',
-      title: 'Bảng kê đối soát 55556666...',
-      subtitle: 'Kỳ: 2026-10-01 - 2026-10-15 | Trạng thái: RECONCILED',
-      code: 'BATCH-2026-10',
-      status: 'RECONCILED',
-      url: '/reconciliation/statements/stmt-5555-6666',
-      metadata: {
-        statement_id: 'stmt-5555-6666',
-      },
-    },
-    {
-      id: 'case-7777-8888',
-      type: 'CASE',
-      title: 'Ngoại lệ giao hàng (DAMAGED)',
-      subtitle: 'Vận đơn: GHN88291042 | Trạng thái: UNDER_REVIEW',
-      code: 'GHN88291042',
-      status: 'UNDER_REVIEW',
-      url: '/exceptions/case-7777-8888',
-      metadata: {
-        exception_type: 'DAMAGED',
-      },
-    },
-    {
-      id: 'disc-9999-0000',
-      type: 'TRANSACTION',
-      title: 'Lệch cước tài chính (WEIGHT_MISMATCH)',
-      subtitle: 'Vận đơn: GHN88291042 | Chênh lệch: 15,000 ₫',
-      code: 'DISC-9999',
-      status: 'PENDING_REVIEW',
-      url: '/reconciliation/discrepancies/disc-9999-0000',
-      metadata: {
-        discrepancy_type: 'WEIGHT_MISMATCH',
-      },
-    },
-  ];
 
   // 1. UI State: LOADING
   console.log('🧪 1. Testing LOADING State...');
@@ -313,29 +248,29 @@ async function runGlobalSearchTestSuite() {
     'Success state must render search-results-list'
   );
   assert.ok(
-    successHtml.includes('data-testid="search-item-ord-1111-2222"'),
+    successHtml.includes(`data-testid="search-item-${mockItems[0].id}"`),
     'Must render ORDER entity item'
   );
   assert.ok(
-    successHtml.includes('data-testid="search-item-ship-3333-4444"'),
+    successHtml.includes(`data-testid="search-item-${mockItems[1].id}"`),
     'Must render WAYBILL entity item'
   );
   assert.ok(
-    successHtml.includes('data-testid="search-item-stmt-5555-6666"'),
+    successHtml.includes(`data-testid="search-item-${mockItems[2].id}"`),
     'Must render BATCH entity item'
   );
   assert.ok(
-    successHtml.includes('data-testid="search-item-case-7777-8888"'),
+    successHtml.includes(`data-testid="search-item-${mockItems[3].id}"`),
     'Must render CASE entity item'
   );
   assert.ok(
-    successHtml.includes('data-testid="search-item-disc-9999-0000"'),
+    successHtml.includes(`data-testid="search-item-${mockItems[4].id}"`),
     'Must render TRANSACTION entity item'
   );
 
   // Proving PII masking in subtitles
   assert.ok(
-    successHtml.includes('0901****567'),
+    successHtml.includes('090****567'),
     'Recipient phone must be rendered in masked form for users without pii:unmask'
   );
   assert.ok(
@@ -347,6 +282,25 @@ async function runGlobalSearchTestSuite() {
   assert.ok(successHtml.includes('ORD-2026-001'), 'Must display order code badge');
   assert.ok(successHtml.includes('GHN88291042'), 'Must display waybill tracking code');
   assert.ok(successHtml.includes('Giao Thành Công'), 'Must display translated status label');
+  for (const [status, label] of [
+    ['UNDER_REVIEW', 'Đang xem xét'],
+    ['PENDING_REVIEW', 'Chờ duyệt'],
+  ]) {
+    const batch = mockItems[2];
+    const markup = renderToStaticMarkup(
+      React.createElement(GlobalSearchContent, {
+        initialItems: [
+          {
+            ...batch,
+            status,
+            subtitle: `Kỳ: 2026-10 | Trạng thái: ${status}`,
+            metadata: { ...batch.metadata, status },
+          },
+        ],
+      })
+    );
+    assert.ok(markup.includes(label) && !markup.includes(status), status);
+  }
   console.log('   ✅ Success state & PII protection verified');
 
   // 9. RECOVERY STATE: Proving Recovery Pathways Across All Failure Modes
@@ -409,19 +363,19 @@ async function runGlobalSearchTestSuite() {
     })
   );
   assert.ok(
-    pageHtml.includes('Tìm Kiếm Toàn Hệ Thống (FEAT-COM-01)'),
-    'Standalone page must render page title'
+    pageHtml.includes('Tìm Kiếm Toàn Hệ Thống') && !pageHtml.includes('FEAT-COM-01'),
+    'Standalone page must render clean user-facing page title without internal work-item ID'
   );
   assert.ok(
     pageHtml.includes('Trở về Bảng Điều Khiển'),
     'Standalone page must render back navigation button'
   );
   assert.ok(
-    pageHtml.includes('data-testid="search-dialog"'),
-    'Standalone page must host search dialog in standalone mode'
+    pageHtml.includes('data-testid="search-dialog"') && pageHtml.includes('role="region"'),
+    'Standalone page must host search container as a region landmark'
   );
   assert.ok(
-    pageHtml.includes('data-testid="search-item-ord-1111-2222"'),
+    pageHtml.includes(`data-testid="search-item-${mockItems[0].id}"`),
     'Standalone page must render matched items'
   );
   console.log('   ✅ Standalone search page verified');
