@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { OutboxEventSummary } from '@shipde/contracts';
 import {
@@ -9,7 +9,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
-import { OUTBOX_PAGE_SIZE, OUTBOX_STATUSES, type OutboxStatus } from './outbox-api';
+import { OUTBOX_PAGE_SIZE, OUTBOX_STATUSES, storedToken, type OutboxStatus } from './outbox-api';
 import {
   COMMAND_ERROR_TEXT,
   type OutboxCommandAction,
@@ -49,8 +49,20 @@ export function OutboxQueue({
   const [banner, setBanner] = useState<CommandBanner | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const { recheck } = q;
+  const handleRecheck = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusyId(null);
+    setBanner(null);
+    recheck();
+  }, [recheck]);
+
   async function handleCommand(event: OutboxEventSummary, action: OutboxCommandAction) {
-    if (busyId) return;
+    if (busyId || q.isLocked()) return;
+    const startedEpoch = q.currentEpoch();
     setBusyId(event.id);
     setBanner(null);
     abortRef.current?.abort();
@@ -62,24 +74,33 @@ export function OutboxQueue({
         event.id,
         event.version,
         action,
-        onSessionInvalid,
         controller.signal
       );
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && q.isEpochOpen(startedEpoch) && storedToken() === token) {
         setBanner({ kind: 'ok', result });
         q.reload();
       }
     } catch (error: unknown) {
-      if (controller.signal.aborted) return;
+      if (
+        error instanceof OutboxCommandError &&
+        (error.kind === 'session' || error.kind === 'forbidden')
+      ) {
+        // D1/B2: command 401/403 engages the shared denial lock regardless of stale/aborted state.
+        setBanner(null);
+        q.deny(error.kind, error.correlationId);
+        return;
+      }
+      if (controller.signal.aborted || !q.isEpochOpen(startedEpoch) || storedToken() !== token) {
+        return;
+      }
       if (error instanceof OutboxCommandError) {
-        if (error.kind !== 'session') {
-          setBanner({ kind: 'error', failure: error.kind, correlationId: error.correlationId });
-        }
+        setBanner({ kind: 'error', failure: error.kind, correlationId: error.correlationId });
       } else {
         setBanner({ kind: 'error', failure: 'unavailable', correlationId: null });
       }
     } finally {
-      if (!controller.signal.aborted) {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
         setBusyId(null);
       }
     }
@@ -91,7 +112,7 @@ export function OutboxQueue({
         message={q.denied.message}
         correlationId={q.denied.correlationId}
         links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-        onRetry={q.recheck}
+        onRetry={handleRecheck}
       />
     );
   }
