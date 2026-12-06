@@ -34,11 +34,14 @@ export function OrderIngestionPanel({
 }) {
   const [source, setSource] = useState<IngestSource>('PANCAKE');
   const [text, setText] = useState('');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileReadFailed, setFileReadFailed] = useState(false);
   const [problem, setProblem] = useState<BatchProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [lastSent, setLastSent] = useState<Sent | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  const fileRead = useRef(0);
   useEffect(() => () => inFlight.current?.abort(), []);
 
   const signOut = useCallback(() => {
@@ -82,8 +85,20 @@ export function OrderIngestionPanel({
 
   const loadFile = async (file: File | undefined) => {
     if (!file) return;
-    setText(await file.text());
+    const selected = ++fileRead.current;
+    setText('');
+    setFileName(null);
     setProblem(null);
+    setFileReadFailed(false);
+    try {
+      const content = await file.text();
+      if (selected !== fileRead.current) return;
+      setText(content);
+      setFileName(file.name);
+    } catch {
+      if (selected !== fileRead.current) return;
+      setFileReadFailed(true);
+    }
   };
 
   const resendable =
@@ -117,12 +132,21 @@ export function OrderIngestionPanel({
         </label>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Tệp JSON xuất từ OMS/POS</span>
-          <input
-            type="file"
-            accept=".json,application/json"
-            disabled={busy}
-            onChange={(e) => loadFile(e.target.files?.[0])}
-          />
+          <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
+            <span aria-hidden="true" className="shrink-0 font-medium">
+              Chọn tệp
+            </span>
+            <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
+              {fileName ?? 'Chưa chọn tệp'}
+            </span>
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+              disabled={busy}
+              onChange={(event) => void loadFile(event.target.files?.[0])}
+            />
+          </span>
         </label>
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Hoặc dán nội dung lô đơn (JSON, tối đa 100 đơn)</span>
@@ -131,9 +155,19 @@ export function OrderIngestionPanel({
             value={text}
             disabled={busy}
             spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(event) => {
+              fileRead.current++;
+              setFileName(null);
+              setFileReadFailed(false);
+              setText(event.target.value);
+            }}
           />
         </label>
+        {fileReadFailed && (
+          <p role="alert" className="text-sm text-(--status-risk-text)">
+            Không đọc được tệp JSON. Hãy chọn lại tệp hoặc dán nội dung lô đơn.
+          </p>
+        )}
         {problem && (
           <p
             role="alert"

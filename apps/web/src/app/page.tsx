@@ -27,6 +27,7 @@ import { UnifiedTrackingModal } from '@/components/UnifiedTrackingModal';
 import { UploadStatementModal } from '@/components/UploadStatementModal';
 import { CreateOrderModal } from '@/components/CreateOrderModal';
 import { GlobalSearchModal } from '@/components/GlobalSearchModal';
+import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 
 import {
   Package,
@@ -39,7 +40,6 @@ import {
   Database,
   Search,
   Settings,
-  RefreshCw,
   ChevronDown,
   ShieldCheck,
   Store,
@@ -154,7 +154,6 @@ export default function ShipDeConsoleApp() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [syncingPancake, setSyncingPancake] = useState(false);
   const [selectedStore, setSelectedStore] = useState<string>('ALL');
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
 
@@ -183,27 +182,6 @@ export default function ShipDeConsoleApp() {
 
   const handleUpdateClaim = (updated: UIClaimItem) => {
     setClaims((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const handleSyncPancake = async () => {
-    setSyncingPancake(true);
-    try {
-      const res = await fetch('/api/shipments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'SYNC_PANCAKE' }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        showToast('Đã đồng bộ đơn hàng mới từ Pancake POS.');
-      } else {
-        showToast(`Lỗi: ${data.error?.message || 'Không thể đồng bộ'}`);
-      }
-    } catch (e: any) {
-      showToast(`Lỗi kết nối: ${e.message}`);
-    } finally {
-      setSyncingPancake(false);
-    }
   };
 
   // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
@@ -408,12 +386,6 @@ export default function ShipDeConsoleApp() {
 
             {/* Top Operational Status & Actions */}
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* POS Status Badge */}
-              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                <span>Pancake POS: Đã Kết Nối</span>
-              </div>
-
               {/* Existing entity search: Ctrl/Cmd+Shift+K */}
               <button
                 type="button"
@@ -427,19 +399,8 @@ export default function ShipDeConsoleApp() {
                 <span>Tìm mã</span>
               </button>
 
-              {/* Manual POS Sync Trigger */}
-              <button
-                type="button"
-                onClick={handleSyncPancake}
-                disabled={syncingPancake}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-[#F6F5F3] hover:bg-[#EAE7E4] border border-[#EAE7E4] rounded-lg transition cursor-pointer"
-                title="Kích hoạt đồng bộ đơn hàng mới từ Pancake POS"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${syncingPancake ? 'animate-spin text-[#c23807]' : 'text-slate-600'}`}
-                />
-                <span>Đồng bộ POS</span>
-              </button>
+              {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
+              <OrderIngestionHandoffLink />
 
               {/* Create Shipment / Order CTA */}
               {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') && (
