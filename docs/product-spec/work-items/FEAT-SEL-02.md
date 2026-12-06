@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 50, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions (`FEAT-AUTH-06`), RBAC (`FEAT-RBAC-01`) and shops (`FEAT-ORG-01`). Needs no quote, comparison or carrier code. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02); `GEMINI` (Slice B1, 2026-12-05; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02); `GEMINI` (Slice B1, 2026-12-05; Slice B2, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A weight saved by the wrong person, or silently overwritten, changes which carrier every later recommendation puts first; another shop's weights reveal its commercial priorities. |
 | Allowed paths | B1: `apps/web/src/app/settings/recommendation-weights/page.tsx`, `apps/web/src/features/recommendation-weights/recommendation-weights-api.ts`, `apps/web/src/features/recommendation-weights/RecommendationWeightsPanel.tsx`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/recommendation-weights.test.ts`, `apps/web/e2e/recommendation-weights.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/recommendation-weights/**`, one import and one module line in `apps/api/src/app.module.ts`, the reader registration in `apps/api/src/body-parsers.ts`, the exported inactivity constant in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/640-recommendation-weights.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206123000_feat_sel_02_recommendation_weights/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
-| Branch | `feat/feat-sel-02-b-weights-ui` |
-| Implementation checkout | B1: `.worktrees/20261205-sel02b-delivery` from `origin/main` `6357f17f3`. |
-| Pull Request | A1: #767 (merged). B1: pending, proposed title `[FEAT-SEL-02] Slice B1: shop recommendation weights configuration UI`. |
+| Branch | `feat/feat-sel-02-b2-reason-breakdown-ui` |
+| Implementation checkout | B1: `.worktrees/20261205-sel02b-delivery` from `origin/main` `6357f17f3`; B2: `.worktrees/20261206-mimi-delivery` from `origin/main` `ac9516ccd`. |
+| Pull Request | A1: #767 (merged). B1: #1053 (merged). B2: pending, proposed title `[FEAT-SEL-02] Slice B2: explainable recommendation score and reason breakdown UI (/shipping-options/recommendation-breakdown)`. |
 
 ## Business outcome
 
@@ -62,7 +62,7 @@ Author owns the allowed paths above. No change to RBAC, carrier accounts, carrie
 | A1 — Weight profile (merged, #767) | Table, read and save API, contract, AC-01…06. About 450 production lines including the generated contract. |
 | A2 — Scored recommendation | When FEAT-QTE-01/SEL-01 land: score eligible options with the effective weights, store score, inputs and weight version per recommendation, record a manual override. |
 | B1 — Shop weight editor (this branch) | `/settings/recommendation-weights` editor with live 100% sum check, presets, BR-SEL-03 effective ratio preview, optimistic locking, 409/403/401 recovery, unit and Chromium interaction tests. AC-07…09. |
-| B2 — SCR-QUOTE-01 reason display | Reason display and score breakdown on SCR-QUOTE-01 (pending). |
+| B2 — SCR-QUOTE-01 reason display | Reason display and score breakdown UI at `/shipping-options/recommendation-breakdown` with BR-SEL-03 effective ratio preview. AC-10. |
 
 ## In scope
 
@@ -107,13 +107,15 @@ New table `recommendation_weight_versions` (additive, unique `(merchant_id, vers
 | AC-SEL-02-07 | B1. Strict decoder for DEFAULT (v0) and SHOP (v>=1) weights, sum != 100, fractional/negative values, extra keys, bad UUID/timestamp, input parser 0..100. | Valid profiles decode cleanly; every malformed shape returns null. | unit |
 | AC-SEL-02-08 | B1. Real Chromium editor loads DEFAULT 50/30/20, passes axe a11y, blocks save while sum != 100, locks submit while pending and saves v1 (70/20/10). | `POST` sends `{ expected_version: 0, cost_weight: 70, speed_weight: 20, reliability_weight: 10 }`, updates badge/version to v1 SHOP, 0 axe violations. | interaction, Chromium |
 | AC-SEL-02-09 | B1. Real Chromium error and recovery paths: `409` conflict reload to v2, `403` on save (inline notice) and load (`ForbiddenPanel`), `401` session termination, malformed payload retry. | No server text leaked; 409 reloads v2; 401 ends session with correlation ID; retry recovers cleanly. | interaction, Chromium |
+| AC-SEL-02-10 | B2. Operator opens `/shipping-options/recommendation-breakdown`, inspects active weights & BR-SEL-03 effective ratios, runs live quote comparison, views weighted scores and per-option reasons, and meets 403 or 401. | Effective ratios renormalize cost/speed (50/50 fallback when both 0); timed options scored and explained transparently; untimed options ranked last with SLA explanation; 403/401 handled cleanly without raw text; 0 axe violations. | unit (`recommendation-breakdown.test.ts`); Playwright + axe (`recommendation-breakdown.interactions.spec.ts`) |
 
 ## Task breakdown
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on the unit rows.
 - [x] T03 — Implement the module, migration and contract; unit rows GREEN.
-- [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] T05 — Slice B2 explainable score and reason breakdown UI (`/shipping-options/recommendation-breakdown`) with unit tests (`recommendation-breakdown.test.ts`) and Playwright + axe (`recommendation-breakdown.interactions.spec.ts`).
 
 ## Author checklist
 
