@@ -20,9 +20,6 @@ import { ThreeLedgersTab } from '@/components/ThreeLedgersTab';
 import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
 import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ReturnScanTab } from '@/components/ReturnScanTab';
-import { ReturnEvidencePanel } from '@/features/return-evidence/ReturnEvidencePanel';
-import { ReturnEvidenceListPanel } from '@/features/return-evidence/ReturnEvidenceListPanel';
-import { ReturnIssuePanel } from '@/features/return-issues/ReturnIssuePanel';
 import { ClaimCasesTab } from '@/components/ClaimCasesTab';
 import { AdminSystemTab } from '@/components/AdminSystemTab';
 import { SettingsWorkspace } from '@/components/SettingsWorkspace';
@@ -47,6 +44,7 @@ import {
   ShieldCheck,
   Store,
   Key,
+  X,
 } from 'lucide-react';
 
 export interface SearchActivationActions {
@@ -197,7 +195,7 @@ export default function ShipDeConsoleApp() {
       });
       const data = await res.json();
       if (res.ok) {
-        showToast('✓ Đã đồng bộ đơn hàng mới từ Pancake POS thành công.');
+        showToast('Đã đồng bộ đơn hàng mới từ Pancake POS.');
       } else {
         showToast(`Lỗi: ${data.error?.message || 'Không thể đồng bộ'}`);
       }
@@ -334,16 +332,18 @@ export default function ShipDeConsoleApp() {
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>{toastMessage}</span>
             <button
+              type="button"
+              aria-label="Đóng thông báo"
               onClick={() => setToastMessage(null)}
               className="text-slate-400 hover:text-white font-bold ml-2"
             >
-              ✕
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
         {/* Top Header */}
-        <header
+        <section
           aria-label="Thao tác vận hành"
           className="border-b border-(--border-subtle) bg-(--bg-card)"
         >
@@ -488,7 +488,7 @@ export default function ShipDeConsoleApp() {
               </label>
             </div>
           </div>
-        </header>
+        </section>
 
         {/* Main Viewport */}
         <main className="min-w-0 max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
@@ -539,13 +539,6 @@ export default function ShipDeConsoleApp() {
 
           {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
 
-          {activeTab === 'returns' && (
-            <div className="mb-4 space-y-4">
-              <ReturnEvidencePanel />
-              <ReturnEvidenceListPanel />
-              <ReturnIssuePanel />
-            </div>
-          )}
           {activeTab === 'returns' && <ReturnScanTab />}
 
           {activeTab === 'claims' && (
@@ -629,7 +622,7 @@ export default function ShipDeConsoleApp() {
         isOpen={uploadStatementOpen}
         onClose={() => setUploadStatementOpen(false)}
         onUploadComplete={(r) => {
-          showToast(`✓ Đã nạp sao kê: ${r.discrepancies_found} dòng lệch`);
+          showToast(`Đã nạp sao kê: ${r.discrepancies_found} dòng lệch`);
           setActiveTab('reconciliation');
         }}
       />
@@ -650,7 +643,7 @@ export default function ShipDeConsoleApp() {
         onClose={() => setCreateOrderOpen(false)}
         onOrderCreated={(newOrder) => {
           showToast(
-            `✓ Đã tạo vận đơn mới ${newOrder.tracking_code} (${newOrder.carrier_code}) và đẩy sang hãng thành công.`
+            `Đã tạo vận đơn mới ${newOrder.tracking_code} (${newOrder.carrier_code}) và gửi sang hãng.`
           );
           setActiveTab('shipments');
         }}

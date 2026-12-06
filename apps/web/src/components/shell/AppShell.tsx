@@ -33,6 +33,8 @@ import {
   type ShellProfile,
 } from './navigation';
 
+export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
+
 export function ShellSkeleton() {
   return (
     <div role="status" aria-label="Đang tải ứng dụng" aria-busy="true" className="shell-skeleton">
@@ -360,7 +362,9 @@ export function AppShell({
             </Link>
           </section>
         )}
-        {children}
+        <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
+          {children}
+        </ShellTargets.Provider>
       </ShellChrome>
     </SidebarProvider>
   );

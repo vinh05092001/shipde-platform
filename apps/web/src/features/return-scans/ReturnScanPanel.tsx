@@ -198,7 +198,7 @@ export function ReturnScanPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">
             <label htmlFor="return-scan-waybill" className="block text-sm font-semibold">
               Mã vận đơn hoàn
@@ -209,7 +209,7 @@ export function ReturnScanPanel({
               value={waybillRaw}
               disabled={submitting}
               autoComplete="off"
-              placeholder="Quét hoặc nhập mã vận đơn (ví dụ: GHN001234)"
+              placeholder="Ví dụ: GHN001234"
               onChange={(event) => {
                 setWaybillRaw(event.target.value);
                 keyRef.current = clientRequestId();
