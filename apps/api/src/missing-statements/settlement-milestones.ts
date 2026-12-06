@@ -10,6 +10,8 @@ const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_ELIGIBILITY_DAYS = 90;
 export const MAX_TRANSFER_LAG_BUSINESS_DAYS = 30;
 export const MAX_HOLIDAYS = 60;
+/** Even a single weekly close can be skipped at most once per holiday. */
+export const MAX_BATCH_WAIT_DAYS = 7 * (MAX_HOLIDAYS + 1);
 
 /** One approved, effective settlement policy version as FEAT-SET-01 stores it (D3). */
 export interface SettlementTerms {

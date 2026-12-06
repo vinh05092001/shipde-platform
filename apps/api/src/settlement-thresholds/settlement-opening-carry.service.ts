@@ -25,6 +25,7 @@ export const OPENING_CARRY_FIELDS = new Set([
   'first_cutoff',
   'opening_carry_vnd',
   'source_reference',
+  'supersedes_draft_id',
 ]);
 
 const UTC_MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/;
@@ -33,12 +34,20 @@ function draftInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   if (Object.keys(body).some((key) => !OPENING_CARRY_FIELDS.has(key)))
     invalid('body', 'UNKNOWN_FIELD');
-  const { carrier_account_id, first_cutoff, opening_carry_vnd, source_reference } = body as Record<
-    string,
-    unknown
-  >;
+  const {
+    carrier_account_id,
+    first_cutoff,
+    opening_carry_vnd,
+    source_reference,
+    supersedes_draft_id,
+  } = body as Record<string, unknown>;
   if (typeof carrier_account_id !== 'string' || !isUuid(carrier_account_id))
     invalid('carrier_account_id');
+  if (
+    supersedes_draft_id !== undefined &&
+    (typeof supersedes_draft_id !== 'string' || !isUuid(supersedes_draft_id))
+  )
+    invalid('supersedes_draft_id');
   if (typeof first_cutoff !== 'string' || !UTC_MINUTE.test(first_cutoff)) invalid('first_cutoff');
   const cutoff = new Date(first_cutoff);
   if (
@@ -64,6 +73,7 @@ function draftInput(body: unknown) {
     first_cutoff: cutoff,
     opening_carry_vnd: BigInt(opening_carry_vnd),
     source_reference: source_reference.trim(),
+    supersedes_draft_id: supersedes_draft_id?.toLowerCase(),
   };
 }
 
@@ -127,7 +137,7 @@ export class SettlementOpeningCarryService {
     row: SettlementOpeningCarry,
     actorId: string,
     correlationId: string,
-    action: 'drafted' | 'approved'
+    action: 'drafted' | 'approved' | 'superseded'
   ): Promise<void> {
     await tx.auditLog.create({
       data: {
@@ -172,7 +182,7 @@ export class SettlementOpeningCarryService {
 
   draft(actor: ActorContext, body: unknown, correlationId: string) {
     return this.write(actor, AUTHOR_PERMISSION, async (tx, scope) => {
-      const input = draftInput(body);
+      const { supersedes_draft_id, ...input } = draftInput(body);
       const account = await tx.carrierAccount.findFirst({
         where: { AND: [scope.accounts, { id: input.carrier_account_id }] },
         select: { id: true },
@@ -182,6 +192,17 @@ export class SettlementOpeningCarryService {
       if (!(await lockCutoffAccount(tx, key))) return notFound();
       const policies = await loadApprovedSettlementPolicies(tx, scope.merchantId, [account.id]);
       if (!isScheduledCutoff(policies, account.id, input.first_cutoff)) invalid('first_cutoff');
+      if (supersedes_draft_id) {
+        const draft = await tx.settlementOpeningCarry.findFirst({
+          where: { ...key, id: supersedes_draft_id, approved_by: null },
+        });
+        if (!draft) return conflict();
+        // The ID identifies the evidence the checker read. Replacing the row retires that ID.
+        await tx.settlementOpeningCarry.delete({
+          where: { ...key, id: draft.id, approved_by: null },
+        });
+        await this.audit(tx, draft, scope.userId, correlationId, 'superseded');
+      }
       const row = await tx.settlementOpeningCarry.create({
         data: { ...input, ...key, created_by: scope.userId },
       });

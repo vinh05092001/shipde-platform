@@ -404,6 +404,52 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   assert.equal(audits.length, 2);
   assert.doesNotMatch(JSON.stringify(audits.map((a) => a.new_value)), /Previous closing fixture/);
 
+  const staleId = explicitZero.body.data.id;
+  const staleDetail = await getCarry(approver, staleId);
+  assert.equal(staleDetail.status, 200);
+  assert.equal(staleDetail.body.data.opening_carry_vnd, 0);
+  const corrected = {
+    ...fresh,
+    opening_carry_vnd: 42_000,
+    source_reference: 'Corrected closing fixture',
+  };
+  denied(await post(owner).send(corrected), 409, 'INVALID_STATE_TRANSITION');
+  const replacement = { ...corrected, supersedes_draft_id: staleId };
+  denied(await post(otherOwner).send(replacement), 404, 'NOT_FOUND');
+  denied(
+    await post(owner).send({ ...replacement, supersedes_draft_id: id }),
+    409,
+    'INVALID_STATE_TRANSITION'
+  );
+  const redraft = await post(owner).send(replacement);
+  assert.equal(redraft.status, 201);
+  const newId = redraft.body.data.id;
+  assert.notEqual(newId, staleId);
+  assert.equal(redraft.body.data.source_reference, undefined);
+  denied(await post(owner).send(replacement), 409, 'INVALID_STATE_TRANSITION');
+  denied(await approveCarry(approver, staleId), 404, 'NOT_FOUND');
+  denied(await approveCarry(owner, newId), 403, 'SELF_REVIEW_FORBIDDEN');
+  denied(
+    await post(owner).send({ ...body, supersedes_draft_id: id }),
+    409,
+    'INVALID_STATE_TRANSITION'
+  );
+  const correctedDetail = await getCarry(approver, newId);
+  assert.equal(correctedDetail.status, 200);
+  assert.equal(correctedDetail.body.data.opening_carry_vnd, 42_000);
+  assert.ok(correctedDetail.body.data.source_reference === corrected.source_reference);
+  const accepted = await approveCarry(approver, newId);
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.data.opening_carry_vnd, 42_000);
+  const replacementAudit = await db.auditLog.findMany({
+    where: { merchant_id: shop, entity_id: staleId },
+  });
+  assert.equal(replacementAudit.length, 2);
+  assert.ok(
+    replacementAudit.some((entry) => entry.action === 'settlement_opening_carry.superseded')
+  );
+  assert.ok(!JSON.stringify(replacementAudit).includes(corrected.source_reference));
+
   t.mock.method(app.get(SettlementOpeningCarryService), 'detail', async () => {
     throw new Error(body.source_reference);
   });

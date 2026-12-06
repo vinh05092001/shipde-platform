@@ -71,7 +71,7 @@ async function threshold(scope: Scope, version: number, vnd: bigint, effective: 
   });
 }
 
-async function account(shop: string, opening: bigint, approved = true) {
+async function account(shop: string, opening: bigint, approved = true, effective = '2026-01-01Z') {
   const carrier = await db.carrierAccount.create({
     data: {
       merchant_id: shop,
@@ -92,7 +92,7 @@ async function account(shop: string, opening: bigint, approved = true) {
       transfer_lag_business_days: 0,
       holidays: [],
       source_reference: 'Policy fixture',
-      effective_from: new Date('2026-01-01Z'),
+      effective_from: new Date(effective),
       created_by: randomUUID(),
       submitted_by: randomUUID(),
       submitted_at: new Date(),
@@ -114,6 +114,166 @@ async function account(shop: string, opening: bigint, approved = true) {
   });
   return { scope, seed, policy, threshold: min };
 }
+
+test('A3 advances to the next close under an adjacent approved schedule', async () => {
+  const { scope, policy } = await account(await merchant(), 0n);
+  await shipment(scope, 300_000n);
+  const previous = await finalizeNextSettlementCutoff(db, scope, B);
+  assert.equal(previous?.closing_carry_vnd, 300_000n);
+
+  await db.settlementPolicyVersion.update({
+    where: { id: policy.id, ...scope },
+    data: { effective_to: new Date('2026-12-01Z') },
+  });
+  const nextPolicy = await db.settlementPolicyVersion.create({
+    data: {
+      ...policy,
+      id: randomUUID(),
+      version: 2,
+      effective_from: new Date('2026-12-02Z'),
+      batch_cutoff_time: '19:00',
+    },
+  });
+  const id = await shipment(scope, 200_000n, { delivered: new Date('2026-12-02T03:00:00Z') });
+  assert.equal(await finalizeNextSettlementCutoff(db, scope, NEXT), null);
+  const nextClose = new Date('2026-12-02T12:00:00Z');
+  const next = await finalizeNextSettlementCutoff(db, scope, nextClose);
+  assert.equal(next?.cutoff.toISOString(), nextClose.toISOString());
+  assert.equal(next?.predecessor_cutoff?.toISOString(), B.toISOString());
+  assert.equal(next?.opening_carry_vnd, 300_000n);
+  assert.equal(next?.expected_cod_vnd, 200_000n);
+  assert.equal(next?.held, false);
+  const frozen = await db.settlementCutoffMember.findFirstOrThrow({
+    where: { ...scope, shipment_id: id },
+  });
+  assert.equal(frozen.policy_version_id, nextPolicy.id);
+  assert.deepEqual(
+    await db.settlementCutoff.findFirst({ where: { ...scope, cutoff: B } }),
+    previous
+  );
+});
+
+test('A3 locks an earlier B established by the delivery policy before the new calendar close', async () => {
+  const { scope, policy } = await account(await merchant(), 25_000n);
+  await finalizeNextSettlementCutoff(db, scope, B);
+  await db.settlementPolicyVersion.update({
+    where: { id: policy.id, ...scope },
+    data: { effective_to: new Date('2026-12-01Z') },
+  });
+  await db.settlementPolicyVersion.create({
+    data: {
+      ...policy,
+      id: randomUUID(),
+      version: 2,
+      effective_from: new Date('2026-12-02Z'),
+      batch_cutoff_time: '19:00',
+    },
+  });
+  const id = await shipment(scope, 30_000n, { delivered: new Date('2026-12-01T11:00:00Z') });
+  const newClose = new Date('2026-12-02T12:00:00Z');
+  const oldCohort = await finalizeNextSettlementCutoff(db, scope, newClose);
+  assert.equal(oldCohort?.cutoff.toISOString(), NEXT.toISOString());
+  assert.equal(oldCohort?.closing_carry_vnd, 55_000n);
+  const frozen = await db.settlementCutoffMember.findFirst({
+    where: { ...scope, shipment_id: id },
+  });
+  assert.equal(frozen?.policy_version_id, policy.id);
+  const newCalendar = await finalizeNextSettlementCutoff(db, scope, newClose);
+  assert.equal(newCalendar?.cutoff.toISOString(), newClose.toISOString());
+  assert.equal(newCalendar?.predecessor_cutoff?.toISOString(), NEXT.toISOString());
+  assert.equal(newCalendar?.opening_carry_vnd, 55_000n);
+});
+
+test('A3 freezes delivery evidence as of B using occurred, received and event ID order', async () => {
+  const { scope } = await account(await merchant(), 0n);
+  const active = await shipment(scope, 200_000n);
+  const returnedLater = await shipment(scope, 300_000n, { delivered: null });
+  const returnedAtB = await shipment(scope, 900_000n);
+  const deliveredEvent = await db.shipmentEvent.create({
+    data: {
+      shipment_id: returnedLater,
+      raw_status: 'DELIVERED_FIXTURE',
+      normalized_status: 'DELIVERED',
+      occurred_at: DELIVERY,
+      source: 'POLLING',
+    },
+  });
+  const earlierReceipt = new Date('2026-12-01T10:01:00Z');
+  const laterReceipt = new Date('2026-12-01T10:02:00Z');
+  await db.shipmentEvent.createMany({
+    data: (
+      [
+        {
+          shipment_id: returnedLater,
+          normalized_status: 'RETURNED',
+          occurred_at: NEXT,
+          received_at: NEXT,
+        },
+        {
+          shipment_id: returnedAtB,
+          normalized_status: 'DELIVERED',
+          occurred_at: B,
+          received_at: earlierReceipt,
+          id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        },
+        {
+          shipment_id: returnedAtB,
+          normalized_status: 'DELIVERED',
+          occurred_at: B,
+          received_at: laterReceipt,
+          id: '00000000-0000-4000-8000-000000000001',
+        },
+        {
+          shipment_id: returnedAtB,
+          normalized_status: 'RETURNED',
+          occurred_at: B,
+          received_at: laterReceipt,
+          id: '00000000-0000-4000-8000-000000000002',
+        },
+      ] as const
+    ).map((event, index) => ({
+      ...event,
+      raw_status: `CUTOFF_FIXTURE_${index}`,
+      source: 'POLLING',
+    })),
+  });
+
+  const decision = await finalizeNextSettlementCutoff(db, scope, NEXT);
+  assert.equal(decision?.expected_cod_vnd, 500_000n);
+  assert.equal(decision?.held, false);
+  const members = await db.settlementCutoffMember.findMany({ where: scope });
+  assert.deepEqual(new Set(members.map((m) => m.shipment_id)), new Set([active, returnedLater]));
+  const frozen = members.find((m) => m.shipment_id === returnedLater)!;
+  assert.equal(frozen.delivery_status_event_id, deliveredEvent.id);
+  assert.equal(frozen.delivered_at?.toISOString(), DELIVERY.toISOString());
+  assert.equal(
+    (await list(scope)).items.find((row) => row.shipment_id === active)?.state,
+    'BATCH_CLOSED_WAITING_TRANSFER'
+  );
+  await producer.shipmentEvent.update({
+    where: { id: deliveredEvent.id },
+    data: { occurred_at: new Date(DELIVERY.getTime() + 60_000) },
+  });
+  assert.equal((await finalizeNextSettlementCutoff(db, scope, NEXT))?.expected_cod_vnd, 0n);
+  assert.deepEqual(
+    await db.settlementCutoffMember.findFirst({ where: { ...scope, shipment_id: returnedLater } }),
+    frozen
+  );
+});
+
+test('A3 ignores deliveries before the maximum lookback and fails closed on relevant missing policy', async () => {
+  const shop = await merchant();
+  const outside = await account(shop, 50_000n, true, '2026-12-01Z');
+  const inside = await account(shop, 50_000n, true, '2026-12-01Z');
+  const maxLookback = 517 * 86_400_000;
+  await shipment(outside.scope, 999_000n, { delivered: new Date(B.getTime() - maxLookback - 1) });
+  await shipment(outside.scope, 200_000n);
+  await shipment(inside.scope, 1n, { delivered: new Date(B.getTime() - maxLookback) });
+
+  const complete = await finalizeNextSettlementCutoff(db, outside.scope, B);
+  assert.equal(complete?.closing_carry_vnd, 250_000n);
+  assert.equal(await finalizeNextSettlementCutoff(db, inside.scope, B), null);
+});
 
 async function shipment(
   scope: Scope,

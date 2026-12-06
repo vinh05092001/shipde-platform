@@ -2882,14 +2882,16 @@ model SettlementCutoff {
 
 // Frozen internal shipment membership and its FEAT-SET-01 prediction (also for matched waybills).
 model SettlementCutoffMember {
-  merchant_id        String   @db.Uuid
-  carrier_account_id  String   @db.Uuid
-  shipment_id        String   @db.Uuid
-  cutoff             DateTime @db.Timestamptz
-  policy_version_id  String   @db.Uuid
-  eligible_at        DateTime @db.Timestamptz
-  transfer_due_at    DateTime @db.Timestamptz
-  expected_cod_vnd   BigInt
+  merchant_id              String    @db.Uuid
+  carrier_account_id       String    @db.Uuid
+  shipment_id              String    @db.Uuid
+  cutoff                   DateTime  @db.Timestamptz
+  policy_version_id        String    @db.Uuid
+  eligible_at              DateTime  @db.Timestamptz
+  transfer_due_at          DateTime  @db.Timestamptz
+  expected_cod_vnd         BigInt
+  delivered_at             DateTime? @db.Timestamptz
+  delivery_status_event_id String?   @db.Uuid
 
   decision SettlementCutoff @relation(fields: [merchant_id, carrier_account_id, cutoff], references: [merchant_id, carrier_account_id, cutoff], onDelete: Cascade)
 

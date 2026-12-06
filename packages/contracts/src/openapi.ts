@@ -4821,7 +4821,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Records the opening carry and source reference for the account's first scheduled cutoff. Requires reconciliation:author_rate_policy and a carrier-account grant. Supply an explicit amount, including for 0 VND. A draft is ineffective until independently approved. Only one opening record is allowed per merchant and carrier account. Pass the returned draft ID to the reviewer for detail. */
+    /** @description Records the opening carry and source reference for the account's first scheduled cutoff. Requires reconciliation:author_rate_policy and a carrier-account grant. Supply an explicit amount, including for 0 VND. A draft is ineffective until independently approved. To correct the current unapproved draft for the account, submit the full evidence with its supersedes_draft_id. This retires the old ID and returns a fresh draft ID for review. An approved record cannot be replaced. */
     post: operations['draftSettlementOpeningCarry'];
     delete?: never;
     options?: never;
@@ -11477,6 +11477,11 @@ export interface components {
       /** Format: date-time */
       first_cutoff: string;
       opening_carry_vnd: number;
+      /**
+       * Format: uuid
+       * @description Current unapproved draft for this account, when submitting a correction.
+       */
+      supersedes_draft_id?: string;
       source_reference: string;
     };
     SettlementOpeningCarryResponse: {
@@ -24778,7 +24783,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Opening carry drafted */
+      /** @description Opening carry drafted, with a fresh ID when replacing a draft */
       201: {
         headers: {
           [name: string]: unknown;
