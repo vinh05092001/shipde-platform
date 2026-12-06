@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
+import { ClaimAttachmentsPanel } from '../claim-evidence/ClaimAttachmentsPanel';
 import { ClaimEvidencePanel } from '../claim-evidence/ClaimEvidencePanel';
 import { ClaimTrackingPanel } from '../claim-tracking/ClaimTrackingPanel';
 import { ClaimSubmitPanel } from './ClaimSubmitPanel';
@@ -64,6 +65,12 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
           />
           <ClaimEvidencePanel
             key={`evidence:${token}:${claimId}`}
+            token={token}
+            claimId={claimId}
+            onSessionInvalid={onSessionInvalid}
+          />
+          <ClaimAttachmentsPanel
+            key={`files:${token}:${claimId}`}
             token={token}
             claimId={claimId}
             onSessionInvalid={onSessionInvalid}
