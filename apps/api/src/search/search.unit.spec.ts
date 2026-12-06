@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import { describe, it } from 'node:test';
 import { validateSearchQueryDto, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH } from './search.dto';
-import { SearchService, maskQueryPii, formatVnd } from './search.service';
+import { SearchService, formatVnd } from './search.service';
 import { SearchEntityType } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -86,31 +86,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
     });
   });
 
-  describe('PII Masking & Formatting Helpers', () => {
-    it('should mask phone numbers in search query for audit logs', () => {
-      assert.strictEqual(maskQueryPii('0901234567'), '090****567');
-      assert.strictEqual(maskQueryPii('+84901234567'), '+84****567');
-      assert.strictEqual(maskQueryPii('tìm SĐT 0912345678 ngay'), 'tìm SĐT 091****678 ngay');
-      assert.strictEqual(maskQueryPii('090 123 4567'), '090****567');
-      assert.strictEqual(maskQueryPii('090-123-4567'), '090****567');
-      assert.strictEqual(
-        maskQueryPii('user@example.com call 090 123 4567'),
-        'u**r@example.com call 090****567'
-      );
-    });
-
-    it('should mask email addresses in search query for audit logs', () => {
-      const masked = maskQueryPii('customer@example.com');
-      assert.ok(masked.includes('@example.com'));
-      assert.ok(masked.includes('*'));
-      assert.ok(!masked.includes('customer@'));
-    });
-
-    it('should preserve non-PII tracking and order codes unmasked', () => {
-      assert.strictEqual(maskQueryPii('GHN88291042'), 'GHN88291042');
-      assert.strictEqual(maskQueryPii('ORD-2026-001'), 'ORD-2026-001');
-    });
-
+  describe('Formatting Helpers', () => {
     it('should format VND currency values properly', () => {
       const formatted = formatVnd(150000);
       assert.ok(formatted.includes('150.000'));
@@ -176,7 +152,15 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
           order: {
             findMany: async (args: any) => {
               queriesRecorded.order.push(args);
-              return (fixtures.orders || []).filter((o) => visible(o, args.where));
+              return (fixtures.orders || []).filter(
+                (order) =>
+                  visible(order, args.where) &&
+                  args.where.OR.some((predicate: Record<string, { contains: string }>) =>
+                    Object.entries(predicate).every(([field, filter]) =>
+                      order[field]?.toLowerCase().includes(filter.contains.toLowerCase())
+                    )
+                  )
+              );
             },
           },
           shipment: {
@@ -557,39 +541,77 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       assert.ok(!res.data.items[0].subtitle.includes('0987654321'));
     });
 
-    it('AC-COM-01-13: should record GLOBAL_SEARCH_QUERY audit log with masked query string', async () => {
-      const mock = createMockPrismaService({
-        orders: [
-          {
-            id: 'ord-1',
-            merchant_id: TENANT_A,
-            order_code: 'ORD-PHONE',
-            recipient_name: 'Khách C',
-            recipient_phone: '0901234567',
-            source_type: 'pancake',
-          },
-        ],
-      });
-      const rbac = createMockRbacService(['search:tenant_wide', 'order:view_create']);
-      const service = new SearchService(mock.prisma, rbac);
-
-      // Search with phone number
-      await service.search(
-        ACTOR_OWNER_A,
-        { q: '0901234567', type: 'ORDER' },
-        '192.168.1.1',
-        'corr-11'
+    it('AC-COM-01-12: contact fields affect match membership only with pii:unmask', async () => {
+      const contactOrder = {
+        id: 'contact-order',
+        merchant_id: TENANT_A,
+        order_code: 'ORD-FIXTURE',
+        recipient_name: 'Fixture Recipient',
+        recipient_phone: '2025550100',
+      };
+      const identifierOrder = {
+        id: 'identifier-order',
+        merchant_id: TENANT_A,
+        order_code: '2025550100',
+      };
+      const { prisma } = createMockPrismaService({ orders: [contactOrder, identifierOrder] });
+      const permissions = ['search:tenant_wide', 'order:view_create'];
+      const masked = new SearchService(prisma, createMockRbacService(permissions));
+      const unmasked = new SearchService(
+        prisma,
+        createMockRbacService([...permissions, 'pii:unmask'])
       );
 
-      assert.strictEqual(mock.auditLogs.length, 1);
-      const log = mock.auditLogs[0];
-      assert.strictEqual(log.action, 'GLOBAL_SEARCH_QUERY');
-      assert.strictEqual(log.merchant_id, TENANT_A);
-      assert.strictEqual(log.user_id, 'usr-1');
-      assert.strictEqual(log.entity_type, 'search');
-      // Plaintext phone number must be masked in audit log
-      assert.strictEqual(log.new_value.query, '090****567');
-      assert.strictEqual(log.new_value.total_results, 1);
+      for (const [q, type, identifierMatches] of [
+        [contactOrder.recipient_phone, 'ORDER', [identifierOrder.id]],
+        [contactOrder.recipient_name, 'ALL', []],
+      ] as const) {
+        const restricted = await masked.search(ACTOR_WAREHOUSE_A, { q, type }, '127.0.0.1', 'corr');
+        assert.deepStrictEqual(
+          restricted.data.items.map(({ id }) => id),
+          identifierMatches
+        );
+        assert.strictEqual(restricted.data.total, identifierMatches.length);
+
+        const authorized = await unmasked.search(ACTOR_OWNER_A, { q, type }, '127.0.0.1', 'corr');
+        assert.deepStrictEqual(
+          authorized.data.items.map(({ id }) => id),
+          [contactOrder.id, ...identifierMatches]
+        );
+        assert.strictEqual(authorized.data.total, 1 + identifierMatches.length);
+      }
+    });
+
+    it('AC-COM-01-13/30: audit records only search activity metadata for free-text terms', async () => {
+      const mock = createMockPrismaService({});
+      const service = new SearchService(mock.prisma, createMockRbacService(['pii:unmask']));
+      const correlationId = '42424242-4242-4242-8242-424242424242';
+      const terms = ['2025550100', '+1 (202) 555-0100', 'contact@example.test', 'ORD-FIXTURE'];
+
+      for (const q of terms) {
+        const result = await service.search(
+          ACTOR_OWNER_A,
+          { q, type: 'ORDER' },
+          '127.0.0.1',
+          correlationId
+        );
+        assert.strictEqual(result.data.query, q);
+      }
+
+      assert.strictEqual(mock.auditLogs.length, terms.length);
+      for (const log of mock.auditLogs) {
+        assert.strictEqual(log.action, 'GLOBAL_SEARCH_QUERY');
+        assert.strictEqual(log.merchant_id, TENANT_A);
+        assert.strictEqual(log.user_id, ACTOR_OWNER_A.userId);
+        assert.strictEqual(log.entity_type, 'search');
+        assert.strictEqual(log.reason, `correlation_id:${correlationId}`);
+        assert.deepStrictEqual(log.new_value, {
+          filter_type: 'ORDER',
+          limit: 20,
+          total_results: 0,
+          matched_types: [],
+        });
+      }
     });
 
     it('AC-COM-01-13 / Finding 1: should fail closed with canonical 500 when audit write fails', async () => {
@@ -812,7 +834,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
           { id: 'scoped', role: 'OPS_CSKH', store_scopes: ['north'], warehouse_scopes: ['wh-a'] },
         ],
         orders: makeRows({
-          order_code: 'ORD',
+          order_code: 'TR-ORD',
           recipient_name: 'Name',
           recipient_phone: '0901234567',
         }),
