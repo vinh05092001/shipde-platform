@@ -99,7 +99,9 @@ async function captureRoute(page: Page, info: TestInfo, name: string) {
   expect
     .soft(await page.locator('html').evaluate((el) => el.scrollWidth - el.clientWidth), name)
     .toBe(0);
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  const { violations } = await new AxeBuilder({ page })
+    .options({ preload: { assets: ['media'] } })
+    .analyze();
   expect
     .soft(
       violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) })),
