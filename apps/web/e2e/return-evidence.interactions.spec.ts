@@ -33,13 +33,13 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   await expect(page.getByText('Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.')).toBeVisible();
   await page.getByTestId('evidence-ref').fill('GHN123456');
   await submit(page);
-  await expect(page.getByText('Chọn một ảnh PNG, JPEG hoặc WebP.')).toBeVisible();
+  await expect(page.getByText('Chọn tệp PNG, JPEG, WebP hoặc PDF.')).toBeVisible();
   await fill(page, 'GHN123456', 'hop-rach.jpg');
   await submit(page);
-  await expect(page.getByText(/Chỉ nhận ảnh PNG, JPEG hoặc WebP/)).toBeVisible();
+  await expect(page.getByText(/Chỉ nhận PNG, JPEG, WebP hoặc PDF/)).toBeVisible();
   await fill(page, 'GHN123456', 'gia.png', Buffer.from('<html>not a png</html>'));
   await submit(page);
-  await expect(page.getByText(/Chỉ nhận ảnh PNG, JPEG hoặc WebP/)).toBeVisible();
+  await expect(page.getByText(/Chỉ nhận PNG, JPEG, WebP hoặc PDF/)).toBeVisible();
   await fill(page, 'GHN123456', 'rong.png', Buffer.alloc(0));
   await submit(page);
   await expect(page.getByText('Tệp rỗng (0 byte).')).toBeVisible();
@@ -48,7 +48,7 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   await fill(page);
   const release = hold();
   await submit(page);
-  await expect(page.getByTestId('evidence-submit')).toHaveText('Đang tải ảnh…');
+  await expect(page.getByTestId('evidence-submit')).toHaveText('Đang tải tệp…');
   await expect(page.getByTestId('evidence-ref')).toBeDisabled();
   await expect.poll(() => stub.sent.length).toBe(1);
   await page.getByTestId('evidence-submit').press('Enter');
@@ -103,10 +103,10 @@ test('a lost or off-contract answer keeps the frozen upload and resends it uncha
   await expect(page.getByTestId('evidence-frozen-file')).toContainText('hop-rach.png');
   const lookups = ['corr-hdr-503', 'corr-UPLOAD_PENDING', 'corr-UPLOAD_FAILED'];
   for (const lookup of [...lookups, ...Array(6).fill('corr-ok-1')]) {
-    await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+    await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
     await expect(uncertain).toContainText(lookup);
   }
-  await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
   await expect(page.getByTestId('evidence-done')).toBeVisible();
   expect(stub.sent).toHaveLength(11);
   expect(new Set(stub.sent.map((entry) => entry.key)).size).toBe(1);
@@ -118,12 +118,12 @@ test('400, 409 and a failed key settle with nothing stored and the next try gets
 }) => {
   allow(page, `400 ${UPLOAD}`, `409 ${UPLOAD}`, `503 ${UPLOAD}`);
   const cases: [number, unknown, RegExp][] = [
-    [400, failure('INVALID_FILE_TYPE'), /không chấp nhận tệp này là ảnh PNG, JPEG hoặc WebP/],
+    [400, failure('INVALID_FILE_TYPE'), /Máy chủ đã từ chối tệp/],
     [400, failure('CHECKSUM_MISMATCH'), /SHA-256 không khớp/],
     [400, failure('VALIDATION_ERROR'), /mã hồ sơ hàng hoàn không có trong cửa hàng/],
     [400, 'not json', /mã hồ sơ hàng hoàn không có trong cửa hàng/],
     [409, failure('IDEMPOTENCY_CONFLICT'), /409/],
-    [503, failure('STORAGE_UNAVAILABLE', false), /Kho lưu trữ không nhận ảnh/],
+    [503, failure('STORAGE_UNAVAILABLE', false), /Kho lưu trữ không nhận tệp/],
   ];
   await fill(page);
   for (const [status, body, text] of cases) {
@@ -142,9 +142,9 @@ test('AC-COM-06-29 accepts JPEG and WebP, rejects mismatched extensions before A
   await expect(page.getByTestId('evidence-panel')).toBeVisible();
   await expect(page.getByTestId('evidence-file')).toHaveAttribute(
     'accept',
-    'image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp'
+    'image/png,.png,image/jpeg,.jpg,.jpeg,image/webp,.webp,application/pdf,.pdf'
   );
-  await expect(page.getByTestId('evidence-panel')).toContainText('PNG, JPEG hoặc WebP');
+  await expect(page.getByTestId('evidence-panel')).toContainText('PNG, JPEG, WebP hoặc PDF');
 
   const validWebp = makeWebp('VP8X');
   const validWebpSha = createHash('sha256').update(validWebp).digest('hex');
@@ -161,7 +161,7 @@ test('AC-COM-06-29 accepts JPEG and WebP, rejects mismatched extensions before A
   for (const [name, bytes, mime] of badFiles) {
     await fill(page, 'GHN123456', name, bytes, mime);
     await submit(page);
-    await expect(page.getByText(/Chỉ nhận ảnh PNG, JPEG hoặc WebP/)).toBeVisible();
+    await expect(page.getByText(/Chỉ nhận PNG, JPEG, WebP hoặc PDF/)).toBeVisible();
   }
   expect(stub.sent).toHaveLength(0);
 
@@ -210,7 +210,7 @@ test('AC-COM-06-29 accepts JPEG and WebP, rejects mismatched extensions before A
   await expect(page.getByTestId('evidence-ref')).toBeDisabled();
   await expect(page.getByTestId('evidence-frozen-file')).toContainText('HOP-RACH.JPG');
 
-  await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
   const done = page.getByTestId('evidence-done');
   await expect(done).toContainText('HOP-RACH.JPG');
   await expect(done).toContainText(`${JPEG.length} byte`);
@@ -250,4 +250,49 @@ test('AC-COM-06-29 accepts JPEG and WebP, rejects mismatched extensions before A
     .include('[data-testid="evidence-panel"]')
     .analyze();
   expect(mobileAxe.violations).toEqual([]);
+});
+
+test('AC-COM-06-45 uploads PDF from the keyboard, preserves the command on retry and shows a localized refusal', async ({
+  page,
+}) => {
+  const bytes = Buffer.from('%PDF-1.4\n% mock receipt payload\n');
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  allow(page, `400 ${UPLOAD}`);
+  stub.upload = (route) => reply(route, 400, failure('INVALID_FILE_TYPE'));
+  await fill(page, 'GHN123456', 'bien-ban.PDF', bytes, '');
+  const submitButton = page.getByTestId('evidence-submit');
+  await submitButton.press('Enter');
+  await expect(page.getByTestId('evidence-error')).toContainText('xuất lại PDF tĩnh');
+  expect(stub.sent).toHaveLength(1);
+
+  const release = hold();
+  await submitButton.press('Enter');
+  await expect.poll(() => stub.sent.length).toBe(2);
+  release((route) => route.abort('connectionreset'));
+  const retry = page.getByRole('button', { name: 'Gửi lại đúng tệp này' });
+  await expect(retry).toBeVisible();
+  stub.upload = (route) =>
+    reply(
+      route,
+      201,
+      created({
+        file_name: 'bien-ban.PDF',
+        file_size: bytes.length,
+        mime_type: 'application/pdf',
+        checksum_sha256: digest,
+      })
+    );
+  await retry.press('Enter');
+  await expect(page.getByTestId('evidence-done')).toContainText('bien-ban.PDF');
+  expect(stub.sent).toHaveLength(3);
+  expect(stub.sent[1]).toEqual(stub.sent[2]);
+  expect(stub.sent[0].key).not.toBe(stub.sent[1].key);
+  expect(stub.sent[1].body).toEqual({
+    file_name: 'bien-ban.PDF',
+    mime_type: 'application/pdf',
+    content_base64: bytes.toString('base64'),
+    checksum_sha256: digest,
+    entity_type: 'RETURN',
+    entity_id: 'GHN123456',
+  });
 });

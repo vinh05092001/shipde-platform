@@ -803,7 +803,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           <p className="text-(--text-secondary)">
             {appliedFilter
               ? 'Kiểm tra lại mã vận đơn/UUID hoặc xóa bộ lọc để xem toàn bộ danh sách.'
-              : 'Các ảnh bằng chứng hàng hoàn sau khi tải lên sẽ xuất hiện tại đây.'}
+              : 'Tải lại danh sách để xem tệp bằng chứng vừa lưu.'}
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {appliedFilter && (
