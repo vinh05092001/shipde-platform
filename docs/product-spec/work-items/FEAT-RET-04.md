@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 78, S06, Returns |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Reuses the merged `FEAT-COM-06` Slice A1 return upload (#708: private object storage, server SHA-256, idempotency, rollback), sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` scopes), `lockAndAuthorizeActor`, the audit correlation rule (#787) and the foundation `return_records` table. Does not need the unmerged FEAT-RET-01/02 branches: branched from `origin/main` `5a152e47`. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B direct evidence capture & list UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. Direct evidence backs the return issue case and the carrier claim (FEAT-RET-06, FEAT-CLM). Evidence that names the wrong waybill, actor or time, that can be altered after capture, or that is linked to another shop's or warehouse's return weakens or corrupts a claim. No money moves and no carrier is called. |
-| Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/test-manifest/1191-return-direct-evidence-read.txt` and adapts `apps/api/src/attachments/return-scope.ts` and `apps/api/src/return-issues/return-issue-access.ts` so this read can reuse the same checks in its transaction; it changes no migration, no schema and no `app.module.ts` line. |
+| Allowed paths | `apps/api/src/return-evidence/**`, `apps/api/src/attachments/attachments.service.ts` (optional in-transaction `link` hook only), `apps/api/src/attachments/upload.supertest-support.ts` (exposes the owner token), `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts` (registration only), `apps/api/test-manifest/1190-return-direct-evidence.txt`, `prisma/schema.prisma` (`ReturnDirectEvidence` and its back-relations), `prisma/migrations/20261204091500_feat_ret_04_direct_evidence/**`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/test-manifest/1191-return-direct-evidence-read.txt` and adapts `apps/api/src/attachments/return-scope.ts` and `apps/api/src/return-issues/return-issue-access.ts` so this read can reuse the same checks in its transaction; it changes no migration, no schema and no `app.module.ts` line. Slice B adds `apps/web/src/features/return-direct-evidence/**`, `apps/web/src/app/returns/[id]/direct-evidence/page.tsx`, `apps/web/src/tests/return-direct-evidence.test.ts`, and `apps/web/e2e/return-direct-evidence.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-ret-04-a2` |
-| Implementation checkout | A1: `.worktrees/ret04`, from `origin/main` `5a152e47`. A2: `.worktrees/ret04a2`, from `origin/main` `6171b3e3`. |
-| Pull Request | A1: #858 (merged, branch `feat/feat-ret-04-a1`). A2: pending, proposed title `[FEAT-RET-04] Slice A2: list a return's direct evidence with an access audit row per read`. |
+| Branch | `feat/feat-ret-04-b-direct-evidence-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery`, from `origin/main` `12e3f47e4`. |
+| Pull Request | A1: #858 (merged). A2: merged (`feat/feat-ret-04-a2`). B: pending, proposed title `[FEAT-RET-04] Slice B: return direct evidence capture and audited list UI (/returns/[id]/direct-evidence)`. |
 
 ## Business outcome
 
@@ -91,7 +91,7 @@ New operation `captureReturnDirectEvidence` with schemas `CaptureReturnEvidenceR
 
 ## UI states
 
-No UI in A1. SCR-RET-01 consumes this operation later: 201 shows waybill, time and hash; 400 settles; 403/404 show the ownership banner; 5xx keeps the capture with its key for a resend.
+Slice B (`/returns/[id]/direct-evidence`) implements original PNG selection with PNG magic-byte verification, Web Crypto SHA-256 digesting, stable `Idempotency-Key` retention across retryable 5xx/network errors, 201 waybill/server-time/hash confirmation, audited evidence table (`GET /returns/{id}/direct-evidence`), `403 FORBIDDEN`/`SCOPE_FORBIDDEN` panels, `404 RETURN_NOT_FOUND` alert, `SessionScreen` (401), and retryable `ErrorPanel`.
 
 ## Slice A2 — Read
 
@@ -108,6 +108,7 @@ Staff who may capture a return's evidence can list it: for each capture the wayb
 | AC-RET-04-10 | A2. No permission; malformed, padded, unknown or other-shop return; out-of-scope return; `%FF` id. | 403 `FORBIDDEN` before 404; one 404 `RETURN_NOT_FOUND`; 403 `SCOPE_FORBIDDEN`; `%FF` becomes the fixed unknown id; no audit row. | unit |
 | AC-RET-04-11 | A2. Evidence of another return or shop; an attachment outside the reader's warehouse grant; a `DELETED` attachment. | Never listed; the query is bound to the session shop, the exact return and the per-row scope filter. | unit |
 | AC-RET-04-12 | A2. The audit write fails; a non-UUID correlation id. | 503 `SERVICE_UNAVAILABLE` retryable, no data; the audit stores a null correlation id and a fixed reason. | unit |
+| AC-RET-04-13 | B. Warehouse staff capture original PNG direct evidence with SHA-256 + `Idempotency-Key` and browse audited evidence on `/returns/[id]/direct-evidence`, handling 401/403/404/503 safely and passing axe WCAG 2.1 AA. | Strict decoder rejects extra fields or non-PNG mime; UI computes SHA-256, keeps `Idempotency-Key` on retryable errors, renders server-fixed waybill/time/hash, and passes axe with zero violations. | unit (`return-direct-evidence.test.ts`) + Playwright Chromium & AxeBuilder (`return-direct-evidence.interactions.spec.ts`) |
 
 A2 key files: `apps/api/src/return-evidence/return-evidence-read.service.ts` (checks, scoped query, audit), `return-evidence.controller.ts` (the GET, sent without ETag), `return-evidence-body-parser.ts` (GET `%FF` rewrite). Deferred: download of the bytes (FEAT-COM-06 A3), paging, the SCR-RET-01 evidence step (Slice B).
 
@@ -117,7 +118,7 @@ A2 key files: `apps/api/src/return-evidence/return-evidence-read.service.ts` (ch
 |---|---|
 | A1 — Capture (this branch) | Capture command, evidence table, commit-time authorization, contract, AC-01…08. About 630 hand-written production lines (module 548, migration and schema 68, wiring 13) plus 93 OpenAPI and 97 generated contract lines. |
 | A2 — Read (`feat/feat-ret-04-a2`) | `listReturnDirectEvidence` with per-row scope and an access audit row per read, AC-09…12 (D7–D10). Download of the bytes stays with FEAT-COM-06 A3. |
-| B — Screen | Evidence step on SCR-RET-01. |
+| B — Screen (`/returns/[id]/direct-evidence`, this branch) | Evidence capture and audited list step on SCR-RET-01 (`AC-RET-04-13`). |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests; implement the module, migration and contract; unit rows GREEN with causal RED.

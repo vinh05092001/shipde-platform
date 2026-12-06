@@ -19,6 +19,8 @@ type Opts = {
   session?: 'ACTIVE' | 'REVOKED';
   shipments?: { id: string; carrier_account_id: string; delivered_at: Date | null }[];
   warehouses?: string[];
+  historyAccount?: string;
+  historyRows?: number[];
 };
 
 function fake(o: Opts = {}) {
@@ -57,6 +59,34 @@ function fake(o: Opts = {}) {
     $queryRaw: async (q: any) => {
       log.push({ op: 'page', arg: q });
       return (o.shipments ?? []).map((s) => ({ tracking_code: 'GHN1', ...s }));
+    },
+    shipment: {
+      findFirst: async (arg: unknown) => {
+        log.push({ op: 'shipment', arg });
+        return o.historyAccount ? { id: USER, carrier_account_id: o.historyAccount } : null;
+      },
+    },
+    missingStatementEvaluation: {
+      findMany: async (arg: any) => {
+        log.push({ op: 'history', arg });
+        return (o.historyRows ?? [])
+          .filter((sequence) => !arg.where.sequence || sequence < arg.where.sequence.lt)
+          .slice(0, arg.take)
+          .map((sequence) => ({
+            sequence,
+            evaluated_at: new Date('2026-12-05T01:00:00.000Z'),
+            outcome: 'STATEMENT_RECEIVED',
+            reason_code: null,
+            policy_version_id: null,
+            milestone_a: null,
+            milestone_b: null,
+            milestone_c: null,
+            delivered_at: new Date('2026-12-01T01:00:00.000Z'),
+            has_statement_line: true,
+            valid_exclusion: false,
+            causes: ['DATA'],
+          }));
+      },
     },
     settlementPolicyVersion: {
       findMany: async (arg: any) => (log.push({ op: 'policies', arg }), []),
@@ -162,4 +192,82 @@ test('AC-MIS-01-08 a serialization failure is a retryable 503', async () => {
   };
   const service = new MissingStatementListService(db as never, {} as never);
   assert.deepEqual(await status(service.list(actor, q())), [503, 'SERVICE_UNAVAILABLE', undefined]);
+});
+
+test('AC-MIS-02-11 keeps the history target inside tenant, shipment and live carrier grants', async () => {
+  const own = fake({ role: 'ACCOUNTANT', historyAccount: ACC });
+  assert.deepEqual(await own.service.history(actor, USER), {
+    shipment_id: USER,
+    items: [],
+    next_before_sequence: null,
+  });
+  const shipment = own.log.find((entry) => entry.op === 'shipment')?.arg.where;
+  assert.equal(shipment.merchant_id, SHOP);
+  assert.equal(shipment.id, USER);
+  assert.match(JSON.stringify(shipment), /branch_id.*warehouse_id/);
+  const history = own.log.find((entry) => entry.op === 'history')?.arg;
+  assert.deepEqual(history.where, { merchant_id: SHOP, shipment_id: USER });
+  assert.equal(own.log[0].arg.isolationLevel, 'RepeatableRead');
+
+  for (const options of [{ role: 'ACCOUNTANT', historyAccount: ACC2 }, {}]) {
+    const hidden = fake(options);
+    assert.deepEqual(await status(hidden.service.history(actor, USER)), [
+      404,
+      'RESOURCE_NOT_FOUND',
+      undefined,
+    ]);
+    assert.equal(
+      hidden.log.some((entry) => entry.op === 'history'),
+      false
+    );
+  }
+
+  const revoked = fake({ session: 'REVOKED', historyAccount: ACC });
+  assert.deepEqual(await status(revoked.service.history(actor, USER)), [
+    401,
+    'SESSION_INVALID',
+    'LOGIN',
+  ]);
+  assert.equal(
+    revoked.log.some((entry) => entry.op === 'shipment'),
+    false
+  );
+  const forbiddenActor = fake({ perms: [], historyAccount: ACC });
+  assert.deepEqual(await status(forbiddenActor.service.history(actor, USER)), [
+    403,
+    'FORBIDDEN',
+    undefined,
+  ]);
+  assert.equal(
+    forbiddenActor.log.some((entry) => entry.op === 'shipment'),
+    false
+  );
+});
+
+test('AC-MIS-02-12 uses bounded descending sequence pages and an exclusive cursor', async () => {
+  const { service, log } = fake({
+    historyAccount: ACC,
+    historyRows: Array.from({ length: 53 }, (_, index) => 53 - index),
+  });
+  const first = await service.history(actor, USER);
+  assert.equal(first.items.length, 50);
+  assert.equal(first.items[0].sequence, 53);
+  assert.equal(first.next_before_sequence, 4);
+  assert.equal(first.items[0].outcome, 'STATEMENT_RECEIVED');
+  assert.deepEqual(first.items[0].causes, ['DATA']);
+  const second = await service.history(actor, USER, 4);
+  assert.deepEqual(
+    second.items.map((entry) => entry.sequence),
+    [3, 2, 1]
+  );
+  assert.equal(second.next_before_sequence, null);
+  assert.deepEqual(
+    log
+      .filter((entry) => entry.op === 'history')
+      .map(({ arg }) => ({ take: arg.take, orderBy: arg.orderBy })),
+    [
+      { take: 51, orderBy: { sequence: 'desc' } },
+      { take: 51, orderBy: { sequence: 'desc' } },
+    ]
+  );
 });

@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 82, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`), connected carrier accounts (`FEAT-CAR-02`) and the in-transaction session reader of `FEAT-ADR-02`. Does not depend on `FEAT-RATE-01` (open PR #764). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice B1, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong bracket, rounding or VAT basis later makes an audit call a correct carrier charge wrong (or miss a real overcharge); a leaked rate version exposes another shop's negotiated contract. |
 | Allowed paths | `apps/api/src/rate-versions/**`, one import line each in `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/720-rate-versions.txt`, `prisma/schema.prisma` (two models, one CarrierAccount relation line), `prisma/migrations/20261203121000_feat_rate_02_rate_versions/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-02-a1` |
-| Pull Request | pending, proposed title `[FEAT-RATE-02] Plan + Slice A1: record a draft structured rate version per carrier account and service` |
+| Branch | `feat/feat-rate-02-b1-structured-rules-ui` |
+| Pull Request | A1 merged. B1 pending, proposed title `[FEAT-RATE-02] Slice B1: structured contract rate version authoring and bracket viewer UI (/reconciliation/rates/versions/new)` |
 
 ## Business outcome
 
@@ -131,6 +131,7 @@ New additive tables `rate_contract_versions` (unique `(merchant_id, carrier_acco
 | AC-RATE-02-04 | Another shop reads or creates on this shop's account; an accountant granted only account B reads account A's version; malformed and `%FF` ids. | The same 404 everywhere, no row written; the account-B version reads 200. | unit (path rewrite) + integration, HTTP + PostgreSQL |
 | AC-RATE-02-05 | Two creates race for the same account and service. | Distinct consecutive versions, or 409 CONFLICT (retryable) from the unique index; never a duplicate. | test not applicable: race timing is not deterministic in the HTTP suite; covered by the account row lock, READ COMMITTED (D2) and the unique index in the migration |
 | AC-RATE-02-06 | A handler fails with a non-HTTP error, or a stored amount exceeds 2^53−1. | 500 INTERNAL_ERROR with meta.correlation_id and no detail; the oversized amount fails closed non-retryable; a 401 SESSION_INVALID carries `next_action: LOGIN`. | unit |
+| AC-RATE-02-07 | B1. A rate author opens `/reconciliation/rates/versions/new`, creates a DRAFT version with zones, ascending brackets and optional extra step, reads back the structured rules, and meets 403 or 401. | D4 strict integer validation rejects decimals/exponents/non-ascending/duplicate zones locally; 201 displays full zone/bracket/extra-step breakdown; 403/401 show safe panels without raw text; 0 axe violations. | unit (`rate-version-author.test.ts`); Playwright + axe (`rate-version-author.interactions.spec.ts`) |
 
 ## Task breakdown
 
@@ -138,7 +139,8 @@ New additive tables `rate_contract_versions` (unique `(merchant_id, carrier_acco
 - [x] `T02` Write unit rows and observe RED per key behaviour.
 - [x] `T03` Implement module, migration and contract; unit rows GREEN.
 - [x] `T04` [P] Write the HTTP + PostgreSQL suite (AC-01…04).
-- [ ] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] `T05` Run the HTTP + PostgreSQL suite in the isolated gate.
+- [x] `T06` Slice B1 UI (`/reconciliation/rates/versions/new`) with strict integer validation, zone/bracket/extra-step authoring and read-back view, unit tests (`rate-version-author.test.ts`), and Playwright + axe (`rate-version-author.interactions.spec.ts`).
 
 ## Author checklist
 

@@ -133,3 +133,30 @@ export async function missingStatementHistory(
   });
   return rows.map(toEntry);
 }
+
+// Newest first. Entries are immutable and sequence is unique within the shipment, so a newly
+// appended entry cannot move an older entry between pages after a cursor has been issued.
+export async function missingStatementHistoryPage(
+  db: Pick<Prisma.TransactionClient, 'missingStatementEvaluation'>,
+  merchantId: string,
+  shipmentId: string,
+  beforeSequence?: number
+) {
+  const pageSize = 50;
+  const rows = await db.missingStatementEvaluation.findMany({
+    where: {
+      ...ids(merchantId, shipmentId),
+      ...(beforeSequence === undefined ? {} : { sequence: { lt: beforeSequence } }),
+    },
+    take: pageSize + 1,
+    orderBy: { sequence: 'desc' },
+  });
+  const items = rows.slice(0, pageSize).map((row) => {
+    const { causes, ...entry } = toEntry(row);
+    return { ...entry, causes: [...causes] };
+  });
+  return {
+    items,
+    next_before_sequence: rows.length > pageSize ? items[pageSize - 1].sequence : null,
+  };
+}

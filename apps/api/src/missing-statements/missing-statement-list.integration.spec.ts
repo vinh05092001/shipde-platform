@@ -1,7 +1,13 @@
+import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
+import type { MissingStatementHistoryResponse } from '@shipde/contracts';
+import request from 'supertest';
+import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { ShipmentScopeRefs } from '../cod-ledger/cod-scope';
 import { readMissingPage } from './missing-statement-list.repository';
 
@@ -250,4 +256,101 @@ test('AC-MIS-01-07 PostgreSQL: branch and warehouse scope as the order read rule
   );
   assert.deepEqual(await ids({ tenantWide: false, branches: [], warehouses: ['WH1'] }), [inWh]);
   assert.deepEqual(await ids({ tenantWide: false, branches: [], warehouses: [] }), []);
+});
+
+test('AC-MIS-02-11/12 HTTP: private history pages remain scoped and stable across appends', async () => {
+  const previousUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL ??=
+    'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public';
+  const { AppModule } = await import('../app.module.js');
+  const { applyBodyParsers } = await import('../body-parsers.js');
+  const { RbacService } = await import('../rbac/rbac.service.js');
+  const { SessionService } = await import('../session/session.service.js');
+  const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const app = fixture.createNestApplication<NestExpressApplication>();
+  try {
+    applyBodyParsers(app, 5 * 1024 * 1024);
+    await app.init();
+    await app.get(RbacService).ensurePlatformSeed();
+    const mine = await shop();
+    const other = await shop();
+    const account = mine.accounts[0];
+    const target = await shipment(mine.id, { account });
+    const empty = await shipment(mine.id, { account });
+    const foreign = await shipment(other.id, { account: other.accounts[0] });
+    const user = await db.user.create({
+      data: {
+        merchant_id: mine.id,
+        full_name: 'History fixture',
+        password_hash: 'fixture',
+        role: 'OWNER',
+        status: 'active',
+        store_scopes: ['*'],
+        warehouse_scopes: ['*'],
+      },
+    });
+    const sid = randomUUID();
+    const { token } = signAccessToken(
+      { sub: user.id, sid, mid: mine.id, role: 'OWNER', st: 'ACTIVE' },
+      resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+      3600
+    );
+    await app
+      .get(SessionService)
+      .create({ sessionId: sid, userId: user.id, merchantId: mine.id, token });
+    const evaluation = (sequence: number) => ({
+      merchant_id: mine.id,
+      shipment_id: target,
+      sequence,
+      evaluated_at: new Date(Date.UTC(2026, 10, 1, 3, sequence)),
+      outcome: 'STATEMENT_RECEIVED',
+      has_statement_line: true,
+      valid_exclusion: false,
+      causes: [sequence === 1 ? 'INITIAL' : 'DATA'],
+    });
+    await db.missingStatementEvaluation.createMany({
+      data: Array.from({ length: 53 }, (_, i) => evaluation(i + 1)),
+    });
+
+    const history = (id: string, query = '') =>
+      request(app.getHttpServer())
+        .get('/api/v1/missing-statements/' + id + '/history' + query)
+        .set('Authorization', 'Bearer ' + token);
+    const first = await history(target).set('If-None-Match', '*').expect(200);
+    const page = first.body as MissingStatementHistoryResponse;
+    assert.equal(first.headers['cache-control'], 'private, no-store');
+    assert.equal(first.headers.etag, undefined);
+    assert.equal(page.meta.correlation_id, first.headers['x-correlation-id']);
+    assert.deepEqual(
+      page.data.items.map((entry) => entry.sequence),
+      Array.from({ length: 50 }, (_, i) => 53 - i)
+    );
+    assert.equal(page.data.items[0].outcome, 'STATEMENT_RECEIVED');
+    assert.equal(page.data.items[0].policy_version_id, null);
+    assert.equal(page.data.shipment_id, target);
+    assert.equal(page.data.next_before_sequence, 4);
+    await db.missingStatementEvaluation.create({ data: evaluation(54) });
+    const next = (await history(target, '?before_sequence=4').expect(200))
+      .body as MissingStatementHistoryResponse;
+    assert.deepEqual(
+      next.data.items.map((entry) => entry.sequence),
+      [3, 2, 1]
+    );
+    assert.equal(next.data.next_before_sequence, null);
+    assert.deepEqual((await history(empty).expect(200)).body.data, {
+      shipment_id: empty,
+      items: [],
+      next_before_sequence: null,
+    });
+    const hidden = await history(foreign).expect(404);
+    const absent = await history(randomUUID()).expect(404);
+    assert.deepEqual(hidden.body.error, absent.body.error);
+    await history(target, '?before_sequence=4&before_sequence=2').expect(400);
+    await history(target, '?before_sequence=2147483648').expect(400);
+    await history(target).type('json').send('{invalid').expect(200);
+  } finally {
+    await app.close();
+    if (previousUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousUrl;
+  }
 });

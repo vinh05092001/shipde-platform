@@ -4,12 +4,13 @@ import type { MissingStatementItem } from '@shipde/contracts';
 import { canReadAuditDashboard } from '../audit-dashboard/audit-dashboard.service';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountScope } from '../carrier-accounts/carrier-account-scope';
-import { readActor, shipmentScopeRefs } from '../cod-ledger/cod-scope';
+import { readActor, shipmentScope, shipmentScopeRefs } from '../cod-ledger/cod-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
 import { loadApprovedSettlementPolicies } from '../settlement-policies/effective-settlement-policy.repository';
-import type { ListInput } from '../settlement-policies/settlement-policy-input';
+import { isUuid, type ListInput } from '../settlement-policies/settlement-policy-input';
+import { missingStatementHistoryPage } from './missing-statement-history';
 import { classifyMissingPage } from './missing-statement-list';
 import { readMissingPage } from './missing-statement-list.repository';
 
@@ -67,21 +68,59 @@ export class MissingStatementListService {
    * One RepeatableRead snapshot with ordinary reads: session, user and permission re-check, grants,
    * the page and the policy versions are read together. A serialization failure is a retryable 503.
    */
-  async list(actor: ActorContext, q: ListInput, now = new Date()): Promise<MissingStatementPage> {
-    try {
-      return await this.db.$transaction((tx) => this.page(tx, actor, q, now), {
-        isolationLevel: 'RepeatableRead',
+  list(actor: ActorContext, q: ListInput, now = new Date()): Promise<MissingStatementPage> {
+    return this.withAuditSnapshot(actor, (tx, fresh, perms) => this.page(tx, fresh, perms, q, now));
+  }
+
+  history(actor: ActorContext, shipmentId: string, beforeSequence?: number) {
+    function notFound(): never {
+      throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy vận đơn');
+    }
+
+    return this.withAuditSnapshot(actor, async (tx, fresh, perms) => {
+      if (!isUuid(shipmentId)) notFound();
+      const shipment = await tx.shipment.findFirst({
+        where: {
+          id: shipmentId.toLowerCase(),
+          merchant_id: fresh.merchantId,
+          ...(await shipmentScope(tx, fresh, perms)),
+        },
+        select: { id: true, carrier_account_id: true },
       });
-    } catch (err) {
-      if (!(err instanceof CanonicalApiException) && isDeadlockOrSerializationError(err))
+      if (!shipment?.carrier_account_id) return notFound();
+      const accountIds = await grantedAccounts(tx, fresh, shipment.carrier_account_id);
+      if (!accountIds.length) return notFound();
+      const page = await missingStatementHistoryPage(
+        tx,
+        fresh.merchantId,
+        shipment.id,
+        beforeSequence
+      );
+      return { shipment_id: shipment.id, ...page };
+    });
+  }
+
+  private async withAuditSnapshot<T>(
+    actor: ActorContext,
+    run: (tx: Tx, fresh: ActorContext, permissions: Set<string>) => Promise<T>
+  ): Promise<T> {
+    try {
+      return await this.db.$transaction(
+        async (tx) => {
+          const { actor: fresh, permSet } = await readActor(tx, this.rbac, actor);
+          if (fresh.role === 'PLATFORM_ADMIN' || !canReadAuditDashboard(permSet)) forbidden();
+          return run(tx, fresh, permSet);
+        },
+        { isolationLevel: 'RepeatableRead' }
+      );
+    } catch (error) {
+      if (!(error instanceof CanonicalApiException) && isDeadlockOrSerializationError(error))
         throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Hệ thống đang bận', true);
-      throw err;
+      throw error;
     }
   }
 
-  private async page(tx: Tx, actor: ActorContext, q: ListInput, now: Date) {
-    const { actor: fresh, permSet } = await readActor(tx, this.rbac, actor);
-    if (fresh.role === 'PLATFORM_ADMIN' || !canReadAuditDashboard(permSet)) forbidden();
+  private async page(tx: Tx, fresh: ActorContext, permSet: Set<string>, q: ListInput, now: Date) {
     const accountIds = await grantedAccounts(tx, fresh, q.carrier_account_id);
     if (accountIds.length === 0) return { items: [], has_more: false };
     const rows = await readMissingPage(tx, {

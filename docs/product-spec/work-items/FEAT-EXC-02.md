@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 71, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order read scope rule (`FEAT-SRC-01`) and the foundation `exception_cases` and `shipments` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-04; Slice B3, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked case exposes another shop's or another warehouse's shipments and COD; a wrong order makes operators miss a carrier deadline. Read-only: no write, no carrier call. |
 | Allowed paths | `apps/api/src/exceptions/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/650-exception-workbox.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B: `apps/web/src/app/exceptions/page.tsx`, `apps/web/src/features/exceptions/**`, one target in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/exception-workbox*.ts` and the test match in `apps/web/playwright.interactions.config.ts`. Slice A2: `apps/api/src/exceptions/**`, `apps/api/test-manifest/650-exception-workbox.txt`, the OpenAPI operation and `ExceptionWorkItem`, `packages/contracts/src/openapi.ts`, `apps/web/src/features/exceptions/{exceptions-api.ts,ExceptionWorkbox.tsx}`, the item fixtures in `apps/web/e2e/exception-workbox-fixtures.ts` and `apps/web/src/tests/exception-{workbox-decode,timestamp}.test.ts`. Slice B2: `apps/web/src/features/exceptions/**`, `apps/web/src/tests/exception-*.test.ts`, `apps/web/e2e/exception-workbox*.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-02-b2` |
-| Implementation checkout | A1 on `feat/feat-exc-02-a1` in `.worktrees/exc02-a1` from main `2c72d9d7`; Slice B `.worktrees/exc02b` from main `7279d0f3`; Slice A2 `.worktrees/exc02a2` from main `fd23f13d`; Slice B2 `.worktrees/exc02b2` from main `7937193c`. |
-| Pull Request | A1 #763 (merged), B #875 (merged), A2 #941 (merged). Slice B2 pending, proposed title `[FEAT-EXC-02] Slice B2: operators filter the exception workbox screen by carrier, due state, owner, age, COD and failed attempts`. |
+| Branch | `feat/feat-exc-02-b3-warehouse-owner-filters` |
+| Implementation checkout | A1 on `feat/feat-exc-02-a1` in `.worktrees/exc02-a1` from main `2c72d9d7`; Slice B `.worktrees/exc02b` from main `7279d0f3`; Slice A2 `.worktrees/exc02a2` from main `fd23f13d`; Slice B2 `.worktrees/exc02b2` from main `7937193c`; Slice B3 `.worktrees/20261206-mimi-delivery` from main `4012d164b`. |
+| Pull Request | A1 #763 (merged), B #875 (merged), A2 #941 (merged), B2 merged. Slice B3 pending, proposed title `[FEAT-EXC-02] Slice B3: warehouse and custom owner UUID filters on /exceptions workbox`. |
 
 ## Business outcome
 
@@ -122,6 +122,7 @@ New operation `listExceptionWorkbox` and schemas `ExceptionType`, `ExceptionCase
 | AC-EXC-02-11 | A2. The screen receives rows with `failed_attempts`. | The decoder accepts an integer from 0 and rejects a missing, negative or fractional count; the table shows the count. | web unit |
 | AC-EXC-02-12 | B2. An operator sets carrier, due state, owner (unassigned or self) and age, COD and attempt ranges on `/exceptions`, then clears them. | The list request carries exactly those D12 parameters in canonical form and returns to page 1; clearing sends only `page` and `page_size` again. | web unit + Playwright interactions (stubbed routes) |
 | AC-EXC-02-13 | B2. A range value that is not a whole number, is above its bound, or a min above its max; an answer row outside the applied filters. | The field is marked and no request is sent; a row outside the filters is an error with retry and the lookup code, never shown. | web unit + Playwright interactions (stubbed routes) |
+| AC-EXC-02-14 | B3. Operator filters `/exceptions` by warehouse UUID (`warehouse_id`) and another operator's UUID (`assigned_to`), enters invalid UUIDs, then clears filters. | Invalid UUIDs marked locally with `aria-invalid` and send nothing; valid UUIDs normalized to lowercase per D12 and sent in canonical order; clear resets both; 0 axe violations; all existing Slice B/B2 tests stay green. | web unit (`exception-workbox-b3-filters.test.ts`) + Playwright interactions (`exception-workbox-b3-filters.interactions.spec.ts`) |
 | AC-EXC-02-08 | B. A 401, a stale-tab 401, an off-contract 200 or an unreadable `/me`. | 401 signs out only the session it answered and shows the correlation id; a stale tab keeps the newer session and offers a reload; an off-contract answer or failed access check is an error with retry, never partial data or server text. | Playwright interactions (stubbed routes) |
 
 ## UI states
@@ -135,7 +136,7 @@ No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton)
 | A1 — Workbox list (this branch) | Read-only list, contract, AC-01…05. About 525 production lines. |
 | A2 — Full filters (`feat/feat-exc-02-a2`) | Carrier, warehouse, age, COD range, owner and due-state filters; failed delivery attempts from FEAT-TRK-03 mapping versions (D12–D15), AC-09…11. |
 | B2 — Screen filters (`feat/feat-exc-02-b2`) | Controls for carrier, due state, owner (unassigned or self) and age, COD and attempt ranges on `/exceptions` (D16–D19), AC-12…13. |
-| B3 — Pickers | Warehouse and named-owner pickers for the remaining D12 filters (`warehouse_id`, `assigned_to` for another user). |
+| B3 — Warehouse & custom owner filters | Warehouse UUID (`warehouse_id`) and custom owner UUID (`assigned_to`) filter controls on `/exceptions`, AC-14. |
 | B — Screen (`feat/feat-exc-02-b`) | SCR-EXC-01 workbox list at `/exceptions`, AC-06…08. About 750 production lines (one screen: decode, access, states). |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
@@ -146,6 +147,7 @@ No UI in A1. Slice B adds SCR-EXC-01's list at `/exceptions`: loading (skeleton)
 - [x] T06 — Slice B: implement the `/exceptions` screen; interactions GREEN.
 - [x] T07 — Slice A2: record D12–D15 and AC-09…11; filters, attempt counts and the decoder change with unit tests.
 - [x] T08 — Slice B2: record D16–D19 and AC-12…13; filter controls, query and decoder with web unit and interaction tests.
+- [x] T09 — Slice B3: warehouse UUID and custom owner UUID filters on `/exceptions` with unit tests (`exception-workbox-b3-filters.test.ts`) and Playwright + axe (`exception-workbox-b3-filters.interactions.spec.ts`).
 
 ## Constitution check
 

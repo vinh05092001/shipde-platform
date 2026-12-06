@@ -4,6 +4,20 @@ import type { WorkboxFilters } from './exceptions-api';
 /** `assigned_to` for cases nobody owns (D12). */
 export const UNASSIGNED = 'UNASSIGNED';
 
+const UUID_RE = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+/**
+ * Validates an optional UUID filter input (warehouse_id or custom assigned_to).
+ * Blank means "no filter" (`null`); a valid UUID is normalized to lowercase (D12);
+ * anything else returns `'INVALID'`.
+ */
+export function parseOptionalUuidFilter(raw: string): string | null | 'INVALID' {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  if (!UUID_RE.test(trimmed)) return 'INVALID';
+  return trimmed.toLowerCase();
+}
+
 /** The D12 range bounds the screen offers, each with the API's inclusive upper limit (D17). */
 export const RANGE_LIMITS = {
   min_age_hours: 87600,
@@ -60,6 +74,7 @@ export function isFiltered(filters: WorkboxFilters): boolean {
     filters.type !== '' ||
     filters.status !== '' ||
     filters.carrier_code !== undefined ||
+    filters.warehouse_id !== undefined ||
     filters.due_state !== undefined ||
     filters.assigned_to !== undefined ||
     RANGE_KEYS.some((key) => filters[key] !== undefined)
@@ -72,6 +87,7 @@ export function workboxParams(filters: WorkboxFilters, page: number, pageSize: n
   if (filters.type) query.set('type', filters.type);
   if (filters.status) query.set('status', filters.status);
   if (filters.carrier_code) query.set('carrier_code', filters.carrier_code);
+  if (filters.warehouse_id) query.set('warehouse_id', filters.warehouse_id);
   if (filters.assigned_to) query.set('assigned_to', filters.assigned_to);
   if (filters.due_state) query.set('due_state', filters.due_state);
   for (const key of RANGE_KEYS) {

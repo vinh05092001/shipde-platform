@@ -8244,6 +8244,49 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /missing-statements/{shipment_id}/history:
+    get:
+      tags: [Reconciliation]
+      operationId: listMissingStatementHistory
+      description: >-
+        FEAT-MIS-02 A3a. Up to 50 immutable evaluations of the session shop's waybill, newest
+        sequence first. Use next_before_sequence to read older entries. Requires reconciliation:run_review_audit
+        or reconciliation:view_audit and current shipment location and carrier-account grants.
+        Unknown and out-of-scope waybills share the same 404. A visible waybill with no history has
+        an empty list. A request body is ignored.
+      parameters:
+        - name: shipment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: before_sequence
+          in: query
+          description: Exclusive sequence cursor returned by the preceding page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        '200':
+          description: Missing-statement history page for the waybill
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MissingStatementHistoryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /audit-periods:
     get:
       tags: [Reconciliation]
@@ -28789,6 +28832,79 @@ components:
               maximum: 200
             has_more:
               type: boolean
+    MissingStatementHistoryEntry:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [sequence, evaluated_at, outcome, reason_code, policy_version_id, milestone_a, milestone_b, milestone_c, delivered_at, has_statement_line, valid_exclusion, causes]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+        evaluated_at:
+          type: string
+          format: date-time
+        outcome:
+          type: string
+          # prettier-ignore
+          enum: [NOT_ELIGIBLE, ELIGIBLE_WAITING_BATCH, BATCH_CLOSED_WAITING_TRANSFER, OVERDUE_MISSING_COD_SUSPECTED, VALID_EXCLUSION, DATA_INCOMPLETE, STATEMENT_RECEIVED]
+        reason_code:
+          type: [string, 'null']
+          # prettier-ignore
+          enum: [NO_DELIVERY_TIME, NO_SETTLEMENT_POLICY, INVALID_SETTLEMENT_POLICY, NO_BATCH_CLOSE, null]
+        policy_version_id:
+          type: [string, 'null']
+          maxLength: 128
+        milestone_a:
+          type: [string, 'null']
+          format: date-time
+        milestone_b:
+          type: [string, 'null']
+          format: date-time
+        milestone_c:
+          type: [string, 'null']
+          format: date-time
+        delivered_at:
+          type: [string, 'null']
+          format: date-time
+        has_statement_line:
+          type: boolean
+        valid_exclusion:
+          type: boolean
+        causes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [INITIAL, TIME, DATA, POLICY]
+    MissingStatementHistory:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, items, next_before_sequence]
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MissingStatementHistoryEntry'
+        next_before_sequence:
+          type: [integer, 'null']
+          minimum: 1
+          description: Null when there are no older evaluations.
+    MissingStatementHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/MissingStatementHistory'
+        meta:
+          $ref: '#/components/schemas/Meta'
     SearchResultItem:
       type: object
       required:

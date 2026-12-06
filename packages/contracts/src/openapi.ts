@@ -3646,6 +3646,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/missing-statements/{shipment_id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-MIS-02 A3a. Up to 50 immutable evaluations of the session shop's waybill, newest sequence first. Use next_before_sequence to read older entries. Requires reconciliation:run_review_audit or reconciliation:view_audit and current shipment location and carrier-account grants. Unknown and out-of-scope waybills share the same 404. A visible waybill with no history has an empty list. A request body is ignored. */
+    get: operations['listMissingStatementHistory'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-periods': {
     parameters: {
       query?: never;
@@ -13740,6 +13757,50 @@ export interface components {
         has_more: boolean;
       };
     };
+    MissingStatementHistoryEntry: {
+      sequence: number;
+      /** Format: date-time */
+      evaluated_at: string;
+      /** @enum {string} */
+      outcome:
+        | 'NOT_ELIGIBLE'
+        | 'ELIGIBLE_WAITING_BATCH'
+        | 'BATCH_CLOSED_WAITING_TRANSFER'
+        | 'OVERDUE_MISSING_COD_SUSPECTED'
+        | 'VALID_EXCLUSION'
+        | 'DATA_INCOMPLETE'
+        | 'STATEMENT_RECEIVED';
+      /** @enum {string|null} */
+      reason_code:
+        | 'NO_DELIVERY_TIME'
+        | 'NO_SETTLEMENT_POLICY'
+        | 'INVALID_SETTLEMENT_POLICY'
+        | 'NO_BATCH_CLOSE'
+        | null;
+      policy_version_id: string | null;
+      /** Format: date-time */
+      milestone_a: string | null;
+      /** Format: date-time */
+      milestone_b: string | null;
+      /** Format: date-time */
+      milestone_c: string | null;
+      /** Format: date-time */
+      delivered_at: string | null;
+      has_statement_line: boolean;
+      valid_exclusion: boolean;
+      causes: ('INITIAL' | 'TIME' | 'DATA' | 'POLICY')[];
+    };
+    MissingStatementHistory: {
+      /** Format: uuid */
+      shipment_id: string;
+      items: components['schemas']['MissingStatementHistoryEntry'][];
+      /** @description Null when there are no older evaluations. */
+      next_before_sequence: number | null;
+    };
+    MissingStatementHistoryResponse: {
+      data: components['schemas']['MissingStatementHistory'];
+      meta: components['schemas']['Meta'];
+    };
     SearchResultItem: {
       /** Format: uuid */
       id: string;
@@ -21394,6 +21455,37 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listMissingStatementHistory: {
+    parameters: {
+      query?: {
+        /** @description Exclusive sequence cursor returned by the preceding page. */
+        before_sequence?: number;
+      };
+      header?: never;
+      path: {
+        shipment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Missing-statement history page for the waybill */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MissingStatementHistoryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

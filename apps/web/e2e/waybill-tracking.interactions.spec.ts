@@ -1,0 +1,156 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+
+test.describe.configure({ mode: 'serial' });
+
+const APP = `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import Page from './src/app/tracking/page';
+import { AuthProvider } from './src/context/AuthContext';
+import { AppShell } from './src/components/shell/AppShell';
+window.mountLedger = () => {
+  window.history.replaceState({}, '', '/tracking');
+  createRoot(document.getElementById('root')).render(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(AppShell, { defaultOpen: true }, React.createElement(Page))
+    )
+  );
+};`;
+
+registerLedgerHarness(APP);
+
+const SHIPMENT_ID = '11111111-1111-4111-8111-111111111111';
+const ORDER_ID = '22222222-2222-4222-8222-222222222222';
+const EVENT_1 = '33333333-3333-4333-8333-333333333333';
+const EVENT_2 = '44444444-4444-4444-8444-444444444444';
+const API_MATCH = /\/api\/v1\/(?:tracking\/waybills\/|shipments\/[^/]+\/tracking\/events)/;
+
+test('looks up normalized waybill, paginates older events via cursor, and passes axe', async ({
+  page,
+}) => {
+  const seenUrls: string[] = [];
+  await serve(
+    page,
+    (url) => {
+      seenUrls.push(url.toString());
+      if (url.pathname.includes('/tracking/waybills/')) {
+        return {
+          status: 200,
+          json: {
+            data: {
+              shipment_id: SHIPMENT_ID,
+              order_id: ORDER_ID,
+              carrier_code: 'GHN',
+              tracking_code: 'GHN-2026-001',
+              current_status: 'IN_TRANSIT',
+              current_status_source: 'EVENT',
+              current_status_at: '2026-12-06T01:00:00Z',
+              recorded_status: 'PICKING',
+              freshness: {
+                state: 'FRESH',
+                last_received_at: '2026-12-06T01:05:00Z',
+                stale_after_hours: 24,
+              },
+              events: [
+                {
+                  id: EVENT_1,
+                  raw_status: 'transporting',
+                  normalized_status: 'IN_TRANSIT',
+                  occurred_at: '2026-12-06T01:00:00Z',
+                  received_at: '2026-12-06T01:05:00Z',
+                  source: 'WEBHOOK',
+                },
+              ],
+              events_total: 2,
+              events_truncated: true,
+            },
+            meta: {
+              correlation_id: 'corr-wb-1',
+              evaluated_at: '2026-12-06T02:00:00Z',
+            },
+          },
+        };
+      }
+      expect(url.searchParams.get('before')).toBe(EVENT_1);
+      expect(url.searchParams.get('limit')).toBe('50');
+      return {
+        status: 200,
+        json: {
+          data: {
+            shipment_id: SHIPMENT_ID,
+            events: [
+              {
+                id: EVENT_2,
+                raw_status: 'picked',
+                normalized_status: 'PICKING',
+                occurred_at: '2026-12-05T10:00:00Z',
+                received_at: '2026-12-05T10:02:00Z',
+                source: 'POLLING',
+              },
+            ],
+            next_cursor: null,
+          },
+          meta: {
+            correlation_id: 'corr-wb-page-2',
+            page_size: 50,
+          },
+        },
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByLabel('Mã vận đơn', { exact: true }).fill(' ghn-2026-001 ');
+  await page.getByLabel('Hãng vận chuyển (tuỳ chọn)').selectOption('GHN');
+  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+
+  await expect(page.getByTestId('waybill-tracking-result')).toBeVisible();
+  await expect(page.getByTestId('waybill-tracking-code')).toHaveText('GHN-2026-001');
+  await expect(page.getByTestId('waybill-recorded-mismatch')).toContainText('Đang lấy hàng');
+  await expect(page.getByTestId(`tracking-event-${EVENT_1}`)).toBeVisible();
+  expect(seenUrls[0]).toContain('/api/v1/tracking/waybills/GHN-2026-001?carrier=GHN');
+
+  await page.getByTestId('waybill-load-more').click();
+  await expect(page.getByTestId(`tracking-event-${EVENT_2}`)).toBeVisible();
+  await expect(page.getByTestId('waybill-load-more')).toHaveCount(0);
+
+  const a11y = await new AxeBuilder({ page }).analyze();
+  expect(a11y.violations).toEqual([]);
+});
+
+test('shows clean 404, 403, and 401 states without echoing raw server text', async ({ page }) => {
+  allow(page, 404);
+  allow(page, 403);
+  allow(page, 401);
+  let call = 0;
+  await serve(
+    page,
+    () => {
+      call += 1;
+      if (call === 1) return failure(404, 'RESOURCE_NOT_FOUND');
+      if (call === 2) return failure(403, 'FORBIDDEN');
+      return failure(401, 'SESSION_INVALID');
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByLabel('Mã vận đơn', { exact: true }).fill('GHN-MISSING');
+  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await expect(page.getByTestId('waybill-not-found')).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await expect(
+    page.getByText(
+      'Vai trò của bạn chưa được cấp quyền theo dõi vận đơn và ngoại lệ (shipment:track_exceptions).'
+    )
+  ).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});

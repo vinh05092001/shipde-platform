@@ -167,6 +167,9 @@ export interface SupportHarness {
   list: Handler;
   thread: Handler;
   post: Handler;
+  /** Slice B3: PATCH /api/v1/support/requests/{id}/status (reopen). */
+  statusChange: Handler;
+  statusChanges: { body: unknown }[];
   replies: { key: string; body: unknown }[];
   lists: URLSearchParams[];
   sent: { key: string; body: unknown }[];
@@ -186,6 +189,8 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
     thread: (route) =>
       reply(route, 200, { data: [], meta: { correlation_id: 'c', limit: 100, offset: 0 } }),
     post: (route) => reply(route, 500, failure('NONE')),
+    statusChange: (route) => reply(route, 500, failure('NONE')),
+    statusChanges: [],
     replies: [],
     lists: [],
     sent: [],
@@ -223,6 +228,10 @@ export async function stubSupportPage(page: Page, script: string): Promise<Suppo
     if (path === CREATE && request.method() === 'GET') {
       h.lists.push(new URL(request.url()).searchParams);
       return h.list(route);
+    }
+    if (path.endsWith('/status') && request.method() === 'PATCH') {
+      h.statusChanges.push({ body: request.postDataJSON() });
+      return h.statusChange(route);
     }
     if (path.endsWith('/replies') && request.method() === 'POST') {
       h.replies.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });

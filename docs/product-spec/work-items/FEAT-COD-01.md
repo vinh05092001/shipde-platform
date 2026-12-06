@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 114, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged `shipments`, `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule (`apps/api/src/orders/order-scope.ts`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong ledger line hides missing cash or invents a shortfall; a leaked line exposes another shop's COD amounts. |
 | Allowed paths | `apps/api/src/cod-ledger/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, the `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (byte-identical to the FEAT-ADR-02 hunk), `apps/api/test-manifest/610-cod-ledger.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B adds `apps/web/src/features/cod-ledger/**`, `apps/web/src/app/reconciliation/cod-ledger/page.tsx`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/cod-ledger*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/cod-ledger-session-decode.test.ts` and its entry in the `apps/web/package.json` `test` script (review round 1), and `apps/web/src/context/auth-events.ts` with one import and one token-change effect in `apps/web/src/context/AuthContext.tsx` (review round 2). Slice A2 adds `apps/api/test-manifest/611-cod-ledger-a2.txt` and one compatibility case in `apps/web/src/tests/cod-ledger-session-decode.test.ts`; no migration, no change to `CodLedgerEntry` or its consumers. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cod-01-a2` |
-| Implementation checkout | A2: `.worktrees/cod01a2` from main `4a198983`. B: `.worktrees/cod01b` from main `3a5a3a11`. A1 was `.worktrees/cod01-a1` from main `ab248e6e`. |
-| Pull Request | A1: #753 (merged from `feat/feat-cod-01-a1`). B: #870 (merged). A2: pending, proposed title `[FEAT-COD-01] Slice A2: see what the bank actually received per COD line, totals per state and a delivery period filter`. |
+| Branch | `feat/feat-cod-01-b2-bank-leg-summary-ui` |
+| Implementation checkout | A2: `.worktrees/cod01a2` from main `4a198983`. B: `.worktrees/cod01b` from main `3a5a3a11`. A1 was `.worktrees/cod01-a1` from main `ab248e6e`. B2: `.worktrees/20261206-mimi-delivery` from main `1f2c929db`. |
+| Pull Request | A1: #753 (merged from `feat/feat-cod-01-a1`). B: #870 (merged). A2: merged. B2: pending, proposed title `[FEAT-COD-01] Slice B2: bank-received column, delivery period filter, and period summary on /reconciliation/cod-ledger`. |
 
 ## Business outcome
 
@@ -116,6 +116,7 @@ New operation `listCodLedger` and schemas `CodLedgerState`, `CodLedgerEntry`, `C
 | AC-COD-01-12 | A2. `from`/`to` given, malformed, reversed, longer than 92 days; neither given. | Only lines delivered inside the Vietnam window; 400 VALIDATION_ERROR naming the field without echo; without a period every line as in A1 and `summary` null. | unit + integration |
 | AC-COD-01-13 | A2. A period whose lines span more than one page and every state. | `summary` counts every line of the window, per state and in total, with expected, single-statement reported (null for AWAITING and MULTIPLE) and bank-received amounts in integer VND. | unit + integration |
 | AC-COD-01-14 | A2. Slice B's decoder receives an A2 response. | The lines decode unchanged; `bank_legs` and `summary` never make the screen fail. | unit (web) |
+| AC-COD-01-15 | B2. Finance user filters `/reconciliation/cod-ledger` by delivery period (`from`/`to`), views the bank-received column, opens batch drill-down, views period totals summary, and enters an invalid >92-day range. | D18 period validator rejects partial/reversed/>92-day ranges locally; `decodeLedgerA2` rejects prorated/inconsistent bank legs while keeping Slice B responses backward-compatible; summary card and bank column render cleanly; 0 axe violations; all Slice B tests stay green. | unit (`cod-ledger-b2-bank-summary.test.ts`); Playwright + axe (`cod-ledger-b2.interactions.spec.ts`) |
 | AC-COD-01-09 | B. The API answers 400, 401 (current or stale token), 403 with an unreadable body, 503, an internally inconsistent line, or an older filter's answer arrives late. | Validation with clear-filter, sign-in after logout with the 401 id, stale-tab notice without logout, dedicated forbidden with the header id, retryable error with no partial rows; server text never shown; the late answer never renders. | e2e, browser with stubbed API |
 
 ## UI states
@@ -128,7 +129,7 @@ No UI in A1. Slice B (`/reconciliation/cod-ledger`) covers loading (skeleton), e
 |---|---|
 | A1 — Expected and carrier legs (merged #753) | Read API, contract, AC-01…06. About 450 production lines. |
 | A2 — Bank leg and totals (this branch) | Bank-received amount from confirmed FEAT-BNK-03 allocations (D15–D17), period filter (D18), totals per state (D19), additive `bank_legs` and `summary` with `CodLedgerEntry` unchanged (D20). AC-10…14. |
-| B2 — Bank column and totals on the screen | Show the bank leg, the period picker and the summary on `/reconciliation/cod-ledger`. |
+| B2 — Bank column and totals on the screen | Bank-received column, batch drill-down, D18 delivery period picker, and period totals summary on `/reconciliation/cod-ledger`. AC-15. |
 | B — Screen (merged #870) | Ledger view with carrier and page-local state filters and per-line statement drill-down. AC-07…09. |
 
 - [x] T01 — Record D1–D9 and the A1 matrix.
@@ -137,6 +138,7 @@ No UI in A1. Slice B (`/reconciliation/cod-ledger`) covers loading (skeleton), e
 - [ ] T04 — Run the HTTP + PostgreSQL suite in the isolated gate.
 - [x] T05 — B: interaction specs, screen, causal RED per key behaviour.
 - [x] T06 — A2: record D15–D20 and AC-10…14; unit rows RED then GREEN; HTTP + PostgreSQL rows written for the isolated gate.
+- [x] T07 — B2: bank-received column, batch drill-down, period picker, and period summary on `/reconciliation/cod-ledger` with unit (`cod-ledger-b2-bank-summary.test.ts`) and Playwright + axe (`cod-ledger-b2.interactions.spec.ts`).
 
 ## Constitution check
 
