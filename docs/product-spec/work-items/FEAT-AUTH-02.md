@@ -78,6 +78,8 @@ Platform operator provisions initial shop owner accounts without exposing public
 
 ## Verify & RED
 
+- `apps/web/e2e/feat-auth-02-admin-root-production.spec.ts` covers the production `/admin` entry, its announced redirect and the keyboard path from denial to sign-in at both 1440×900 and 390×844. The authorization fixture verifies that a shop owner stays on the denied screen.
+
 - From `apps/web`, run `bun src/tests/admin-shops.test.ts`. Verify authorization outcomes, safe handling of response errors, and fixture-preserving retries.
 - In a built browser preview, replace the active session while a create response is pending. The old form and result must clear, and the newer session must stay active.
 
