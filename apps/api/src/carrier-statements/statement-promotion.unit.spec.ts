@@ -19,6 +19,36 @@ const HELD = '88888888-8888-4888-8888-888888888888';
 const BATCH = (n: number) => `99999999-9999-4999-8999-${String(n).padStart(12, '0')}`;
 const actor = { merchantId: SHOP, userId: USER } as StatementActor;
 
+test('a new promotion starts the missing-statement sweep after commit for its own account', async () => {
+  const state = baseState();
+  const sweeps: { committed: boolean; values: unknown[] }[] = [];
+  let committed = false;
+  const db = {
+    async $transaction<T>(work: (tx: ReturnType<typeof fakeTx>) => Promise<T>) {
+      committed = false;
+      const result = await work(fakeTx(state));
+      committed = true;
+      return result;
+    },
+    async $queryRaw({ values }: { values: unknown[] }) {
+      sweeps.push({ committed, values });
+      return [];
+    },
+  };
+  const promotions = new StatementPromotionService(
+    db as unknown as PrismaService,
+    rbac as unknown as RbacService
+  );
+  const result = await promotions.promote(actor, IMPORT, PERIOD, '');
+  assert.equal(result.created, true);
+  assert.deepEqual(sweeps, [{ committed: true, values: [SHOP, ACCOUNT, 200] }]);
+
+  state.done = { id: IMPORT, period_id: PERIOD };
+  state.storedText = JSON.stringify(result.data);
+  assert.equal((await promotions.promote(actor, IMPORT, PERIOD, '')).created, false);
+  assert.equal(sweeps.length, 1);
+});
+
 const line = (row: number, batch: string, cod: bigint, fee: bigint, status = 'VALID') =>
   ({
     row_number: row,
