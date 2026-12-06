@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildDecisionPayload,
+  decideBankMatchSuggestion,
   decodeSuggestionDecision,
   decodeSuggestionList,
 } from '@/features/bank-match-suggestions/bank-match-suggestions-api';
@@ -98,5 +99,59 @@ describe('bank-match-suggestions-api', () => {
       decided_at: '2026-12-06T01:55:00.000Z',
     });
     assert.equal(confirmed.match_id, MATCH_ID);
+  });
+
+  it('binds acknowledgements to the transaction, account, statement version, batch, decision and reason', async () => {
+    const input = {
+      transaction_id: 'TXN-001',
+      carrier_account_id: ACCOUNT_ID,
+      batch_ref: 'GHN-B01',
+      decision: 'REJECT' as const,
+      reason_code: 'WRONG_BATCH' as const,
+    };
+    const response = {
+      ...input,
+      replayed: false,
+      bank_line_id: LINE_ID,
+      carrier_statement_import_id: CARRIER_IMPORT_ID,
+      match_id: null,
+      rejection_id: MATCH_ID,
+      decided_by: USER_ID,
+      decided_at: '2026-12-06T01:55:00.000Z',
+    };
+    const fetch = globalThis.fetch;
+    let data: unknown = response;
+    try {
+      globalThis.fetch = (async () =>
+        Response.json({ data, meta: { correlation_id: 'bnk02-correlation' } })) as typeof fetch;
+      assert.equal(
+        (await decideBankMatchSuggestion('fixture', IMPORT_ID, input, CARRIER_IMPORT_ID)).ok,
+        true
+      );
+      const mismatches = [
+        { transaction_id: 'TXN-002' },
+        { carrier_account_id: LINE_ID },
+        { carrier_statement_import_id: LINE_ID },
+        { batch_ref: 'GHN-B02' },
+        { decision: 'CONFIRM', match_id: MATCH_ID, rejection_id: null, reason_code: null },
+        { reason_code: 'OTHER' },
+      ];
+      for (const mismatch of mismatches) {
+        data = { ...response, ...mismatch };
+        assert.deepEqual(
+          await decideBankMatchSuggestion('fixture', IMPORT_ID, input, CARRIER_IMPORT_ID),
+          {
+            ok: false,
+            kind: 'unknown_outcome',
+            code: null,
+            correlationId: 'bnk02-correlation',
+            retryable: false,
+          },
+          Object.keys(mismatch).join(', ')
+        );
+      }
+    } finally {
+      globalThis.fetch = fetch;
+    }
   });
 });
