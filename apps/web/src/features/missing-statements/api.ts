@@ -1,4 +1,4 @@
-import type { MissingStatementItem } from '@shipde/contracts';
+import type { MissingStatementHistoryEntry, MissingStatementItem } from '@shipde/contracts';
 import { parseDateTime } from '../shipment-drafts/date-time';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -24,7 +24,7 @@ const REASONS: readonly MissingReason[] = [
 ];
 
 /** D17: how a read failed. `unknown` covers no answer, 400, 5xx other than 503 and off-contract. */
-export type ListFailure = 'expired' | 'forbidden' | 'busy' | 'unknown';
+export type ListFailure = 'expired' | 'forbidden' | 'busy' | 'unknown' | 'unavailable';
 
 /** Carries a kind and a lookup code only; server text is never shown. */
 export class ListError extends Error {
@@ -135,20 +135,16 @@ export function failureOf(status: number, cid: string | null): ListError {
   return new ListError('unknown', cid);
 }
 
-/**
- * GET listMissingStatements for one page. `onStatus` sees the status line before the body is
- * read, so a 401 signs out even if the body is slow or broken. An abort is rethrown.
- */
-export async function fetchMissingStatements(
+/** Report the status before reading the response body. Abort remains distinguishable from network failure. */
+async function getJson(
+  path: string,
   token: string,
-  page: number,
   onStatus: (status: number) => void,
   signal: AbortSignal
-): Promise<ListPage> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
+) {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/api/v1/missing-statements?${query}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method: 'GET',
       cache: 'no-store',
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -162,8 +158,137 @@ export async function fetchMissingStatements(
   const body: unknown = await res.json().catch(() => null);
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const cid = correlationOf(body, res);
+  return { res, body, cid };
+}
+
+export async function fetchMissingStatements(
+  token: string,
+  page: number,
+  onStatus: (status: number) => void,
+  signal: AbortSignal
+): Promise<ListPage> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
+  const { res, body, cid } = await getJson(
+    '/api/v1/missing-statements?' + query,
+    token,
+    onStatus,
+    signal
+  );
   const decoded = res.status === 200 ? decodeList(body, page) : null;
   if (!decoded)
     throw res.status === 200 ? new ListError('unknown', cid) : failureOf(res.status, cid);
+  return decoded;
+}
+
+export interface HistoryPage {
+  items: MissingStatementHistoryEntry[];
+  nextBefore: number | null;
+  correlationId: string;
+}
+
+export const HISTORY_PAGE_SIZE = 50;
+const HISTORY_SEQUENCE_MAX = 2_147_483_647;
+const HISTORY_KEYS = [
+  'sequence',
+  'evaluated_at',
+  'outcome',
+  'reason_code',
+  'policy_version_id',
+  'milestone_a',
+  'milestone_b',
+  'milestone_c',
+  'delivered_at',
+  'has_statement_line',
+  'valid_exclusion',
+  'causes',
+];
+const CAUSES: readonly MissingStatementHistoryEntry['causes'][number][] = [
+  'INITIAL',
+  'TIME',
+  'DATA',
+  'POLICY',
+];
+const isSequence = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= HISTORY_SEQUENCE_MAX;
+
+function validHistoryMilestones(v: Json): boolean {
+  const values = [v.milestone_a, v.milestone_b, v.milestone_c];
+  const allNull = values.every((at) => at === null);
+  if (allNull) return true;
+  if (values.some((at) => at === null)) return false;
+  const [a, b, c] = values.map(parseDateTime);
+  return a !== null && b !== null && c !== null && a <= b && b <= c;
+}
+
+function validEvaluation(v: unknown): v is MissingStatementHistoryEntry {
+  return (
+    hasExactly(v, HISTORY_KEYS) &&
+    isSequence(v.sequence) &&
+    parseDateTime(v.evaluated_at) !== null &&
+    (v.outcome === 'STATEMENT_RECEIVED' || includes(MISSING_STATES, v.outcome)) &&
+    (v.reason_code === null || includes(REASONS, v.reason_code)) &&
+    (v.policy_version_id === null ||
+      (typeof v.policy_version_id === 'string' &&
+        v.policy_version_id.length >= 1 &&
+        v.policy_version_id.length <= 128)) &&
+    validHistoryMilestones(v) &&
+    (v.delivered_at === null || parseDateTime(v.delivered_at) !== null) &&
+    typeof v.has_statement_line === 'boolean' &&
+    typeof v.valid_exclusion === 'boolean' &&
+    Array.isArray(v.causes) &&
+    v.causes.length >= 1 &&
+    v.causes.length <= 3 &&
+    new Set(v.causes).size === v.causes.length &&
+    v.causes.every((cause) => includes(CAUSES, cause))
+  );
+}
+
+/** MissingStatementHistoryResponse strictly bound to the requested shipmentId and cursor (D14). */
+export function decodeHistory(
+  body: unknown,
+  shipmentId: string,
+  before: number | null
+): HistoryPage | null {
+  if (!hasExactly(body, ['data', 'meta']) || !isRecord(body.meta)) return null;
+  const { data, meta } = body;
+  if (
+    typeof meta.correlation_id !== 'string' ||
+    !SAFE_ID.test(meta.correlation_id) ||
+    !hasExactly(data, ['shipment_id', 'items', 'next_before_sequence']) ||
+    data.shipment_id !== shipmentId ||
+    !Array.isArray(data.items) ||
+    data.items.length > HISTORY_PAGE_SIZE ||
+    !data.items.every(validEvaluation)
+  )
+    return null;
+
+  const { items, next_before_sequence: nextBefore } = data;
+  let upper = before ?? HISTORY_SEQUENCE_MAX + 1;
+  for (const item of items) {
+    if (item.sequence >= upper) return null;
+    upper = item.sequence;
+  }
+  if (
+    nextBefore !== null &&
+    (items.length !== HISTORY_PAGE_SIZE || nextBefore !== upper || nextBefore < 2)
+  )
+    return null;
+  return { items, nextBefore, correlationId: meta.correlation_id };
+}
+
+export async function fetchMissingStatementHistory(
+  token: string,
+  shipmentId: string,
+  before: number | null,
+  onStatus: (status: number) => void,
+  signal: AbortSignal
+): Promise<HistoryPage> {
+  const path = '/api/v1/missing-statements/' + encodeURIComponent(shipmentId) + '/history';
+  const query = before === null ? '' : '?before_sequence=' + before;
+  const { res, body, cid } = await getJson(path + query, token, onStatus, signal);
+  if (res.status === 404) throw new ListError('unavailable', cid);
+  if (res.status !== 200) throw failureOf(res.status, cid);
+  const decoded = decodeHistory(body, shipmentId, before);
+  if (!decoded) throw new ListError('unknown', cid);
   return decoded;
 }

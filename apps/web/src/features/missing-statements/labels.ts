@@ -42,6 +42,7 @@ export const FAILURE_TEXT: Record<ListFailure, string> = {
     'Phiên đăng nhập của tab này không còn hiệu lực; một tab khác đã đăng nhập lại. Tải lại trang để dùng phiên hiện tại.',
   forbidden:
     'Vai trò của bạn chưa được cấp quyền chạy hoặc xem kiểm toán đối soát, hoặc phiên này không thuộc cửa hàng nào.',
+  unavailable: 'Vận đơn không còn khả dụng. Tải lại danh sách.',
   busy: 'Máy chủ đang bận và chưa đọc được danh sách. Thử lại sau giây lát.',
   unknown: 'Chưa tải được danh sách vận đơn chưa có trên bảng kê. Thử lại.',
 };

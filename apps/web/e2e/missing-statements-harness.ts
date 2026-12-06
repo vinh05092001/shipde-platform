@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
@@ -70,43 +72,72 @@ export interface Harness {
 }
 
 export async function buildBundle(): Promise<string> {
-  const require = createRequire(resolve('package.json'));
-  const { build } = require('esbuild');
-  const bundle = await build({
-    stdin: {
-      contents: `import React from 'react';
-        import { createRoot } from 'react-dom/client';
-        import { MissingStatementsPage } from './src/features/missing-statements/MissingStatementsPage';
-        import { AuthProvider } from './src/context/AuthContext';
-        window.history.replaceState(null, '', '/reconciliation/missing-statements');
-        createRoot(document.getElementById('root')).render(
-          <AuthProvider><MissingStatementsPage /></AuthProvider>);`,
-      resolveDir: resolve(process.cwd()),
-      loader: 'tsx',
-    },
-    bundle: true,
-    write: false,
-    platform: 'browser',
-    define: {
-      'process.env': '{}',
-      'process.env.NODE_ENV': '"test"',
-      'process.env.NEXT_PUBLIC_API_URL': JSON.stringify(ORIGIN),
-    },
-    tsconfig: resolve('tsconfig.json'),
-  });
-  return bundle.outputFiles[0].text;
+  const webRoot = resolve(process.cwd());
+  const cacheDir = resolve(webRoot, 'node_modules', '.cache');
+  mkdirSync(cacheDir, { recursive: true });
+  const entry = resolve(cacheDir, `missing-statements-entry-${process.pid}-${Date.now()}.tsx`);
+  writeFileSync(
+    entry,
+    `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { MissingStatementsPage } from '../../src/features/missing-statements/MissingStatementsPage';
+import { AuthProvider } from '../../src/context/AuthContext';
+window.history.replaceState(null, '', '/reconciliation/missing-statements');
+const root = createRoot(document.getElementById('root')!);
+const mount = (sessionKey = 0) =>
+  root.render(<AuthProvider key={sessionKey}><MissingStatementsPage /></AuthProvider>);
+(window as unknown as { __remountSession?: (k: number) => void }).__remountSession = mount;
+mount(0);
+`,
+    'utf8'
+  );
+  try {
+    return execFileSync(
+      'bun',
+      [
+        'build',
+        entry,
+        '--target=browser',
+        '--define',
+        'process.env={}',
+        '--define',
+        'process.env.NODE_ENV="test"',
+        '--define',
+        `process.env.NEXT_PUBLIC_API_URL=${JSON.stringify(ORIGIN)}`,
+      ],
+      { cwd: webRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+    );
+  } finally {
+    rmSync(entry, { force: true });
+  }
 }
 
 export const TOKEN = `e30.${Buffer.from(JSON.stringify({ exp: 4102444800 })).toString('base64')}.x`;
 
+let cachedCss: string | undefined;
+async function buildStyles(): Promise<string> {
+  if (cachedCss) return cachedCss;
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = require(
+    createRequire(require.resolve('@tailwindcss/postcss')).resolve('postcss')
+  );
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);\r?\n/m, '');
+  const result = await postcss([tailwind({ base: process.cwd() })]).process(source, { from });
+  cachedCss = result.css as string;
+  return cachedCss;
+}
+
 export async function openPage(page: Page, script: string, h: Harness) {
+  const css = await buildStyles();
   page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
   await page.route(
     (url) => url.origin === ORIGIN && !url.pathname.startsWith('/api/'),
     (route) =>
       route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><html lang="vi"><head><title>Vận đơn chưa có bảng kê</title></head><body><main id="root"></main></body></html>',
+        body: `<!doctype html><html lang="vi"><head><title>Vận đơn chưa có bảng kê</title><style>${css}</style></head><body><main id="root"></main></body></html>`,
       })
   );
   await page.route(`${ORIGIN}/api/v1/**`, async (route) => {

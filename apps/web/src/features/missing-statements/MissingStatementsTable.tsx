@@ -47,10 +47,16 @@ export function StateCards({ summary }: { summary: StateSummary }) {
 }
 
 /** D18: one row per waybill; times in Asia/Ho_Chi_Minh, no money and no recipient data. */
-export function MissingStatementsTable({ rows }: { rows: readonly MissingStatementItem[] }) {
+export function MissingStatementsTable({
+  rows,
+  onHistory,
+}: {
+  rows: readonly MissingStatementItem[];
+  onHistory: (row: MissingStatementItem) => void;
+}) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm" data-testid="missing-table">
+    <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
+      <table className="modern-table" data-testid="missing-table">
         <caption className="sr-only">Vận đơn đã giao mà hãng chưa báo trên bảng kê</caption>
         <thead>
           <tr>
@@ -66,7 +72,18 @@ export function MissingStatementsTable({ rows }: { rows: readonly MissingStateme
         <tbody>
           {rows.map((row) => (
             <tr key={row.shipment_id} data-testid="missing-row" data-state={row.state}>
-              <td className="font-mono">{row.tracking_code}</td>
+              <td>
+                <span className="block font-mono">{row.tracking_code}</span>
+                <button
+                  type="button"
+                  className="btn-secondary mt-1 whitespace-nowrap"
+                  aria-haspopup="dialog"
+                  aria-label={'Xem lịch sử vận đơn ' + row.tracking_code}
+                  onClick={() => onHistory(row)}
+                >
+                  Xem lịch sử
+                </button>
+              </td>
               <td>{at(row.delivered_at)}</td>
               <td>
                 {STATE_TEXT[row.state].label}

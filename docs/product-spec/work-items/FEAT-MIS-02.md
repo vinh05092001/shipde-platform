@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 107, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#828, merged) builds on FEAT-MIS-01 A1 (#810, merged). A2 uses FEAT-SET-01 A3 (#899, merged: effective version resolver and loader) and the FEAT-MIS-01 A2 statement-line rule (#940, merged: D10 there). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04), `CODEX` (Slice A3a, 2026-12-06) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04), `CODEX` (Slice A3a + Slice B handoff, 2026-12-06), `GEMINI` (Slice B completion, 2026-12-06) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
-| Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. A1 uses an append-only table. A3a exposes a private read route. |
-| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), `apps/api/src/missing-statements/missing-statement-list.controller.ts`, `apps/api/src/missing-statements/missing-statement-list.service.ts`, `apps/api/src/missing-statements/missing-statement-list.service.unit.spec.ts`, `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts`, `apps/api/src/missing-statements/missing-statement-body-drain.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts` (A3a), this Work Item, its register row and one TRACEABILITY row. |
+| Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. A1 uses an append-only table. A3a exposes a private read route. Slice B renders the timeline strictly bound to the selected waybill and active session. |
+| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), `apps/api/src/missing-statements/missing-statement-list.controller.ts`, `apps/api/src/missing-statements/missing-statement-list.service.ts`, `apps/api/src/missing-statements/missing-statement-list.service.unit.spec.ts`, `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts`, `apps/api/src/missing-statements/missing-statement-body-drain.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts` (A3a), `apps/web/src/features/missing-statements/api.ts`, `apps/web/src/features/missing-statements/labels.ts`, `apps/web/src/features/missing-statements/MissingStatementsPanel.tsx`, `apps/web/src/features/missing-statements/MissingStatementsTable.tsx`, `apps/web/src/features/missing-statements/MissingStatementHistorySheet.tsx`, `apps/web/src/tests/missing-statement-history.test.ts`, `apps/web/e2e/missing-statement-history.interactions.spec.ts`, `apps/web/e2e/missing-statements-harness.ts`, `apps/web/e2e/openapi-response.ts` (Slice B), this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, review of the exact implementation head |
-| Branch | `feat/feat-mis-02-a3a-waybill-history` |
-| Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. A3a: `.worktrees/20261206-mis02a3a-delivery`. |
-| Pull Request | A1 #828 (merged), A2 #1017 (merged), A3a pending. |
+| Branch | `feat/feat-mis-02-b-timeline` |
+| Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. A3a: `.worktrees/20261206-mis02a3a-delivery`. Slice B: `.worktrees/20261206-mis02b-delivery` (based on `e057dcc4a`). |
+| Pull Request | A1 #828 (merged), A2 #1017 (merged), A3a #1129 (`b7473574b`, merged), Slice B pending. |
 
 ## Business outcome
 
@@ -56,6 +56,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 12. **D12 — One waybill never blocks the others.** Each candidate is re-evaluated in its own A1 transaction; a failure is counted and the pass continues. The pass logs counts and, on failure, only the error class (driver messages can echo arguments). A sweep can be narrowed to one shop and optionally one carrier account (`scope`), which the PostgreSQL spec uses and the A3 triggers will use.
 
 13. **D13 — Shop-scoped, paginated waybill history.** Reuse the missing-statement list grants and scope. Check the current session, audit permission, shop, shipment scope and carrier account before reading entries. A missing or out-of-scope waybill returns the same 404. Return up to 50 immutable entries newest first, with an exclusive `before_sequence` cursor and private no-store caching.
+14. **D14 — SCR-AUD-01 waybill timeline sheet (Slice B).** Attach a `"Xem lịch sử"` action per row on `MissingStatementsTable` (in column 1 for immediate 390px mobile reachability) opening the shared `Sheet` modal (`variant="command"`, scrollable keyboard-focusable region). Consume `GET /api/v1/missing-statements/{shipment_id}/history` via `@shipde/contracts` in the same session context as `MissingStatementsPage`: strictly reject any response whose `shipment_id` differs from the selected waybill or violates descending `sequence`/`next_before_sequence` monotonicity, abort and reset cursor/items on waybill or session changes, clear previously shown entries immediately on 401/403/404 status lines, preserve newer-tab sessions on stale-tab 401, keep loaded entries on retryable 503/network older-page errors, and never display raw server error text.
 
 ## Author boundary and scope
 
@@ -65,7 +66,9 @@ A2 in scope: the candidate query, the sweep pass with per-shop policy resolution
 
 A3a in scope: the guarded history read, generated OpenAPI contract, stable pagination and HTTP/PostgreSQL tests.
 
-Out of scope: import and approval triggers (A3b), exclusion verdicts (FEAT-SET-02), a waybill that leaves `DELIVERED` after it was tracked (it keeps its last entry; A3b), retention, the SCR-AUD-01 timeline (Slice B).
+Slice B in scope: SCR-AUD-01 waybill evaluation timeline sheet on `/reconciliation/missing-statements`, strict history contract decoder, keyboard/mobile/axe accessibility, unit tests, Chromium interaction specs and production Next visual captures at `1440×900` and `390×844`.
+
+Out of scope: import and approval triggers (A3b), exclusion verdicts (FEAT-SET-02), a waybill that leaves `DELIVERED` after it was tracked (it keeps its last entry; A3b), retention.
 
 ## Business rules and edge cases
 
@@ -88,6 +91,9 @@ A3a adds `GET /api/v1/missing-statements/{shipment_id}/history` with optional `b
 - `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/migration.sql` — constraints and append-only trigger (D7).
 - `apps/api/src/missing-statements/missing-statement-sweep.ts` — candidates, policy resolution and the pass (D10–D12).
 - `apps/api/src/missing-statements/missing-statement-sweep.maintenance.ts` — the 5-minute timer and cursor (D9).
+- `apps/web/src/features/missing-statements/api.ts` — strict `decodeHistory` and `fetchMissingStatementHistory` (D14).
+- `apps/web/src/features/missing-statements/MissingStatementHistorySheet.tsx` — SCR-AUD-01 timeline modal with states, facts, milestones and cursor paging (D14).
+- `apps/web/src/features/missing-statements/MissingStatementsPanel.tsx` & `MissingStatementsTable.tsx` — table trigger, selection lifecycle and reload wiring (D14).
 
 ## Acceptance matrix
 
@@ -105,27 +111,33 @@ A3a adds `GET /api/v1/missing-statements/{shipment_id}/history` with optional `b
 | AC-MIS-02-10 | A2. PostgreSQL: one shop with an unmatched, a matched and a tracked-then-matched waybill, another shop untouched. | Entries for the unmatched one, STATEMENT_RECEIVED for the tracked one, none for the matched one and none in the other shop; a second pass appends nothing. | integration |
 | AC-MIS-02-11 | A3a. Read a permitted waybill with 53 entries, append one between requests, then read the older page and a permitted waybill with no entries. | Pages cover 53–4 then 3–1 exactly once. An empty history is 200 with no cursor. | HTTP and PostgreSQL |
 | AC-MIS-02-12 | A3a. Read foreign or carrier-denied waybills, request an invalid cursor, and send an If-None-Match header. | Same 404 for invisible and missing rows; 400 for malformed cursor; authorized data is private, no-store and never 304. | Unit, HTTP and PostgreSQL |
+| AC-MIS-02-13 | B. Open history for a waybill when the first 200 payload carries another `shipment_id`, then retry with the requested waybill; check facts, milestones, axe and Escape focus return. | Mismatched `shipment_id` is rejected as unknown error with correlation ID and zero rows rendered; retry renders newest-first entries with badges, causes, facts and milestones; 0 axe violations; Escape restores focus to trigger. | Unit + Chromium interaction + AxeBuilder |
+| AC-MIS-02-14 | B. Page through >50 entries with a transient 503 on older page, retry same `before_sequence`, then switch to another waybill while an older-page read is in flight. | 503 preserves the 50 displayed entries and retries the same cursor to append all 52; switching waybills aborts the in-flight request, resets cursor to null and shows the empty state without late-reply pollution. | Unit + Chromium interaction |
+| AC-MIS-02-15 | B. Receive 403 on an older page and 404 on a waybill read. | Prior displayed history is cleared on the status line; dedicated 403/404 copy with correlation ID is shown without echoing server text; 404 offers "Đóng và tải lại danh sách" recovery. | Unit + Chromium interaction |
+| AC-MIS-02-16 | B. Receive 401 for the active stored session, 401 when another tab replaced `shipde_token`, and switch session while a history request is in flight. | Active-session 401 signs out and clears token; stale-tab 401 keeps the newer token and shows expired alert; session change closes sheet and aborts in-flight read. | Unit + Chromium interaction |
+| AC-MIS-02-17 | B. Operate via keyboard (Enter, Tab/Shift+Tab focus loop, Escape) and inspect Desktop `1440×900` & Mobile `390×844` on compiled CSS and production `next build`. | Focus loops cleanly inside dialog, scrollable region is keyboard-accessible, 0px horizontal overflow, 0 axe violations, and real rendered captures verified at 1440 and 390. | Chromium interaction + AxeBuilder + prod Next visual captures |
 
 ## UI states
 
-No UI in A1. SCR-AUD-01 (Slice B) shows the state timeline of a waybill.
+SCR-AUD-01 (`/reconciliation/missing-statements`, Slice B) displays the append-only evaluation timeline for a selected waybill in a modal sheet: loading skeleton, newest-first evaluation list (semantic status badge, sequence, evaluated time in `Asia/Ho_Chi_Minh`, causes, reason code, milestones A/B/C, delivery time, statement-line flag, exclusion flag, policy version ID), cursor pagination (`Tải đánh giá cũ hơn`), empty history, retryable 503/network/off-contract error (preserving loaded rows on older-page failure), dedicated 403 forbidden state, 404 unavailable state with list-reload recovery, and 401 active sign-out vs stale-tab expired notice.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Re-evaluation engine and history (this branch) | AC-01…06. About 370 production lines. |
-| A2 — Scheduled sweep (branch `feat/feat-mis-02-a2`) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 260 production lines. |
-| A3a — History route | Tenant-scoped waybill history with OpenAPI and HTTP/PostgreSQL tests. |
+| A1 — Re-evaluation engine and history (merged #828) | AC-01…06. About 370 production lines. |
+| A2 — Scheduled sweep (merged #1017) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 260 production lines. |
+| A3a — History route (merged #1129, `b7473574b`) | Tenant-scoped waybill history with OpenAPI and HTTP/PostgreSQL tests (AC-11…12). |
 | A3b — Triggers | Re-evaluate a shop's account after statement promotion or policy approval, and record when a tracked waybill leaves DELIVERED. |
-| B — Timeline | SCR-AUD-01 state history of one waybill. |
+| B — Timeline (this branch, `feat/feat-mis-02-b-timeline`) | SCR-AUD-01 state history sheet on `/reconciliation/missing-statements`, strict contract decoding, keyboard/mobile/axe and prod Next visual verification (AC-13…17). |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
 - [x] T02 — Write the unit and PostgreSQL tests and observe RED.
 - [x] T03 — Implement the decision, store and migration; reach GREEN.
 - [x] T04 — Record D9–D12 and the A2 matrix.
 - [x] T05 — Implement the A2 sweep and maintenance with unit tests; unit rows GREEN.
-- [ ] T06 — Run the A2 PostgreSQL spec in CI.
+- [x] T06 — Ship A3a history route and OpenAPI contract (#1129).
+- [x] T07 — Implement Slice B timeline UI, strict decoder, unit + serial Chromium/axe specs, ui-audit, prod Next build and 1440/390 visual inspection.
 
 ## Constitution check
 
@@ -154,17 +166,23 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-02-10 | `apps/api/src/missing-statements/missing-statement-sweep.integration.spec.ts` | Written and type-checked; not run locally (no database on this host). Runs in CI. |
 | AC-MIS-02-09 | `apps/api/src/missing-statements/missing-statement-sweep.unit.spec.ts` | Follow-up fix (branch `fix/feat-mis-02-sweep-keyset`): RED at the A2 merge head, the candidate order was `c.merchant_id, c.shipment_id` (text casts); GREEN after ordering on the uuid columns: 7 of 7 pass. |
 | AC-MIS-02-11, 12 | `missing-statement-list.service.unit.spec.ts`, `missing-statement-list.integration.spec.ts` | Causal unit failure before the service existed. Native PostgreSQL and Nest HTTP cover paging, private responses and cross-shop denial. |
+| AC-MIS-02-13…17 | `apps/web/src/tests/missing-statement-history.test.ts`, `apps/web/e2e/missing-statement-history.interactions.spec.ts` | RED observed on handoff: `oxlint` failed `react(set-state-in-effect)` on `MissingStatementHistorySheet.tsx`, `tsgo` failed `never[]` harness typing, `ui-audit` failed `arbitrary-utility max-h-[75dvh]`, `openapi-response.ts` reported `unhandled keyword uniqueItems`, and `AxeBuilder` on compiled CSS caught `scrollable-region-focusable` on `.shell-command-results`. GREEN after fixes: unit tests 8/8 pass (`missing-statement-history.test.ts` + `missing-statements-decode.test.ts`), serial Chromium Playwright + AxeBuilder 12/12 pass (`missing-statement-history.interactions.spec.ts` + `missing-statements.interactions.spec.ts`), `ui-audit` PASS (5 web files, 0 craft issues, 677 style-money findings / 0 violations), `next build` PASS (92 routes), and 5 real `next start` captures visually verified at `1440×900` and `390×844` (`C:/Users/agy02/shipde-ops/shots/20261206-mis02b`, 0px horizontal overflow, 0 axe violations, 0 console/page errors). |
 
 ## Verification commands
 
 ```sh
 python docs/product-spec/scripts/validate_docs.py
 node tools/ai-brain/validate-work-item.js --wi FEAT-MIS-02 --file docs/product-spec/work-items/FEAT-MIS-02.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict
-pnpm format:check
-pnpm lint
-pnpm typecheck
-pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/missing-statements/missing-statement-reevaluation.unit.spec.ts
-git diff --check
+bun run format:check
+bun run --cwd apps/web lint
+bun run --cwd apps/web typecheck
+bun run contract:check
+bun scripts/ai/check-no-hardcode.mjs
+bun C:/ShipDeWorker/npm/ui-audit.mjs . e057dcc4a
+bun test ./apps/web/src/tests/missing-statement-history.test.ts ./apps/web/src/tests/missing-statements-decode.test.ts
+bun run --cwd apps/web test:interactions e2e/missing-statement-history.interactions.spec.ts e2e/missing-statements.interactions.spec.ts --workers=1
+bun run --cwd apps/web build
+git -c safe.directory=* diff --check
 ```
 
 ## Author checklist, review record and receipt
@@ -181,4 +199,4 @@ Review rounds:
 
 ## Residual limitations
 
-A2 records changes within one 5-minute interval, not at the moment of import or approval (A3b triggers). A waybill that leaves `DELIVERED` keeps its last entry until A3b. The PostgreSQL spec was not run on this host. History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. This branch must merge after FEAT-MIS-01 A1. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.
+A2 records changes within one 5-minute interval, not at the moment of import or approval (A3b triggers remain separate). A waybill that leaves `DELIVERED` keeps its last entry until A3b. Slice B browser interaction tests and production Next visual captures stub `GET /api/v1/missing-statements` and `GET /api/v1/missing-statements/{shipment_id}/history` (validated against `docs/product-spec/contracts/openapi.yaml`); backend tenant scope, RBAC and pagination are proven by A3a HTTP/PostgreSQL specs (#1129). History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.

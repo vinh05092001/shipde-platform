@@ -11,6 +11,7 @@ import { RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { fetchMissingStatements, ListError, type ListPage } from './api';
 import { mergeRows, summarize } from './counts';
 import { FAILURE_TEXT } from './labels';
+import { MissingStatementHistorySheet } from './MissingStatementHistorySheet';
 import { MissingStatementsTable, StateCards } from './MissingStatementsTable';
 
 interface Loaded {
@@ -42,6 +43,7 @@ function Failure({ error, onRetry }: { error: ListError; onRetry: () => void }) 
 export function MissingStatementsPanel(props: { token: string; onExpired: () => void }) {
   const { token, onExpired } = props;
   const [view, setView] = useState<View>({ kind: 'loading' });
+  const [selected, setSelected] = useState<MissingStatementItem | null>(null);
   const alive = useRef<AbortController | null>(null);
 
   const request = useCallback(
@@ -77,8 +79,10 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
   /** User-triggered reads show their pending state first; the mount read starts from 'loading'. */
   const load = useCallback(
     (page: number) => {
-      if (page === 1) setView({ kind: 'loading' });
-      else setView((v) => (v.kind === 'loaded' ? { ...v, more: 'pending' } : v));
+      if (page === 1) {
+        setSelected(null);
+        setView({ kind: 'loading' });
+      } else setView((v) => (v.kind === 'loaded' ? { ...v, more: 'pending' } : v));
       request(page);
     },
     [request]
@@ -117,7 +121,7 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
           Không có vận đơn đã giao nào mà hãng chưa báo trên bảng kê đã khớp.
         </p>
       ) : (
-        <MissingStatementsTable rows={view.rows} />
+        <MissingStatementsTable rows={view.rows} onHistory={setSelected} />
       )}
       {view.more instanceof ListError && (
         <Failure error={view.more} onRetry={() => load(view.page + 1)} />
@@ -149,6 +153,15 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
         Trạng thái tính theo giờ máy chủ lúc tải; giờ hiển thị theo Asia/Ho_Chi_Minh.
       </p>
       <CorrelationId value={view.correlationId} />
+      {selected && (
+        <MissingStatementHistorySheet
+          token={token}
+          target={selected}
+          onExpired={onExpired}
+          onClose={() => setSelected(null)}
+          onReloadList={() => load(1)}
+        />
+      )}
     </div>
   );
 }
