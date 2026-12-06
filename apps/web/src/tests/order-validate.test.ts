@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { labelForIssueCode, labelForIssueField } from '../features/order-validation/issue-labels';
 import {
   buildOrderValidatePayload,
   decodeOrderValidation,
@@ -87,4 +88,11 @@ assert.equal(
   null
 );
 
-console.log('order-validate decode tests passed');
+assert.equal(labelForIssueField('parcels[0]'), 'Kiện hàng');
+assert.equal(labelForIssueField('items[0].name'), 'Tên sản phẩm');
+for (const unknown of ['body.DH-AC09-TEST', 'constructor', '__proto__']) {
+  assert.equal(labelForIssueField(unknown), 'Thông tin đơn hàng');
+  assert.equal(labelForIssueCode(unknown), 'Cần kiểm tra lại thông tin');
+}
+
+console.log('order-validate tests passed');

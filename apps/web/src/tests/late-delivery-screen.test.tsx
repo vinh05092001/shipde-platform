@@ -104,3 +104,23 @@ test('AC-AUD-06-08: failure text is fixed per kind and minutes read as hours and
   assert.equal(formatMinutes(120), '2 giờ');
   assert.equal(formatMinutes(1530), '25 giờ 30 phút');
 });
+
+test('AC-AUD-06-06: the findings table scrolls inside a named keyboard-focusable region and the waybill stays whole', () => {
+  const html = render();
+  const region = html.match(/<div[^>]*data-testid="late-findings-scroll"[^>]*>/)?.[0] ?? '';
+  assert.match(region, /role="region"/);
+  assert.match(region, /aria-label="Các dòng nghi giao trễ"/);
+  assert.match(region, /tabindex="0"/);
+  assert.match(region, /overflow-x-auto/);
+  assert.ok(html.indexOf('late-findings-scroll') < html.indexOf('data-testid="late-findings"'));
+  const waybill = html.match(/<td[^>]*>GHN2<\/td>/)?.[0] ?? '';
+  assert.match(waybill, /whitespace-nowrap/);
+  assert.doesNotMatch(waybill, /break-all/);
+  // An empty result has no table and so no scroll region to focus.
+  const none = check({
+    counts: { ON_TIME: 3, LATE_SUSPECTED: 0, NOT_DELIVERED: 0, NO_SHIPMENT: 0, UNVERIFIABLE: 0 },
+    line_count: 3,
+    findings: [],
+  });
+  assert.doesNotMatch(render({ check: none }), /late-findings-scroll/);
+});

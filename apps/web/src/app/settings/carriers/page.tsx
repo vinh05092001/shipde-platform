@@ -22,7 +22,7 @@ export default function CarriersSettingsPage({
   initialForbidden = false,
   initialCorrelationId = null,
 }: CarriersSettingsPageProps) {
-  const { token, merchant, isHydrating, logout } = useAuth();
+  const { token, user, merchant, isHydrating, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<'accounts' | 'catalog'>('accounts');
 
   const [carrierCode, setCarrierCode] = useState<string | null>(null);
@@ -70,6 +70,8 @@ export default function CarriersSettingsPage({
   const refreshAccounts = useCallback(() => setAccountsRevision((r) => r + 1), []);
   // FEAT-CAR-04 B: the token whose connection test got 403; every row stays locked for it.
   const [testLockedToken, setTestLockedToken] = useState<string | null>();
+  // FEAT-TRK-01 B: the token whose webhook-secret reveal/rotate got 403 FORBIDDEN; every row stays locked.
+  const [webhookSecretLockedToken, setWebhookSecretLockedToken] = useState<string | null>();
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -124,7 +126,7 @@ export default function CarriersSettingsPage({
         {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
         {activeTab === 'accounts' && (
           <CarrierAccountsPanel
-            key={`${merchant?.id ?? ''}:${token ?? ''}`}
+            key={`${merchant?.id ?? ''}:${user?.id ?? ''}:${token ?? ''}`}
             hydrating={isHydrating}
             token={token}
             shopId={merchant?.id ?? null}
@@ -135,6 +137,8 @@ export default function CarriersSettingsPage({
             onOutcomeSettled={refreshAccounts}
             testLocked={testLockedToken === token}
             onTestForbidden={setTestLockedToken}
+            webhookSecretLocked={webhookSecretLockedToken === token}
+            onWebhookSecretForbidden={setWebhookSecretLockedToken}
           />
         )}
 

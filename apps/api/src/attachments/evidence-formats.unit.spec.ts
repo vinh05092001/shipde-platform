@@ -66,12 +66,12 @@ test('AC-COM-06-05 enforces the size limit on a JPEG before its content gate', (
   assert.equal(result.errorCode, 'FILE_TOO_LARGE');
 });
 
-test('AC-COM-06-04 refuses a PDF as an unsupported media type (PDF is deferred to A2d)', () => {
+test('AC-COM-06-04 refuses bytes that do not match the declared PDF type', () => {
   for (const mime of ['application/pdf', ' Application/PDF ']) {
     const result = validateUploadAttachmentDto(formatBody(mime, 'proof.pdf', jpeg), 1024);
     assert.equal(result.errorCode, 'INVALID_FILE_TYPE', mime);
-    assert.equal(result.fields?.[0].field, 'mime_type', mime);
-    assert.equal(result.fields?.[0].code, 'INVALID_MIME_TYPE', mime);
+    assert.equal(result.fields?.[0].field, 'content_base64', mime);
+    assert.equal(result.fields?.[0].code, 'CORRUPTED_OR_INVALID_CONTENT', mime);
   }
 });
 

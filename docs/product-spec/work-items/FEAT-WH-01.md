@@ -6,16 +6,18 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-WH-01` |
 | Feature ID      | `FEAT-WH-01` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 17 |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged), `FEAT-ORG-01` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
+| Difficulty      | `L2` |
+| Reuse Decision  | `IN_REPO` |
 | Risk domains    | `tenant isolation`, `database ownership`, `rbac`, `audit` |
 | Allowed paths   | `docs/product-spec/work-items/FEAT-WH-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/app.module.ts`, `apps/api/src/warehouses/*`, `apps/web/package.json`, `apps/web/src/app/settings/warehouses/*`, `apps/web/src/components/WarehouseManagementView.tsx`, `apps/web/src/tests/warehouses-page-states.test.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-wh-01-warehouses` |
-| Pull Request    | Pending |
+| Pull Request    | #462 |
 
 ## Business outcome
 
@@ -170,6 +172,17 @@ The warehouse settings screen at `/settings/warehouses` implements all mandatory
 | Review round | Commit | Verdict | Findings resolved |
 |---|---|---|---|
 | 1 | Pending | Pending | Ready for independent Codex review |
+
+## WHERE
+
+- `apps/web/src/app/settings/warehouses/page.tsx:160` — warehouses main landmark.
+- `apps/web/src/features/warehouse-list/WarehouseListPanel.tsx:83` — list and state headings.
+- `apps/web/src/components/WarehouseManagementView.tsx:617` — warehouse action and form controls.
+
+## Verify & RED
+
+- From `apps/web`, run `bun x playwright test --config=playwright.interactions.config.ts --workers=1 warehouse-list.interactions.spec.ts`. The baseline has no main landmark and skips heading levels in empty and form states.
+- Inspect the rendered list and warehouse creation form at 1440px and 390px. Verify one main landmark and sufficient action contrast with Axe.
 
 ## Residual limitations
 

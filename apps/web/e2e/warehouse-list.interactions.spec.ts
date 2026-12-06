@@ -134,3 +134,60 @@ test('a committed change reloads the same page; an emptied page moves to the las
   expect(h.writes).toEqual([`POST ${LIST}/${id(21)}/default`, `DELETE ${LIST}/${id(41)}`]);
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '2', '3', '3', '2']);
 });
+
+test('full-page landmarks and heading order hold across empty, loading, error, forbidden and data', async ({
+  page,
+}) => {
+  // The interaction harness mounts the route into a bare document. Mirror the root layout metadata
+  // so the full-page scan can check the warehouse regions and dialog.
+  await page.evaluate(() => {
+    document.documentElement.lang = 'vi';
+    document.title = 'Kho hàng';
+  });
+  const assertLandmarksAndHeadings = async () => {
+    const audit = await page.evaluate(() => ({
+      mains: document.querySelectorAll('main').length,
+      h1s: document.querySelectorAll('h1').length,
+      h3s: document.querySelectorAll('h3').length,
+    }));
+    expect(audit).toEqual({ mains: 1, h1s: 1, h3s: 0 });
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  };
+
+  // Empty state (matching production empty pagination metadata)
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 0));
+  await open(page);
+  await expect(page.getByTestId('warehouse-empty-state')).toBeVisible();
+  await assertLandmarksAndHeadings();
+
+  // Error state (503)
+  allow(page, 503);
+  h.listHandler = (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE'));
+  await page.getByTestId('refresh-warehouses-button').click();
+  await expect(page.getByTestId('warehouse-list-error')).toBeVisible();
+  await assertLandmarksAndHeadings();
+
+  // Data state (recovery) + create modal
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 2));
+  await page.getByTestId('warehouse-list-retry').click();
+  await expect(page.getByTestId('warehouse-list-state')).toBeVisible();
+  await assertLandmarksAndHeadings();
+  await page.getByTestId('create-warehouse-button').click();
+  await expect(page.getByTestId('warehouse-modal')).toBeVisible();
+  await assertLandmarksAndHeadings();
+  await page.getByTestId('close-modal-button').click();
+
+  // Loading state (held request)
+  const held = hold();
+  h.listHandler = (route) => held.handler(route);
+  await page.getByTestId('refresh-warehouses-button').click();
+  await expect(page.getByTestId('warehouse-loading-state')).toBeVisible();
+  await assertLandmarksAndHeadings();
+
+  // Forbidden state (403)
+  allow(page, 403);
+  held.release(0, (route) => reply(route, 403, failure('FORBIDDEN_PERMISSION_REQUIRED')));
+  await expect(page.getByTestId('warehouse-list-forbidden')).toBeVisible();
+  await assertLandmarksAndHeadings();
+});

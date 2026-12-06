@@ -496,7 +496,7 @@ export function SessionsTab({
   apiUrl,
   authToken,
 }: SessionsTabProps) {
-  const { token: contextToken } = useAuth();
+  const { token: contextToken, logout } = useAuth();
   const token = authToken !== undefined ? authToken : contextToken;
 
   const [fetchState, setFetchState] = useState<
@@ -506,6 +506,16 @@ export function SessionsTab({
   const [errorMessage, setErrorMessage] = useState<string | null>(initialErrorMessage ?? null);
   const [validationMessage, setValidationMessage] = useState<string | null>(
     initialValidationMessage ?? null
+  );
+  const recoveryToken = useRef<string | null>(null);
+  const setSessionFetchState = useCallback(
+    (state: typeof fetchState) => {
+      if (state === 'unauthenticated') {
+        recoveryToken.current = token;
+      }
+      setFetchState(state);
+    },
+    [token]
   );
 
   const [isFetching, setIsFetching] = useState(initialIsFetching ?? false);
@@ -543,14 +553,14 @@ export function SessionsTab({
       sessions: sessionsRef.current,
       isFetching: isFetchingRef.current,
       isFetchingRef,
-      setFetchState,
+      setFetchState: setSessionFetchState,
       setSessions,
       setErrorMessage,
       setValidationMessage,
       setActionError,
       setIsFetching,
     });
-  }, [baseUrl, token]);
+  }, [baseUrl, token, setSessionFetchState]);
 
   useEffect(() => {
     if (!initialSessions && !initialState) {
@@ -593,7 +603,7 @@ export function SessionsTab({
       setRevokeAllLoading,
       setActionError,
       setSessions,
-      setFetchState,
+      setFetchState: setSessionFetchState,
       setRevokeAllOpen,
       onToast,
     });
@@ -737,9 +747,24 @@ export function SessionsTab({
               'Phiên làm việc của bạn đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.'}
           </p>
           <Link
-            href="/auth/login"
+            href="/"
+            prefetch={false}
+            onClick={() => {
+              if (
+                contextToken &&
+                recoveryToken.current === contextToken &&
+                localStorage.getItem('shipde_token') === contextToken
+              ) {
+                logout();
+              }
+            }}
+            onNavigate={(event) => {
+              // Hydrate the root from storage, which may hold a newer sign-in from another tab.
+              event.preventDefault();
+              window.location.assign('/');
+            }}
             data-testid="login-recovery-button"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 active:bg-amber-800 transition-colors shadow-xs"
+            className="btn-primary inline-flex min-h-10 items-center justify-center rounded-lg px-4 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             Đăng nhập lại
           </Link>
@@ -986,11 +1011,12 @@ export function SessionsTab({
               </div>
               <button
                 type="button"
+                aria-label="Đóng hộp thoại xác nhận"
                 onClick={() => setRevokeAllOpen(false)}
                 disabled={revokeAllLoading}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 

@@ -147,6 +147,34 @@ function decodeFinding(raw: unknown): CarrierStatementDeductionFinding {
     throw new Error('invalid');
   }
 
+  const entries = raw.entries.map((entry, idx) => decodeEntry(entry, idx));
+
+  if (raw.entries_truncated) {
+    if (raw.occurrence_count <= 20 || entries.length !== 20) throw new Error('invalid');
+  } else if (entries.length !== raw.occurrence_count) {
+    throw new Error('invalid');
+  }
+
+  for (let i = 1; i < entries.length; i += 1) {
+    if (entries[i].row_number <= entries[i - 1].row_number) throw new Error('invalid');
+  }
+
+  if (raw.kind === 'IDENTICAL_LINE') {
+    const firstHash = entries[0].raw_sha256;
+    if (!entries.every((entry) => entry.raw_sha256 === firstHash)) throw new Error('invalid');
+  } else if (raw.kind === 'SAME_AMOUNT') {
+    const firstAmount = entries[0].amount_vnd;
+    if (!entries.every((entry) => entry.amount_vnd === firstAmount)) throw new Error('invalid');
+  }
+
+  if (!raw.entries_truncated) {
+    const chargedSum = entries.reduce((sum, entry) => sum + entry.amount_vnd, 0);
+    const repeatSum = chargedSum - entries[0].amount_vnd;
+    if (chargedSum !== raw.charged_total_vnd || repeatSum !== raw.suspected_repeat_vnd) {
+      throw new Error('invalid');
+    }
+  }
+
   return {
     waybill: raw.waybill,
     fee_component: raw.fee_component as CarrierStatementDeductionFinding['fee_component'],
@@ -154,7 +182,7 @@ function decodeFinding(raw: unknown): CarrierStatementDeductionFinding {
     occurrence_count: raw.occurrence_count,
     charged_total_vnd: raw.charged_total_vnd,
     suspected_repeat_vnd: raw.suspected_repeat_vnd,
-    entries: raw.entries.map((entry, idx) => decodeEntry(entry, idx)),
+    entries,
     entries_truncated: raw.entries_truncated,
   };
 }
@@ -198,6 +226,27 @@ export function decodeDuplicateDeductions(raw: unknown): CarrierStatementDuplica
     throw new Error('invalid');
   }
 
+  if (raw.scanned_line_count + raw.excluded_line_count !== raw.line_count) {
+    throw new Error('invalid');
+  }
+
+  const findings = raw.findings.map(decodeFinding);
+
+  if (raw.findings_truncated) {
+    if (raw.finding_count <= 200 || findings.length !== 200) throw new Error('invalid');
+  } else if (findings.length !== raw.finding_count) {
+    throw new Error('invalid');
+  }
+
+  if (raw.finding_count === 0 && raw.suspected_repeat_total_vnd !== 0) {
+    throw new Error('invalid');
+  }
+
+  if (!raw.findings_truncated) {
+    const repeatTotal = findings.reduce((sum, item) => sum + item.suspected_repeat_vnd, 0);
+    if (repeatTotal !== raw.suspected_repeat_total_vnd) throw new Error('invalid');
+  }
+
   return {
     import_id: raw.import_id,
     carrier_account_id: raw.carrier_account_id,
@@ -209,7 +258,7 @@ export function decodeDuplicateDeductions(raw: unknown): CarrierStatementDuplica
     excluded_line_count: raw.excluded_line_count,
     finding_count: raw.finding_count,
     suspected_repeat_total_vnd: raw.suspected_repeat_total_vnd,
-    findings: raw.findings.map(decodeFinding),
+    findings,
     findings_truncated: raw.findings_truncated,
   };
 }
@@ -277,8 +326,12 @@ export async function fetchDuplicateDeductions(
       throw new Error('invalid');
     }
     if (!body.meta.correlation_id.trim()) throw new Error('invalid');
+    const report = decodeDuplicateDeductions(body.data);
+    if (report.import_id.toLowerCase() !== importId.toLowerCase()) {
+      throw new Error('invalid');
+    }
     return {
-      report: decodeDuplicateDeductions(body.data),
+      report,
       correlationId: body.meta.correlation_id,
     };
   } catch {

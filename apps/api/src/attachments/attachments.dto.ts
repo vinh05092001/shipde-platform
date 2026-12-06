@@ -144,8 +144,10 @@ export function validateUploadAttachmentDto(
       return rejected(
         'INVALID_FILE_TYPE',
         entityType === 'STATEMENT'
-          ? 'Chỉ chấp nhận PNG, JPEG, WebP hoặc CSV cho bảng kê.'
-          : 'Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.',
+          ? 'Chỉ chấp nhận PNG, JPEG, WebP, CSV hoặc XLSX cho bảng kê.'
+          : entityType === 'RETURN'
+            ? 'Chỉ chấp nhận ảnh PNG, JPEG, WebP hoặc tệp PDF hợp lệ cho hàng hoàn.'
+            : 'Chỉ chấp nhận ảnh PNG, JPEG hoặc WebP.',
         'mime_type',
         'INVALID_MIME_TYPE',
         'MIME type is not allowed for this attachment.'

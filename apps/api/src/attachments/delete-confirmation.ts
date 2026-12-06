@@ -14,6 +14,7 @@ export const MAX_BULK_DELETE_IDS = 100;
 const SINGLE_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/[^/]+\/?$/i;
 const CLAIM_DELETE_PATH = /^(?:\/api\/v1)?\/claims\/[^/]+\/attachments\/[^/]+\/?$/i;
 const BULK_DELETE_PATH = /^(?:\/api\/v1)?\/attachments\/bulk-delete\/?$/i;
+const QUARANTINE_PATH = /^(?:\/api\/v1)?\/attachments\/[^/]+\/quarantine\/?$/i;
 const SINGLE_DELETE_LIMIT = 4096;
 const BULK_DELETE_LIMIT = 16 * 1024;
 
@@ -37,8 +38,35 @@ export function registerAttachmentDeleteParser(app: Pick<NestExpressApplication,
       setBankBodyAside(req, BULK_DELETE_LIMIT);
       return next();
     }
+    if (req.method === 'POST' && QUARANTINE_PATH.test(path)) {
+      setBankBodyAside(req, SINGLE_DELETE_LIMIT);
+      return next();
+    }
     next();
   });
+}
+
+export function requireQuarantineConfirmation(body: unknown): void {
+  if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
+    !Object.hasOwn(body, 'confirm') ||
+    (body as { confirm?: unknown }).confirm !== true
+  ) {
+    throw new CanonicalApiException(
+      400,
+      'CONFIRMATION_REQUIRED',
+      'Vui lòng xác nhận cách ly tệp đính kèm.'
+    );
+  }
+  if (Object.keys(body).length !== 1) {
+    throw new CanonicalApiException(
+      400,
+      'VALIDATION_ERROR',
+      'Yêu cầu cách ly chỉ chấp nhận trường confirm.'
+    );
+  }
 }
 
 export async function readDeleteConfirmation(req: BankBodyRequest): Promise<unknown> {

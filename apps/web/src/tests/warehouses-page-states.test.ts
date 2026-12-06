@@ -546,6 +546,19 @@ async function runWarehousesWebTestSuite() {
   assert.ok(a11yMarkup.includes('aria-label="Chỉnh sửa kho '));
   console.log('  PASS: Icon-only button aria-labels verified.');
 
+  // 17. Landmarks & Heading Hierarchy (FEAT-WH-01 accessibility)
+  console.log('🧪 17. Testing Accessibility: single <main> landmark and H1/H2 heading order...');
+  assert.strictEqual((pageMarkup.match(/<main\b/g) || []).length, 1);
+  assert.strictEqual((pageMarkup.match(/<h1\b/g) || []).length, 1);
+  assert.ok(!emptyMarkup.includes('<h3'));
+  assert.ok(emptyMarkup.includes('<h2 class="text-sm font-bold text-slate-800">'));
+  assert.ok(!createModalMarkup.includes('<h3'));
+  assert.ok(createModalMarkup.includes('<h2 id="warehouse-modal-title"'));
+  assert.ok(
+    viewMarkup.includes('<h2 class="font-bold text-sm text-slate-900">Kho Tổng TP.HCM</h2>')
+  );
+  console.log('  PASS: Single <main> landmark and H1/H2 heading order verified.');
+
   console.log('================================================================');
   console.log('🎉 ALL WEB WAREHOUSES UI STATES VERIFIED 100%!');
   console.log('================================================================');

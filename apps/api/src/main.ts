@@ -4,6 +4,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { applyBodyParsers } from './body-parsers';
 import { enableWebCors } from './cors';
+import { applySecurityHeaders } from './security-headers';
 import {
   validateConfig,
   formatStructuredLog,
@@ -68,6 +69,7 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
   applyBodyParsers(app, config.MAX_ATTACHMENT_SIZE_BYTES, config.MAX_IMPORT_FILE_SIZE_BYTES);

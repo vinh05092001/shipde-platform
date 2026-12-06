@@ -1,5 +1,5 @@
 import type { components } from '@shipde/contracts';
-import { isDateTime, storedToken } from './outbox-api';
+import { isDateTime } from './outbox-api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -105,16 +105,18 @@ function extractCorrelation(body: unknown, res: Response | null): string | null 
   return isCorrelation(header) ? header : null;
 }
 
-/** POST /api/v1/admin/jobs/outbox-events/{id}/{requeue|discard} with { expected_version }. */
+/**
+ * POST /api/v1/admin/jobs/outbox-events/{id}/{requeue|discard} with { expected_version }.
+ * B2/B3: authenticates strictly with the caller's session token, and decides 401/403 on the
+ * status line without reading the body (keeping x-correlation-id from headers).
+ */
 export async function runOutboxCommand(
   token: string,
   eventId: string,
   expectedVersion: number,
   action: OutboxCommandAction,
-  onSessionInvalid: () => void,
   signal: AbortSignal
 ): Promise<OutboxCommandResult> {
-  const authToken = storedToken() ?? token;
   let res: Response;
   try {
     res = await fetch(
@@ -125,7 +127,7 @@ export async function runOutboxCommand(
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ expected_version: expectedVersion }),
         signal,
@@ -136,12 +138,15 @@ export async function runOutboxCommand(
     throw new OutboxCommandError('unavailable', null);
   }
 
+  const header = res.headers.get('x-correlation-id');
+  const headerCorrelation = isCorrelation(header) ? header : null;
+  if (res.status === 401 || res.status === 403) {
+    void res.body?.cancel().catch(() => {});
+    throw new OutboxCommandError(res.status === 401 ? 'session' : 'forbidden', headerCorrelation);
+  }
+
   const body: unknown = await res.json().catch(() => null);
   const correlationId = extractCorrelation(body, res);
-  if (res.status === 401) {
-    onSessionInvalid();
-    throw new OutboxCommandError('session', correlationId);
-  }
   if (res.status !== 200) {
     throw new OutboxCommandError(outboxCommandFailureOf(res.status, body), correlationId);
   }

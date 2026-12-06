@@ -147,6 +147,8 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-06-03…05 | `apps/api/src/carrier-statements/late-delivery.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1370-late-delivery-findings.txt` for the isolated gate. |
 | AC-AUD-06-06…08 | `apps/web/src/tests/late-delivery-decode.test.ts`, `apps/web/src/tests/late-delivery-screen.test.tsx` | Slice B. RED with the decoder's `over_minutes = transit − reference × 60` check removed: an answer with broken arithmetic decoded (AC-AUD-06-07 failed). GREEN: 10 of 10 pass (`bun test` from `apps/web`). |
 
+Slice B follow-up on AC-AUD-06-06. Production Chrome at 390 previously reported an Axe keyboard-scroll violation. The named findings region now receives Tab focus and scrolls with ArrowRight. Production captures at 1440 and 390 passed Axe with no page-level overflow; both interaction tests and five screen tests passed.
+
 ## Verification commands
 
 ```sh

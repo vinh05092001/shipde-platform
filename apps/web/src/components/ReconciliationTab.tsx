@@ -24,6 +24,7 @@ import {
   ArrowRight,
   Filter,
   Check,
+  X,
 } from 'lucide-react';
 
 interface Props {
@@ -137,7 +138,7 @@ export const ReconciliationTab: React.FC<Props> = ({
   const handleResolveAction = (item: UIDiscrepancyItem, action: DiscrepancyResolution) => {
     // Maker-Checker Check
     if (item.created_by_user === 'usr_02' && role === 'OPS_CSKH') {
-      alert(
+      setToastMessage(
         '[Quy tắc Tách quyền tài chính]: Bạn là nhân viên CSKH đã tạo yêu cầu xử lý đơn này, nên không được quyền tự duyệt chênh lệch. Vui lòng chuyển cho Kế toán viên độc lập duyệt.'
       );
       return;
@@ -160,7 +161,7 @@ export const ReconciliationTab: React.FC<Props> = ({
     setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     if (onUpdateDiscrepancy) onUpdateDiscrepancy(updated);
 
-    setToastMessage(`✓ Đã xử lý chênh lệch cho mã ${resolvingItem.tracking_code} thành công.`);
+    setToastMessage(`Đã xử lý chênh lệch cho mã ${resolvingItem.tracking_code} thành công.`);
     setResolvingItem(null);
     setTimeout(() => setToastMessage(null), 4000);
   };
@@ -176,9 +177,10 @@ export const ReconciliationTab: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setToastMessage(null)}
+            aria-label="Đóng thông báo"
             className="font-bold text-slate-400 hover:text-white"
           >
-            ✕
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -263,14 +265,14 @@ export const ReconciliationTab: React.FC<Props> = ({
               type="button"
               onClick={() => {
                 if (openCount > 0) {
-                  alert(
+                  setToastMessage(
                     `Không thể chốt kỳ khi còn ${openCount} khoản chênh lệch chưa xử lý. Vui lòng duyệt hoặc chuyển kỳ.`
                   );
                   return;
                 }
                 setIsPeriodClosed(true);
                 setToastMessage(
-                  '✓ Đã chốt sổ kỳ đối soát thành công. Dữ liệu đã được khóa bất biến.'
+                  'Đã chốt sổ kỳ đối soát thành công. Dữ liệu đã được khóa bất biến.'
                 );
               }}
               disabled={isPeriodClosed}

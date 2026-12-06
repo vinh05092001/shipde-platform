@@ -263,6 +263,32 @@ async function runAdminShopsFrontendSuite() {
     '✅ Finding 4: Upstream failures preserved as canonical errors (status 502, UPSTREAM_ERROR)'
   );
 
+  // An unknown upstream outcome keeps its HTTP status without forwarding diagnostic text.
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      Response.json(
+        { error: { code: 'INTERNAL_ERROR', message: 'SYNTHETIC_UPSTREAM_DIAGNOSTIC' } },
+        { status: 500 }
+      )) as typeof fetch;
+    const upstreamFailure = await POST(
+      new NextRequest('http://localhost:3000/api/admin/shops', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${platformAdminToken}`,
+        },
+        body: JSON.stringify({ merchant_name: 'Cửa hàng Kiểm thử' }),
+      })
+    );
+    assert.strictEqual(upstreamFailure.status, 500);
+    assert.deepStrictEqual(await upstreamFailure.json(), {
+      error: { code: 'UPSTREAM_ERROR', message: 'Không thể xác nhận kết quả khởi tạo cửa hàng.' },
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   // ---------------------------------------------------------------------------
   // 6. Form Validation Logic: Complete field and format coverage
   // ---------------------------------------------------------------------------
@@ -570,7 +596,6 @@ async function runAdminShopsFrontendSuite() {
       isAuthenticated: false,
       user: null,
       isPlatformAdmin: false,
-      isHydrating: false,
       merchantName: '',
       fullName: '',
       email: '',
@@ -592,7 +617,6 @@ async function runAdminShopsFrontendSuite() {
       isAuthenticated: true,
       user: { role: 'PLATFORM_ADMIN' },
       isPlatformAdmin: true,
-      isHydrating: false,
       merchantName: '',
       fullName: '',
       email: '',

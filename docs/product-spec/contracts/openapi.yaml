@@ -12814,7 +12814,7 @@ paths:
     post:
       tags: [Attachments]
       summary: Upload attachment (FEAT-COM-06)
-      description: Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 CSV with a .csv file name. RETURN requires shipment:receive_return or iam:shop_config and accepts a return UUID or tracking code. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
+      description: Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. A statement can also accept a UTF-8 .csv file or a bounded .xlsx workbook with supported literal worksheet data. RETURN requires shipment:receive_return or iam:shop_config, accepts a return UUID or tracking code, and also accepts a passive PDF with a .pdf file name. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
       operationId: uploadAttachment
       security:
         - bearerAuth: []
@@ -13048,6 +13048,42 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: SERVICE_UNAVAILABLE when permissions or roles cannot be loaded
+  /attachments/{id}/quarantine:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Attachments]
+      operationId: quarantineReturnAttachment
+      summary: Confirm quarantine of private return evidence
+      description: Requires iam:shop_config and return-evidence access at both linked locations. Keeps the object private and blocks downloads.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Quarantined return attachment metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachmentSingleResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+          description: CONFIRMATION_REQUIRED or VALIDATION_ERROR
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          $ref: '#/components/responses/Error'
+          description: ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim
+        '413': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /attachments/{id}/download:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -13072,6 +13108,8 @@ paths:
             image/jpeg:
               schema: { type: string, format: binary }
             image/webp:
+              schema: { type: string, format: binary }
+            application/pdf:
               schema: { type: string, format: binary }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
@@ -13358,6 +13396,8 @@ paths:
             image/webp:
               schema: { type: string, format: binary }
             text/csv:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/SessionInvalid' }
@@ -30298,10 +30338,15 @@ components:
           type: string
         mime_type:
           type: string
-          enum: [image/png, image/jpeg, image/webp, text/csv]
+          enum: [image/png, image/jpeg, image/webp, text/csv, application/pdf, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
           description: >-
             Compared after trimming and lower-casing and stored in canonical form. text/csv
-            requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values.
+            requires entity_type STATEMENT, a .csv file name, and UTF-8 CSV with literal values. XLSX
+            also requires STATEMENT, uses a .xlsx file name, and is inspected as a bounded archive.
+            application/pdf requires entity_type RETURN, a .pdf file name, and a passive document
+            with a single classic cross-reference table and inspectable inline streams. Active
+            or uninspectable content gives INVALID_FILE_TYPE with PDF_ACTIVE_CONTENT or
+            PDF_UNINSPECTABLE on content_base64.
         content_base64:
           type: string
         checksum_sha256:
