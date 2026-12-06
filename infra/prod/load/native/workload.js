@@ -39,7 +39,13 @@ const [vus, iterations] = profile;
 const rounds = vus * iterations;
 export const options = {
   scenarios: {
-    proof: { executor: 'per-vu-iterations', vus, iterations, maxDuration: '30s', gracefulStop: '1s' },
+    proof: {
+      executor: 'per-vu-iterations',
+      vus,
+      iterations,
+      maxDuration: '30s',
+      gracefulStop: '1s',
+    },
   },
   maxRedirects: 0,
   thresholds: {
@@ -84,9 +90,11 @@ export default function () {
       headers: { Host: 'api.test', Authorization: `Bearer ${__ENV.PROOF_BEARER}` },
       redirects: 0,
       timeout: '1s',
-    },
+    }
   );
-  check(orders, { 'real private order from an owned API': (r) => privateResponse(r, api) && correctOrder(r) });
+  check(orders, {
+    'real private order from an owned API': (r) => privateResponse(r, api) && correctOrder(r),
+  });
 
   const page = http.get(`${edge}/forgot-password`, {
     headers: { Host: 'console.test' },

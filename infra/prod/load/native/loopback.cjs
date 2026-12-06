@@ -16,8 +16,14 @@ net.Server.prototype.listen = function listenOnLoopback(first, ...rest) {
   if (typeof first === 'number' && first === port) {
     return Reflect.apply(listen, this, [{ port, host: loopback, exclusive: true }, callback]);
   }
-  if (first && typeof first === 'object' && first.port === port && !('path' in first)
-      && !('fd' in first) && !('handle' in first)) {
+  if (
+    first &&
+    typeof first === 'object' &&
+    first.port === port &&
+    !('path' in first) &&
+    !('fd' in first) &&
+    !('handle' in first)
+  ) {
     return Reflect.apply(listen, this, [{ port, host: loopback, exclusive: true }, callback]);
   }
   throw new Error('App requested an unapproved listener');
