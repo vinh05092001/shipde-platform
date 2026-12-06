@@ -162,7 +162,9 @@ test('keyboard-only connect and recovery on a 360px screen', async ({ page }) =>
   await expect(dialog(page)).toBeVisible();
   // The app stylesheet is applied: the dialog is a fixed overlay.
   expect(await dialog(page).evaluate((d) => getComputedStyle(d).position)).toBe('fixed');
-  // Focus starts on Đóng; the catalog link follows, then the alias input.
+  // Focus starts on Đóng, then moves through the scope button and catalog to the alias input.
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: 'Chọn kho' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(alias(page)).toBeFocused();

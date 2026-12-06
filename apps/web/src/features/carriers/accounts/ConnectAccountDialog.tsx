@@ -3,7 +3,13 @@
 import Link from 'next/link';
 import React, { useEffect, useRef, useState } from 'react';
 import { useDialogFocus } from '../catalog/useDialogFocus';
-import { connectAccount, newIdempotencyKey, type Failure } from './api';
+import {
+  connectAccount,
+  listAccountWarehouses,
+  newIdempotencyKey,
+  type AccountWarehouse,
+  type Failure,
+} from './api';
 import {
   EMPTY_DRAFT,
   connectBody,
@@ -38,7 +44,11 @@ interface Command {
 const LABEL = 'block text-sm font-semibold text-(--text-primary)';
 const ERROR = 'text-sm text-(--status-risk-text)';
 
-/** FEAT-CAR-02 Slice B: connect one GHN OBSERVE account at whole-shop scope (A1 contract). */
+type WarehouseView =
+  | { kind: 'idle' | 'loading' | 'forbidden' | 'expired' | 'error' }
+  | { kind: 'ready'; warehouses: AccountWarehouse[] };
+
+/** FEAT-CAR-02 Slice B: connect a GHN OBSERVE account for the shop or one warehouse. */
 export function ConnectAccountDialog(props: Props) {
   const { shopId, shopName, token, onAccepted, onDismiss, onOrphanSettled } = props;
   // The credential lives only in this component's memory; unmounting discards it.
@@ -46,20 +56,47 @@ export function ConnectAccountDialog(props: Props) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<(Failure & { afterUnknown: boolean }) | null>(null);
   const [sending, setSending] = useState(false);
+  const [warehouseView, setWarehouseView] = useState<WarehouseView>({ kind: 'idle' });
   // B4: kept only while the outcome is unknown; a retry replays exactly this command.
   const [pending, setPending] = useState<Command | null>(null);
   // Once an outcome was unknown, an account may exist even if a later attempt is rejected.
   const [uncertain, setUncertain] = useState(false);
   const alive = useRef(true);
+  const warehouseButton = useRef<HTMLButtonElement>(null);
+  const moveWarehouseFocus = useRef(false);
+  const warehouseFeedback = useRef<HTMLParagraphElement>(null);
+  const warehouseSelect = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  const locked = sending || pending !== null;
+  const locked = sending || pending !== null || warehouseView.kind === 'expired';
   const dismiss = () => onDismiss(sending || uncertain);
   const dialogRef = useDialogFocus(true, dismiss);
+
+  useEffect(() => {
+    if (!moveWarehouseFocus.current) return;
+    moveWarehouseFocus.current = false;
+    (warehouseSelect.current ?? warehouseFeedback.current)?.focus();
+  }, [warehouseView]);
+
+  const loadWarehouses = async () => {
+    if (locked || warehouseView.kind === 'loading') return;
+    setWarehouseView({ kind: 'loading' });
+    const result = await listAccountWarehouses(token, shopId);
+    if (!alive.current) return;
+    moveWarehouseFocus.current = document.activeElement === warehouseButton.current;
+    if (result.ok) {
+      setWarehouseView({ kind: 'ready', warehouses: result.data });
+      return;
+    }
+    if (result.kind === 'expired') setDraft((current) => ({ ...current, token: '' }));
+    setWarehouseView({
+      kind: result.kind === 'expired' || result.kind === 'forbidden' ? result.kind : 'error',
+    });
+  };
 
   const set = (field: keyof ConnectDraft, value: string) => {
     if (locked) return;
@@ -69,7 +106,7 @@ export function ConnectAccountDialog(props: Props) {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (sending) return;
+    if (sending || warehouseView.kind === 'loading' || warehouseView.kind === 'expired') return;
     const replaying = pending !== null;
     let command = pending;
     if (!command) {
@@ -132,6 +169,8 @@ export function ConnectAccountDialog(props: Props) {
     'aria-describedby': errors[name] ? `car-acc-${name}-error` : undefined,
     className: 'modern-input',
   });
+  const warehouses = warehouseView.kind === 'ready' ? warehouseView.warehouses : [];
+  const selectedWarehouse = warehouses.find((warehouse) => warehouse.id === draft.warehouse_id);
 
   return (
     <div
@@ -162,8 +201,80 @@ export function ConnectAccountDialog(props: Props) {
           <dt className="font-semibold">Quyền</dt>
           <dd className="col-span-2">Chỉ theo dõi (OBSERVE)</dd>
           <dt className="font-semibold">Phạm vi</dt>
-          <dd className="col-span-2 break-words">Toàn cửa hàng: {shopName}</dd>
+          <dd className="col-span-2 break-words">
+            {selectedWarehouse ? `Kho: ${selectedWarehouse.name}` : `Toàn cửa hàng: ${shopName}`}
+          </dd>
         </dl>
+        <div className="space-y-2">
+          {(['idle', 'loading', 'error'] as const).some((kind) => kind === warehouseView.kind) && (
+            <button
+              ref={warehouseButton}
+              type="button"
+              className="btn-secondary"
+              aria-disabled={locked || warehouseView.kind === 'loading'}
+              onClick={loadWarehouses}
+            >
+              {warehouseView.kind === 'error' ? 'Thử tải lại danh sách kho' : 'Chọn kho'}
+            </button>
+          )}
+          {warehouseView.kind === 'error' && (
+            <p role="status" className={ERROR}>
+              Chưa tải được danh sách kho.
+            </p>
+          )}
+          {warehouseView.kind === 'loading' && (
+            <p role="status" className="text-sm text-(--text-secondary)">
+              Đang tải danh sách kho…
+            </p>
+          )}
+          {warehouseView.kind === 'forbidden' && (
+            <p ref={warehouseFeedback} tabIndex={-1} role="status" className={ERROR}>
+              Bạn không có quyền xem danh sách kho.
+            </p>
+          )}
+          {warehouseView.kind === 'expired' && (
+            <div className="space-y-2">
+              <p ref={warehouseFeedback} tabIndex={-1} role="alert" className={ERROR}>
+                Phiên đăng nhập đã hết hạn.
+              </p>
+              <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
+                Đăng nhập lại
+              </Link>
+            </div>
+          )}
+          {warehouseView.kind === 'ready' && warehouses.length === 0 && (
+            <p
+              ref={warehouseFeedback}
+              tabIndex={-1}
+              role="status"
+              className="text-sm text-(--text-secondary)"
+            >
+              Không có kho nào trong phạm vi của bạn.
+            </p>
+          )}
+          {warehouses.length > 0 &&
+            field(
+              'warehouse_id',
+              'Phạm vi kết nối',
+              <select
+                ref={warehouseSelect}
+                id="car-acc-warehouse_id"
+                className="modern-input"
+                value={draft.warehouse_id ?? ''}
+                disabled={locked}
+                aria-invalid={Boolean(errors.warehouse_id)}
+                aria-describedby={errors.warehouse_id ? 'car-acc-warehouse_id-error' : undefined}
+                onChange={(event) => set('warehouse_id', event.target.value)}
+              >
+                <option value="">Toàn cửa hàng</option>
+                {warehouses.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>
+                    {warehouse.name} ({warehouse.code})
+                  </option>
+                ))}
+              </select>
+            )}
+        </div>
         <button
           type="button"
           className="btn-secondary"
@@ -239,7 +350,14 @@ export function ConnectAccountDialog(props: Props) {
           <button type="button" className="btn-secondary" onClick={dismiss}>
             Huỷ
           </button>
-          <button type="submit" className="btn-primary" disabled={sending} aria-busy={sending}>
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={
+              sending || warehouseView.kind === 'loading' || warehouseView.kind === 'expired'
+            }
+            aria-busy={sending}
+          >
             {sending ? 'Đang gửi…' : pending ? 'Gửi lại yêu cầu' : 'Kết nối'}
           </button>
         </div>

@@ -9,6 +9,7 @@ export interface ConnectDraft {
   environment: Environment | '';
   external_account_ref: string;
   token: string;
+  warehouse_id?: string;
 }
 
 export const EMPTY_DRAFT: ConnectDraft = {
@@ -24,6 +25,7 @@ export const FIELD_OF: Record<string, keyof ConnectDraft> = {
   environment: 'environment',
   external_account_ref: 'external_account_ref',
   'credential.token': 'token',
+  'scope.warehouse_id': 'warehouse_id',
 };
 
 export type FieldErrors = Partial<Record<keyof ConnectDraft, string>>;
@@ -33,6 +35,7 @@ const MESSAGES: Record<keyof ConnectDraft, string> = {
   environment: 'Chọn môi trường Thử nghiệm hoặc Thật.',
   external_account_ref: 'Nhập mã cửa hàng GHN (Shop ID) chỉ gồm chữ số.',
   token: 'Nhập API token GHN.',
+  warehouse_id: 'Chọn kho hợp lệ hoặc kết nối cho toàn cửa hàng.',
 };
 
 export function fieldMessage(field: keyof ConnectDraft) {
@@ -52,7 +55,7 @@ export function validateDraft(draft: ConnectDraft): FieldErrors {
   return errors;
 }
 
-/** D4: Slice B connects at whole-shop scope only; the shop comes from the signed-in session. */
+/** D4: the shop comes from the signed-in session and the caller may choose a warehouse. */
 export function connectBody(draft: ConnectDraft, shopId: string) {
   return {
     carrier_code: 'GHN',
@@ -60,7 +63,7 @@ export function connectBody(draft: ConnectDraft, shopId: string) {
     alias: draft.alias.trim(),
     environment: draft.environment,
     external_account_ref: draft.external_account_ref.trim(),
-    scope: { shop_id: shopId, warehouse_id: null },
+    scope: { shop_id: shopId, warehouse_id: draft.warehouse_id || null },
     credential: { token: draft.token },
   };
 }

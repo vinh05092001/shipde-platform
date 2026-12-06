@@ -127,6 +127,32 @@ export function listAccounts(token: string | null) {
   );
 }
 
+export interface AccountWarehouse {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export async function listAccountWarehouses(token: string | null, shopId: string) {
+  const result = await send<AccountWarehouse[]>(
+    `${API_BASE}/api/v1/warehouses`,
+    { headers: headers(token) },
+    200,
+    (data) =>
+      Array.isArray(data) &&
+      data.every(
+        (row) =>
+          isObject(row) &&
+          row.merchant_id === shopId &&
+          isUuid(row.id) &&
+          typeof row.code === 'string' &&
+          typeof row.name === 'string'
+      )
+  );
+  if (!result.ok) return result;
+  return { ok: true as const, data: result.data.map(({ id, code, name }) => ({ id, code, name })) };
+}
+
 /** The same key and body are resent on retry, so a lost acknowledgement cannot add an account. */
 export function connectAccount(token: string | null, key: string, body: object) {
   return send<{ command_id: string; resource_id: string; status: string }>(

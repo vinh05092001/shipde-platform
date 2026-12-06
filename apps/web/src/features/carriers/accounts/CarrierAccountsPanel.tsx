@@ -198,6 +198,7 @@ export function CarrierAccountsPanel(props: Props) {
       )}
       {dialogOpen && shopId && (
         <ConnectAccountDialog
+          key={`${shopId}:${token ?? ''}`}
           shopId={shopId}
           shopName={shopName}
           token={token}

@@ -22,6 +22,103 @@ test.afterEach(async ({ page }) => {
   expect(apis.get(page)!.problems).toEqual([]);
 });
 
+const WAREHOUSE = 'bbf85d12-ebab-4697-82c9-b300e8f844e0';
+const WAREHOUSE_LIST = '**/api/v1/warehouses';
+const warehouse = { id: WAREHOUSE, merchant_id: SHOP, name: 'Kho Hà Nội', code: 'HN' };
+const warehouseEnvelope = (data: (typeof warehouse)[]) => ({
+  success: true,
+  data,
+  meta: { correlation_id: 'warehouse-fixture' },
+});
+
+test('AC-CAR-02-13: warehouse scope survives an uncertain submit and exact retry', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  await page.route(WAREHOUSE_LIST, (route) =>
+    route.fulfill({ json: warehouseEnvelope([warehouse]) })
+  );
+  await connect(page).click();
+  const chooser = dialog(page).getByRole('button', { name: 'Chọn kho' });
+  await chooser.focus();
+  await page.keyboard.press('Enter');
+  const scope = dialog(page).getByLabel('Phạm vi kết nối');
+  await expect(scope).toBeFocused();
+  await scope.selectOption(WAREHOUSE);
+  await expect(dialog(page)).toContainText('Kho: Kho Hà Nội');
+  await fill(page, 'GHN theo kho');
+  api.next.push('commit-then-503');
+  await dialog(page).getByRole('button', { name: 'Kết nối', exact: true }).click();
+  await expect(scope).toBeDisabled();
+  await dialog(page).getByRole('button', { name: 'Gửi lại yêu cầu' }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(api.posts).toHaveLength(2);
+  expect(api.posts[0].postDataJSON().scope).toEqual({ shop_id: SHOP, warehouse_id: WAREHOUSE });
+  expect(api.posts[1].postDataJSON()).toEqual(api.posts[0].postDataJSON());
+  expect(api.posts[1].headers()['idempotency-key']).toBe(api.posts[0].headers()['idempotency-key']);
+});
+
+test('warehouse lookup retries a malformed scope and reports an empty list without sending', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let calls = 0;
+  await page.route(WAREHOUSE_LIST, async (route) => {
+    if (++calls === 1) {
+      await held;
+      return route.fulfill({ json: warehouseEnvelope([{ ...warehouse, merchant_id: WAREHOUSE }]) });
+    }
+    return route.fulfill({ json: warehouseEnvelope([]) });
+  });
+  await connect(page).click();
+  await dialog(page).getByRole('button', { name: 'Chọn kho' }).click();
+  await expect(dialog(page).getByRole('status')).toContainText('Đang tải danh sách kho');
+  await expect(dialog(page).getByRole('button', { name: 'Kết nối', exact: true })).toBeDisabled();
+  release();
+  await expect(dialog(page).getByRole('status')).toContainText('Chưa tải được danh sách kho');
+  await expect(dialog(page).getByText('Kho Hà Nội')).toHaveCount(0);
+  await dialog(page).getByRole('button', { name: 'Thử tải lại danh sách kho' }).click();
+  await expect(dialog(page).getByRole('status')).toContainText('Không có kho nào trong phạm vi');
+  await expect(dialog(page)).toContainText('Toàn cửa hàng: Cửa hàng Hoa Mai');
+  expect(api.posts).toHaveLength(0);
+});
+
+test('a forbidden warehouse lookup preserves the independently authorized shop flow', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  await page.route(WAREHOUSE_LIST, (route) => route.fulfill({ status: 403, json: {} }));
+  await connect(page).click();
+  await dialog(page).getByRole('button', { name: 'Chọn kho' }).click();
+  await expect(dialog(page).getByRole('status')).toContainText(
+    'Bạn không có quyền xem danh sách kho'
+  );
+  await fill(page, 'GHN toàn cửa hàng');
+  await dialog(page).getByRole('button', { name: 'Kết nối', exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect(api.posts[0].postDataJSON().scope).toEqual({ shop_id: SHOP, warehouse_id: null });
+});
+
+test('a warehouse lookup that expires the session clears the credential and blocks connecting', async ({
+  page,
+}) => {
+  const api = apis.get(page)!;
+  await page.route(WAREHOUSE_LIST, (route) => route.fulfill({ status: 401, json: {} }));
+  await connect(page).click();
+  await fill(page, 'GHN hết phiên');
+  await dialog(page).getByRole('button', { name: 'Chọn kho' }).click();
+  await expect(dialog(page).getByRole('alert')).toContainText('Phiên đăng nhập đã hết hạn');
+  await expect(dialog(page).getByLabel('API token GHN')).toHaveValue('');
+  await expect(dialog(page).getByRole('button', { name: 'Kết nối', exact: true })).toBeDisabled();
+  await dialog(page).getByRole('link', { name: 'Đăng nhập lại' }).click();
+  await expectSignedOut(page);
+  expect(api.posts).toHaveLength(0);
+});
+
 test('AC-CAR-02-13 connect two, reload, open catalog', async ({ page }) => {
   const api = apis.get(page)!;
   await expect(page.getByTestId('accounts-empty')).toBeVisible();
