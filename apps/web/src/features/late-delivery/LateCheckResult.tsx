@@ -55,7 +55,15 @@ export function LateCheckResult({ outcome }: { outcome: LateCheckOutcome }) {
           Không dòng nào giao chậm hơn mốc {check.reference_hours} giờ theo hành trình đã ghi nhận.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        // Keyboard-focusable named scroll region (axe scrollable-region-focusable): at 390px the
+        // table is wider than the screen, so the region, not the document, scrolls sideways.
+        <div
+          role="region"
+          aria-label="Các dòng nghi giao trễ"
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-(--border-focus)"
+          data-testid="late-findings-scroll"
+        >
           <table className="min-w-full text-sm" data-testid="late-findings">
             <caption className="sr-only">Các dòng nghi giao trễ</caption>
             <thead>
@@ -73,7 +81,7 @@ export function LateCheckResult({ outcome }: { outcome: LateCheckOutcome }) {
               {check.findings.map((f) => (
                 <tr key={f.row_number} data-testid={`late-finding-${f.row_number}`}>
                   <td className={TD}>{f.row_number}</td>
-                  <td className={`${TD} font-mono break-all`}>{f.waybill}</td>
+                  <td className={`${TD} font-mono whitespace-nowrap`}>{f.waybill}</td>
                   <td className={TD}>{at(f.picked_up_at)}</td>
                   <td className={TD}>{at(f.delivered_at)}</td>
                   <td className={TD}>{formatMinutes(f.transit_minutes)}</td>
