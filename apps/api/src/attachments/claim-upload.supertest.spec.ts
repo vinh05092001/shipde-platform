@@ -272,7 +272,7 @@ test('AC-COM-06-A2c1 authenticated CLAIM image upload enforces claim:verify_subm
   );
 });
 
-test('AC-COM-06-A2c4 writes statement evidence only inside live account and location grants', async () => {
+test('AC-COM-06-A2c4/A2b1 writes statement images and CSV only inside live grants', async () => {
   await withUpload(
     process.env.DATABASE_URL,
     async ({ db, storage, merchant, token, secondToken, server, upload }) => {
@@ -377,6 +377,24 @@ test('AC-COM-06-A2c4 writes statement evidence only inside live account and loca
         .get(`/api/v1/attachments/${row.id}`)
         .set('Authorization', `Bearer ${token}`)
         .expect(404);
+      const statementCsv = Buffer.from('Mã vận đơn,Phí\r\nGHN-1,3000\r\n');
+      const csvEvidence = {
+        ...evidence,
+        file_name: 'bang-ke.csv',
+        mime_type: 'text/csv',
+        content_base64: statementCsv.toString('base64'),
+      };
+      const csvKey = 'statement-evidence-csv';
+      await upload(csvEvidence, secondToken, csvKey).expect(400);
+      await upload(csvEvidence, wrongAccount.token, csvKey).expect(400);
+      const uploadedCsv = await upload(csvEvidence, accountant.token, csvKey).expect(201);
+      const csvRow = uploadedCsv.body.data;
+      assert.equal(csvRow.mime_type, 'text/csv');
+      assert.equal(csvRow.entity_id, statement.id);
+      assert.equal(csvRow.checksum_sha256, createHash('sha256').update(statementCsv).digest('hex'));
+      assert.equal((await storage.headObject(csvRow.storage_key)).exists, true);
+      const replayedCsv = await upload(csvEvidence, accountant.token, csvKey).expect(201);
+      assert.deepEqual(replayedCsv.body.data, csvRow);
     }
   );
 });

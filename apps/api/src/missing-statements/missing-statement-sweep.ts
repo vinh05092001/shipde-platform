@@ -3,6 +3,7 @@
 // FEAT-MIS-01 D10, the approved policy version in force (FEAT-SET-01 D13) and, under the A1 row
 // lock, the delivery time.
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { formatStructuredLog } from '@shipde/config';
 import {
   type ApprovedPolicyRow,
   resolveEffectiveSettlementPolicy,
@@ -191,4 +192,33 @@ export async function sweepMissingStatements(
   if (candidates.length === limit && last)
     result.next = { merchant_id: last.merchant_id, shipment_id: last.shipment_id };
   return result;
+}
+
+/** Start one scoped batch after a source transaction commits. The scheduled sweep covers retries
+ * and accounts with more candidates than fit in the immediate batch. */
+export async function sweepMissingStatementsAfterCommit(
+  db: PrismaClient,
+  scope: Required<SweepScope>
+): Promise<void> {
+  try {
+    const { failed } = await sweepMissingStatements(db, { now: new Date(), scope });
+    if (failed) {
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Scoped missing statement sweep skipped waybills',
+          metadata: { failed },
+        })
+      );
+    }
+  } catch {
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Scoped missing statement sweep failed',
+      })
+    );
+  }
 }

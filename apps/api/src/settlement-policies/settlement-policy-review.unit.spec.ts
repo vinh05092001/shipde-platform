@@ -14,10 +14,17 @@ const author = randomUUID();
 const reviewer = randomUUID();
 const accountId = randomUUID();
 
-type Rec = { steps: string[]; isolation: unknown[]; audits: any[]; updates: number };
+type Rec = {
+  steps: string[];
+  isolation: unknown[];
+  audits: any[];
+  updates: number;
+  sweeps: { afterCommit: boolean; parameters: unknown[] }[];
+};
 
 function harness(status: string, opts: { overlap?: boolean; submitter?: string } = {}) {
-  const rec: Rec = { steps: [], isolation: [], audits: [], updates: 0 };
+  const rec: Rec = { steps: [], isolation: [], audits: [], updates: 0, sweeps: [] };
+  let committed = false;
   const row = {
     id: randomUUID(),
     merchant_id: merchantId,
@@ -80,9 +87,19 @@ function harness(status: string, opts: { overlap?: boolean; submitter?: string }
     },
   };
   const db = {
-    $transaction: (fn: (t: typeof tx) => Promise<unknown>, o: { isolationLevel?: unknown }) => {
+    $transaction: async (
+      fn: (t: typeof tx) => Promise<unknown>,
+      o: { isolationLevel?: unknown }
+    ) => {
       rec.isolation.push(o?.isolationLevel);
-      return fn(tx);
+      committed = false;
+      const result = await fn(tx);
+      committed = true;
+      return result;
+    },
+    $queryRaw: async ({ values }: { values: unknown[] }) => {
+      rec.sweeps.push({ afterCommit: committed, parameters: values });
+      return [];
     },
   };
   const rbac = {
@@ -137,6 +154,17 @@ test('AC-SET-01-11 an overlapping approved range stops the approval before any w
   );
   assert.equal(rec.updates, 0);
   assert.equal(rec.audits.length, 0);
+  assert.deepEqual(rec.sweeps, []);
+});
+
+test('AC-MIS-02-18 an approval starts a sweep after commit for its merchant and carrier account', async () => {
+  const { service, rec } = harness('PENDING_REVIEW');
+  await service.approve(as(reviewer), randomUUID(), randomUUID());
+  assert.deepEqual(rec.sweeps, [{ afterCommit: true, parameters: [merchantId, accountId, 200] }]);
+
+  const rejected = harness('PENDING_REVIEW');
+  await rejected.service.reject(as(reviewer), randomUUID(), 'Thiếu phụ lục', randomUUID());
+  assert.deepEqual(rejected.rec.sweeps, []);
 });
 
 test('AC-SET-01-09 the author or the submitter cannot approve or reject', async () => {
