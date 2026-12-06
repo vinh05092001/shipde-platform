@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 112, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Stacked on the PASSed, unmerged `FEAT-IMP-05` A1 (`feat/feat-imp-05-a1` at `53ced3d8`, bank statement lines, merged with main `7f5cedcd`), which carries the merged `FEAT-IMP-04` A1 carrier statement batches. Independent of the unmerged `FEAT-BNK-01` exact-reference links. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and the carrier account scope filter (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04, under the Operator's standing authorization) |
+| Assigned author | `MIMI` (Slice B UI, 2026-12-06; Slices A1–A2 by `CLAUDE`) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A loose match taken as a settled receipt would prove that a carrier paid money it did not pay (BR-BNK-04), and a suggestion naming another shop's or an out-of-scope account's batch leaks settlement data. |
-| Allowed paths | `apps/api/src/bank-match-suggestions/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard and (A2) decision reader registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1410-bank-match-suggestions.txt`, (A2) `apps/api/test-manifest/1411-bank-match-decisions.txt`, (A2) one migration `prisma/migrations/20261206220000_feat_bnk_02_suggestion_decisions` and its `prisma/schema.prisma` model, (A2, D14) the stored `match_kind` in the two FEAT-BNK-01 link views (`apps/api/src/bank-matches/match-list.service.ts`, `unlink.service.ts`), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/bank-match-suggestions/**`, one import and one module line in `apps/api/src/app.module.ts`, the route guard and (A2) decision reader registrations in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1410-bank-match-suggestions.txt`, (A2) `apps/api/test-manifest/1411-bank-match-decisions.txt`, (A2) one migration `prisma/migrations/20261206220000_feat_bnk_02_suggestion_decisions` and its `prisma/schema.prisma` model, (A2, D14) the stored `match_kind` in the two FEAT-BNK-01 link views (`apps/api/src/bank-matches/match-list.service.ts`, `unlink.service.ts`), `apps/web/src/features/bank-match-suggestions/**`, `apps/web/src/app/reconciliation/bank-statements/[id]/match-suggestions/page.tsx`, `apps/web/src/tests/bank-match-suggestions.test.ts`, `apps/web/e2e/bank-match-suggestions.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bnk-02-a2` (A1 `feat/feat-bnk-02-a1`, merged as #872) |
-| Implementation checkout | A2: `.worktrees/bnk02a2` from origin/main (A1: `.worktrees/bnk02` from `feat/feat-imp-05-a1` `53ced3d8`) |
-| Pull Request | A1 #872 (merged). A2 pending, proposed title `[FEAT-BNK-02] Slice A2: confirm a suggested bank match as a link or reject it, with audit` |
+| Branch | `feat/feat-bnk-02-b-match-suggestions-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from origin/main |
+| Pull Request | A1 #872, A2 merged. Slice B pending (`[FEAT-BNK-02] Slice B: bank match suggestions review, confirm and reject UI (/reconciliation/bank-statements/[id]/match-suggestions)`). |
 
 ## Business outcome
 
@@ -77,7 +77,7 @@ Claude authors the plan and Slice A1 only. Codex reviews independently. No chang
 | A1 — Suggest (merged, #872) | Read-only suggestion API, contract, AC-BNK-02-01…06. Module 542 production lines (service 167, rules 122, actor reader 88, route guard 77, controller 48, route filter 27, module 13), OpenAPI 150, no migration. Above the 400-line target as one cohesive endpoint whose guard and snapshot reader cannot ship separately. |
 | A2 — Confirm or reject (this branch, `feat/feat-bnk-02-a2`) | Record a person's confirmation (creating a link of kind `SUGGESTED` next to FEAT-BNK-01's `EXACT_REFERENCE`) or rejection, with audit; hide lines already linked and rejected candidates (D11–D17, AC-BNK-02-07…11). One migration: widened link CHECKs and the rejection table. |
 | A3 — Promoted sources | Read promoted `bank_transactions` and `settlement_batches` once FEAT-IMP-05 A3 and FEAT-IMP-04 A3 merge; versioned payer-name table per shop. |
-| B — SCR-BATCH-01 | Show suggestions with their signals and confirm or reject them. |
+| B — SCR-BATCH-01 (this branch) | `/reconciliation/bank-statements/[id]/match-suggestions` displaying suggestions with amount/date/counterparty/confidence signals, explicit manual confirmation (`CONFIRM` without `reason_code`), structured rejection (`REJECT` with `reason_code`), unit + Chromium/AxeBuilder specs (AC-BNK-02-12). |
 
 ## In scope
 
@@ -126,6 +126,7 @@ New operation `listBankMatchSuggestions` and schemas `BankMatchSuggestionCandida
 | AC-BNK-02-09 | A2. The same decision again; a conflicting decision; a batch that is no longer a candidate. | Same-decision replay is 200 with nothing written; a line linked otherwise is 409 LINE_ALREADY_LINKED; a rejected candidate confirmed or rejected with another reason is 409 SUGGESTION_REJECTED; a stale or unknown batch is 409 SUGGESTION_NOT_AVAILABLE. | unit + integration |
 | AC-BNK-02-10 | A2. Shop lock, permission removed before the lock, expired session, another shop's import, an unknown line, an out-of-scope account, a BLOCKED import. | The shop lock is taken first; 403, 401 SESSION_INVALID with LOGIN, 404, 404 `transaction_id`, 404 `carrier_account_id`, 409 IMPORT_NOT_STAGED; nothing written. | unit + integration |
 | AC-BNK-02-11 | A2. A malformed body; a reason with CONFIRM; no reason with REJECT; an oversized body; an undecodable import id. | 400 VALIDATION_ERROR naming fields, never values; 413; the body is read only after the guards; `%FF` is 401 without a session and 404 with one. | unit + integration |
+| AC-BNK-02-12 | B. An accountant reviews suggestions on `/reconciliation/bank-statements/[id]/match-suggestions`, confirms or rejects with reason code; forbidden and unauthenticated calls are handled safely. | Renders signals (`HIGH`/`MEDIUM`, counterparty, days after batch) with `requires_confirmation: true` banner, sends `CONFIRM` omitting `reason_code` and `REJECT` with `reason_code`, reloads cleanly, passes AxeBuilder; 403/401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
 
 ## Task breakdown
 
