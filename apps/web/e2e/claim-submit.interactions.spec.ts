@@ -12,6 +12,83 @@ const SUBMIT = `${ORIGIN}/api/v1/claims/${CLAIM}/submit`;
 const SECRET = 'internal detail: relation claim_submissions on db-host-7';
 const TITLE = 'Xác nhận gửi khiếu nại';
 
+test('claim file deletion is confirmed and uses only the current claim endpoint', async ({
+  page,
+}) => {
+  const path = `${ORIGIN}/api/v1/claims/${CLAIM}/attachments`;
+  const id = 'bfe6a86c-ce0f-4d93-bd15-d891e6c7b689';
+  let deletes = 0;
+  let listReads = 0;
+  const item = {
+    id,
+    merchant_id: 'm1',
+    file_name: 'anh-kien-hang.png',
+    file_size: 68,
+    mime_type: 'image/png',
+    checksum_sha256: 'a'.repeat(64),
+    storage_key: 'fixture-storage',
+    entity_type: 'CLAIM',
+    entity_id: CLAIM,
+    branch_id: null,
+    warehouse_id: null,
+    uploaded_by: 'u1',
+    status: 'ACTIVE',
+    retention_days: null,
+    expires_at: null,
+    metadata: { scan_status: 'PENDING' },
+    created_at: '2026-12-04T03:15:00.000Z',
+    updated_at: '2026-12-04T03:15:00.000Z',
+  };
+  await page.route(`${path}?page=1&page_size=10`, (route) => {
+    listReads += 1;
+    const data = deletes < 2 ? [item] : [];
+    return route.fulfill({
+      json: {
+        success: true,
+        data,
+        meta: { correlation_id: 'fixture-list', total: data.length, page: 1, page_size: 10 },
+      },
+    });
+  });
+  await page.route(`${path}/${id}`, (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().postDataJSON()).toEqual({ confirm: true });
+    deletes += 1;
+    return route.fulfill({
+      json: {
+        success: true,
+        data: { id: deletes === 1 ? CLAIM : id, status: 'DELETED' },
+        meta: { correlation_id: 'fixture-delete' },
+      },
+    });
+  });
+  await mount(page, []);
+  const section = page.getByRole('region', { name: 'Tệp đính kèm khiếu nại' });
+  const trigger = section.getByRole('button', { name: 'Xóa tệp anh-kien-hang.png' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Xác nhận xóa 1 tệp bằng chứng' });
+  await expect(dialog).toContainText('Xóa 1 tệp đính kèm khiếu nại');
+  await expect(dialog).toContainText(item.file_name);
+  await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  expect(deletes).toBe(0);
+  await trigger.click();
+  await dialog.getByTestId('evidence-delete-confirm').click();
+  await expect(section.getByRole('alert')).toContainText('Chưa xác nhận được kết quả xóa');
+  await expect(trigger).toBeVisible();
+  expect(listReads).toBe(2);
+  expect(deletes).toBe(1);
+  await trigger.click();
+  await dialog.getByTestId('evidence-delete-confirm').click();
+  await expect(
+    section.getByRole('status').filter({ hasText: 'Đã xóa tệp đính kèm' })
+  ).toBeVisible();
+  await expect(section.getByText('Chưa có tệp đính kèm.')).toBeVisible();
+  expect(listReads).toBe(3);
+  expect(deletes).toBe(2);
+});
+
 test('claim upload retries the frozen request and refreshes the claim files', async ({ page }) => {
   const path = `${ORIGIN}/api/v1/claims/${CLAIM}/attachments`;
   const bytes = Buffer.from(
