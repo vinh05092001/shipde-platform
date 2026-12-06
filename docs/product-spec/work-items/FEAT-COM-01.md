@@ -161,6 +161,7 @@ Any authenticated merchant user can perform unified global search across primary
 - `apps/web/src/components/ReconciliationTab.tsx:139` — replaces blocking `window.alert` dialogs with inline `toastMessage` banners on maker-checker denial and period-close guard.
 - `apps/web/src/components/data-table/lib/data-table-utils.ts:93` — removes unused `oxlint-disable-next-line` directive.
 - Slice B3 (`CreateOrderModal.tsx:167`, `GlobalSearchModal.tsx:759`, `ShopSettingsModal.tsx:48`, `UnifiedTrackingModal.tsx:46`, `UploadStatementModal.tsx:57`, `ControlTowerTab.tsx:41`, `MobileSimulatorTab.tsx:115`) — removes all remaining `backdrop-blur` and decorative `bg-gradient-to-` classes across `@shipde/web`.
+- Slice B4 (`AdminSystemTab.tsx:62`, `ApiIntegrationsTab.tsx:209`, `ClaimCasesTab.tsx:102`, `SettingsWorkspace.tsx:148`, `ShipmentListTab.tsx:248`) — removes all 32 remaining raw UI checkmark/close glyphs across `@shipde/web` components and adds accessible `aria-label` close buttons with Lucide `X`.
 
 ## Verify & RED
 

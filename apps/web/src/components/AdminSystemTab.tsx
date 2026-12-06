@@ -10,6 +10,7 @@ import {
   Database,
   Layers,
   ArrowRight,
+  X,
 } from 'lucide-react';
 import { AutomationBadge } from './ui/OperationalComponents';
 
@@ -45,7 +46,7 @@ export const AdminSystemTab: React.FC<Props> = ({
       setInternalTier(nextTier);
     }
     setToast(
-      `✓ Đã cập nhật ma trận năng lực GHN sang [${nextTier === 'L2' ? 'L2 EXECUTE (Gọi API trực tiếp)' : 'L1 ASSIST (Tạo hồ sơ hỗ trợ dán cổng)'}]. Phản ánh tức thì có phiên bản (BR-19, BR-44).`
+      `Đã cập nhật ma trận năng lực GHN sang [${nextTier === 'L2' ? 'L2 EXECUTE (Gọi API trực tiếp)' : 'L1 ASSIST (Tạo hồ sơ hỗ trợ dán cổng)'}]. Phản ánh tức thì có phiên bản (BR-19, BR-44).`
     );
     setTimeout(() => setToast(null), 5000);
   };
@@ -58,8 +59,13 @@ export const AdminSystemTab: React.FC<Props> = ({
       {toast && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-xs animate-in fade-in">
           <span>{toast}</span>
-          <button type="button" onClick={() => setToast(null)} className="font-bold">
-            ✕
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Đóng thông báo"
+            className="font-bold"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -200,7 +206,7 @@ export const AdminSystemTab: React.FC<Props> = ({
                         type="button"
                         onClick={() => {
                           setToast(
-                            `✓ Đã phát hành ánh xạ mới cho mã [${item.raw_code}] sang trạng thái chuẩn. Đang chạy lại sự kiện tồn đọng (FR-ADM-001).`
+                            `Đã phát hành ánh xạ mới cho mã [${item.raw_code}] sang trạng thái chuẩn. Đang chạy lại sự kiện tồn đọng (FR-ADM-001).`
                           );
                           setUnmappedStatuses([]);
                         }}
@@ -214,7 +220,7 @@ export const AdminSystemTab: React.FC<Props> = ({
                 {unmappedStatuses.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400 text-xs">
-                      ✓ Hàng chờ trống. Toàn bộ mã trạng thái từ hãng đều đã được ánh xạ chuẩn xác.
+                      Hàng chờ trống. Toàn bộ mã trạng thái từ hãng đều đã được ánh xạ chuẩn xác.
                     </td>
                   </tr>
                 )}

@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Send,
   Archive,
+  X,
 } from 'lucide-react';
 
 interface Props {
@@ -48,7 +49,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
 
   const handleDownloadProofZip = (claim: UIClaimItem) => {
     setToastMessage(
-      `✓ Đang tải gói chứng cứ tự động [claim_${claim.tracking_code}_sha256.zip] gồm: Lịch sử hành trình, ghi âm CSKH, ảnh chụp nhận kho và sao kê (CN-16).`
+      `Đang tải gói chứng cứ tự động [claim_${claim.tracking_code}_sha256.zip] gồm: Lịch sử hành trình, ghi âm CSKH, ảnh chụp nhận kho và sao kê (CN-16).`
     );
     setTimeout(() => setToastMessage(null), 4500);
   };
@@ -61,7 +62,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
     };
     onUpdateClaim(updated);
     setToastMessage(
-      `✓ Hãng đã chấp thuận bồi thường ${claim.requested_amount.toLocaleString('vi-VN')} đ cho đơn ${claim.tracking_code}.`
+      `Hãng đã chấp thuận bồi thường ${claim.requested_amount.toLocaleString('vi-VN')} đ cho đơn ${claim.tracking_code}.`
     );
     setTimeout(() => setToastMessage(null), 4000);
   };
@@ -98,8 +99,13 @@ export const ClaimCasesTab: React.FC<Props> = ({
       {toastMessage && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in">
           <span>{toastMessage}</span>
-          <button type="button" onClick={() => setToastMessage(null)} className="font-bold">
-            ✕
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            aria-label="Đóng thông báo"
+            className="font-bold"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -184,10 +190,10 @@ export const ClaimCasesTab: React.FC<Props> = ({
                 const isUrgent = c.hours_left <= 48 && c.status !== 'CLOSED';
                 const isSelected = Boolean(
                   matchedClaim &&
-                  ((activeClaimId && c.id === activeClaimId) ||
-                    (activeClaimCode &&
-                      (c.tracking_code === activeClaimCode ||
-                        c.carrier_ticket === activeClaimCode)))
+                    ((activeClaimId && c.id === activeClaimId) ||
+                      (activeClaimCode &&
+                        (c.tracking_code === activeClaimCode ||
+                          c.carrier_ticket === activeClaimCode)))
                 );
                 const selectedKey = activeClaimId || activeClaimCode;
                 return (

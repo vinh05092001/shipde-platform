@@ -243,9 +243,10 @@ export const ShipmentListTab: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setToast(null)}
+            aria-label="Đóng thông báo"
             className="font-bold text-slate-400 hover:text-white"
           >
-            ✕
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -280,7 +281,7 @@ export const ShipmentListTab: React.FC<Props> = ({
               type="button"
               onClick={() => {
                 setToast(
-                  `✓ Đã xuất file Excel ${totalCount} vận đơn theo đúng tiêu chí lọc hiện hành.`
+                  `Đã xuất file Excel ${totalCount} vận đơn theo đúng tiêu chí lọc hiện hành.`
                 );
                 setTimeout(() => setToast(null), 4000);
               }}
@@ -505,10 +506,10 @@ export const ShipmentListTab: React.FC<Props> = ({
 
                 const isSelected = Boolean(
                   matchedShipment &&
-                  ((effectiveOrderCode && shipment.order_code === effectiveOrderCode) ||
-                    (effectiveOrderId &&
-                      (shipment.id === effectiveOrderId ||
-                        (shipment as any).order_id === effectiveOrderId)))
+                    ((effectiveOrderCode && shipment.order_code === effectiveOrderCode) ||
+                      (effectiveOrderId &&
+                        (shipment.id === effectiveOrderId ||
+                          (shipment as any).order_id === effectiveOrderId)))
                 );
                 const selectedKey = effectiveOrderCode || effectiveOrderId;
 

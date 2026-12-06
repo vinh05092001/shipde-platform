@@ -145,7 +145,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
   const handleRevokeSession = (sessionId: string, userName: string) => {
     setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     onToast(
-      `✓ Đã thu hồi quyền truy cập thiết bị của ${userName}. Phiên làm việc đã bị vô hiệu hóa từ xa.`
+      `Đã thu hồi quyền truy cập thiết bị của ${userName}. Phiên làm việc đã bị vô hiệu hóa từ xa.`
     );
   };
 
@@ -278,7 +278,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onToast('✓ Tính năng thêm chi nhánh mới')}
+                  onClick={() => onToast('Tính năng thêm chi nhánh mới')}
                   className="btn-primary text-xs"
                 >
                   <Plus className="w-4 h-4" />
@@ -303,7 +303,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onToast(`✓ Đang chỉnh sửa thông tin ${store.name}`)}
+                        onClick={() => onToast(`Đang chỉnh sửa thông tin ${store.name}`)}
                         className="btn-secondary text-xs"
                       >
                         Chỉnh Sửa
@@ -386,7 +386,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                             type="button"
                             onClick={() => {
                               setIsEditingGhnToken(false);
-                              onToast('✓ Đã cập nhật API Token GHN thành công.');
+                              onToast('Đã cập nhật API Token GHN thành công.');
                             }}
                             className="btn-primary text-xs"
                           >
@@ -483,7 +483,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          onToast('✓ [GHN Express] Kiểm tra kết nối API thành công (Độ trễ: 38ms).')
+                          onToast('[GHN Express] Kiểm tra kết nối API thành công (Độ trễ: 38ms).')
                         }
                         className="btn-secondary text-xs"
                       >
@@ -492,7 +492,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onToast('✓ Đã lưu cấu hình GHN thành công.')}
+                        onClick={() => onToast('Đã lưu cấu hình GHN thành công.')}
                         className="btn-primary text-xs"
                       >
                         Lưu Cấu Hình
@@ -543,7 +543,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                             type="button"
                             onClick={() => {
                               setIsEditingGhtkToken(false);
-                              onToast('✓ Đã cập nhật Token GHTK.');
+                              onToast('Đã cập nhật Token GHTK.');
                             }}
                             className="btn-primary text-xs"
                           >
@@ -583,7 +583,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        onToast('✓ [GHTK] Kiểm tra cổng đối tác thành công (Ping: 45ms).')
+                        onToast('[GHTK] Kiểm tra cổng đối tác thành công (Ping: 45ms).')
                       }
                       className="btn-secondary text-xs"
                     >
@@ -591,7 +591,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onToast('✓ Đã lưu cấu hình GHTK.')}
+                      onClick={() => onToast('Đã lưu cấu hình GHTK.')}
                       className="btn-primary text-xs"
                     >
                       Lưu Cấu Hình
@@ -629,7 +629,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onToast('✓ Vui lòng nhập mã API Key mới')}
+                          onClick={() => onToast('Vui lòng nhập mã API Key mới')}
                           className="text-xs font-bold text-[#c23807] hover:underline"
                         >
                           Cập Nhật
