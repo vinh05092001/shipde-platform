@@ -50,12 +50,12 @@ test('AC-MAT-04-10: one row per waybill with its status, first row, line count a
   const html = render(ready());
   assert.match(
     html,
-    /data-testid="status-row-1".*?GHN1.*?Đã khớp.*?<td[^>]*>1<\/td><td[^>]*>1<\/td>.*?dddddddd-0000/
+    /data-testid="status-row-1".*?GHN1.*?Đã khớp.*?Dòng đầu<\/span>1<\/td>.*?Số dòng<\/span>1<\/td>.*?Vận đơn Ship Dễ<\/span>.*?dddddddd-0000/
   );
   assert.match(html, /data-testid="status-row-2".*?Đã khớp.*?data-testid="status-scope-hidden"/);
   assert.match(
     html,
-    /data-testid="status-row-4".*?Chỉ có ở hãng.*?<td[^>]*>4<\/td><td[^>]*>2<\/td><td[^>]*>—/
+    /data-testid="status-row-4".*?Chỉ có ở hãng.*?Dòng đầu<\/span>4<\/td>.*?Số dòng<\/span>2<\/td>.*?Vận đơn Ship Dễ<\/span>—/
   );
   assert.match(html, /data-testid="status-row-5".*?Chưa rõ vận đơn.*?không tự chọn/);
   assert.match(html, /vận đơn Ship Dễ chưa được hãng tính phí/);

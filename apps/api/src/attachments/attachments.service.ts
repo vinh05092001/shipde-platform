@@ -1,4 +1,5 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import { isStatementXlsx, STATEMENT_XLSX_MIME } from './statement-xlsx';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Attachment, Prisma } from '@prisma/client';
 import { type AppConfig, formatStructuredLog } from '@shipde/config';
@@ -142,6 +143,26 @@ export class AttachmentsService {
           [{ field: 'content_base64', code: problem, message }]
         );
       }
+    }
+
+    if (
+      dto.mime_type.trim().toLowerCase() === STATEMENT_XLSX_MIME &&
+      (entityType !== 'STATEMENT' || !(await isStatementXlsx(buffer)))
+    ) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_FILE_TYPE',
+        'Tệp XLSX bảng kê không hợp lệ.',
+        false,
+        undefined,
+        [
+          {
+            field: 'content_base64',
+            code: 'CORRUPTED_OR_INVALID_CONTENT',
+            message: 'Nội dung tệp không khớp định dạng XLSX được hỗ trợ.',
+          },
+        ]
+      );
     }
 
     const attachmentId = randomUUID();

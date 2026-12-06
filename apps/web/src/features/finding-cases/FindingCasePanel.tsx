@@ -7,6 +7,8 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { useAuth } from '@/context/AuthContext';
+import { ScopedEvidenceList } from '../return-evidence/ScopedEvidenceList';
 import { CASE_STATE_LABEL, TONE, type Tone } from './case-labels';
 import { canOpen, openUnsettled, type PanelState } from './case-panel-state';
 import { CASE_SECTIONS } from './case-sections';
@@ -132,6 +134,7 @@ export function FindingCasePanel({
   findingId: string;
   onSessionInvalid: (correlationId: string) => void;
 }) {
+  const { logout } = useAuth();
   const {
     state,
     read: reload,
@@ -170,7 +173,19 @@ export function FindingCasePanel({
     case 'session':
       return null; // The screen signs out and shows sign-in with this lookup code (D11).
     case 'not-opened':
-      return <EmptyState state={state} onOpen={open} />;
+      return (
+        <div className="space-y-4">
+          <EmptyState state={state} onOpen={open} />
+          {state.open?.kind !== 'not-found' && (
+            <ScopedEvidenceList
+              entityType="DISCREPANCY"
+              entityId={findingId}
+              token={token}
+              logout={logout}
+            />
+          )}
+        </div>
+      );
     case 'case':
       break;
     default:
@@ -210,6 +225,12 @@ export function FindingCasePanel({
           <Body findingCase={findingCase} actions={{ recordMoney }} />
         </section>
       ))}
+      <ScopedEvidenceList
+        entityType="DISCREPANCY"
+        entityId={findingCase.finding_id}
+        token={token}
+        logout={logout}
+      />
     </div>
   );
 }

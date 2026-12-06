@@ -16,10 +16,12 @@ export type SessionInvalid = (session: LedgerSession, correlationId: string | nu
 export function SessionScreen({
   title,
   intro,
+  navigation,
   children,
 }: {
   title: string;
   intro: string;
+  navigation?: React.ReactNode;
   children: (token: string, onSessionInvalid: SessionInvalid) => React.ReactNode;
 }) {
   const { token, isHydrating, logout } = useAuth();
@@ -39,6 +41,7 @@ export function SessionScreen({
         <h1 className="text-2xl font-bold">{title}</h1>
         <p className="mt-1 text-sm text-(--text-secondary)">{intro}</p>
       </header>
+      {navigation}
       {ended?.stale ? (
         <section
           role="alert"

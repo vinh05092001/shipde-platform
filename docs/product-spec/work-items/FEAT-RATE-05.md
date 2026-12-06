@@ -13,9 +13,9 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The calculation becomes the expected-freight basis of FEAT-AUD-01: a wrong rounding, bracket or VAT step would call a correct carrier charge wrong; a leak would expose another shop's negotiated contract. |
-| Allowed paths | A1: `apps/api/src/rate-versions/rate-calculation.ts`, `rate-simulation-input.ts`, `rate-simulation.{unit,supertest}.spec.ts`, the simulation route in `rate-versions.controller.ts`, the path-guard pattern in `rate-version-body-parser.ts`, `apps/api/test-manifest/1470-rate-simulation.txt`. A2: `apps/api/src/rate-versions/rate-test-example*.ts` (input, check, service, unit and supertest specs), the example routes in `rate-versions.controller.ts`, the example target in `rate-version-body-parser.ts`, the approve gate in `rate-version-review.service.ts` (and its unit harness), `rate-versions.module.ts`, `prisma/schema.prisma`, one new migration `prisma/migrations/*_feat_rate_05_test_examples`, `apps/api/test-manifest/1475-rate-test-examples.txt`. B1: `apps/web/src/features/rate-simulation/**`, `apps/web/src/app/reconciliation/rates/simulator/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, `apps/web/src/tests/rates-tabs.test.ts`, `apps/web/src/tests/rate-simulation-*.ts`, `apps/web/e2e/rate-simulation.interactions.spec.ts` and a page-path parameter in `apps/web/e2e/rate-versions-harness.ts` (default unchanged). All: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | A1: `apps/api/src/rate-versions/rate-calculation.ts`, `rate-simulation-input.ts`, `rate-simulation.{unit,supertest}.spec.ts`, the simulation route in `rate-versions.controller.ts`, the path-guard pattern in `rate-version-body-parser.ts`, `apps/api/test-manifest/1470-rate-simulation.txt`. A2: `apps/api/src/rate-versions/rate-test-example*.ts` (input, check, service, unit and supertest specs), the example routes in `rate-versions.controller.ts`, the example target in `rate-version-body-parser.ts`, the approve gate in `rate-version-review.service.ts` (and its unit harness), `rate-versions.module.ts`, `prisma/schema.prisma`, one new migration `prisma/migrations/*_feat_rate_05_test_examples`, `apps/api/test-manifest/1475-rate-test-examples.txt`. B1: `apps/web/src/features/rate-simulation/**`, `apps/web/src/app/reconciliation/rates/simulator/page.tsx`, one tab entry in `apps/web/src/components/rates/RatesTabs.tsx`, `apps/web/src/tests/rates-tabs.test.ts`, `apps/web/src/tests/rate-simulation-*.ts`, `apps/web/e2e/rate-simulation.interactions.spec.ts` and a page-path parameter in `apps/web/e2e/rate-versions-harness.ts` (default unchanged). All: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. B3 navigation follow-up adds apps/web/src/features/cod-ledger/SessionScreen.tsx, apps/web/src/app/reconciliation/rates/documents/page.tsx, apps/web/src/features/effective-rate/EffectiveRatePanel.tsx, apps/web/src/features/effective-claim-policy/EffectiveClaimPolicyPanel.tsx and apps/web/e2e/rates-navigation.interactions.spec.ts. |
 | Reviewer | `Codex — fresh independent task` |
-| Branch | `feat/feat-rate-05-b2-test-examples-ui` |
+| Branch | `feat/feat-rate-05-b3-navigation-continuity` |
 | Pull Request | A1 #862, A2 #898 and B1 merged; B2 pending, proposed title `[FEAT-RATE-05] Slice B2: saved rate test examples list and authoring UI (/reconciliation/rates/versions/[id]/examples)` |
 
 ## Business outcome
@@ -119,6 +119,14 @@ Editing, deleting or copying test examples (later slice); add-on components (COD
 
 No UI in A1 or A2. B1 (`/reconciliation/rates/simulator`): not run yet (form, local checks naming the field), loading, invalid example (400), not found, forbidden (dedicated panel), error with retry, signed out after a 401, replaced session, and success with the version used and every calculation step, or the data-incomplete reason with no amount (D14–D16).
 
+### Slice B3 — keep the rate navigation available on all seven tabs
+
+- Entry: a user opens any SCR-RATE-01 tab directly or follows a link from another tab.
+- Layout: keep the seven Vietnamese links beneath each page heading and description.
+- Actions: a keyboard user can follow a link, and exactly one destination is marked current.
+- Scope: reuse the shared navigation and its present destinations with existing session handling.
+- Feedback: retain the existing content and session states beneath the navigation.
+
 ## API, event and data impact
 
 A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `RateCalculation`; no table. A2: operations `createRateTestExample` and `listRateTestExamples`, schemas `RateTestExample*`; additive table `rate_test_examples` (migration `*_feat_rate_05_test_examples`); `approveRateVersion` gains 409 `RATE_EXAMPLES_FAILED` when a stored example fails (behaviour unchanged for a version without examples). No outbox event or job.
@@ -142,6 +150,7 @@ A1: new read operation `simulateRateVersion` and schemas `RateSimulation*`, `Rat
 | AC-RATE-05-13 | (Slice B1) GX-03 answers `CALCULATED`; GX-04 answers `DATA_INCOMPLETE`; a 200 with an extra key, another example's input, a reason on `CALCULATED` or an amount on `DATA_INCOMPLETE`. | GX-03 shows the version used, rounded 3,500 g, bracket, 3 extra steps, fee 29,500, VAT 2,360, total 31,860 VND; GX-04 shows the reason and no amount; the malformed answers are an error, never partial data. | unit (decoder, step rows) + e2e interactions |
 | AC-RATE-05-14 | (Slice B1) Answers 400, 404, 403, 401, 5xx, a network failure; another tab replaces the session; a second run while the first is in flight. | Invalid-example, not-found, forbidden, signed-out, error-with-retry and replaced states with a correlation id and no server text; the first answer is dropped and only the second shown. | unit (failure kinds) + e2e interactions |
 | AC-RATE-05-15 | (Slice B2) A viewer or author opens `/reconciliation/rates/versions/[id]/examples`, reviews re-run examples and pass/fail summary, adds a CALCULATED or DATA_INCOMPLETE example, and meets 409 conflicts, 403, or 401. | Closed decoder enforces `version_id` identity and summary consistency; partial boxes rejected locally; 409 conflict codes map to fixed Vietnamese copy without raw text; 403/401 handled cleanly; 0 axe violations. | unit (`rate-test-examples.test.ts`); Playwright + axe (`rate-test-examples.interactions.spec.ts`) |
+| AC-RATE-05-16 | (Slice B3) Open the documents, effective rates or effective claims tab, then navigate to another tab by keyboard. | Every SCR-RATE-01 tab exposes the same seven links and exactly one current item. The order and selected state remain readable on mobile. | Serial Chromium, UI audit, production capture at 1440 and 390 px |
 
 ## Task breakdown
 
@@ -192,6 +201,8 @@ git diff --check
 - `apps/web/src/features/rate-simulation/useRateSimulation.ts` — B1 one run at a time (D17); `RateSimulatorTab.tsx` form, `SimulationResult.tsx` states and worked example; page `apps/web/src/app/reconciliation/rates/simulator/page.tsx`.
 
 ## Verify & RED
+
+Slice B3: RED on all three direct entries (zero navigation links). GREEN: 15 serial Chromium and 2 focused Bun tests. UI audit: zero issues. Production at 1440 and 390 px: eight captures, seven active destinations, verified keyboard navigation, document checksum, zero axe violations and zero horizontal overflow.
 
 From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-versions/rate-simulation.unit.spec.ts`.
 
