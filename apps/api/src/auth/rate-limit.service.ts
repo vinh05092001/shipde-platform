@@ -531,7 +531,10 @@ export class RateLimitService {
       return await Promise.race([
         command,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Rate limiter Redis command timed out')), deadline);
+          timer = setTimeout(
+            () => reject(new Error('Rate limiter Redis command timed out')),
+            deadline
+          );
         }),
       ]);
     } finally {
