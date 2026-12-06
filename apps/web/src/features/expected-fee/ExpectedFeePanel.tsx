@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import {
+  CorrelationId,
+  ErrorPanel,
+  ForbiddenPanel,
+  LoadingPanel,
+} from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -12,6 +17,8 @@ import {
   type ExpectedFeeResultData,
   getShipmentExpectedFee,
   type RateVersionStatus,
+  type RateZone,
+  type ShipmentExpectedFee,
 } from './expected-fee-api';
 
 const REASON_LABELS: Record<ExpectedFeeReason, string> = {
@@ -45,15 +52,50 @@ const RATE_VERSION_STATUS_LABELS: Record<RateVersionStatus, string> = {
   UNCOVERED: 'Chưa có phiên bản biểu phí đã duyệt hiệu lực ngày này — dùng bảng giá nền tham khảo',
 };
 
+const STATUS_LABELS: Record<ShipmentExpectedFee['status'], string> = {
+  CALCULATED: 'Đã tính cước (CALCULATED)',
+  DATA_INCOMPLETE: 'Thiếu dữ liệu (DATA_INCOMPLETE)',
+  NO_RATE: 'Chưa có biểu phí (NO_RATE)',
+  RATE_AMBIGUOUS: 'Biểu phí mơ hồ (RATE_AMBIGUOUS)',
+};
+
+const ZONE_LABELS: Record<RateZone, string> = {
+  INTRA_PROVINCE: 'Nội tỉnh (INTRA_PROVINCE)',
+  INTRA_REGION: 'Nội miền (INTRA_REGION)',
+  ADJACENT_REGION: 'Cận miền (ADJACENT_REGION)',
+  INTER_REGION: 'Liên miền (INTER_REGION)',
+  SPECIAL: 'Vùng đặc biệt (SPECIAL)',
+};
+
+const VAT_ROUNDING_LABELS = {
+  HALF_UP: 'làm tròn gần nhất (HALF_UP)',
+  UP: 'làm tròn lên (UP)',
+  DOWN: 'làm tròn xuống (DOWN)',
+} as const;
+
 function formatGrams(value: number | null): string {
   if (value === null) return '—';
   return `${value.toLocaleString('vi-VN')} g`;
 }
 
+function formatEvaluatedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      dateStyle: 'short',
+      timeStyle: 'medium',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(date);
+  } catch {
+    return iso;
+  }
+}
+
 function renderComponentDetail(component: ExpectedFeeComponent): string {
   if (component.code === 'VAT') {
     const pct = (component.vat_rate_bps / 100).toFixed(2).replace(/\.00$/, '');
-    return `Thuế suất ${pct}% (${component.prices_include_vat ? 'đã gồm VAT' : 'cộng thêm VAT'}, làm tròn ${component.vat_rounding})`;
+    return `Thuế suất ${pct}% (${component.prices_include_vat ? 'đã gồm VAT' : 'cộng thêm VAT'}, ${VAT_ROUNDING_LABELS[component.vat_rounding]})`;
   }
   if ('tier' in component) {
     const t = component.tier;
@@ -137,9 +179,7 @@ function ExpectedFeeContent({
   }, [onSessionInvalid, reloadNonce, shipmentId, token]);
 
   if (state.kind === 'loading') {
-    return (
-      <p className="text-sm text-slate-600">Đang tính cước dự kiến theo biểu phí hợp đồng...</p>
-    );
+    return <LoadingPanel label="Đang tính cước dự kiến theo biểu phí hợp đồng..." />;
   }
 
   if (state.kind === 'forbidden') {
@@ -154,15 +194,34 @@ function ExpectedFeeContent({
 
   if (state.kind === 'not_found') {
     return (
-      <div
+      <section
         role="alert"
-        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
+        data-testid="state-not-found"
+        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-3"
       >
         <p className="font-semibold">
           Không tìm thấy vận đơn hoặc vận đơn nằm ngoài phạm vi chi nhánh/kho.
         </p>
+        <p className="text-xs text-amber-900">
+          Kiểm tra lại mã vận đơn hoặc phạm vi chi nhánh/kho được phân quyền. Không có dữ liệu nào
+          bị thay đổi.
+        </p>
         {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
-      </div>
+        <div className="flex flex-wrap gap-3 pt-1 text-xs">
+          <Link
+            href="/reconciliation/audit-runs"
+            className="inline-flex min-h-10 items-center rounded-lg border border-amber-300 bg-white px-3 py-2 font-medium text-amber-950 hover:bg-amber-100"
+          >
+            Lịch sử phiên kiểm toán
+          </Link>
+          <Link
+            href="/reconciliation/rates/effective"
+            className="inline-flex min-h-10 items-center rounded-lg border border-amber-300 bg-white px-3 py-2 font-medium text-amber-950 hover:bg-amber-100"
+          >
+            Tra cứu biểu phí hiệu lực
+          </Link>
+        </div>
+      </section>
     );
   }
 
@@ -194,7 +253,7 @@ function ExpectedFeeContent({
                   : 'bg-rose-100 text-rose-900'
             }`}
           >
-            {fee.status}
+            {STATUS_LABELS[fee.status]}
           </span>
           <span
             className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
@@ -212,7 +271,7 @@ function ExpectedFeeContent({
             <Link
               key={link.href}
               href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
+              className="inline-flex min-h-10 items-center font-medium text-blue-700 underline-offset-2 hover:underline"
             >
               {link.label}
             </Link>
@@ -223,7 +282,7 @@ function ExpectedFeeContent({
               setState({ kind: 'loading' });
               setReloadNonce((n) => n + 1);
             }}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             Tính lại
           </button>
@@ -240,7 +299,7 @@ function ExpectedFeeContent({
         </h2>
         <div>
           <p className="text-xs uppercase text-slate-500">Vận đơn / HVC</p>
-          <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
+          <p className="mt-1 font-mono text-sm font-semibold text-slate-900 break-all">
             {fee.tracking_code} ({fee.carrier_code})
           </p>
           <p className="mt-1 text-xs text-slate-600">
@@ -255,10 +314,12 @@ function ExpectedFeeContent({
 
         <div>
           <p className="text-xs uppercase text-slate-500">Tổng cước dự kiến</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
+          <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
             {fee.expected_total !== null ? formatVnd(fee.expected_total) : 'Không có số tiền'}
           </p>
-          <p className="mt-1 text-xs text-slate-600">Thời điểm tính: {evaluatedAt}</p>
+          <p className="mt-1 text-xs text-slate-600">
+            Thời điểm tính: {formatEvaluatedAt(evaluatedAt)}
+          </p>
         </div>
 
         <div>
@@ -272,7 +333,9 @@ function ExpectedFeeContent({
                 Hiệu lực: {fee.rate_version.effective_from} →{' '}
                 {fee.rate_version.effective_to ?? 'Không giới hạn'}
               </p>
-              <p>Vùng: {fee.rate_version.zone ?? 'Chưa ánh xạ'}</p>
+              <p>
+                Vùng: {fee.rate_version.zone ? ZONE_LABELS[fee.rate_version.zone] : 'Chưa ánh xạ'}
+              </p>
             </div>
           ) : fee.rate_card ? (
             <div className="mt-1 text-xs text-slate-800 space-y-0.5">
@@ -281,7 +344,7 @@ function ExpectedFeeContent({
                 Hiệu lực: {fee.rate_card.effective_from} →{' '}
                 {fee.rate_card.effective_to ?? 'Không giới hạn'}
               </p>
-              <p>Hệ số thể tích: {fee.rate_card.volumetric_divisor}</p>
+              <p className="tabular-nums">Hệ số thể tích: {fee.rate_card.volumetric_divisor}</p>
             </div>
           ) : (
             <p className="mt-1 text-xs text-slate-600">Không áp dụng được biểu phí.</p>
@@ -330,25 +393,25 @@ function ExpectedFeeContent({
         <dl className="mt-3 grid gap-3 sm:grid-cols-4 text-sm">
           <div className="rounded-lg bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">Tính cước</dt>
-            <dd className="mt-1 font-semibold text-slate-900">
+            <dd className="mt-1 font-semibold tabular-nums text-slate-900">
               {formatGrams(fee.weight.chargeable_g)}
             </dd>
           </div>
           <div className="rounded-lg bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">HVC báo</dt>
-            <dd className="mt-1 font-medium text-slate-800">
+            <dd className="mt-1 font-medium tabular-nums text-slate-800">
               {formatGrams(fee.weight.carrier_charged_g)}
             </dd>
           </div>
           <div className="rounded-lg bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">Shop khai báo</dt>
-            <dd className="mt-1 font-medium text-slate-800">
+            <dd className="mt-1 font-medium tabular-nums text-slate-800">
               {formatGrams(fee.weight.declared_g)}
             </dd>
           </div>
           <div className="rounded-lg bg-slate-50 p-3">
             <dt className="text-xs text-slate-500">Quy đổi thể tích</dt>
-            <dd className="mt-1 font-medium text-slate-800">
+            <dd className="mt-1 font-medium tabular-nums text-slate-800">
               {formatGrams(fee.weight.volumetric_g)}
             </dd>
           </div>
@@ -384,7 +447,7 @@ function ExpectedFeeContent({
                     <td className="py-2.5 pr-3 text-xs text-slate-700">
                       {renderComponentDetail(component)}
                     </td>
-                    <td className="py-2.5 text-right font-semibold text-slate-900">
+                    <td className="py-2.5 text-right font-semibold tabular-nums text-slate-900">
                       {formatVnd(component.amount)}
                     </td>
                   </tr>
