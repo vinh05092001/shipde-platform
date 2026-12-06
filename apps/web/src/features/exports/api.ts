@@ -1,9 +1,10 @@
-import type { CreateExportJobRequest, ExportJobItem } from '@shipde/contracts';
+import type { CreateExportJobRequest, ExportJobItem, ExportResource } from '@shipde/contracts';
 import {
   resolveRolePermissions,
   type RoleConfiguration,
   type ShellProfile,
 } from '@/components/shell/navigation';
+import { decodeExportHistory, type ExportHistoryPage } from './export-history';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const EXPORTS = `${API_BASE}/api/v1/exports`;
@@ -120,6 +121,22 @@ export async function getExport(id: string, options: RequestOptions = {}): Promi
   return readJob(res, options);
 }
 
+export async function listExportHistory(
+  resource: ExportResource | '',
+  cursor: string | null,
+  signal: AbortSignal
+): Promise<ExportHistoryPage> {
+  const query = new URLSearchParams({ limit: '20' });
+  if (resource) query.set('resource', resource);
+  if (cursor) query.set('cursor', cursor);
+  const res = await send(`${EXPORTS}?${query}`, { headers: authHeaders() }, signal);
+  if (res.status === 401 || res.status === 403) throw toRequestError(res.status, null);
+  const body: unknown = await res.json().catch(() => null);
+  const page = res.ok ? decodeExportHistory(body) : null;
+  if (!page) throw toRequestError(res.status, body);
+  return page;
+}
+
 /**
  * Fetches the CSV with the session token; the browser never follows a server-supplied URL. A
  * download 403 needs its code, since `SCOPE_FORBIDDEN` keeps the dialog usable (D-B1-4); any
@@ -131,7 +148,11 @@ export async function downloadExport(id: string, options: RequestOptions = {}): 
     { headers: authHeaders() },
     options.signal
   );
-  if (res.ok) return res.blob();
+  if (res.ok) {
+    const contentType = res.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (contentType !== 'text/csv') throw toRequestError(res.status, null);
+    return res.blob();
+  }
   const error = toRequestError(res.status, await res.json().catch(() => null));
   if (res.status === 403 && error.code !== 'SCOPE_FORBIDDEN') options.onForbidden?.();
   throw error;

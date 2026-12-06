@@ -18,9 +18,12 @@ export function UserExportLauncher() {
   return useManageUsersPermission() ? <UserExportButton /> : null;
 }
 
-export function UserExportButton() {
+export function UserExportButton({ onClose }: { onClose?: () => void }) {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => {
+    setOpen(false);
+    onClose?.();
+  }, [onClose]);
   return (
     <div className="flex justify-end">
       <button
