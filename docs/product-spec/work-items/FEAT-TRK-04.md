@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked timeline exposes another shop's or another warehouse's parcels; a wrong current state or a stale timeline shown as fresh makes staff act on old news. Read-only: no write except the denial audit row, no carrier call. |
-| Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `apps/api/test-manifest/960-tracking-waybill-paging.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B2 adds `apps/web/src/features/waybill-tracking/**`, `apps/web/src/app/tracking/page.tsx`, `apps/web/src/app/tracking/[waybill]/page.tsx`, `apps/web/src/tests/waybill-tracking-api.test.ts`, and `apps/web/e2e/waybill-tracking.interactions.spec.ts`. |
+| Allowed paths | `apps/api/src/tracking/**`, one import line in `apps/api/src/app.module.ts`, the body guard registration in `apps/api/src/body-parsers.ts`, the `INACTIVITY_DAYS` export in `apps/api/src/session/session.service.ts`, `apps/api/test-manifest/660-tracking-timeline.txt`, `apps/api/test-manifest/960-tracking-waybill-paging.txt` (A2), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B2 adds `apps/web/src/features/waybill-tracking/**`, `apps/web/src/app/tracking/page.tsx`, `apps/web/src/app/tracking/[waybill]/page.tsx`, `apps/web/src/tests/waybill-tracking-api.test.ts`, `apps/web/e2e/waybill-tracking.interactions.spec.ts`, and `apps/web/e2e/feat-trk-04-waybill.production.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-trk-04-b2-waybill-lookup-ui` |
 | Implementation checkout | `.worktrees/trk04b` from main `3a5a3a11` (B). A1 was authored in `.worktrees/trk04-a1` from main `c2b8da3d`; A2 in `.worktrees/trk04a2` from main `ac11a2e6`. |
@@ -135,7 +135,7 @@ No UI in A1. Slice B ships SCR-TRACK-01 by shipment id with loading (skeleton), 
 
 ## Verify & RED
 
-The Phase 2 browser check adds `apps/web/e2e/feat-trk-04-waybill.production.spec.ts` to Slice B2. It runs the production waybill route with fixture-backed staff access at 1440×900 and 390×844. Coverage includes keyboard lookup, carrier filtering, older events, loading and freshness, safe 401/403/404 states, and retry after 503. It verifies Axe A/AA, zero overflow, and that internal screen codes are absent from visible copy.
+The Phase 2 browser check adds `apps/web/e2e/feat-trk-04-waybill.production.spec.ts` to Slice B2. It runs the production waybill route with fixture-backed staff access at 1440×900 and 390×844. Coverage includes keyboard lookup, carrier filtering, older events, loading and freshness, safe 401/403/404 states, and retry after 503. It verifies Axe A/AA, zero overflow, and that internal screen codes are absent from visible copy. The index route additionally covers idle and empty submission, no events, and terminal delivered data. All 16 production Chromium cases passed and desktop and mobile state images were reviewed.
 
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/tracking/tracking.unit.spec.ts`.
 
