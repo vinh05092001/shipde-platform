@@ -56,8 +56,9 @@ const ORDERS = [
 type Fixture = { warehouses?: string[]; lines?: typeof LINES; orders?: OrderCandidate[] };
 
 function harness(f: Fixture) {
-  const calls: Record<string, any[]> = { created: [], audit: [], sql: [] };
+  const calls: Record<string, any[]> = { created: [], audit: [], sql: [], sweeps: [] };
   let saved: any[] = [];
+  let committed = false;
   const tx = {
     user: {
       findFirst: async () => ({
@@ -93,7 +94,18 @@ function harness(f: Fixture) {
     branch: { findMany: async () => [] },
     auditLog: { create: async (q: any) => calls.audit.push(q.data) },
   };
-  const db = { $transaction: async (fn: any) => fn(tx) } as unknown as PrismaService;
+  const db = {
+    $transaction: async (fn: any) => {
+      committed = false;
+      const result = await fn(tx);
+      committed = true;
+      return result;
+    },
+    $queryRaw: async ({ values }: { values: unknown[] }) => {
+      calls.sweeps.push({ afterCommit: committed, parameters: values });
+      return [];
+    },
+  } as unknown as PrismaService;
   const actor = { userId: USER, merchantId: SHOP, role: 'ACCOUNTANT' as any };
   const rbac = {
     lockAndAuthorizeActor: async () => ({
@@ -162,6 +174,8 @@ test('AC-MAT-02-08 a secondary match outside the warehouse grant refuses the run
   assert.equal(scoped.calls.created.length + scoped.calls.audit.length, 0);
   const granted = harness({ warehouses: ['WH-A'], lines });
   assert.equal((await granted.run()).data.counts.MATCHED, 1);
+  assert.deepEqual(granted.calls.sweeps, [{ afterCommit: true, parameters: [SHOP, ACCOUNT, 200] }]);
+  assert.deepEqual(scoped.calls.sweeps, []);
   for (const bad of [' ORD-ONE', '', 'A\u0007B', 'x'.repeat(129)]) {
     const h = harness({ lines: [{ ...LINES[0], source_order_id: bad }] });
     assert.deepEqual(await failure(h.run()), [500, 'INTERNAL_ERROR'], JSON.stringify(bad));
