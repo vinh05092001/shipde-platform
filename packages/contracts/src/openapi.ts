@@ -4951,7 +4951,7 @@ export interface paths {
     put?: never;
     /**
      * Upload attachment (FEAT-COM-06)
-     * @description Upload one PNG, JPEG or WebP image as evidence for a return or claim in the current merchant and actor scope. RETURN requires shipment:receive_return or iam:shop_config and accepts a return UUID or tracking code. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names (search:tenant_wide never grants a write). The file name extension must match the media type and the content must pass that format's signature gate; any other media type, including PDF, is rejected with INVALID_FILE_TYPE. Existing RETURN read, download and delete routes remain scoped to RETURN attachments only.
+     * @description Upload one PNG, JPEG or WebP image as evidence for a return, claim or carrier statement in the current merchant and actor scope. RETURN requires shipment:receive_return or iam:shop_config and accepts a return UUID or tracking code. CLAIM requires claim:verify_submit, accepts a claim UUID only, and enforces FEAT-RBAC-02 write scope on both the claim's shipment and any branch or warehouse the claim names. STATEMENT requires reconciliation:import_settlement_bank, accepts a carrier statement UUID and derives branch and warehouse from the statement and its account. search:tenant_wide never grants a write. The extension must match the media type and the bytes must pass the format's content gate. Other media types return INVALID_FILE_TYPE.
      */
     post: operations['uploadAttachment'];
     delete?: never;
@@ -14201,8 +14201,8 @@ export interface components {
        * @description Compared after trimming and upper-casing; stored in canonical form.
        * @enum {string}
        */
-      entity_type: 'RETURN' | 'CLAIM';
-      /** @description Return UUID or tracking code when entity_type is RETURN; claim UUID when entity_type is CLAIM. */
+      entity_type: 'RETURN' | 'CLAIM' | 'STATEMENT';
+      /** @description Return UUID or tracking code for RETURN, claim UUID for CLAIM, carrier statement UUID for STATEMENT. */
       entity_id: string;
       branch_id?: string;
       warehouse_id?: string;

@@ -13,7 +13,8 @@ async function createActorSession(
   merchant_id: string,
   role: RoleEnum,
   warehouse_scopes: string[],
-  store_scopes: string[]
+  store_scopes: string[],
+  carrier_account_scopes: string[] = []
 ) {
   const user = await db.user.create({
     data: {
@@ -24,6 +25,7 @@ async function createActorSession(
       status: 'active',
       warehouse_scopes,
       store_scopes,
+      carrier_account_scopes,
     },
   });
   const sid = randomUUID();
@@ -266,6 +268,115 @@ test('AC-COM-06-A2c1 authenticated CLAIM image upload enforces claim:verify_subm
         .set('Authorization', `Bearer ${token}`)
         .expect(200);
       assert.equal(checklist.body.data.available_count, 0);
+    }
+  );
+});
+
+test('AC-COM-06-A2c4 writes statement evidence only inside live account and location grants', async () => {
+  await withUpload(
+    process.env.DATABASE_URL,
+    async ({ db, storage, merchant, token, secondToken, server, upload }) => {
+      const warehouseCode = 'WH-EVIDENCE';
+      const branchCode = 'BR-EVIDENCE';
+      const warehouse = await createWarehouse(db, merchant, warehouseCode);
+      const branch = await createBranch(db, merchant, branchCode);
+      const otherBranch = await createBranch(db, merchant, 'BR-OTHER');
+      const account = await db.carrierAccount.create({
+        data: {
+          merchant_id: merchant,
+          warehouse_id: warehouse,
+          carrier_code: 'GHN',
+          label: 'Statement evidence',
+          encrypted_credentials: 'unused',
+        },
+      });
+      const statement = await db.carrierStatement.create({
+        data: {
+          merchant_id: merchant,
+          carrier_account_id: account.id,
+          warehouse_id: warehouseCode,
+          branch_id: branchCode,
+          period_start: new Date('2026-01-01'),
+          period_end: new Date('2026-01-07'),
+          checksum,
+          file_storage_key: 'fixture-statement',
+        },
+      });
+      const accountant = await createActorSession(
+        db,
+        merchant,
+        'ACCOUNTANT',
+        [warehouseCode],
+        [branch],
+        [account.id]
+      );
+      const wrongAccount = await createActorSession(
+        db,
+        merchant,
+        'ACCOUNTANT',
+        [warehouseCode],
+        [branch],
+        [randomUUID()]
+      );
+      const wrongBranch = await createActorSession(
+        db,
+        merchant,
+        'ACCOUNTANT',
+        [warehouseCode],
+        [otherBranch],
+        [account.id]
+      );
+      const warehouseRole = await createActorSession(
+        db,
+        merchant,
+        'WAREHOUSE',
+        ['*'],
+        ['*'],
+        ['*']
+      );
+      const evidence = {
+        file_name: 'bang-ke.png',
+        entity_type: 'STATEMENT',
+        entity_id: statement.id.toUpperCase(),
+        branch_id: branchCode,
+        warehouse_id: warehouseCode,
+      };
+      const key = 'statement-evidence';
+      const forbidden = await upload(evidence, warehouseRole.token, key).expect(403);
+      assert.equal(forbidden.body.error.code, 'FORBIDDEN');
+      const denied = await upload(evidence, wrongBranch.token, key).expect(403);
+      assert.equal(denied.body.error.code, 'SCOPE_FORBIDDEN');
+      const missing = await upload({ ...evidence, entity_id: randomUUID() }, token, key).expect(
+        400
+      );
+      for (const actorToken of [wrongAccount.token, secondToken]) {
+        const hidden = await upload(evidence, actorToken, key).expect(400);
+        assert.equal(hidden.body.error.code, 'VALIDATION_ERROR');
+        assert.equal(hidden.body.error.message, missing.body.error.message);
+        assert.ok(!hidden.text.includes(statement.id));
+      }
+      const override = await upload(
+        { ...evidence, branch_id: otherBranch },
+        accountant.token,
+        key
+      ).expect(400);
+      assert.equal(override.body.error.code, 'VALIDATION_ERROR');
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 0);
+
+      const result = await upload(evidence, accountant.token, key).expect(201);
+      const row = result.body.data;
+      assert.equal(row.entity_type, 'STATEMENT');
+      assert.equal(row.entity_id, statement.id);
+      assert.equal(row.branch_id, branch);
+      assert.equal(row.warehouse_id, warehouse);
+      assert.equal((await storage.headObject(row.storage_key)).exists, true);
+      const replay = await upload(evidence, accountant.token, key).expect(201);
+      assert.deepEqual(replay.body.data, row);
+      assert.equal(await db.attachment.count({ where: { merchant_id: merchant } }), 1);
+      await request(server)
+        .get(`/api/v1/attachments/${row.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(404);
     }
   );
 });
