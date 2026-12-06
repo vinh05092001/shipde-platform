@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { Sheet } from '@/components/ui/sheet';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -74,11 +75,14 @@ function BankMatchSuggestionsWorkspace({
 }) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<{
-    key: string;
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<{
     line: BankMatchSuggestionLine;
     candidate: BankMatchSuggestionCandidate;
+  } | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<{
+    key: string;
     reasonCode: RejectReasonCode;
   } | null>(null);
   const [notice, setNotice] = useState<{
@@ -146,6 +150,7 @@ function BankMatchSuggestionsWorkspace({
     decision: 'CONFIRM' | 'REJECT',
     reasonCode?: RejectReasonCode
   ) {
+    if (inFlight.current) return;
     const payload = buildDecisionPayload({
       transactionId: line.transaction_id,
       carrierAccountId: candidate.carrier_account_id,
@@ -158,12 +163,17 @@ function BankMatchSuggestionsWorkspace({
       return;
     }
 
-    const rowKey = `${line.transaction_id}:${candidate.carrier_account_id}:${candidate.batch_ref}`;
     const session = beginLedgerSession(token);
-    setBusyKey(rowKey);
+    inFlight.current = true;
+    setBusy(true);
     setNotice(null);
     try {
-      const res = await decideBankMatchSuggestion(token, importId, payload);
+      const res = await decideBankMatchSuggestion(
+        token,
+        importId,
+        payload,
+        candidate.carrier_statement_import_id
+      );
       if (!isCurrentSession(session)) return;
       if (!res.ok) {
         if (res.kind === 'unauthorized') {
@@ -174,6 +184,20 @@ function BankMatchSuggestionsWorkspace({
           setState({ kind: 'forbidden', correlationId: res.correlationId });
           return;
         }
+        if (res.kind === 'unknown_outcome') {
+          setConfirmTarget(null);
+          setRejectTarget(null);
+          setNotice({
+            tone: 'error',
+            message:
+              'Chưa xác định quyết định đã được ghi nhận hay chưa. Kiểm tra danh sách đã tải lại trước khi chọn gợi ý.',
+            correlationId: res.correlationId,
+          });
+          setState({ kind: 'loading' });
+          setReloadNonce((n) => n + 1);
+          return;
+        }
+        setConfirmTarget(null);
         if (res.kind === 'not_found') {
           setNotice({
             tone: 'error',
@@ -189,6 +213,7 @@ function BankMatchSuggestionsWorkspace({
         });
         return;
       }
+      setConfirmTarget(null);
       setRejectTarget(null);
       setNotice({
         tone: 'success',
@@ -201,7 +226,8 @@ function BankMatchSuggestionsWorkspace({
       setState({ kind: 'loading' });
       setReloadNonce((n) => n + 1);
     } finally {
-      if (isCurrentSession(session)) setBusyKey(null);
+      inFlight.current = false;
+      if (isCurrentSession(session)) setBusy(false);
     }
   }
 
@@ -350,9 +376,9 @@ function BankMatchSuggestionsWorkspace({
                   <thead>
                     <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
                       <th className="py-2 pr-3">Hãng / Mã bảng kê</th>
-                      <th className="py-2 pr-3">Ngày bảng kê</th>
-                      <th className="py-2 pr-3">Tín hiệu đối tác</th>
-                      <th className="py-2 pr-3">Độ tin cậy</th>
+                      <th className="hidden py-2 pr-3 md:table-cell">Ngày bảng kê</th>
+                      <th className="hidden py-2 pr-3 md:table-cell">Tín hiệu đối tác</th>
+                      <th className="hidden py-2 pr-3 md:table-cell">Độ tin cậy</th>
                       <th className="py-2">Quyết định</th>
                     </tr>
                   </thead>
@@ -360,20 +386,36 @@ function BankMatchSuggestionsWorkspace({
                     {line.candidates.map((cand) => {
                       const rowKey = `${line.transaction_id}:${cand.carrier_account_id}:${cand.batch_ref}`;
                       const isRejecting = rejectTarget?.key === rowKey;
-                      const isBusy = busyKey === rowKey;
                       return (
                         <tr key={rowKey}>
                           <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-slate-900">
-                            {cand.carrier_code} · {cand.batch_ref}
+                            <span className="block">
+                              {cand.carrier_code} · {cand.batch_ref}
+                            </span>
+                            <span className="mt-1 block font-normal text-(--text-secondary)">
+                              Mã tài khoản{' '}
+                              <span className="break-all">{cand.carrier_account_id}</span>
+                            </span>
+                            <span className="mt-1 block space-y-1 font-sans font-normal text-(--text-secondary) md:hidden">
+                              <span className="block">
+                                Ngày bảng kê {cand.batch_date} (+{cand.days_after_batch} ngày)
+                              </span>
+                              <span className="block">
+                                {COUNTERPARTY_LABELS[cand.counterparty]}
+                              </span>
+                              <span className="block">
+                                Độ tin cậy {cand.confidence === 'HIGH' ? 'cao' : 'trung bình'}
+                              </span>
+                            </span>
                           </td>
-                          <td className="py-2.5 pr-3 text-xs text-slate-700">
+                          <td className="hidden py-2.5 pr-3 text-xs text-slate-700 md:table-cell">
                             <span className="font-mono">{cand.batch_date}</span> (+
                             {cand.days_after_batch} ngày)
                           </td>
-                          <td className="py-2.5 pr-3 text-xs text-slate-700">
+                          <td className="hidden py-2.5 pr-3 text-xs text-slate-700 md:table-cell">
                             {COUNTERPARTY_LABELS[cand.counterparty]}
                           </td>
-                          <td className="py-2.5 pr-3 text-xs font-semibold">
+                          <td className="hidden py-2.5 pr-3 text-xs font-semibold md:table-cell">
                             <span
                               className={`rounded-full px-2 py-0.5 ${
                                 cand.confidence === 'HIGH'
@@ -385,31 +427,29 @@ function BankMatchSuggestionsWorkspace({
                             </span>
                           </td>
                           <td className="py-2.5 text-xs">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                               <button
                                 type="button"
-                                disabled={busyKey !== null}
-                                onClick={() => void submitDecision(line, cand, 'CONFIRM')}
-                                className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                                disabled={busy}
+                                onClick={() => setConfirmTarget({ line, candidate: cand })}
+                                className="min-h-10 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 md:min-h-0"
                               >
-                                {isBusy ? 'Đang xử lý...' : 'Xác nhận ghép'}
+                                Kiểm tra ghép
                               </button>
                               <button
                                 type="button"
-                                disabled={busyKey !== null}
+                                disabled={busy}
                                 onClick={() =>
                                   setRejectTarget(
                                     isRejecting
                                       ? null
                                       : {
                                           key: rowKey,
-                                          line,
-                                          candidate: cand,
                                           reasonCode: 'WRONG_BATCH',
                                         }
                                   )
                                 }
-                                className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                className="min-h-10 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 md:min-h-0"
                               >
                                 {isRejecting ? 'Đóng' : 'Từ chối'}
                               </button>
@@ -426,6 +466,7 @@ function BankMatchSuggestionsWorkspace({
                                   <select
                                     id={`bnk02-reason-${rowKey}`}
                                     value={rejectTarget.reasonCode}
+                                    disabled={busy}
                                     onChange={(e) =>
                                       setRejectTarget({
                                         ...rejectTarget,
@@ -443,7 +484,7 @@ function BankMatchSuggestionsWorkspace({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={busyKey !== null}
+                                  disabled={busy}
                                   onClick={() =>
                                     void submitDecision(
                                       line,
@@ -471,6 +512,61 @@ function BankMatchSuggestionsWorkspace({
       )}
 
       {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
+      {confirmTarget ? (
+        <Sheet
+          open
+          variant="command"
+          title="Xác nhận ghép giao dịch"
+          onOpenChange={(open) => {
+            if (!open && !busy) setConfirmTarget(null);
+          }}
+        >
+          <div className="space-y-4 p-4">
+            <dl className="space-y-2 text-sm">
+              <div>
+                <dt className="text-(--text-secondary)">Giao dịch ngân hàng</dt>
+                <dd className="break-all font-mono">{confirmTarget.line.transaction_id}</dd>
+              </div>
+              <div>
+                <dt className="text-(--text-secondary)">Hãng và bảng kê</dt>
+                <dd className="break-words font-mono">
+                  {confirmTarget.candidate.carrier_code} · {confirmTarget.candidate.batch_ref}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-(--text-secondary)">Mã tài khoản hãng</dt>
+                <dd className="break-all font-mono">
+                  {confirmTarget.candidate.carrier_account_id}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-(--text-secondary)">Số tiền ghi có</dt>
+                <dd className="tabular-nums">{formatVnd(confirmTarget.line.amount_vnd)}</dd>
+              </div>
+            </dl>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => setConfirmTarget(null)}
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy}
+                onClick={() =>
+                  void submitDecision(confirmTarget.line, confirmTarget.candidate, 'CONFIRM')
+                }
+              >
+                {busy ? 'Đang ghép giao dịch…' : 'Xác nhận ghép'}
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }
@@ -483,6 +579,7 @@ export function BankMatchSuggestionsPanel({ importId }: { importId: string }) {
     >
       {(token, onSessionInvalid) => (
         <BankMatchSuggestionsWorkspace
+          key={importId + ':' + token}
           importId={importId}
           token={token}
           onSessionInvalid={onSessionInvalid}

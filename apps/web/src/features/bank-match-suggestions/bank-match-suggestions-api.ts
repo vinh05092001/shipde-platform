@@ -17,7 +17,7 @@ export type BankMatchSuggestionApiResult<T> =
   | { ok: false; kind: 'not_found'; correlationId: string | null }
   | {
       ok: false;
-      kind: 'validation' | 'conflict' | 'too_large' | 'server' | 'network';
+      kind: 'validation' | 'conflict' | 'too_large' | 'server' | 'network' | 'unknown_outcome';
       code: string | null;
       correlationId: string | null;
       retryable: boolean;
@@ -341,7 +341,13 @@ export async function listBankMatchSuggestions(
       cache: 'no-store',
       signal,
     });
-    return await parseResponse(response, decodeSuggestionList);
+    return await parseResponse(response, (raw) => {
+      const data = decodeSuggestionList(raw);
+      if (data.import_id !== importId.toLowerCase()) {
+        throw new Error('bank match suggestions belong to a different import');
+      }
+      return data;
+    });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return { ok: false, kind: 'network', code: null, correlationId: null, retryable: true };
@@ -352,6 +358,7 @@ export async function decideBankMatchSuggestion(
   token: string,
   importId: string,
   input: BankMatchSuggestionDecisionRequest,
+  expectedCarrierImportId: string,
   signal?: AbortSignal
 ): Promise<BankMatchSuggestionApiResult<BankMatchSuggestionDecision>> {
   const url = `${API_BASE}/api/v1/bank-statements/imports/${encodeURIComponent(importId)}/match-suggestions/decisions`;
@@ -366,9 +373,32 @@ export async function decideBankMatchSuggestion(
       cache: 'no-store',
       signal,
     });
-    return await parseResponse(response, decodeSuggestionDecision);
+    const result = await parseResponse(response, (raw) => {
+      const data = decodeSuggestionDecision(raw);
+      if (
+        data.transaction_id !== input.transaction_id ||
+        data.carrier_account_id !== input.carrier_account_id ||
+        data.carrier_statement_import_id !== expectedCarrierImportId ||
+        data.batch_ref !== input.batch_ref ||
+        data.decision !== input.decision ||
+        data.reason_code !== (input.reason_code ?? null)
+      ) {
+        throw new Error('bank match acknowledgement belongs to a different decision');
+      }
+      return data;
+    });
+    if (!result.ok && (response.ok || response.status >= 500)) {
+      return { ...result, kind: 'unknown_outcome', code: null, retryable: false };
+    }
+    return result;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    return { ok: false, kind: 'network', code: null, correlationId: null, retryable: true };
+    return {
+      ok: false,
+      kind: 'unknown_outcome',
+      code: null,
+      correlationId: null,
+      retryable: false,
+    };
   }
 }

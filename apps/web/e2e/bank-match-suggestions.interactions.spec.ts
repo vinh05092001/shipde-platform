@@ -26,103 +26,180 @@ window.mountLedger = () => {
 
 registerLedgerHarness(APP);
 
-test('renders suggestions with signals, confirms a suggestion without reason_code, reloads, and passes axe', async ({
+const OTHER_ACCOUNT_ID = '88888888-8888-4888-8888-888888888888';
+const OTHER_IMPORT_ID = '99999999-9999-4999-8999-999999999999';
+const TRANSACTION_ID = 'TXN-001';
+const BATCH_REF = 'GHN-B01';
+
+const candidate = {
+  carrier_account_id: ACCOUNT_ID,
+  carrier_code: 'GHN',
+  carrier_statement_import_id: CARRIER_IMPORT_ID,
+  batch_ref: BATCH_REF,
+  batch_date: '2026-12-04',
+  days_after_batch: 1,
+  counterparty: 'MATCH',
+  confidence: 'HIGH',
+};
+const line = {
+  row_number: 1,
+  transaction_id: TRANSACTION_ID,
+  posted_at: '2026-12-05T08:00:00.000Z',
+  amount_vnd: 1250000,
+  counterparty_name_masked: 'C*** T*** G*** H*** N***',
+  candidates_truncated: false,
+  candidates: [candidate, { ...candidate, carrier_account_id: OTHER_ACCOUNT_ID }],
+};
+const list = (lines = [line], importId = IMPORT_ID) => ({
+  import_id: importId,
+  requires_confirmation: true,
+  eligible_line_count: lines.length,
+  suggested_line_count: lines.length,
+  lines_truncated: false,
+  lines,
+});
+const confirmation = {
+  decision: 'CONFIRM',
+  replayed: false,
+  bank_line_id: LINE_ID,
+  transaction_id: TRANSACTION_ID,
+  carrier_account_id: OTHER_ACCOUNT_ID,
+  carrier_statement_import_id: CARRIER_IMPORT_ID,
+  batch_ref: BATCH_REF,
+  match_id: MATCH_ID,
+  rejection_id: null,
+  reason_code: null,
+  decided_by: USER_ID,
+  decided_at: '2026-12-06T01:55:00.000Z',
+};
+const ok = (data: unknown) => ({
+  status: 200,
+  json: { data, meta: { correlation_id: 'corr-bnk02' } },
+});
+const emptyMessage = 'Không còn dòng giao dịch nào cần xác nhận gợi ý cho bản nhập sao kê này.';
+
+test('distinguishes two accounts with the same batch and confirms only the explicitly selected account', async ({
   page,
 }) => {
-  let confirmed = false;
-  let capturedDecision: Record<string, unknown> | null = null;
-
+  const decisions: unknown[] = [];
   await serve(
     page,
-    (url, route) => {
+    (_url, route) => {
       const req = route.request();
-      if (url.pathname.endsWith('/match-suggestions') && req.method() === 'GET') {
-        return {
-          status: 200,
-          json: {
-            data: {
-              import_id: IMPORT_ID,
-              requires_confirmation: true,
-              eligible_line_count: confirmed ? 0 : 1,
-              suggested_line_count: confirmed ? 0 : 1,
-              lines_truncated: false,
-              lines: confirmed
-                ? []
-                : [
-                    {
-                      row_number: 1,
-                      transaction_id: 'TXN-001',
-                      posted_at: '2026-12-05T08:00:00.000Z',
-                      amount_vnd: 1250000,
-                      counterparty_name_masked: 'C*** T*** G*** H*** N***',
-                      candidates_truncated: false,
-                      candidates: [
-                        {
-                          carrier_account_id: ACCOUNT_ID,
-                          carrier_code: 'GHN',
-                          carrier_statement_import_id: CARRIER_IMPORT_ID,
-                          batch_ref: 'GHN-B01',
-                          batch_date: '2026-12-04',
-                          days_after_batch: 1,
-                          counterparty: 'MATCH',
-                          confidence: 'HIGH',
-                        },
-                      ],
-                    },
-                  ],
-            },
-            meta: { correlation_id: 'corr-bnk02-list' },
-          },
-        };
-      }
-      if (url.pathname.endsWith('/decisions') && req.method() === 'POST') {
-        capturedDecision = req.postDataJSON() as Record<string, unknown>;
-        confirmed = true;
-        return {
-          status: 200,
-          json: {
-            data: {
-              decision: 'CONFIRM',
-              replayed: false,
-              bank_line_id: LINE_ID,
-              transaction_id: 'TXN-001',
-              carrier_account_id: ACCOUNT_ID,
-              carrier_statement_import_id: CARRIER_IMPORT_ID,
-              batch_ref: 'GHN-B01',
-              match_id: MATCH_ID,
-              rejection_id: null,
-              reason_code: null,
-              decided_by: USER_ID,
-              decided_at: '2026-12-06T01:55:00.000Z',
-            },
-            meta: { correlation_id: 'corr-bnk02-confirm' },
-          },
-        };
-      }
-      return { status: 404, json: {} };
+      if (req.method() === 'GET') return ok(list(decisions.length ? [] : [line]));
+      decisions.push(req.postDataJSON());
+      return ok(confirmation);
     },
     { match: API_MATCH }
   );
 
-  await expect(page.getByText('GHN · GHN-B01')).toBeVisible();
-  await expect(page.getByText('Khớp viết tắt người chuyển')).toBeVisible();
-  await page.getByRole('button', { name: 'Xác nhận ghép' }).click();
-
-  await expect(page.getByText(/Đã xác nhận ghép giao dịch TXN-001/)).toBeVisible();
+  const first = page.getByRole('row').filter({ hasText: ACCOUNT_ID });
+  const second = page.getByRole('row').filter({ hasText: OTHER_ACCOUNT_ID });
+  await expect(first.getByText('GHN · GHN-B01')).toBeVisible();
   await expect(
-    page.getByText('Không còn dòng giao dịch nào cần xác nhận gợi ý cho bản nhập sao kê này.')
+    second.getByRole('cell', { name: 'Khớp viết tắt người chuyển', exact: true })
   ).toBeVisible();
-  expect(capturedDecision).toEqual({
-    transaction_id: 'TXN-001',
-    carrier_account_id: ACCOUNT_ID,
-    batch_ref: 'GHN-B01',
-    decision: 'CONFIRM',
-  });
 
-  const axe = await new AxeBuilder({ page }).analyze();
-  expect(axe.violations).toEqual([]);
+  const review = second.getByRole('button', { name: 'Kiểm tra ghép' });
+  const dialog = page.getByRole('dialog', { name: 'Xác nhận ghép giao dịch' });
+  await review.click();
+  await expect(dialog.getByText(OTHER_ACCOUNT_ID)).toBeVisible();
+  await expect(dialog.getByText(TRANSACTION_ID)).toBeVisible();
+  expect(decisions).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(review).toBeFocused();
+  await review.click();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  await dialog.getByRole('button', { name: 'Xác nhận ghép', exact: true }).click();
+  await expect(page.getByText(/Đã xác nhận ghép giao dịch TXN-001/)).toBeVisible();
+  await expect(page.getByText(emptyMessage)).toBeVisible();
+  expect(decisions).toEqual([
+    {
+      transaction_id: TRANSACTION_ID,
+      carrier_account_id: OTHER_ACCOUNT_ID,
+      batch_ref: BATCH_REF,
+      decision: 'CONFIRM',
+    },
+  ]);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test('does not render well-formed suggestions for a different bank import', async ({ page }) => {
+  await serve(page, () => ok(list([line], OTHER_IMPORT_ID)), { match: API_MATCH });
+  await expect(
+    page.getByText('Không thể tải danh sách gợi ý ghép sao kê cho bản nhập này.')
+  ).toBeVisible();
+  await expect(page.getByText(TRANSACTION_ID)).toHaveCount(0);
+});
+
+test('refreshes the scoped list once after a mismatched confirmation without reposting or showing success', async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      const method = route.request().method();
+      calls.push(method);
+      if (method === 'GET') return ok(list(calls.length === 1 ? [line] : []));
+      return ok({ ...confirmation, carrier_account_id: ACCOUNT_ID });
+    },
+    { match: API_MATCH }
+  );
+
+  const row = page.getByRole('row').filter({ hasText: OTHER_ACCOUNT_ID });
+  await row.getByRole('button', { name: 'Kiểm tra ghép' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Xác nhận ghép', exact: true })
+    .click();
+  await expect(page.getByText(emptyMessage)).toBeVisible();
+  await expect(page.getByText(/Chưa xác định quyết định đã được ghi nhận hay chưa/)).toBeVisible();
+  await expect(page.getByText(/Đã xác nhận ghép giao dịch TXN-001/)).toHaveCount(0);
+  expect(calls).toEqual(['GET', 'POST', 'GET']);
+});
+
+test('rejects the identified account with the selected reason and keeps the other candidate', async ({
+  page,
+}) => {
+  const decisions: unknown[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      const req = route.request();
+      if (req.method() === 'GET')
+        return ok(list(decisions.length ? [{ ...line, candidates: [candidate] }] : [line]));
+      decisions.push(req.postDataJSON());
+      return ok({
+        ...confirmation,
+        decision: 'REJECT',
+        match_id: null,
+        rejection_id: MATCH_ID,
+        reason_code: 'OTHER',
+      });
+    },
+    { match: API_MATCH }
+  );
+
+  const row = page.getByRole('row').filter({ hasText: OTHER_ACCOUNT_ID });
+  await row.getByRole('button', { name: 'Từ chối', exact: true }).click();
+  await row.getByLabel('Lý do từ chối').selectOption('OTHER');
+  await row.getByRole('button', { name: 'Gửi từ chối' }).click();
+  await expect(page.getByText(/Đã từ chối gợi ý bảng kê GHN-B01/)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('row').filter({ hasText: ACCOUNT_ID })).toBeVisible();
+  expect(decisions).toEqual([
+    {
+      transaction_id: TRANSACTION_ID,
+      carrier_account_id: OTHER_ACCOUNT_ID,
+      batch_ref: BATCH_REF,
+      decision: 'REJECT',
+      reason_code: 'OTHER',
+    },
+  ]);
+});
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
