@@ -1,5 +1,6 @@
 import { hasPngSignature } from './png-content';
 import { isStatementCsv } from './statement-csv';
+import { hasStatementZipHeader, STATEMENT_XLSX_MIME } from './statement-xlsx';
 
 /** One accepted evidence format: its file name extensions and its content gate (A2a.1–A2a.3). */
 interface EvidenceFormat {
@@ -34,6 +35,12 @@ const FORMATS: Readonly<Record<string, EvidenceFormat>> = {
     entity: 'STATEMENT',
     extensionRequired: true,
     check: (bytes) => signature(isStatementCsv(bytes)),
+  },
+  [STATEMENT_XLSX_MIME]: {
+    extensions: ['.xlsx'],
+    entity: 'STATEMENT',
+    extensionRequired: true,
+    check: (bytes) => signature(hasStatementZipHeader(bytes)),
   },
 };
 

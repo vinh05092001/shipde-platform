@@ -61,7 +61,8 @@ async function session(db: PrismaService, merchant_id: string) {
 
 export async function withUpload(
   databaseUrl: string | undefined,
-  run: (fixture: Fixture) => Promise<void>
+  run: (fixture: Fixture) => Promise<void>,
+  maxAttachmentBytes = png.length
 ) {
   // Locally the URL must be injected, so a run never falls back to the shared development
   // database. CI provides its own throwaway PostgreSQL on 5433, as the other API suites use.
@@ -76,14 +77,18 @@ export async function withUpload(
   const inheritedUrl = process.env.DATABASE_URL;
   process.env.DATABASE_URL = databaseUrl;
   try {
-    await runFixture(databaseUrl, run);
+    await runFixture(databaseUrl, run, maxAttachmentBytes);
   } finally {
     if (inheritedUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = inheritedUrl;
   }
 }
 
-async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promise<void>) {
+async function runFixture(
+  databaseUrl: string,
+  run: (fixture: Fixture) => Promise<void>,
+  maxAttachmentBytes: number
+) {
   // Load the application and Prisma only after verifying the runner supplied the URL.
   const { AppModule } = await import('../app.module');
   const { AttachmentsModule } = await import('./attachments.module');
@@ -97,7 +102,7 @@ async function runFixture(databaseUrl: string, run: (fixture: Fixture) => Promis
   const config: AppConfig = {
     ...defaults,
     DATABASE_URL: databaseUrl,
-    MAX_ATTACHMENT_SIZE_BYTES: png.length,
+    MAX_ATTACHMENT_SIZE_BYTES: maxAttachmentBytes,
   };
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
