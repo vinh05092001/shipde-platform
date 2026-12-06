@@ -398,6 +398,7 @@ export const SessionStatus = {
 
 export type SessionStatus = components['schemas']['SessionInfo']['status'];
 export type SessionInfo = components['schemas']['SessionInfo'];
+export type MfaAdminResetResponse = components['schemas']['MfaAdminResetResponse'];
 // FEAT-SUP-01 A3: a shop reopens a resolved support request.
 export type SupportStatusChange = components['schemas']['SupportStatusChange'];
 export type SupportStatusChanged = components['schemas']['SupportStatusChanged'];

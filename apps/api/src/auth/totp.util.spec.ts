@@ -13,6 +13,542 @@ import {
   normalizeRecoveryCode,
 } from './totp.util';
 import { signAccessToken, verifyAccessToken, resolveAccessTokenSecret } from './token.util';
+import { AuthService, CanonicalApiException } from './auth.service';
+import { RateLimitService } from './rate-limit.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { RedisService } from '../redis/redis.service';
+import type { AppConfig } from '@shipde/config';
+
+function mfaVerificationFixture(correlationId = randomUUID() as string) {
+  const ip = '192.0.2.10';
+  const merchantId = randomUUID();
+  const user = {
+    id: randomUUID(),
+    merchant_id: merchantId,
+    status: 'active',
+    role: 'ORDER_OPERATOR',
+    created_at: new Date(),
+    merchant: null,
+  };
+  const testKey = randomBytes(32).toString('hex');
+  const seed = generateTotpSecret();
+  const factor = {
+    id: randomUUID(),
+    status: 'ACTIVE',
+    secret_ciphertext: encryptMfaSecret(seed, testKey),
+    last_accepted_step: null as bigint | null,
+    activated_at: new Date(Date.now() - 1000),
+    setup_expires_at: new Date(Date.now() + 60_000),
+    user,
+  };
+  const challenges = new Map<string, ReturnType<typeof newChallenge>>();
+  function newChallenge() {
+    return {
+      id: randomUUID(),
+      user_id: user.id,
+      merchant_id: merchantId,
+      user,
+      purpose: 'MFA_LOGIN',
+      login_transaction_ref: correlationId,
+      created_at: new Date(),
+      expires_at: new Date(Date.now() + 60_000),
+      failed_attempts: 0,
+      consumed_at: null as Date | null,
+      invalidated_at: null as Date | null,
+    };
+  }
+  function issueChallenge() {
+    const id = randomUUID();
+    const challenge = newChallenge();
+    challenges.set(createHash('sha256').update(id).digest('hex'), challenge);
+    return { id, challenge };
+  }
+  const recoveryCode = generateRecoveryCodes(1).plaintext[0];
+  const recovery = { id: randomUUID(), consumed_at: null as Date | null };
+  const sortedSets = new Map<string, Map<string, number>>();
+  const redis = {
+    status: 'ready',
+    eval: async (
+      _script: string,
+      _keys: number,
+      key: string,
+      now: string,
+      cutoff: string,
+      limit: string,
+      _ttl: string,
+      member: string
+    ) => {
+      const items = sortedSets.get(key) ?? new Map<string, number>();
+      sortedSets.set(key, items);
+      for (const [slot, time] of items) {
+        if (time <= Number(cutoff)) items.delete(slot);
+      }
+      if (items.size >= Number(limit)) return [0, items.size, Math.min(...items.values())];
+      items.set(member, Number(now));
+      return [1, items.size, Number(now)];
+    },
+    zrem: async (key: string, member: string) => sortedSets.get(key)?.delete(member),
+  };
+  let failSession = false;
+  let issuedRecoveryCodes = 0;
+  const sessions: string[] = [];
+  const failureEvents: string[] = [];
+  const audits: { action: string; new_value: Record<string, unknown> }[] = [];
+  type ChallengeWrite = {
+    where: { id: string };
+    data: { failed_attempts?: { increment: number }; consumed_at?: Date };
+  };
+  function changeChallenge({ where, data }: ChallengeWrite) {
+    const row = [...challenges.values()].find((challenge) => challenge.id === where.id)!;
+    if (data.failed_attempts) row.failed_attempts += data.failed_attempts.increment;
+    if (data.consumed_at) row.consumed_at = data.consumed_at;
+    return { count: 1 };
+  }
+  const db = {
+    $queryRaw: async (
+      strings: TemplateStringsArray,
+      userId: string,
+      tenantId: string,
+      issuedAt?: Date
+    ) => {
+      const sql = strings.join('?');
+      assert.match(sql, /FOR NO KEY UPDATE/);
+      if (userId !== user.id || tenantId !== user.merchant_id) return [];
+      if (sql.includes('FROM users')) return user.status === 'active' ? [user] : [];
+      assert.match(sql, /FROM mfa_factors/);
+      return issuedAt && factor.activated_at <= issuedAt && factor.status === 'ACTIVE'
+        ? [factor]
+        : [];
+    },
+    user: { findFirst: async () => user },
+    mfaChallenge: {
+      findUnique: async ({ where }: { where: { challenge_hash: string } }) =>
+        challenges.get(where.challenge_hash) ?? null,
+      findFirst: async ({
+        where,
+      }: {
+        where: {
+          id: string;
+          merchant_id: string;
+          user_id: string;
+          expires_at: { gt: Date };
+          failed_attempts: { lt: number };
+        };
+      }) => {
+        const row = [...challenges.values()].find((challenge) => challenge.id === where.id);
+        return row &&
+          row.merchant_id === where.merchant_id &&
+          row.user_id === where.user_id &&
+          !row.consumed_at &&
+          !row.invalidated_at &&
+          row.expires_at > where.expires_at.gt &&
+          row.failed_attempts < where.failed_attempts.lt
+          ? row
+          : null;
+      },
+      update: async (args: ChallengeWrite) => changeChallenge(args),
+      updateMany: async (args: ChallengeWrite) => changeChallenge(args),
+    },
+    mfaFactor: {
+      findFirst: async ({ where }: { where: { status: string } }) =>
+        where.status === factor.status ? factor : null,
+      updateMany: async ({ data }: { data: Partial<typeof factor> }) => {
+        Object.assign(factor, data);
+        return { count: 1 };
+      },
+      update: async ({ data }: { data: { last_accepted_step: bigint } }) => {
+        factor.last_accepted_step = data.last_accepted_step;
+        return { count: 1 };
+      },
+    },
+    mfaRecoveryCode: {
+      createMany: async ({ data }: { data: unknown[] }) => {
+        issuedRecoveryCodes += data.length;
+      },
+      findFirst: async ({ where }: { where: { code_hash: string } }) =>
+        where.code_hash === hashRecoveryCode(recoveryCode) && !recovery.consumed_at
+          ? recovery
+          : null,
+      updateMany: async ({ data }: { data: { consumed_at: Date } }) => {
+        recovery.consumed_at = data.consumed_at;
+        return { count: 1 };
+      },
+      count: async () => (recovery.consumed_at ? 0 : 1),
+    },
+    deviceSession: {
+      create: async ({ data }: { data: { id: string } }) => {
+        if (failSession) throw new Error('Synthetic session persistence failure');
+        sessions.push(data.id);
+        return { id: data.id };
+      },
+    },
+    auditLog: {
+      create: async ({ data }: { data: (typeof audits)[number] }) => {
+        audits.push(data);
+        if (data.action === 'AUTH_MFA_CHALLENGE_FAILED') failureEvents.push(data.action);
+      },
+    },
+  };
+  // Model rollback and committed reads for the service-level tests.
+  let transactionTail = Promise.resolve();
+  const prisma = {
+    ...db,
+    $transaction<T>(callback: (tx: typeof db) => Promise<T>): Promise<T> {
+      const next = transactionTail.then(async () => {
+        const snapshots = [...challenges.values()].map((row) => [row, { ...row }] as const);
+        const factorSnapshot = { ...factor };
+        const previousIssuedCodes = issuedRecoveryCodes;
+        const recoveredAt = recovery.consumed_at;
+        const sessionCount = sessions.length;
+        const auditCount = failureEvents.length;
+        const persistedAuditCount = audits.length;
+        try {
+          return await callback(db);
+        } catch (error) {
+          for (const [row, snapshot] of snapshots) Object.assign(row, snapshot);
+          Object.assign(factor, factorSnapshot);
+          issuedRecoveryCodes = previousIssuedCodes;
+          recovery.consumed_at = recoveredAt;
+          sessions.length = sessionCount;
+          failureEvents.length = auditCount;
+          audits.length = persistedAuditCount;
+          throw error;
+        }
+      });
+      transactionTail = next.then(
+        () => undefined,
+        () => undefined
+      );
+      return next;
+    },
+  } as unknown as PrismaService;
+  const limiter = new RateLimitService({ getClient: () => redis } as unknown as RedisService);
+  const service = new AuthService(prisma, limiter, undefined, {
+    MFA_ENCRYPTION_KEY: testKey,
+    AUTH_TOKEN_SECRET: testKey,
+  } as AppConfig);
+  return {
+    issueChallenge,
+    sessions,
+    failureEvents,
+    audits,
+    factor,
+    recovery,
+    redis,
+    user,
+    recoveryCode,
+    currentTotp: () => generateTotpCode(seed),
+    issuedRecoveryCodes: () => issuedRecoveryCodes,
+    verifySetup: () =>
+      service.verifyMfaSetup(
+        user.id,
+        merchantId,
+        {
+          code: generateTotpCode(seed),
+        },
+        ip,
+        correlationId
+      ),
+    reservedAttempts: () =>
+      [...sortedSets.values()].reduce((count, slots) => count + slots.size, 0),
+    totp: (id: string, code = generateTotpCode(seed)) =>
+      service.verifyMfaChallenge({ challenge_id: id, code }, ip, correlationId),
+    recover: (id: string, code = recoveryCode) =>
+      service.verifyMfaRecovery({ challenge_id: id, recovery_code: code }, ip, correlationId),
+    failSessionCreation: () => {
+      failSession = true;
+    },
+  };
+}
+
+function mfaError(code: string) {
+  return (error: unknown) => error instanceof CanonicalApiException && error.code === code;
+}
+
+type MfaVerificationFixture = ReturnType<typeof mfaVerificationFixture>;
+type TestChallenge = ReturnType<MfaVerificationFixture['issueChallenge']>['challenge'];
+
+describe('MFA login verification transaction', () => {
+  it('persists request correlation on recovery and successful challenge audits', async () => {
+    const correlationId = randomUUID();
+    const fixture = mfaVerificationFixture(correlationId);
+    await fixture.recover(fixture.issueChallenge().id);
+    assert.deepEqual(
+      fixture.audits.map(({ action, new_value }) => [action, new_value.correlation_id]),
+      [
+        ['AUTH_MFA_RECOVERY_USED', correlationId],
+        ['AUTH_MFA_CHALLENGE_SUCCEEDED', correlationId],
+      ]
+    );
+  });
+
+  it('withholds non-UUID request correlation from both failure audit sinks', async () => {
+    const reference = 'non-uuid-client-reference';
+    const fixture = mfaVerificationFixture(reference);
+    const messages: string[] = [];
+    const originalLog = console.log;
+    console.log = (...values) => messages.push(values.map(String).join(' '));
+    try {
+      await assert.rejects(
+        fixture.recover(fixture.issueChallenge().id, 'synthetic-unassigned-code'),
+        mfaError('MFA_RECOVERY_CODE_INVALID')
+      );
+      await assert.rejects(fixture.totp(randomUUID()), mfaError('MFA_CHALLENGE_EXPIRED'));
+    } finally {
+      console.log = originalLog;
+    }
+    assert.equal(fixture.audits.length, 2);
+    assert.ok(fixture.audits.every((audit) => audit.new_value.correlation_id === null));
+    const auditMessage = messages.find((message) => message.includes('AUTH_MFA_'));
+    assert.ok(auditMessage);
+    assert.ok(!auditMessage.includes(reference));
+  });
+
+  it('denies MFA when a connected Redis reservation never answers', async () => {
+    const fixture = mfaVerificationFixture();
+    Object.assign(fixture.redis, {
+      options: { commandTimeout: 20 },
+      eval: () => new Promise(() => {}),
+    });
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const elapsed = new Promise<never>((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error('Reservation did not finish')), 300);
+      });
+      await assert.rejects(
+        Promise.race([fixture.totp(fixture.issueChallenge().id), elapsed]),
+        mfaError('RATE_LIMITED')
+      );
+      assert.equal(fixture.sessions.length, 0);
+    } finally {
+      clearTimeout(watchdog);
+    }
+  });
+
+  it('returns the committed MFA session when Redis refunds never answer', async () => {
+    const fixture = mfaVerificationFixture();
+    Object.assign(fixture.redis, {
+      options: { commandTimeout: 20 },
+      zrem: () => new Promise(() => {}),
+    });
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const elapsed = new Promise<never>((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error('Refund did not finish')), 300);
+      });
+      const session = await Promise.race([fixture.recover(fixture.issueChallenge().id), elapsed]);
+      assert.equal(session.data.status, 'AUTHENTICATED');
+      assert.equal(fixture.sessions.length, 1);
+    } finally {
+      clearTimeout(watchdog);
+    }
+  });
+
+  it('reconnects the shared limiter after Redis ends and denies attempts during an outage', async () => {
+    const fixture = mfaVerificationFixture();
+    const { redis } = fixture;
+    let connections = 0;
+    let available = false;
+    Object.assign(redis, {
+      status: 'end',
+      async connect() {
+        connections++;
+        await Promise.resolve();
+        if (!available) throw new Error('Synthetic connection failure');
+        redis.status = 'ready';
+      },
+    });
+    const { id } = fixture.issueChallenge();
+    const first = await Promise.allSettled([fixture.totp(id), fixture.recover(id)]);
+    assert.ok(
+      first.every(
+        (result) => result.status === 'rejected' && mfaError('RATE_LIMITED')(result.reason)
+      )
+    );
+    assert.equal(connections, 1);
+    assert.equal(fixture.reservedAttempts(), 0);
+    available = true;
+    const recovered = await fixture.recover(id);
+    assert.equal(recovered.data.status, 'AUTHENTICATED');
+    assert.equal(connections, 2);
+    assert.equal(fixture.reservedAttempts(), 0);
+  });
+
+  it('bounds shared Redis readiness and permits a later reconnect', async () => {
+    const fixture = mfaVerificationFixture();
+    const { redis } = fixture;
+    let disconnects = 0;
+    let available = false;
+    let rejectConnect: (error: Error) => void = () => {};
+    Object.assign(redis, {
+      status: 'end',
+      options: { connectTimeout: 20 },
+      async connect() {
+        redis.status = 'connecting';
+        if (!available) await new Promise<void>((_, reject) => (rejectConnect = reject));
+        redis.status = 'ready';
+      },
+      disconnect() {
+        disconnects++;
+        redis.status = 'end';
+        rejectConnect(new Error('Synthetic Redis client disconnected'));
+      },
+    });
+    const { id } = fixture.issueChallenge();
+    const attempts = await Promise.allSettled([fixture.totp(id), fixture.recover(id)]);
+    assert.ok(
+      attempts.every(
+        (result) => result.status === 'rejected' && mfaError('RATE_LIMITED')(result.reason)
+      )
+    );
+    assert.equal(disconnects, 1);
+    assert.equal(fixture.reservedAttempts(), 0);
+    available = true;
+    assert.equal((await fixture.recover(id)).data.status, 'AUTHENTICATED');
+  });
+
+  it('commits five failed proofs and spends the challenge before returning the error', async () => {
+    const fixture = mfaVerificationFixture();
+    const { id, challenge } = fixture.issueChallenge();
+    const wrongCode = fixture.recoveryCode === '0000-0000' ? '0000-0001' : '0000-0000';
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await assert.rejects(fixture.recover(id, wrongCode), mfaError('MFA_RECOVERY_CODE_INVALID'));
+      assert.strictEqual(challenge.failed_attempts, attempt);
+    }
+    assert.ok(challenge.consumed_at);
+    assert.strictEqual(fixture.failureEvents.length, 5);
+    await assert.rejects(fixture.totp(fixture.issueChallenge().id), mfaError('RATE_LIMITED'));
+    assert.strictEqual(fixture.sessions.length, 0);
+  });
+
+  it('creates one session when TOTP and recovery submit the same challenge', async () => {
+    const fixture = mfaVerificationFixture();
+    const { id } = fixture.issueChallenge();
+    const results = await Promise.allSettled([fixture.totp(id), fixture.recover(id)]);
+    assert.strictEqual(results.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.strictEqual(fixture.sessions.length, 1);
+    assert.notStrictEqual(
+      fixture.factor.last_accepted_step !== null,
+      fixture.recovery.consumed_at !== null
+    );
+  });
+
+  it('rolls back recovery and challenge consumption when session creation fails', async () => {
+    const fixture = mfaVerificationFixture();
+    const { id, challenge } = fixture.issueChallenge();
+    fixture.failSessionCreation();
+    await assert.rejects(fixture.recover(id), /Synthetic session persistence failure/);
+    assert.strictEqual(fixture.recovery.consumed_at, null);
+    assert.strictEqual(challenge.consumed_at, null);
+  });
+
+  it('returns an MFA session and refunds the shared budget after successful recovery', async () => {
+    const fixture = mfaVerificationFixture();
+    const { id, challenge } = fixture.issueChallenge();
+    const { data } = await fixture.recover(id);
+    assert.strictEqual(data.user.auth_assurance, 'MFA');
+    assert.strictEqual(data.recovery_codes_remaining, 0);
+    assert.ok(challenge.consumed_at);
+    assert.ok(fixture.recovery.consumed_at);
+    assert.strictEqual(fixture.sessions.length, 1);
+    assert.strictEqual(fixture.reservedAttempts(), 0);
+  });
+
+  it('accepts one TOTP step across two challenges for the same factor', async () => {
+    const fixture = mfaVerificationFixture();
+    const first = fixture.issueChallenge();
+    const second = fixture.issueChallenge();
+    const code = fixture.currentTotp();
+    const results = await Promise.allSettled([
+      fixture.totp(first.id, code),
+      fixture.totp(second.id, code),
+    ]);
+    assert.strictEqual(fixture.sessions.length, 1);
+    assert.strictEqual(results.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.strictEqual(first.challenge.failed_attempts + second.challenge.failed_attempts, 1);
+  });
+
+  it('returns a uniform error for unusable challenges and bindings', async () => {
+    const attempts: Array<(fixture: MfaVerificationFixture, challenge: TestChallenge) => void> = [
+      (fixture) => {
+        fixture.user.status = 'suspended';
+      },
+      (fixture) => {
+        fixture.factor.status = 'RESET';
+      },
+      (fixture) => {
+        fixture.factor.activated_at = new Date(Date.now() + 1000);
+      },
+      (_fixture, challenge) => {
+        challenge.merchant_id = randomUUID();
+      },
+      (_fixture, challenge) => {
+        challenge.expires_at = new Date(0);
+      },
+      (_fixture, challenge) => {
+        challenge.purpose = 'MFA_SETUP';
+      },
+    ];
+    for (const change of attempts) {
+      const fixture = mfaVerificationFixture();
+      const { id, challenge } = fixture.issueChallenge();
+      change(fixture, challenge);
+      await assert.rejects(fixture.totp(id), mfaError('MFA_CHALLENGE_EXPIRED'));
+      assert.strictEqual(fixture.sessions.length, 0);
+      assert.strictEqual(challenge.consumed_at, null);
+    }
+  });
+
+  it('shares the ten-attempt IP budget across verification methods', async () => {
+    const fixture = mfaVerificationFixture();
+    for (let i = 0; i < 5; i++) {
+      await assert.rejects(fixture.totp(randomUUID()), mfaError('MFA_CHALLENGE_EXPIRED'));
+      await assert.rejects(fixture.recover(randomUUID()), mfaError('MFA_CHALLENGE_EXPIRED'));
+    }
+    await assert.rejects(
+      fixture.totp(fixture.issueChallenge().id),
+      (error: unknown) =>
+        error instanceof CanonicalApiException &&
+        error.code === 'RATE_LIMITED' &&
+        (error.retryAfterSeconds ?? 0) > 0
+    );
+  });
+
+  it('fails closed when the shared limit backend is unavailable', async () => {
+    const fixture = mfaVerificationFixture();
+    const { id, challenge } = fixture.issueChallenge();
+    fixture.redis.status = 'end';
+    await assert.rejects(fixture.recover(id), mfaError('RATE_LIMITED'));
+    assert.strictEqual(challenge.consumed_at, null);
+    assert.strictEqual(fixture.sessions.length, 0);
+  });
+});
+
+describe('MFA setup verification transaction', () => {
+  it('rolls back activation, recovery codes and audit when session creation fails', async () => {
+    const fixture = mfaVerificationFixture();
+    fixture.factor.status = 'PENDING';
+    fixture.failSessionCreation();
+    await assert.rejects(fixture.verifySetup(), /Synthetic session persistence failure/);
+    assert.equal(fixture.factor.status, 'PENDING');
+    assert.equal(fixture.factor.last_accepted_step, null);
+    assert.equal(fixture.issuedRecoveryCodes(), 0);
+    assert.equal(fixture.audits.length, 0);
+    assert.equal(fixture.sessions.length, 0);
+  });
+
+  it('commits one setup session when two confirmations race', async () => {
+    const fixture = mfaVerificationFixture();
+    fixture.factor.status = 'PENDING';
+    const attempts = await Promise.allSettled([fixture.verifySetup(), fixture.verifySetup()]);
+    assert.equal(attempts.filter((result) => result.status === 'fulfilled').length, 1);
+    const rejected = attempts.find((result) => result.status === 'rejected');
+    assert.ok(rejected && mfaError('CONFLICT')(rejected.reason));
+    assert.equal(fixture.factor.status, 'ACTIVE');
+    assert.equal(fixture.issuedRecoveryCodes(), 10);
+    assert.equal(fixture.sessions.length, 1);
+  });
+});
 
 describe('TOTP Utility (RFC 6238 / RFC 4226 / AES-256-GCM)', () => {
   const testKey = randomBytes(32).toString('hex');
