@@ -171,15 +171,27 @@ export function decodeFindingCaseRecoveries(raw: unknown): FindingCaseRecoveries
   return { case: findingCase, recoveries };
 }
 
+export function includesRecovery(
+  data: FindingCaseRecoveries,
+  body: FindingCaseRecoveryRequest
+): boolean {
+  return data.recoveries.some(
+    (entry) =>
+      entry.bank_line_id.toLowerCase() === body.bank_line_id.toLowerCase() &&
+      entry.amount_vnd === body.amount_vnd
+  );
+}
+
 async function parseRecoveriesResponse(
   response: Response,
-  isWrite: boolean
+  findingId: string,
+  write?: { caseId: string; body: FindingCaseRecoveryRequest }
 ): Promise<CaseRecoveriesApiResult> {
   let body: unknown = null;
   try {
     body = await response.json();
   } catch {
-    return { ok: false, kind: 'server', code: null, correlationId: null };
+    // Error status still applies when the gateway returns a non-JSON body.
   }
 
   if (response.ok) {
@@ -194,10 +206,18 @@ async function parseRecoveriesResponse(
     }
     const cid = body.meta.correlation_id.length > 0 ? body.meta.correlation_id : null;
     try {
+      const data = decodeFindingCaseRecoveries(body.data);
+      if (
+        data.case.finding_id.toLowerCase() !== findingId.toLowerCase() ||
+        (write && (data.case.id !== write.caseId || !includesRecovery(data, write.body))) ||
+        (response.status !== 200 && (!write || response.status !== 201))
+      ) {
+        return { ok: false, kind: 'server', code: null, correlationId: cid };
+      }
       return {
         ok: true,
-        data: decodeFindingCaseRecoveries(body.data),
-        replayed: isWrite && response.status === 200,
+        data,
+        replayed: Boolean(write) && response.status === 200,
         correlationId: cid,
       };
     } catch {
@@ -235,7 +255,7 @@ export async function listFindingCaseRecoveries(
       cache: 'no-store',
       signal,
     });
-    return await parseRecoveriesResponse(response, false);
+    return await parseRecoveriesResponse(response, findingId);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return { ok: false, kind: 'network', code: null, correlationId: null };
@@ -245,6 +265,7 @@ export async function listFindingCaseRecoveries(
 export async function recordFindingCaseRecovery(
   token: string,
   findingId: string,
+  caseId: string,
   body: FindingCaseRecoveryRequest,
   signal?: AbortSignal
 ): Promise<CaseRecoveriesApiResult> {
@@ -260,7 +281,7 @@ export async function recordFindingCaseRecovery(
       cache: 'no-store',
       signal,
     });
-    return await parseRecoveriesResponse(response, true);
+    return await parseRecoveriesResponse(response, findingId, { caseId, body });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     return { ok: false, kind: 'network', code: null, correlationId: null };
