@@ -6,14 +6,16 @@
 | --------------- | ---------------------------------------------------------------------------------------------------- |
 | Work Item ID    | FEAT-AUTH-02                                                                                         |
 | Feature ID      | FEAT-AUTH-02                                                                                         |
-| Status          | IN_PROGRESS                                                                                          |
+| Status          | MERGED                                                                                              |
 | Delivery order  | 6                                                                                                    |
 | Dependencies    | TASK-FOUND-04                                                                                        |
 | Assigned author | GEMINI                                                                                               |
 | Risk            | HIGH                                                                                                 |
+| Difficulty      | L3 |
+| Reuse Decision  | IN_REPO |
 | Allowed paths   | `docs/product-spec/work-items/FEAT-AUTH-02.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `docs/product-spec/contracts/openapi.yaml`; `packages/contracts/**`; `prisma/schema.prisma`; `prisma/migrations/**`; `apps/api/package.json`; `apps/api/src/auth/**`; `apps/web/package.json`; `apps/web/eslint.config.mjs`; `apps/web/src/app/admin/**`; `apps/web/src/app/api/admin/**`; `apps/web/src/tests/**`; `eslint.config.mjs`; `package.json`; `pnpm-lock.yaml` |
 | Branch          | feat/feat-auth-02-admin-shop                                                                         |
-| Pull Request    | Pending                                                                                              |
+| Pull Request    | #447 |
 
 ## Business Outcome
 
@@ -68,6 +70,16 @@ Platform operator provisions initial shop owner accounts without exposing public
 - The loopback production build and TypeScript checks passed with `node ./node_modules/next/dist/bin/next build` from `apps/web`. The production browser suite (`node .turbo/auth02-proof/preview.cjs session-green`) passed 13 tests with zero failures and zero skips. The three new cases passed and authorized renders reported no browser errors. The suite also confirmed one POST for overlapping submits, the check-the-list instruction for unknown outcomes, and the forbidden state after signed-out hydration.
 - `bun --cwd apps/web src/tests/admin-shops.test.ts` passed. Web lint passed with three existing warnings outside the route. The synthetic regression and raw logs are in the local `.turbo/auth02-proof` directory.
 - AC-ADMIN-15 still has a first-paint limitation. The JavaScript-disabled request renders the shared shell skeleton before the create route can render its forbidden state. The local proof used a synthetic loopback upstream.
+
+## WHERE
+
+- `apps/web/src/app/admin/shops/new/page.tsx:433` — session boundary for administrator provisioning.
+- `apps/web/src/app/api/admin/shops/route.ts:1` — provisioning endpoint.
+
+## Verify & RED
+
+- From `apps/web`, run `bun src/tests/admin-shops.test.ts`. Verify authorization outcomes, safe handling of response errors, and fixture-preserving retries.
+- In a built browser preview, replace the active session while a create response is pending. The old form and result must clear, and the newer session must stay active.
 
 ## Open questions
 
