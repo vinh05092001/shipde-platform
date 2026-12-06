@@ -46,11 +46,11 @@ const STATEMENT_FILE_PROBLEM: Record<EvidenceUploadProblem, string> = {
   file_missing: 'Chọn một tệp để tải lên.',
   file_empty: 'Tệp rỗng.',
   too_large: 'Tệp vượt quá 10 MB.',
-  unsupported_format: 'Chọn tệp CSV UTF-8 hoặc ảnh PNG, JPEG, WebP có định dạng phù hợp.',
+  unsupported_format: 'Chọn tệp CSV UTF-8, XLSX hoặc ảnh PNG, JPEG, WebP có định dạng phù hợp.',
 };
 
 const STATEMENT_FAILED = {
-  rejected: 'Máy chủ không chấp nhận tệp hoặc bảng kê này.',
+  rejected: 'Máy chủ không chấp nhận tệp. Chọn lại tệp phù hợp rồi tải lên.',
   failed: 'Kho lưu trữ không nhận tệp. Vui lòng thử lại.',
   conflict: 'Yêu cầu không còn dùng được. Hãy kiểm tra danh sách tệp trước khi tải lại.',
   unavailable: 'Chưa rõ tệp đã được lưu hay chưa. Gửi lại sẽ dùng đúng tệp và mã yêu cầu.',
@@ -91,6 +91,8 @@ export function ScopedEvidenceUpload({
   allowed,
   onSessionInvalid,
   onScopeForbidden,
+  onAmbiguousRejection,
+  initialError,
   onUploaded,
 }: {
   owner: SessionOwner;
@@ -99,6 +101,8 @@ export function ScopedEvidenceUpload({
   allowed: boolean;
   onSessionInvalid: (correlationId: string) => void;
   onScopeForbidden?: (correlationId: string) => void;
+  onAmbiguousRejection?: (error: EvidenceError) => void;
+  initialError?: EvidenceError;
   onUploaded: () => void;
 }) {
   const sizeHintId = useId();
@@ -112,7 +116,7 @@ export function ScopedEvidenceUpload({
   const [frozen, setFrozen] = useState<EvidenceCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [error, setError] = useState<EvidenceError | null>(null);
+  const [error, setError] = useState<EvidenceError | null>(initialError ?? null);
   const [saved, setSaved] = useState<string | null>(null);
   const locked = error?.kind === 'forbidden';
 
@@ -178,6 +182,11 @@ export function ScopedEvidenceUpload({
         onScopeForbidden(caught.correlationId);
         return;
       }
+      if (caught.kind === 'rejected' && caught.detail === null && onAmbiguousRejection) {
+        setFile(null);
+        if (input.current) input.current.value = '';
+        onAmbiguousRejection(caught);
+      }
       if (caught.kind !== 'unavailable' && !(caught.kind === 'forbidden' && frozen)) {
         setFrozen(null);
       }
@@ -197,7 +206,9 @@ export function ScopedEvidenceUpload({
       <div className="flex flex-wrap items-end gap-3">
         <label className="w-full min-w-0 space-y-1 sm:w-auto sm:flex-1">
           <span className="block font-semibold">
-            {isStatement ? 'Tệp đính kèm (CSV, PNG, JPEG, WebP)' : 'Ảnh đính kèm (PNG, JPEG, WebP)'}
+            {isStatement
+              ? 'Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)'
+              : 'Ảnh đính kèm (PNG, JPEG, WebP)'}
           </span>
           <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
             <span aria-hidden="true" className="shrink-0 font-medium">
@@ -222,7 +233,7 @@ export function ScopedEvidenceUpload({
         </button>
       </div>
       <p id={sizeHintId} className="text-(--text-secondary)">
-        Tối đa 10 MB mỗi {kind}.
+        Tối đa 10 MB mỗi {kind}.{isStatement && ' Tệp XLSX chỉ nhận dữ liệu, không có công thức.'}
       </p>
       {problem && (
         <p role="alert" className="text-(--status-risk-text)">
