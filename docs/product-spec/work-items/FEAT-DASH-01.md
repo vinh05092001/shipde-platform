@@ -13,7 +13,7 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A count that includes another shop's or an ungranted warehouse's orders leaks business volume; a wrong day boundary shows yesterday's work as today's; a stale-session response could leak a previous account's figures. Read-only: no write, no external call, no money field. |
-| Allowed paths | Slice B: `apps/web/src/app/dashboard/page.tsx`, `apps/web/src/features/role-dashboard/**`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/navigation-routes.test.ts`, `apps/web/src/tests/role-dashboard-api.test.ts`, `apps/web/src/tests/role-dashboard-screen.test.tsx`, `apps/web/e2e/role-dashboard-harness.ts`, `apps/web/e2e/role-dashboard.interactions.spec.ts`, this Work Item (`docs/product-spec/work-items/FEAT-DASH-01.md`), its register row (`docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`) and its one TRACEABILITY row (`docs/product-spec/docs/00-control/TRACEABILITY.md`). (Merged Slice A1 `#782` and Slice A2 `#1021` touched `apps/api/src/reports/**`, `apps/api/src/session/session.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/orders/order-scope.ts`, `apps/api/src/tracking/tracking-actor.ts`, `apps/api/src/rbac/rbac.service.ts`, `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`, `apps/api/test-manifest/821-role-dashboard-sections.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`.) |
+| Allowed paths | Slice B: `apps/web/src/app/dashboard/page.tsx`, `apps/web/src/features/role-dashboard/**`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/navigation-routes.test.ts`, `apps/web/src/tests/role-dashboard-api.test.ts`, `apps/web/src/tests/role-dashboard-screen.test.tsx`, `apps/web/e2e/role-dashboard-harness.ts`, `apps/web/e2e/role-dashboard.interactions.spec.ts`, `apps/web/e2e/feat-dash-01-dashboard.production.spec.ts`, this Work Item (`docs/product-spec/work-items/FEAT-DASH-01.md`), its register row (`docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`) and its one TRACEABILITY row (`docs/product-spec/docs/00-control/TRACEABILITY.md`). (Merged Slice A1 `#782` and Slice A2 `#1021` touched `apps/api/src/reports/**`, `apps/api/src/session/session.service.ts`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/orders/order-scope.ts`, `apps/api/src/tracking/tracking-actor.ts`, `apps/api/src/rbac/rbac.service.ts`, `apps/api/src/tracking/tracking-body-guard.ts`, `apps/api/test-manifest/820-role-dashboard.txt`, `apps/api/test-manifest/821-role-dashboard-sections.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`.) |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-dash-01-b` |
 | Implementation checkout | A1 (branch `feat/feat-dash-01-a1-role-dashboard`, merged `#782`) `.worktrees/dash01` from main `2aaac0b7`; A2 (merged `#1021`) `.worktrees/dash01a2` from main `84761547`; Slice B `.worktrees/20261205-dash01b-delivery` from `origin/main` `6837d6c48`. |
@@ -166,6 +166,7 @@ Merged in A1/A2 (`#782`, `#1021`): operation `getRoleDashboard` with schemas `Ro
 Unit rows (API A1/A2): `pnpm exec tsx --tsconfig tsconfig.json --test src/reports/dashboard.unit.spec.ts` / `bun test ./src/reports/dashboard-sections.unit.spec.ts`.
 Unit rows (Web Slice B): `bun test ./src/tests/role-dashboard-api.test.ts ./src/tests/role-dashboard-screen.test.tsx`.
 Playwright interactions (Web Slice B): `bunx playwright test -c playwright.interactions.config.ts e2e/role-dashboard.interactions.spec.ts --workers=1`.
+Playwright real Next.js `/dashboard` production spec (Web Slice B, 1440×900 & 390×844, read-only fixtures, Axe A/AA + keyboard `/exceptions` drill-down): `bunx playwright test e2e/feat-dash-01-dashboard.production.spec.ts --workers=1` (6/6 Chromium passed after production build 8/8). Reviewed 1440×900 and 390×844 screenshots of loading, focused drill-down and the destination. The Axe audit is scoped to the dashboard. FEAT-EXC-02 owns the destination table keyboard-scroll follow-up.
 
 | AC | Test location | Observed evidence |
 |---|---|---|
@@ -202,6 +203,7 @@ bun src/tests/app-shell.test.tsx
 bun src/tests/notification-rules.test.ts
 bun src/tests/preservation-smoke.test.ts
 bunx playwright test -c playwright.interactions.config.ts e2e/role-dashboard.interactions.spec.ts --workers=1
+bunx playwright test e2e/feat-dash-01-dashboard.production.spec.ts --workers=1
 bun run build
 git -c safe.directory=* diff --check
 ```

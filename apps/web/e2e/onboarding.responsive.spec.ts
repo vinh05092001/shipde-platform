@@ -197,6 +197,7 @@ async function runAxeAndAttach(page: Page, info: TestInfo, label: string, width:
   await page.screenshot({ path, fullPage: true });
   await info.attach(`${label}-${width}`, { path, contentType: 'image/png' });
   const results = await new AxeBuilder({ page })
+    .options({ preload: { assets: ['media'] } })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   const summary = results.violations.map(

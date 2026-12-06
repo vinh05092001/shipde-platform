@@ -185,7 +185,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95 duration-150">
         <div className="flex justify-between items-center pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
@@ -228,7 +228,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="text-red-500 hover:text-red-700 text-xs font-semibold px-1"
+                className="text-red-700 hover:text-red-900 text-xs font-semibold px-1"
               >
                 Đóng
               </button>
@@ -283,7 +283,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
                 }`}
               />
               {fieldErrors.email && (
-                <p className="text-red-500 text-[11px] mt-1">{fieldErrors.email}</p>
+                <p className="text-red-700 text-[11px] mt-1">{fieldErrors.email}</p>
               )}
             </div>
           ) : (
@@ -304,7 +304,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
                 }`}
               />
               {fieldErrors.phone && (
-                <p className="text-red-500 text-[11px] mt-1">{fieldErrors.phone}</p>
+                <p className="text-red-700 text-[11px] mt-1">{fieldErrors.phone}</p>
               )}
             </div>
           )}
@@ -330,7 +330,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               ))}
             </select>
             {fieldErrors.role && (
-              <p className="text-red-500 text-[11px] mt-1">{fieldErrors.role}</p>
+              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.role}</p>
             )}
             {!isOwner && (
               <p className="text-[11px] text-slate-500 mt-1 italic">
@@ -341,7 +341,10 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
           </div>
 
           <div>
-            <label className="font-bold text-slate-700 block mb-1 flex items-center gap-1.5">
+            <label
+              htmlFor="invite-store-scopes"
+              className="font-bold text-slate-700 mb-1 flex items-center gap-1.5"
+            >
               <MapPin className="w-3.5 h-3.5 text-slate-500" /> Phạm Vi Chi Nhánh / Cửa Hàng:
             </label>
             <p className="text-[11px] text-slate-500 mb-1.5">
@@ -349,6 +352,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               không gán phạm vi.
             </p>
             <input
+              id="invite-store-scopes"
               type="text"
               placeholder="VD: store-01, store-02 (để trống: không gán phạm vi)"
               value={storeScopeInput}
@@ -360,7 +364,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               }`}
             />
             {fieldErrors.store_scopes && (
-              <p className="text-red-500 text-[11px] mt-1">{fieldErrors.store_scopes}</p>
+              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.store_scopes}</p>
             )}
             {!isOwner &&
               user?.store_scopes &&
@@ -373,7 +377,10 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
           </div>
 
           <div>
-            <label className="font-bold text-slate-700 block mb-1 flex items-center gap-1.5">
+            <label
+              htmlFor="invite-warehouse-scopes"
+              className="font-bold text-slate-700 mb-1 flex items-center gap-1.5"
+            >
               <Warehouse className="w-3.5 h-3.5 text-slate-500" /> Phạm Vi Kho Hàng:
             </label>
             <p className="text-[11px] text-slate-500 mb-1.5">
@@ -381,6 +388,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               không gán phạm vi.
             </p>
             <input
+              id="invite-warehouse-scopes"
               type="text"
               placeholder="VD: wh-north, wh-south (để trống: không gán phạm vi)"
               value={whScopeInput}
@@ -392,7 +400,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               }`}
             />
             {fieldErrors.warehouse_scopes && (
-              <p className="text-red-500 text-[11px] mt-1">{fieldErrors.warehouse_scopes}</p>
+              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.warehouse_scopes}</p>
             )}
             {!isOwner &&
               user?.warehouse_scopes &&

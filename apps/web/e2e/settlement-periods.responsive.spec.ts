@@ -106,7 +106,11 @@ for (const viewport of [
       const path = info.outputPath(`${state}-${viewport.width}.png`);
       await page.screenshot({ path });
       await info.attach(state, { path, contentType: 'image/png' });
-      expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+      // Axe's CSSOM preload refetches CSS imports over XHR and inserts an unnonced style element.
+      const { violations } = await new AxeBuilder({ page })
+        .options({ preload: { assets: ['media'] } })
+        .analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
     };
     await page.goto('/reconciliation/settlement-periods');
     const shell = page.locator('#shell-content');

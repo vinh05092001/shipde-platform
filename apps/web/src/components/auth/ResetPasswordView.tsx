@@ -87,7 +87,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
     if (/[0-9]/.test(val)) strength++;
     if (/[^A-Za-z0-9]/.test(val)) strength++;
     setPasswordStrength(strength);
-    setFieldErrors((prev) => prev.filter((f) => f.field !== 'newPassword'));
+    setFieldErrors((prev) =>
+      prev.filter((f) => f.field !== 'newPassword' && f.field !== 'password')
+    );
+    setErrorMessage(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -133,7 +136,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           }
         } else {
           setState('ERROR');
-          setErrorMessage(res.error || 'Có lỗi xảy ra.');
+          setErrorMessage(res.error || 'Chưa đặt lại được mật khẩu. Vui lòng thử lại.');
         }
         return;
       }
@@ -153,9 +156,24 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   };
 
   const strengthLabels = ['Rất yếu', 'Yếu', 'Trung bình', 'Mạnh', 'Rất mạnh'];
+  const formErrors =
+    fieldErrors.length > 0
+      ? fieldErrors.map((fe) => fe.message)
+      : errorMessage
+        ? [errorMessage]
+        : [];
+  const hasPasswordError =
+    formErrors.length > 0 &&
+    (fieldErrors.length === 0 ||
+      fieldErrors.some((fe) => fe.field === 'password' || fe.field === 'newPassword'));
+  const hasConfirmError =
+    formErrors.length > 0 &&
+    (fieldErrors.length === 0 ||
+      fieldErrors.some((fe) => fe.field === 'password_confirm' || fe.field === 'newPassword'));
+  const formErrorId = 'reset-password-errors';
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-[#c23807] selection:text-white relative">
+    <main className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-[#c23807] selection:text-white relative">
       <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
         <div className="text-center space-y-2 mb-8">
           <button
@@ -174,14 +192,20 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
         </div>
         <div className="modern-card p-8 space-y-6 shadow-xl">
           {state === 'VERIFYING' && (
-            <div className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in">
+            <div
+              role="status"
+              className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in"
+            >
               <Loader2 className="w-10 h-10 border-4 border-[#c23807] border-t-transparent rounded-full animate-spin" />
               <span className="text-sm text-slate-600 font-medium">Đang xác minh liên kết...</span>
             </div>
           )}
           {state === 'ERROR' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Lỗi</p>
@@ -199,7 +223,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           )}
           {state === 'INVALID_TOKEN' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
                 <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Liên kết không hợp lệ</p>
@@ -209,7 +236,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                 </div>
               </div>
               {fieldErrors.length > 0 && (
-                <div className="text-xs text-rose-600 space-y-1">
+                <div className="text-xs text-rose-700 space-y-1">
                   {fieldErrors.map((fe, i) => (
                     <p key={i}>{fe.message}</p>
                   ))}
@@ -227,7 +254,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
 
           {state === 'TOKEN_EXPIRED' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Liên kết đã hết hạn</p>
@@ -247,7 +277,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           )}
           {state === 'TOKEN_USED' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
                 <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Liên kết đã được sử dụng</p>
@@ -267,7 +300,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           )}
           {state === 'FORBIDDEN' && (
             <div className="space-y-4 animate-in fade-in">
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2">
+              <div
+                role="alert"
+                className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              >
                 <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold">Tài khoản bị khóa</p>
@@ -289,15 +325,22 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           {state === 'VALID_TOKEN' && (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                <label
+                  htmlFor="reset-new-password"
+                  className="text-xs font-bold text-slate-700 block mb-1.5"
+                >
                   Mật khẩu mới
                 </label>
                 <div className="relative">
                   <input
+                    id="reset-new-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => handlePasswordChange(e.target.value)}
                     placeholder="Nhập mật khẩu mới"
+                    aria-invalid={hasPasswordError || undefined}
+                    aria-describedby={hasPasswordError ? formErrorId : undefined}
                     className="modern-input pr-10 h-11 text-sm font-medium"
                   />
                   <button
@@ -327,18 +370,30 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                 </div>
               )}
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                <label
+                  htmlFor="reset-confirm-password"
+                  className="text-xs font-bold text-slate-700 block mb-1.5"
+                >
                   Xác nhận mật khẩu
                 </label>
                 <div className="relative">
                   <input
+                    id="reset-confirm-password"
                     type={showConfirm ? 'text' : 'password'}
+                    autoComplete="new-password"
                     value={passwordConfirm}
                     onChange={(e) => {
                       setPasswordConfirm(e.target.value);
-                      setFieldErrors((prev) => prev.filter((f) => f.field !== 'newPassword'));
+                      setFieldErrors((prev) =>
+                        prev.filter(
+                          (f) => f.field !== 'newPassword' && f.field !== 'password_confirm'
+                        )
+                      );
+                      setErrorMessage(null);
                     }}
                     placeholder="Nhập lại mật khẩu"
+                    aria-invalid={hasConfirmError || undefined}
+                    aria-describedby={hasConfirmError ? formErrorId : undefined}
                     className="modern-input pr-10 h-11 text-sm font-medium"
                   />
                   <button
@@ -352,14 +407,18 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                   </button>
                 </div>
               </div>
-              {fieldErrors.map((fe, i) => (
-                <div
-                  key={i}
-                  className="text-xs text-rose-600 font-semibold bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 animate-in fade-in"
-                >
-                  {fe.message}
+              {formErrors.length > 0 && (
+                <div id={formErrorId} role="alert" className="space-y-1.5">
+                  {formErrors.map((message, i) => (
+                    <div
+                      key={i}
+                      className="text-xs text-rose-700 font-semibold bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 animate-in fade-in"
+                    >
+                      {message}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
               <button
                 type="submit"
                 disabled={!password || password.length < 8 || password !== passwordConfirm}
@@ -371,13 +430,19 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           )}
 
           {state === 'LOADING' && (
-            <div className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in">
+            <div
+              role="status"
+              className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in"
+            >
               <Loader2 className="w-10 h-10 border-4 border-[#c23807] border-t-transparent rounded-full animate-spin" />
               <span className="text-sm text-slate-600 font-medium">Đang đặt lại mật khẩu...</span>
             </div>
           )}
           {state === 'SUCCESS' && (
-            <div className="flex flex-col items-center justify-center py-4 space-y-4 animate-in fade-in">
+            <div
+              role="status"
+              className="flex flex-col items-center justify-center py-4 space-y-4 animate-in fade-in"
+            >
               <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
                 <CheckCircle2 className="w-8 h-8 text-emerald-600" />
               </div>
@@ -406,6 +471,6 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 };

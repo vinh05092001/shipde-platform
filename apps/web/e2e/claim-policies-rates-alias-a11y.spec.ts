@@ -167,6 +167,7 @@ for (const viewport of [
           contentType: 'image/png',
         });
         const results = await new AxeBuilder({ page })
+          .options({ preload: { assets: ['media'] } })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
           .analyze();
         await testInfo.attach(state + '-axe', {
