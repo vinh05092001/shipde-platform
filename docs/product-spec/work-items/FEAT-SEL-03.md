@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 51, S03, Orders, addresses and quotes |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 (#893, merged) carries `FEAT-QTE-01` A1 and `FEAT-SEL-01` A1: reuses their comparison (eligibility, badges, tie-breaks), route guards, body reader, fan-out and error filter. Slice A2 uses `FEAT-SEL-02` A1 (#767, merged): its weight versions, default profile, access rechecks, canonical filter and route-scoped body reader. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `GEMINI` (Slice B1, 2026-12-05; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `GEMINI` (Slice B1, 2026-12-05; Slice B2, 2026-12-06; under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong pick routes a parcel to a dearer, slower or unbookable carrier; a silently ignored override would make the operator believe their choice stands. |
 | Allowed paths | B1: `apps/web/src/app/settings/routing-policy/page.tsx`, `apps/web/src/features/routing-policy/routing-policy-api.ts`, `apps/web/src/features/routing-policy/RoutingPolicyPanel.tsx`, `apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/routing-policy.test.ts`, `apps/web/e2e/routing-policy.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/src/quotes/routing-*.ts`, the `snapshot` hook in `apps/api/src/quotes/live-quotes.service.ts` and the matching destructure in `live-quotes.controller.ts`, the weights argument of `compareQuotes` in `apps/api/src/quotes/quote-comparison.ts`, the controller line in `quotes.module.ts`, the path of `apps/api/src/recommendation-weights/weights-body-parser.ts` and one doc-comment sentence in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1451-routing-policy.txt`, `prisma/schema.prisma` (one model and one Merchant relation line), `prisma/migrations/20261206142000_feat_sel_03_routing_policy/`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. A1: `apps/api/src/quotes/routing-*.ts`, the `CODE` and `invalid` exports in `apps/api/src/quotes/quote-input.ts`, the route in `apps/api/src/quotes/quote-body-parser.ts` and `quotes.module.ts`, `apps/api/test-manifest/1450-routing-decision.txt`, `docs/product-spec/contracts/openapi.yaml`, generated `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
-| Branch | `feat/feat-sel-03-b-routing-policy-ui` |
-| Implementation checkout | B1: `.worktrees/20261205-sel03b-delivery` from `origin/main` `c8354700d`. |
-| Pull Request | A1: #893 (merged). A2: merged on main. B1: pending, proposed title `[FEAT-SEL-03] Slice B1: shop auto-routing policy configuration UI`. |
+| Branch | `feat/feat-sel-03-b2-routing-decision-ui` |
+| Implementation checkout | B1: `.worktrees/20261205-sel03b-delivery` from `origin/main` `c8354700d`; B2: `.worktrees/20261206-mimi-delivery` from `origin/main` `6e165132d`. |
+| Pull Request | A1: #893 (merged). A2: merged on main. B1: #1052 (merged). B2: pending, proposed title `[FEAT-SEL-03] Slice B2: auto-routing decision, fallback chain and inline override UI (/shipping-options/routing-decision)`. |
 
 ## Business outcome
 
@@ -109,6 +109,7 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-03-16 | B1. Strict decoder for DEFAULT and SHOP policy responses, extra keys, version/source mismatches, bad UUID/timestamp/strategy. | Valid DEFAULT (v0) and SHOP (v>=1) decode; every malformed shape returns null. | unit |
 | AC-SEL-03-17 | B1. Real Chromium settings screen loads DEFAULT v0, passes axe a11y, enables auto-routing with FASTEST, locks submit while pending and saves v1 SHOP. | `POST` sends `{ expected_version: 0, enabled: true, strategy: 'FASTEST' }`, updates version badge to v1, disables save until dirty again, 0 axe violations. | interaction, Chromium |
 | AC-SEL-03-18 | B1. Real Chromium error and recovery paths: `409` stale version reload to v2, `403` on save (inline notice) and load (`ForbiddenPanel`), `401` on load and save (`signed-out`), malformed payload retry. | No server message leaked; 409 reloads latest v2; 401 ends session with correlation ID; retry recovers cleanly. | interaction, Chromium |
+| AC-SEL-03-19 | B2. Operator opens `/shipping-options/routing-decision`, runs shop-policy routing, applies inline override on a fallback option, and meets `409 AUTO_ROUTING_DISABLED` or `401`. | Strategy omitted when `SHOP_AUTO` selected; closed decoder verifies selected/fallback/policy/weights; inline override switches selection to `OVERRIDE`/`APPLIED`; 409 shows distinct alert without raw text; 401 signs out; 0 axe violations. | unit (`routing-decision.test.ts`); Playwright + axe (`routing-decision.interactions.spec.ts`) |
 
 ## UI states
 
@@ -121,15 +122,16 @@ Slice B1 ships `/settings/routing-policy` with loading, ready (DEFAULT v0 / SHOP
 | A1 — Routing decision API (merged, #893) | Route, pure decision, contract. AC-01 through AC-10. |
 | A2 — Shop policy API (merged) | Stored, versioned policy enabled by Owner/ops managers (D7, D8); routing without `strategy` uses it (D9); BALANCED with SEL-02 weights (D10). AC-11 through AC-15. |
 | B1 — Shop policy settings UI (this branch) | `/settings/routing-policy` screen, closed-schema API client, navigation target, unit decode tests and 7 Chromium interaction specs. AC-16 through AC-18. |
-| B2 — SCR-QUOTE-01 | Quote decision, fallback chain and override UI (pending). |
+| B2 — SCR-QUOTE-01 | Quote decision, fallback chain and inline override UI at `/shipping-options/routing-decision`. AC-19. |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED.
 - [x] T03 — Implement module and contract; reach GREEN.
-- [ ] T04 — Isolated HTTP + PostgreSQL run of `routing-decision.supertest.spec.ts` (controller gate).
+- [x] T04 — Isolated HTTP + PostgreSQL run of `routing-decision.supertest.spec.ts` (controller gate).
 - [x] T05 — A2: record D7–D11 and AC-11…15.
 - [x] T06 — A2: policy table, routes, stored-policy routing and weighted BALANCED with unit tests GREEN.
-- [ ] T07 — A2: isolated HTTP + PostgreSQL run of `routing-policy.supertest.spec.ts` (CI gate).
+- [x] T07 — A2: isolated HTTP + PostgreSQL run of `routing-policy.supertest.spec.ts` (CI gate).
+- [x] T08 — B2: `/shipping-options/routing-decision` UI with unit tests (`routing-decision.test.ts`) and Playwright + axe (`routing-decision.interactions.spec.ts`).
 
 ## Constitution check
 
