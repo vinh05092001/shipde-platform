@@ -188,7 +188,7 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test --test-concur
 
 On base `7be1a01caed916ddc3b32013e8c2705d17454dde` the native Chromium interaction run passed 10 of 10 with one worker. The signed-in operator saved one order through the merged API (HTTP 201) and reopened the persisted detail on reload against private PostgreSQL. Both existing malformed notification destinations reached the shared 404. The registered branch remains `feat/feat-src-01-b`.
 
-The UI audit scanned 15 files with zero violations. Signed-in captures of `/orders/new` at 1440×900 and 390×844 showed zero horizontal overflow. The screenshot command returned 1 on both captures for the main shell’s logout button inside a closed account menu.
+The UI audit scanned 15 files with zero violations. Signed-in captures of `/orders/new` at 1440×900 and 390×844 showed zero horizontal overflow. The screenshot command returned 1 on both captures for the main shell’s logout button inside a closed account menu. Slice B2 replaced the raw empty-warehouse anchor in `NewSourceOrder.tsx` with Next.js `Link` (`source-order.interactions.spec.ts` 10/10 PASS, 0 oxlint errors).
 
 ## Verification commands
 

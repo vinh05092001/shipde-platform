@@ -13,9 +13,9 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Contracts are Confidential data. A leak across shops or carrier-account grants exposes negotiated prices; an untrusted stored key could read or delete another shop's object. |
-| Allowed paths | Slice B: `apps/web/src/features/rate-contracts/**`, `apps/web/src/app/reconciliation/rates/documents/**`, `apps/web/src/tests/rate-contracts.test.ts`, `apps/web/e2e/rate-contracts.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/rate-contracts/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/cors.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261203124400_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
+| Allowed paths | Slice B: `apps/web/src/features/rate-contracts/**`, `apps/web/src/app/reconciliation/rates/documents/**`, `apps/web/src/tests/rate-contracts.test.ts`, `apps/web/src/tests/rate-contract-detail-api.test.ts`, `apps/web/e2e/rate-contracts.interactions.spec.ts`, `apps/web/e2e/rate-contract-detail.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/rate-contracts/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/cors.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261203124400_feat_rate_01_contract_documents/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
-| Branch | `feat/feat-rate-01-b-documents-ui` |
+| Branch | `feat/feat-rate-01-b2-document-detail-ui` |
 | Pull Request | A1 merged. Slice B pending; proposed title `[FEAT-RATE-01] Slice B: private rate contract source documents UI (SCR-RATE-01)`. |
 
 ## Business outcome
@@ -91,6 +91,7 @@ In scope: the three routes, the `rate_contract_documents` table, OpenAPI and gen
 | AC-RATE-01-08 | A1. A stored key from another tenant, another bucket, another module or with a traversal segment. | ownsObject accepts only this tenant's rate-contracts prefix in the configured bucket. | unit, storage trust |
 | AC-RATE-01-09 | Slice B. Rate author opens `/reconciliation/rates/documents`, inspects scoped PDF contract documents, and registers a new `%PDF-` contract with `Idempotency-Key`, title, version, and effective dates. | `GET /api/v1/rate-contract-documents` renders metadata without any storage key; `POST /api/v1/rate-contract-documents` sends `Idempotency-Key` + base64 PDF and refreshes the list; passes axe 0 violations. | unit + Playwright Chromium + axe |
 | AC-RATE-01-10 | Slice B. Non-PDF file rejected client-side, `409 CONTRACT_VERSION_EXISTS`, `403` missing permission, `503` storage retry, and `401` expired session. | Invalid PDF signature shows inline alert; `409` displays a safe Vietnamese warning with correlation ID without raw server text; `403` renders `ForbiddenPanel`; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
+| AC-RATE-01-11 | Slice B2. Reader opens `/reconciliation/rates/documents/[id]` (`GET /api/v1/rate-contract-documents/{id}`), inspects full metadata, SHA-256 checksum, and `HEURISTIC_PASSED` status, or encounters 404/403/401. | Strict closed decoding verifies matching document ID with no storage key leak; renders metadata, checksum, scan badge, and D5 download-gate note; 404/403/401 render safe fixed Vietnamese panels without echoing raw server text; passes axe 0 violations. | unit + Playwright Chromium + axe |
 
 ## UI states
 
@@ -102,7 +103,8 @@ Slice B (`/reconciliation/rates/documents`, SCR-RATE-01 "Source documents" tab):
 |---|---|
 | A1 — Register and read (merged) | AC-RATE-01-01…08. |
 | A2 — Authorized download | Short-lived download gated by scope and AV clearance, audited; reuse `StorageService`. |
-| B — Source documents tab (this branch) | SCR-RATE-01 `/reconciliation/rates/documents` consuming A1 list/register with accessible states (AC-RATE-01-09…10). |
+| B — Source documents tab (merged, #1067) | SCR-RATE-01 `/reconciliation/rates/documents` consuming A1 list/register with accessible states (AC-RATE-01-09…10). |
+| B2 — Contract document detail screen (this branch) | SCR-RATE-01 `/reconciliation/rates/documents/[id]` consuming `GET /api/v1/rate-contract-documents/{id}` with strict closed decoding, SHA-256 & scan status display, safe 404/403/401 panels, unit tests and Playwright + axe spec (AC-RATE-01-11). |
 
 - [x] T01 — Decide D1–D8 and write the A1 matrix.
 - [x] T02 — Implement routes, scope, storage reuse, contract and tests.
@@ -127,6 +129,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/rate-cont
 RED: with the filter treating any `Error` as HTTP and with the `..` check removed from `ownsObject`, both tests failed (0/2). GREEN: 2/2 pass. The supertests (AC-01…06) were written but not run locally (no private database by rule); the controller runs them in the isolated Docker gate.
 
 Slice B (AC-RATE-01-09…10): `apps/web/src/tests/rate-contracts.test.ts` verifies `%PDF-` signature detection, base64 encoding, and closed-schema `RateContractDocument` decoding (rejecting `storage_key` leaks); `apps/web/e2e/rate-contracts.interactions.spec.ts` verifies list + PDF upload with `Idempotency-Key` + refresh + axe 0 violations, `409 CONTRACT_VERSION_EXISTS` safe banner, `403 ForbiddenPanel`, and `401` session end.
+
+Slice B2 (AC-RATE-01-11): `apps/web/src/tests/rate-contract-detail-api.test.ts` and `apps/web/e2e/rate-contract-detail.interactions.spec.ts` verify `GET /api/v1/rate-contract-documents/{id}` detail rendering, SHA-256 checksum & `HEURISTIC_PASSED` badge, 404/403/401 safe panels with zero raw server-text echo, and 0 axe violations.
 
 ## Verification commands
 

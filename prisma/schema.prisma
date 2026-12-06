@@ -1128,8 +1128,14 @@ model CarrierAccount {
   warehouse_id         String?    @db.Uuid
   // FEAT-CAR-02 A2b (D21): the pre-migration status of a legacy row, which is now DRAFT.
   legacy_status        String?    @db.VarChar(32)
+  // FEAT-TRK-01 A2b: version and bounded overlap metadata for derived webhook secrets (never plaintext).
+  webhook_secret_version             Int       @default(1)
+  webhook_secret_previous_version    Int?
+  webhook_secret_previous_expires_at DateTime? @db.Timestamptz
+  webhook_secret_rotated_at          DateTime? @db.Timestamptz
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   webhook_events       CarrierWebhookEvent[]
+  webhook_secret_rotations CarrierWebhookSecretRotation[]
   credential_versions  CarrierCredentialVersion[]
   contract_documents   RateContractDocument[]
   settlement_policy_versions SettlementPolicyVersion[]
@@ -1162,7 +1168,7 @@ model CarrierWebhookEvent {
   raw_body           Bytes
   signed_at          DateTime @db.Timestamptz
   timestamp_text     String?  @db.VarChar(12)
-  sender_signature   String?  @db.VarChar(67)
+  sender_signature   String?  @db.VarChar(76)
   received_at        DateTime @default(now()) @db.Timestamptz
 
   // Tenant comes from the account row; the composite key keeps merchant_id consistent with it.
@@ -1171,6 +1177,25 @@ model CarrierWebhookEvent {
   @@unique([carrier_account_id, dedupe_key])
   @@index([merchant_id, received_at])
   @@map("carrier_webhook_events")
+}
+
+// FEAT-TRK-01 A2b: idempotency receipts for webhook secret rotations (metadata only, never secret bytes).
+model CarrierWebhookSecretRotation {
+  id                  String    @id @default(uuid()) @db.Uuid
+  merchant_id         String    @db.Uuid
+  carrier_account_id  String    @db.Uuid
+  key_hash            String    @db.Char(64)
+  fingerprint         String    @db.Char(64)
+  version             Int
+  previous_version    Int?
+  previous_expires_at DateTime? @db.Timestamptz
+  rotated_at          DateTime  @default(now()) @db.Timestamptz
+
+  account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, key_hash])
+  @@index([merchant_id, carrier_account_id, rotated_at])
+  @@map("carrier_webhook_secret_rotations")
 }
 
 // Encrypted credential material bound to tenant, account and version (FEAT-CAR-02 D5).

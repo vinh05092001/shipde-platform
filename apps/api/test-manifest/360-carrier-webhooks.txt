@@ -1,3 +1,5 @@
 # FEAT-TRK-01 Carrier webhook events
-bun test ./src/carrier-webhooks/webhook-signature.unit.spec.ts ./src/carrier-webhooks/carrier-webhooks.service.unit.spec.ts
+bun test ./src/carrier-accounts/carrier-vault.unit.spec.ts ./src/carrier-webhooks/webhook-signature.unit.spec.ts ./src/carrier-webhooks/carrier-webhooks.service.unit.spec.ts
+bun test ./src/carrier-webhooks/carrier-webhooks-limit.supertest.spec.ts
+bun test ./src/carrier-webhooks/carrier-webhook-secret.supertest.spec.ts
 bun test ./src/carrier-webhooks/carrier-webhooks.supertest.spec.ts
