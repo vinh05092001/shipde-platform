@@ -11,7 +11,7 @@ import {
 } from './webhook-signature';
 
 const vault = new CarrierVault(randomBytes(32));
-const secretFor = (id: string) => vault.webhookSecret(id);
+const secretFor = (id: string, version = 1) => vault.webhookSecret(id, version);
 const account = randomUUID();
 const body = Buffer.from('{"order_code":"GHN1","status":"delivered"}');
 const now = 1_790_000_000_000;
@@ -92,6 +92,73 @@ test('AC-TRK-01-05 a malformed event id is a 400 field error, checked before the
     rejected(
       () => verifyDelivery(secretFor, account, headers({ [EVENT_ID_HEADER]: bad }), body, now),
       'VALIDATION_ERROR'
+    );
+  }
+});
+
+test('AC-TRK-01-07 versioned signatures (v1, v2, v10) bind keyVersion and reject version mismatches or malformed prefixes', () => {
+  const v2Sig = `v2=${sign(secretFor(account, 2), ts, 'evt-v2', body, 2)}`;
+  const verifiedV2 = verifyDelivery(
+    secretFor,
+    account,
+    {
+      [TIMESTAMP_HEADER]: ts,
+      [EVENT_ID_HEADER]: 'evt-v2',
+      [SIGNATURE_HEADER]: v2Sig,
+    },
+    body,
+    now
+  );
+  assert.equal(verifiedV2.keyVersion, 2);
+  assert.equal(verifiedV2.eventId, 'evt-v2');
+
+  const v10Sig = `v10=${sign(secretFor(account, 10), ts, null, body, 10)}`;
+  const verifiedV10 = verifyDelivery(
+    secretFor,
+    account,
+    {
+      [TIMESTAMP_HEADER]: ts,
+      [SIGNATURE_HEADER]: v10Sig,
+    },
+    body,
+    now
+  );
+  assert.equal(verifiedV10.keyVersion, 10);
+
+  // Version mismatch: v2 key used with v1 signed prefix or v1 header prefix must fail.
+  const wrongPrefix = `v2=${sign(secretFor(account, 2), ts, null, body, 1)}`;
+  rejected(() =>
+    verifyDelivery(
+      secretFor,
+      account,
+      { [TIMESTAMP_HEADER]: ts, [SIGNATURE_HEADER]: wrongPrefix },
+      body,
+      now
+    )
+  );
+  const wrongVersionLabel = `v1=${sign(secretFor(account, 2), ts, null, body, 2)}`;
+  rejected(() =>
+    verifyDelivery(
+      secretFor,
+      account,
+      { [TIMESTAMP_HEADER]: ts, [SIGNATURE_HEADER]: wrongVersionLabel },
+      body,
+      now
+    )
+  );
+  for (const bad of [
+    `v01=${'a'.repeat(64)}`,
+    `v0=${'a'.repeat(64)}`,
+    `v1000000=${'a'.repeat(64)}`,
+  ]) {
+    rejected(() =>
+      verifyDelivery(
+        secretFor,
+        account,
+        { [TIMESTAMP_HEADER]: ts, [SIGNATURE_HEADER]: bad },
+        body,
+        now
+      )
     );
   }
 });
