@@ -21,6 +21,9 @@ const BR_B = '6a6b6c6d-6e6f-4a6b-8c6d-6e6f7a7b7c7d';
 const CLAIM_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CLAIM_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const FOREIGN_CLAIM = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const FINDING_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const FINDING_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const FOREIGN_FINDING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 const rejectsWith = (status: number, code: string) => (e: unknown) =>
   e instanceof CanonicalApiException && e.getStatus() === status && e.code === code;
@@ -45,6 +48,7 @@ function claimReadFixture() {
     role: 'ACCOUNTANT',
   };
   const liveUser = {
+    merchant_id: SHOP,
     status: 'active',
     role: 'ACCOUNTANT',
     custom_role_id: null as string | null,
@@ -56,6 +60,7 @@ function claimReadFixture() {
   let tenantPinnedObserved = false;
   let storageReads = 0;
   let claimLookups = 0;
+  let discrepancyLookups = 0;
 
   const warehouses = [
     { id: WH_A, code: 'WH-HN', merchant_id: SHOP },
@@ -82,6 +87,34 @@ function claimReadFixture() {
     },
     {
       id: FOREIGN_CLAIM,
+      merchant_id: OTHER_SHOP,
+      warehouse_id: null,
+      branch_id: null,
+      shipment: {
+        id: randomUUID(),
+        merchant_id: OTHER_SHOP,
+        warehouse_id: null,
+        branch_id: null,
+      },
+    },
+  ];
+  const discrepancies: Row[] = [
+    {
+      id: FINDING_A,
+      merchant_id: SHOP,
+      warehouse_id: null,
+      branch_id: null,
+      shipment: { id: randomUUID(), merchant_id: SHOP, warehouse_id: WH_A, branch_id: BR_A },
+    },
+    {
+      id: FINDING_B,
+      merchant_id: SHOP,
+      warehouse_id: WH_B,
+      branch_id: BR_B,
+      shipment: { id: randomUUID(), merchant_id: SHOP, warehouse_id: WH_B, branch_id: BR_B },
+    },
+    {
+      id: FOREIGN_FINDING,
       merchant_id: OTHER_SHOP,
       warehouse_id: null,
       branch_id: null,
@@ -185,6 +218,20 @@ function claimReadFixture() {
         );
       },
     },
+    discrepancy: {
+      findFirst: async ({ where }: Row) => {
+        discrepancyLookups++;
+        return (
+          discrepancies.find(
+            (d) =>
+              d.id === where.id &&
+              d.merchant_id === where.merchant_id &&
+              (!where.shipment?.merchant_id ||
+                d.shipment.merchant_id === where.shipment.merchant_id)
+          ) ?? null
+        );
+      },
+    },
     attachment: {
       findFirst: async ({ where }: Row) => rows.find((r) => matches(r, where)) ?? null,
       count: async ({ where }: Row) => rows.filter((r) => matches(r, where)).length,
@@ -243,6 +290,7 @@ function claimReadFixture() {
     actor,
     liveUser,
     claims,
+    discrepancies,
     warehouses,
     branches,
     rows,
@@ -261,6 +309,7 @@ function claimReadFixture() {
     getTenantPinnedObserved: () => tenantPinnedObserved,
     getStorageReads: () => storageReads,
     getClaimLookups: () => claimLookups,
+    getDiscrepancyLookups: () => discrepancyLookups,
   };
 }
 
@@ -612,5 +661,274 @@ test('AC-COM-06-31 storage owner, clearance, integrity and storage failures rele
     }
   );
 
+  assert.equal(f.audits.length, 0);
+});
+
+test('AC-COM-06-39 lists, reads metadata and downloads scoped DISCREPANCY images with pagination and audit', async () => {
+  const f = claimReadFixture();
+  f.setPermissions(['reconciliation:run_review_audit', 'claim:verify_submit']);
+  const pngRow = f.add(
+    {
+      entity_type: 'DISCREPANCY',
+      entity_id: FINDING_A,
+      file_name: 'f1.png',
+      mime_type: 'image/png',
+    },
+    { bytes: png }
+  );
+  const jpgRow = f.add(
+    {
+      entity_type: 'DISCREPANCY',
+      entity_id: FINDING_A,
+      file_name: 'f2.jpg',
+      mime_type: 'image/jpeg',
+    },
+    { bytes: jpeg }
+  );
+  const webpBytes = webp();
+  const webpRow = f.add(
+    {
+      entity_type: 'DISCREPANCY',
+      entity_id: FINDING_A,
+      file_name: 'f3.webp',
+      mime_type: 'image/webp',
+      metadata: { scan_status: 'CLEAN' },
+    },
+    { bytes: webpBytes }
+  );
+  // Excluded rows: moved location, inactive/deleted_at, other finding, other entity types, foreign tenant
+  f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A, branch_id: BR_B });
+  f.add({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    status: 'DELETED',
+    deleted_at: new Date(),
+  });
+  f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A, status: 'PURGING' });
+  f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A, status: 'ARCHIVED' });
+  f.add({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    status: 'ACTIVE',
+    deleted_at: new Date(),
+  });
+  f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_B, warehouse_id: WH_B, branch_id: BR_B });
+  f.add({ entity_type: 'RETURN', entity_id: FINDING_A });
+  f.add({ entity_type: 'CLAIM', entity_id: FINDING_A });
+  f.add({ entity_type: 'STATEMENT', entity_id: FINDING_A });
+  f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A }, { merchantId: OTHER_SHOP });
+
+  const page1 = await f.service.listFindingAttachments(f.actor, FINDING_A.toUpperCase(), {
+    page: '1',
+    page_size: '2',
+  });
+  assert.equal(f.getTenantPinnedObserved(), true);
+  assert.equal(page1.total, 3);
+  assert.equal(page1.page, 1);
+  assert.equal(page1.page_size, 2);
+  assert.deepEqual(
+    page1.data.map((r) => r.id),
+    [webpRow.id, jpgRow.id]
+  );
+
+  const page2 = await f.service.listFindingAttachments(f.actor, FINDING_A, {
+    page: '2',
+    page_size: '2',
+  });
+  assert.equal(page2.total, 3);
+  assert.deepEqual(
+    page2.data.map((r) => r.id),
+    [pngRow.id]
+  );
+
+  const meta = await f.service.getFindingAttachment(f.actor, FINDING_A, pngRow.id);
+  assert.equal(meta.id, pngRow.id);
+  assert.equal(meta.entity_type, 'DISCREPANCY');
+  assert.equal(meta.entity_id, FINDING_A);
+  assert.equal('storage_bucket' in meta, false);
+  assert.equal(f.audits.length, 0);
+
+  for (const [row, expectedBytes] of [
+    [pngRow, png],
+    [jpgRow, jpeg],
+    [webpRow, webpBytes],
+  ] as const) {
+    const corr = randomUUID();
+    const downloaded = await f.service.downloadFindingAttachment(
+      f.actor,
+      FINDING_A,
+      row.id,
+      '198.51.100.9',
+      corr
+    );
+    assert.deepEqual(downloaded.bytes, expectedBytes);
+    assert.equal(downloaded.attachment.mime_type, row.mime_type);
+    assert.match(downloaded.disposition, /^attachment; filename="/);
+  }
+  assert.equal(f.audits.length, 3);
+  for (const audit of f.audits) {
+    assert.equal(audit.action, 'ATTACHMENT_ACCESSED');
+    assert.equal(audit.merchant_id, SHOP);
+    assert.equal(audit.new_value.entity_type, 'DISCREPANCY');
+    assert.match(audit.ip_address, /^[0-9a-f]{16}$/);
+  }
+  assert.equal(JSON.stringify(f.audits).includes('198.51.100.9'), false);
+  assert.equal(JSON.stringify(f.audits).includes(pngRow.storage_key), false);
+});
+
+test('AC-COM-06-39 enforces live session, audit+case-write permissions, finding+shipment scope, uniform 404 and verified download failures', async () => {
+  const f = claimReadFixture();
+  const valid = f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A });
+  const movedRow = f.add({ entity_type: 'DISCREPANCY', entity_id: FINDING_A, branch_id: BR_B });
+  const deletedRow = f.add({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    status: 'DELETED',
+    deleted_at: new Date(),
+  });
+  const wrongEntity = f.add({ entity_type: 'CLAIM', entity_id: FINDING_A });
+  const wrongBucket = f.add({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    storage_bucket: 'foreign-bucket',
+  });
+  const quarantined = f.add({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    metadata: { scan_status: 'QUARANTINED' },
+  });
+
+  // Live session invalid -> 401 before validation or finding lookup
+  f.setPermissions(['reconciliation:run_review_audit', 'claim:verify_submit']);
+  f.setLiveSession(false);
+  await assert.rejects(
+    f.service.listFindingAttachments(f.actor, 'not-a-uuid', { entity_type: 'RETURN' }),
+    rejectsWith(401, 'SESSION_INVALID')
+  );
+  f.setLiveSession(true);
+
+  // Missing either permission (audit-only, claim-only, return-only, inactive, PLATFORM_ADMIN) -> 403 before lookup
+  for (const perms of [
+    ['reconciliation:run_review_audit'],
+    ['claim:verify_submit'],
+    ['shipment:receive_return', 'search:tenant_wide'],
+  ]) {
+    f.setPermissions(perms);
+    await assert.rejects(
+      f.service.listFindingAttachments(f.actor, FINDING_A, {}),
+      rejectsWith(403, 'FORBIDDEN')
+    );
+    await assert.rejects(
+      f.service.getFindingAttachment(f.actor, FINDING_A, valid.id),
+      rejectsWith(403, 'FORBIDDEN')
+    );
+  }
+  f.setPermissions(['reconciliation:run_review_audit', 'claim:verify_submit']);
+  f.liveUser.status = 'inactive';
+  await assert.rejects(
+    f.service.getFindingAttachment(f.actor, FINDING_A, valid.id),
+    rejectsWith(403, 'FORBIDDEN')
+  );
+  f.liveUser.status = 'active';
+  f.liveUser.role = 'PLATFORM_ADMIN';
+  await assert.rejects(
+    f.service.listFindingAttachments(f.actor, FINDING_A, {}),
+    rejectsWith(403, 'FORBIDDEN')
+  );
+  f.liveUser.role = 'ACCOUNTANT';
+  assert.equal(f.getDiscrepancyLookups(), 0);
+
+  // search:tenant_wide never bypasses out-of-scope finding; foreign/missing/out-of-scope return uniform 404
+  f.setPermissions([
+    'reconciliation:run_review_audit',
+    'claim:verify_submit',
+    'search:tenant_wide',
+  ]);
+  let missingMessage = '';
+  for (const target of [randomUUID(), FOREIGN_FINDING, FINDING_B]) {
+    await assert.rejects(f.service.listFindingAttachments(f.actor, target, {}), (err) => {
+      assert.ok(rejectsWith(404, 'RESOURCE_NOT_FOUND')(err));
+      assertSafeError(err, [target, FINDING_B, WH_B, BR_B, valid.storage_key]);
+      if (!missingMessage) missingMessage = (err as CanonicalApiException).message;
+      else assert.equal((err as CanonicalApiException).message, missingMessage);
+      return true;
+    });
+    await assert.rejects(
+      f.service.getFindingAttachment(f.actor, target, valid.id),
+      rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+    );
+    await assert.rejects(
+      f.service.downloadFindingAttachment(f.actor, target, valid.id, '127.0.0.1', 'c'),
+      rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+    );
+  }
+
+  // Finding vs shipment branch conflict -> 404
+  f.discrepancies[0].branch_id = BR_B;
+  await assert.rejects(
+    f.service.listFindingAttachments(f.actor, FINDING_A, {}),
+    rejectsWith(404, 'RESOURCE_NOT_FOUND')
+  );
+  f.discrepancies[0].branch_id = null;
+
+  // Moved row, deleted row, wrong entity type -> 404 ATTACHMENT_NOT_FOUND
+  for (const id of [movedRow.id, deletedRow.id, wrongEntity.id, randomUUID()]) {
+    await assert.rejects(
+      f.service.getFindingAttachment(f.actor, FINDING_A, id),
+      rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+    );
+    await assert.rejects(
+      f.service.downloadFindingAttachment(f.actor, FINDING_A, id, '127.0.0.1', 'c'),
+      rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+    );
+  }
+
+  // Bad finding_id, bad id, unknown query -> 400 VALIDATION_ERROR
+  for (const bad of ['not-a-uuid', ` ${FINDING_A}`]) {
+    await assert.rejects(
+      f.service.listFindingAttachments(f.actor, bad, {}),
+      rejectsWith(400, 'VALIDATION_ERROR')
+    );
+  }
+  await assert.rejects(
+    f.service.listFindingAttachments(f.actor, FINDING_A, { entity_type: 'RETURN' }),
+    rejectsWith(400, 'VALIDATION_ERROR')
+  );
+  await assert.rejects(
+    f.service.getFindingAttachment(f.actor, FINDING_A, ` ${valid.id}`),
+    rejectsWith(400, 'VALIDATION_ERROR')
+  );
+
+  // Storage ownership & clearance failures -> no storage read, no audit
+  await assert.rejects(
+    f.service.downloadFindingAttachment(f.actor, FINDING_A, wrongBucket.id, '127.0.0.1', 'c'),
+    rejectsWith(404, 'ATTACHMENT_NOT_FOUND')
+  );
+  await assert.rejects(
+    f.service.downloadFindingAttachment(f.actor, FINDING_A, quarantined.id, '127.0.0.1', 'c'),
+    rejectsWith(409, 'ATTACHMENT_NOT_CLEARED')
+  );
+  assert.equal(f.getStorageReads(), 0);
+
+  // Integrity failure -> 500 without audit
+  f.objects.set(valid.storage_key, Buffer.from(png).fill(0, 20, 24));
+  await assert.rejects(
+    f.service.downloadFindingAttachment(f.actor, FINDING_A, valid.id, '127.0.0.1', 'c'),
+    rejectsWith(500, 'ATTACHMENT_INTEGRITY_FAILED')
+  );
+
+  // Storage failure -> retryable 503 without audit
+  f.storage.readPrivateObject = async () => {
+    throw new Error(`s3 timeout for ${valid.storage_key}`);
+  };
+  await assert.rejects(
+    f.service.downloadFindingAttachment(f.actor, FINDING_A, valid.id, '127.0.0.1', 'c'),
+    (err) => {
+      assert.ok(rejectsWith(503, 'STORAGE_UNAVAILABLE')(err));
+      assert.equal((err as CanonicalApiException).retryable, true);
+      assertSafeError(err, ['s3 timeout', valid.storage_key]);
+      return true;
+    }
+  );
   assert.equal(f.audits.length, 0);
 });

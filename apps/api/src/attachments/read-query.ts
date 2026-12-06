@@ -66,6 +66,12 @@ export function statementIdParam(id: unknown): string {
   return id.toLowerCase();
 }
 
+export function findingIdParam(id: unknown): string {
+  if (typeof id !== 'string' || id !== id.trim() || !isUuid(id))
+    invalid('finding_id', 'Mã phát hiện phải là UUID.');
+  return id.toLowerCase();
+}
+
 const PARENT_LIST_QUERY_KEYS = new Set(['page', 'page_size']);
 
 /** Parent-scoped lists only accept pagination. */
