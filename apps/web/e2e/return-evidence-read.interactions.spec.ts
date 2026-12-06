@@ -682,3 +682,103 @@ test('attachment settings uses the scoped return evidence workspace', async ({ p
   await expect(page.getByRole('cell', { name: 'hộp rách (1).png', exact: true })).toBeVisible();
   expect(readStub.listRequests.at(-1)?.url).toContain('entity_type=RETURN');
 });
+
+test('AC-COM-06-47 gates quarantine separately, confirms one file and retains scoped delete after refresh', async ({
+  page,
+}) => {
+  const quarantine = page.getByRole('button', { name: /^Cách ly tệp / });
+  const remove = page.getByRole('button', { name: /^Xóa tệp / });
+  await expect(remove).toBeEnabled();
+  await expect(quarantine).toHaveCount(0);
+  let item = makeAttachment();
+  readStub.access = grant(['iam:shop_config']);
+  readStub.list = (route) => reply(route, 200, listResponse([item], { total: 1, page: 1 }));
+  readStub.detail = (route) => reply(route, 200, singleResponse(item));
+  await mountFreshSession(page);
+  let calls = 0;
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(
+    ORIGIN + ATTACHMENTS_PATH + '/' + ATTACHMENT_ID + '/quarantine',
+    async (route) => {
+      calls++;
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ confirm: true });
+      expect(route.request().headers().authorization).toMatch(/\.s2$/);
+      await held;
+      item = makeAttachment({ metadata: { scan_status: 'QUARANTINED', scan_clearance: false } });
+      await reply(route, 200, singleResponse(item));
+    }
+  );
+  await quarantine.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Cách ly tệp bằng chứng hàng hoàn' });
+  await expect(dialog).toContainText(item.file_name);
+  await expect(dialog).toContainText(item.entity_id);
+  expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(quarantine).toBeFocused();
+  expect(calls).toBe(0);
+  await quarantine.click();
+  await dialog.getByRole('button', { name: 'Xác nhận cách ly' }).click();
+  await expect(dialog.getByRole('button', { name: 'Đang cách ly…' })).toBeDisabled();
+  expect(calls).toBe(1);
+  finish();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã cách ly tệp' })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Tải xuống / })).toHaveCount(0);
+  await expect(quarantine).toHaveCount(0);
+  await expect(remove).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Xem chi tiết / }).click();
+  await expect(page.getByTestId('evidence-detail')).toContainText('Đã cách ly');
+  await expect(page.getByTestId('evidence-detail-download')).toHaveCount(0);
+  await expect(page.getByTestId('evidence-detail-delete')).toBeEnabled();
+  expect(
+    (await new AxeBuilder({ page }).include('[data-testid="evidence-read-panel"]').analyze())
+      .violations
+  ).toEqual([]);
+  expect(calls).toBe(1);
+});
+
+test('uncertain quarantine reads fresh metadata without replay and an old confirmation cannot cross sessions', async ({
+  page,
+}) => {
+  readStub.access = grant(['iam:shop_config']);
+  await mountFreshSession(page);
+  const action = page.getByRole('button', { name: /^Cách ly tệp / });
+  const confirm = page.getByRole('button', { name: 'Xác nhận cách ly' });
+  let calls = 0;
+  await page.route(ORIGIN + ATTACHMENTS_PATH + '/' + ATTACHMENT_ID + '/quarantine', (route) => {
+    calls++;
+    return route.abort();
+  });
+  await action.click();
+  const reads = readStub.listRequests.length;
+  await confirm.click();
+  await expect(page.getByRole('alert')).toContainText('Chưa xác định được kết quả cách ly');
+  await expect.poll(() => readStub.listRequests.length).toBeGreaterThan(reads);
+  await action.click();
+  await signInAs(page, 'u-2', 'changed');
+  await confirm.click();
+  await mountFreshSession(page, 'u-2', 'changed');
+  await expect(action).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(calls).toBe(1);
+});
+
+test('quarantine permission revocation removes its action and keeps return deletion available', async ({
+  page,
+}) => {
+  readStub.access = grant(['iam:shop_config']);
+  await mountFreshSession(page);
+  const path = ATTACHMENTS_PATH + '/' + ATTACHMENT_ID + '/quarantine';
+  allowHttp(page, '403 ' + path);
+  await page.route(ORIGIN + path, (route) => reply(route, 403, failure('FORBIDDEN')));
+  const action = page.getByRole('button', { name: /^Cách ly tệp / });
+  await action.click();
+  await page.getByRole('button', { name: 'Xác nhận cách ly' }).click();
+  await expect(page.getByRole('alert')).toContainText('(403)');
+  await expect(page.getByRole('button', { name: /^Xóa tệp / })).toBeEnabled();
+  await expect(action).toHaveCount(0);
+});

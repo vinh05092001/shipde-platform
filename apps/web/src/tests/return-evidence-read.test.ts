@@ -8,6 +8,7 @@ import {
   extractDownloadFileName,
   getReturnEvidenceMetadata,
   listReturnEvidence,
+  quarantineReturnEvidence,
   sanitizeDownloadFileName,
   saveEvidenceBlob,
   type ReturnEvidenceItem,
@@ -71,6 +72,42 @@ function mockFetch(handler: (url: string, init?: RequestInit) => Promise<Respons
 
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
+});
+
+test('AC-COM-06-47 distinguishes quarantined RETURN metadata from unknown clearance', async () => {
+  mockFetch(() =>
+    Response.json({
+      success: true,
+      data: makeFormatted({ metadata: { scan_status: 'QUARANTINED' } }),
+      meta: { correlation_id: 'corr-quarantine' },
+    })
+  );
+  const { item } = await getReturnEvidenceMetadata(
+    'token',
+    ATTACHMENT_ID,
+    new AbortController().signal
+  );
+  assert.equal(item.clearance, 'quarantined');
+});
+
+test('quarantine requires the confirmed target and committed RETURN clearance before reporting success', async () => {
+  for (const row of [
+    makeFormatted(),
+    makeFormatted({ entity_type: 'CLAIM', metadata: { scan_status: 'QUARANTINED' } }),
+    makeFormatted({ entity_id: 'GHN654321', metadata: { scan_status: 'QUARANTINED' } }),
+    makeFormatted({
+      id: '8f1d0a52-3b9e-4c11-9a0e-2f5b8c6d4e11',
+      metadata: { scan_status: 'QUARANTINED' },
+    }),
+  ]) {
+    mockFetch(() =>
+      Response.json({ success: true, data: row, meta: { correlation_id: 'corr-reply' } })
+    );
+    await assert.rejects(
+      quarantineReturnEvidence('token', ATTACHMENT_ID, 'GHN123456', new AbortController().signal),
+      { kind: 'unavailable' }
+    );
+  }
 });
 
 describe('return-evidence-read query & filename helpers', () => {
