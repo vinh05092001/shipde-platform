@@ -5196,6 +5196,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/findings/{finding_id}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * List private attachments for a scoped discrepancy finding (FEAT-COM-06)
+     * @description Requires a live shop session, live reconciliation:run_review_audit and claim:verify_submit grants, and the finding and shipment warehouse and branch scopes (search:tenant_wide never bypasses location grants). Filters active DISCREPANCY attachments matching the finding's current canonical locations before paginating. Foreign, missing or out-of-scope findings return 404 RESOURCE_NOT_FOUND. Responses are private, no-store.
+     */
+    get: operations['listFindingAttachments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/findings/{finding_id}/attachments/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Read scoped discrepancy finding attachment metadata (FEAT-COM-06)
+     * @description Uses the same live session, audit and case-write permissions, and finding plus shipment location scope as listFindingAttachments without reading storage or writing an access audit.
+     */
+    get: operations['getFindingAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/findings/{finding_id}/attachments/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download verified private discrepancy finding evidence (FEAT-COM-06)
+     * @description Uses the same scope as getFindingAttachment. Checks private storage ownership, clearance, byte size and SHA-256, then writes ATTACHMENT_ACCESSED before returning the original bytes.
+     */
+    get: operations['downloadFindingAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/direct-evidence': {
     parameters: {
       query?: never;
@@ -25381,6 +25449,102 @@ export interface operations {
           'image/jpeg': string;
           'image/webp': string;
           'text/csv': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listFindingAttachments: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        finding_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Newest first with a stable ID tie-break */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getFindingAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current scoped attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  downloadFindingAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        finding_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Original attachment bytes */
+      200: {
+        headers: {
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'X-Checksum-Sha256'?: string;
+          'x-correlation-id'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
         };
       };
       400: components['responses']['Error'];

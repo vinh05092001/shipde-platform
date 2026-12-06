@@ -17,6 +17,7 @@ import { AttachmentReadService } from './attachment-read.service';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
 import { ClaimAttachmentsController } from './claim-attachments.controller';
+import { FindingAttachmentsController } from './finding-attachments.controller';
 import { registerAttachmentDeleteParser } from './delete-confirmation';
 import { jpeg, webp } from './format.unit-support';
 import { matches } from './read.unit-support';
@@ -31,6 +32,9 @@ const BR_B = '6a6b6c6d-6e6f-4a6b-8c6d-6e6f7a7b7c7d';
 const CLAIM_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CLAIM_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const FOREIGN_CLAIM = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const FINDING_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const FINDING_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const FOREIGN_FINDING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 interface ActorSpec {
   id: string;
@@ -49,7 +53,12 @@ const actors: Record<string, ActorSpec> = {
     sessionId: randomUUID(),
     merchantId: SHOP,
     role: 'OWNER',
-    permissions: ['claim:verify_submit', 'shipment:receive_return', 'iam:shop_config'],
+    permissions: [
+      'reconciliation:run_review_audit',
+      'claim:verify_submit',
+      'shipment:receive_return',
+      'iam:shop_config',
+    ],
     warehouseScopes: ['*'],
     storeScopes: ['*'],
   },
@@ -58,7 +67,7 @@ const actors: Record<string, ActorSpec> = {
     sessionId: randomUUID(),
     merchantId: SHOP,
     role: 'ACCOUNTANT',
-    permissions: ['claim:verify_submit'],
+    permissions: ['reconciliation:run_review_audit', 'claim:verify_submit'],
     warehouseScopes: [WH_A],
     storeScopes: [BR_A],
   },
@@ -67,7 +76,25 @@ const actors: Record<string, ActorSpec> = {
     sessionId: randomUUID(),
     merchantId: SHOP,
     role: 'ACCOUNTANT',
-    permissions: ['claim:verify_submit', 'search:tenant_wide'],
+    permissions: ['reconciliation:run_review_audit', 'claim:verify_submit', 'search:tenant_wide'],
+    warehouseScopes: [WH_A],
+    storeScopes: [BR_A],
+  },
+  auditOnly: {
+    id: randomUUID(),
+    sessionId: randomUUID(),
+    merchantId: SHOP,
+    role: 'ACCOUNTANT',
+    permissions: ['reconciliation:run_review_audit'],
+    warehouseScopes: [WH_A],
+    storeScopes: [BR_A],
+  },
+  claimOnly: {
+    id: randomUUID(),
+    sessionId: randomUUID(),
+    merchantId: SHOP,
+    role: 'ACCOUNTANT',
+    permissions: ['claim:verify_submit'],
     warehouseScopes: [WH_A],
     storeScopes: [BR_A],
   },
@@ -85,7 +112,7 @@ const actors: Record<string, ActorSpec> = {
     sessionId: randomUUID(),
     merchantId: SHOP,
     role: 'ACCOUNTANT',
-    permissions: ['claim:verify_submit'],
+    permissions: ['reconciliation:run_review_audit', 'claim:verify_submit'],
     warehouseScopes: [WH_A],
     storeScopes: [BR_A],
     liveSession: false,
@@ -95,7 +122,12 @@ const actors: Record<string, ActorSpec> = {
     sessionId: randomUUID(),
     merchantId: OTHER_SHOP,
     role: 'OWNER',
-    permissions: ['claim:verify_submit', 'shipment:receive_return', 'iam:shop_config'],
+    permissions: [
+      'reconciliation:run_review_audit',
+      'claim:verify_submit',
+      'shipment:receive_return',
+      'iam:shop_config',
+    ],
     warehouseScopes: ['*'],
     storeScopes: ['*'],
   },
@@ -126,6 +158,29 @@ const claims = [
   },
   {
     id: FOREIGN_CLAIM,
+    merchant_id: OTHER_SHOP,
+    warehouse_id: null,
+    branch_id: null,
+    shipment: { id: randomUUID(), merchant_id: OTHER_SHOP, warehouse_id: null, branch_id: null },
+  },
+];
+const discrepancies = [
+  {
+    id: FINDING_A,
+    merchant_id: SHOP,
+    warehouse_id: null,
+    branch_id: null,
+    shipment: { id: randomUUID(), merchant_id: SHOP, warehouse_id: WH_A, branch_id: BR_A },
+  },
+  {
+    id: FINDING_B,
+    merchant_id: SHOP,
+    warehouse_id: WH_B,
+    branch_id: BR_B,
+    shipment: { id: randomUUID(), merchant_id: SHOP, warehouse_id: WH_B, branch_id: BR_B },
+  },
+  {
+    id: FOREIGN_FINDING,
     merchant_id: OTHER_SHOP,
     warehouse_id: null,
     branch_id: null,
@@ -213,6 +268,7 @@ const dbClient = {
       const spec = actorById(where.id);
       if (!spec || spec.merchantId !== where.merchant_id) return null;
       return {
+        merchant_id: spec.merchantId,
         status: 'active',
         role: spec.role,
         custom_role_id: null,
@@ -230,6 +286,15 @@ const dbClient = {
           c.id === where.id &&
           c.merchant_id === where.merchant_id &&
           (!where.shipment?.merchant_id || c.shipment.merchant_id === where.shipment.merchant_id)
+      ) ?? null,
+  },
+  discrepancy: {
+    findFirst: async ({ where }: any) =>
+      discrepancies.find(
+        (d) =>
+          d.id === where.id &&
+          d.merchant_id === where.merchant_id &&
+          (!where.shipment?.merchant_id || d.shipment.merchant_id === where.shipment.merchant_id)
       ) ?? null,
   },
   returnRecord: {
@@ -287,7 +352,7 @@ before(async () => {
   };
 
   const moduleRef = await Test.createTestingModule({
-    controllers: [AttachmentsController, ClaimAttachmentsController],
+    controllers: [AttachmentsController, ClaimAttachmentsController, FindingAttachmentsController],
     providers: [
       { provide: AttachmentsService, useValue: {} },
       AttachmentReadService,
@@ -599,4 +664,157 @@ test('HTTP AC-COM-06-31 enforces canonical safe errors for auth, capability, sco
   assert.equal(outage.text.includes(valid.storage_key), false);
 
   assert.equal(audits.length, 0);
+});
+
+test('HTTP AC-COM-06-39 serves scoped finding attachment list, metadata and audited verified download without widening legacy routes', async () => {
+  rows.length = 0;
+  audits.length = 0;
+  objects.clear();
+  forceStorageFailure = false;
+
+  const pngRow = seedAttachment(
+    { entity_type: 'DISCREPANCY', entity_id: FINDING_A, file_name: 'finding-1.png' },
+    { bytes: png }
+  );
+  const jpgRow = seedAttachment(
+    {
+      entity_type: 'DISCREPANCY',
+      entity_id: FINDING_A,
+      file_name: 'finding-2.jpg',
+      mime_type: 'image/jpeg',
+    },
+    { bytes: jpeg }
+  );
+  const movedRow = seedAttachment({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    branch_id: BR_B,
+  });
+  const deletedRow = seedAttachment({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    status: 'DELETED',
+    deleted_at: new Date(),
+  });
+  const retRow = seedAttachment({ entity_type: 'RETURN', entity_id: FINDING_A });
+  const quarantined = seedAttachment({
+    entity_type: 'DISCREPANCY',
+    entity_id: FINDING_A,
+    metadata: { scan_status: 'QUARANTINED' },
+  });
+
+  const list = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A.toUpperCase()}/attachments?page=1&page_size=1`)
+    .set('x-test-actor', 'accountantWhA')
+    .expect(200);
+  assert.equal(list.headers['cache-control'], 'private, no-store');
+  assert.equal(list.headers.etag, undefined);
+  assert.equal(list.body.success, true);
+  assert.equal(list.body.meta.total, 3);
+  assert.equal(list.body.meta.page, 1);
+  assert.equal(list.body.meta.page_size, 1);
+  assert.ok(list.body.meta.correlation_id);
+  assert.deepEqual(
+    list.body.data.map((item: { id: string }) => item.id),
+    [quarantined.id]
+  );
+
+  const meta = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A}/attachments/${jpgRow.id}`)
+    .set('x-test-actor', 'accountantWhA')
+    .expect(200);
+  assert.equal(meta.headers['cache-control'], 'private, no-store');
+  assert.equal(meta.body.success, true);
+  assert.equal(meta.body.data.id, jpgRow.id);
+  assert.equal(meta.body.data.entity_type, 'DISCREPANCY');
+  assert.equal(meta.body.data.entity_id, FINDING_A);
+  assert.equal('storage_bucket' in meta.body.data, false);
+  assert.equal(audits.length, 0);
+
+  const dl = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A}/attachments/${pngRow.id}/download`)
+    .set('x-test-actor', 'accountantWhA')
+    .buffer(true)
+    .parse(binary)
+    .expect(200);
+  assert.equal(dl.headers['content-type'], 'image/png');
+  assert.equal(dl.headers['cache-control'], 'private, no-store');
+  assert.equal(dl.headers['x-content-type-options'], 'nosniff');
+  assert.equal(dl.headers['content-security-policy'], "default-src 'none'; sandbox");
+  assert.equal(dl.headers['x-checksum-sha256'], pngRow.checksum_sha256);
+  assert.match(dl.headers['content-disposition'], /^attachment; filename="/);
+  assert.deepEqual(dl.body, png);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'ATTACHMENT_ACCESSED');
+  assert.equal(audits[0].entity_id, pngRow.id);
+
+  // Auth, capability, scope, tenant, moved/deleted/wrong-entity and clearance refusals
+  const revoked = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A}/attachments`)
+    .set('x-test-actor', 'revokedSession')
+    .expect(401);
+  assert.equal(revoked.body.error.code, 'SESSION_INVALID');
+  assert.ok(revoked.body.meta.correlation_id);
+
+  for (const deniedActor of ['warehouseOnly', 'auditOnly', 'claimOnly']) {
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/findings/${FINDING_A}/attachments`)
+      .set('x-test-actor', deniedActor)
+      .expect(403);
+    assert.equal(res.body.error.code, 'FORBIDDEN');
+  }
+
+  const missing = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${randomUUID()}/attachments`)
+    .set('x-test-actor', 'accountantTenantWide')
+    .expect(404);
+  assert.equal(missing.body.error.code, 'RESOURCE_NOT_FOUND');
+
+  for (const [actorKey, findingId] of [
+    ['accountantTenantWide', FINDING_B],
+    ['foreignOwner', FINDING_A],
+  ] as const) {
+    const hidden = await request(app.getHttpServer())
+      .get(`/api/v1/findings/${findingId}/attachments`)
+      .set('x-test-actor', actorKey)
+      .expect(404);
+    assert.equal(hidden.body.error.code, 'RESOURCE_NOT_FOUND');
+    assert.equal(hidden.body.error.message, missing.body.error.message);
+    assert.equal(hidden.text.includes(findingId), false);
+  }
+
+  for (const hiddenId of [movedRow.id, deletedRow.id, retRow.id]) {
+    await request(app.getHttpServer())
+      .get(`/api/v1/findings/${FINDING_A}/attachments/${hiddenId}`)
+      .set('x-test-actor', 'accountantWhA')
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/findings/${FINDING_A}/attachments/${hiddenId}/download`)
+      .set('x-test-actor', 'accountantWhA')
+      .expect(404);
+  }
+
+  const badQuery = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A}/attachments?entity_type=RETURN`)
+    .set('x-test-actor', 'accountantWhA')
+    .expect(400);
+  assert.equal(badQuery.body.error.code, 'VALIDATION_ERROR');
+  assert.ok(badQuery.body.meta.correlation_id);
+
+  const uncleared = await request(app.getHttpServer())
+    .get(`/api/v1/findings/${FINDING_A}/attachments/${quarantined.id}/download`)
+    .set('x-test-actor', 'accountantWhA')
+    .expect(409);
+  assert.equal(uncleared.body.error.code, 'ATTACHMENT_NOT_CLEARED');
+
+  // Legacy RETURN routes never expose DISCREPANCY rows
+  await request(app.getHttpServer())
+    .get(`/api/v1/attachments/${pngRow.id}`)
+    .set('x-test-actor', 'owner')
+    .expect(404);
+  await request(app.getHttpServer())
+    .get(`/api/v1/attachments/${pngRow.id}/download`)
+    .set('x-test-actor', 'owner')
+    .expect(404);
+  assert.equal(audits.length, 1);
 });
