@@ -186,7 +186,7 @@ async function runOnboardingWebTestSuite() {
     'Loading state must render pulse animation skeletons'
   );
   assert.ok(
-    !loadingHtml.includes('Chế độ Chỉ Xem'),
+    !loadingHtml.includes('Chế độ chỉ xem'),
     'Loading must not show premature forbidden alert'
   );
   console.log('  PASS: Loading state correctly rendered');
@@ -195,7 +195,7 @@ async function runOnboardingWebTestSuite() {
   console.log('🧪 3. Testing UI State: EMPTY...');
   const emptyHtml = renderFlow({ initialLoading: false, initialState: null, initialError: null });
   assert.ok(
-    emptyHtml.includes('Chưa Khởi Tạo Quy Trình Thiết Lập'),
+    emptyHtml.includes('Chưa khởi tạo quy trình thiết lập'),
     'Empty state must render setup initialization notice'
   );
   assert.ok(
@@ -213,10 +213,24 @@ async function runOnboardingWebTestSuite() {
   });
   assert.ok(partialHtml.includes('Tiến độ hoàn thành:'), 'Must show progress indicator');
   assert.ok(partialHtml.includes('role="progressbar"'), 'Must have accessible progressbar');
-  assert.ok(partialHtml.includes('Đang Thực Hiện'), 'Step 1 must be marked Đang Thực Hiện');
+  assert.ok(partialHtml.includes('Đang thực hiện'), 'Step 1 must be marked Đang thực hiện');
   assert.ok(
-    partialHtml.includes('Bị Khóa (Thiếu Tiền Đề)'),
+    partialHtml.includes('Bị khóa (thiếu tiền đề)'),
     'Blocked steps must show warning badge'
+  );
+  assert.ok(
+    !partialHtml.includes('complete-step-TEST_ORDER'),
+    'TEST_ORDER must not expose manual completion button'
+  );
+  assert.ok(
+    partialHtml.includes('test-order-evidence-note'),
+    'TEST_ORDER must explain the required system evidence'
+  );
+  assert.ok(
+    !partialHtml.includes('SCR-ONB-01') &&
+      !partialHtml.includes('SCR-CAR-01') &&
+      !partialHtml.includes('SCR-ORD-02'),
+    'Must not leak internal screen codes into user-facing copy'
   );
   assert.ok(
     partialHtml.includes(
@@ -248,8 +262,12 @@ async function runOnboardingWebTestSuite() {
   assert.ok(whFormHtml.includes('id="wh-city"'), 'Must render city input');
   assert.ok(whFormHtml.includes('id="wh-district"'), 'Must render district input');
   assert.ok(
-    whFormHtml.includes('Lưu Kho &amp; Hoàn Thành Bước') ||
-      whFormHtml.includes('Lưu Kho & Hoàn Thành Bước'),
+    !whFormHtml.includes('AC-ONB-01'),
+    'Must not leak internal acceptance criteria IDs into form heading'
+  );
+  assert.ok(
+    whFormHtml.includes('Lưu kho &amp; hoàn thành bước') ||
+      whFormHtml.includes('Lưu kho & hoàn thành bước'),
     'Must render submit action'
   );
   console.log('  PASS: Inline warehouse form rendered with accessible fields');
@@ -261,9 +279,10 @@ async function runOnboardingWebTestSuite() {
     initialState: { ...mockInitialState, can_edit: false },
     initialCanEdit: false,
   });
+  assert.ok(forbiddenHtml.includes('Chế độ chỉ xem'), 'Must render view-only callout banner');
   assert.ok(
-    forbiddenHtml.includes('Chế độ Chỉ Xem (View-Only)'),
-    'Must render view-only callout banner'
+    !forbiddenHtml.includes('View-Only'),
+    'Must keep view-only banner in Vietnamese without English parenthetical'
   );
   assert.ok(
     forbiddenHtml.includes('iam:shop_config'),
@@ -321,15 +340,15 @@ async function runOnboardingWebTestSuite() {
     initialCanEdit: true,
   });
   assert.ok(
-    completedHtml.includes('Chúc Mừng! Cửa Hàng Đã Sẵn Sàng Vận Hành'),
+    completedHtml.includes('Chúc mừng! Cửa hàng đã sẵn sàng vận hành'),
     'Must render celebration banner when 100% completed'
   );
   assert.ok(
-    completedHtml.includes('Tạo Đơn Ngay'),
+    completedHtml.includes('Tạo đơn ngay'),
     'Must offer primary action link to create order'
   );
   assert.ok(
-    completedHtml.includes('Đóng Hướng Dẫn'),
+    completedHtml.includes('Đóng hướng dẫn'),
     'Must offer dismiss action for completed flow'
   );
   console.log('  PASS: 100% completed celebration banner verified');
@@ -345,11 +364,15 @@ async function runOnboardingWebTestSuite() {
   assert.ok(resetModalHtml.includes('role="dialog"'), 'Must render dialog role');
   assert.ok(resetModalHtml.includes('aria-modal="true"'), 'Must have aria-modal="true"');
   assert.ok(
-    resetModalHtml.includes('Khởi tạo lại Quy trình Thiết lập?'),
+    resetModalHtml.includes('aria-describedby="reset-modal-desc"'),
+    'Must bind dialog description for assistive technology'
+  );
+  assert.ok(
+    resetModalHtml.includes('Khởi tạo lại quy trình thiết lập?'),
     'Must render modal title'
   );
   assert.ok(
-    resetModalHtml.includes('Xác nhận Đặt lại') && resetModalHtml.includes('Hủy bỏ'),
+    resetModalHtml.includes('Xác nhận đặt lại') && resetModalHtml.includes('Hủy bỏ'),
     'Must render modal actions'
   );
   console.log('  PASS: Reset confirmation dialog verified');
@@ -362,10 +385,10 @@ async function runOnboardingWebTestSuite() {
     initialCanEdit: true,
   });
   assert.ok(
-    pageHtml.includes('Thiết Lập Ban Đầu (SCR-ONB-01)'),
-    'Must render page header & breadcrumb'
+    pageHtml.includes('Thiết lập ban đầu') && !pageHtml.includes('SCR-ONB-01'),
+    'Must render clean Vietnamese page header & breadcrumb without internal screen code'
   );
-  assert.ok(pageHtml.includes('Quay lại Bảng Điều Khiển'), 'Must provide navigation back link');
+  assert.ok(pageHtml.includes('Quay lại Bảng điều khiển'), 'Must provide navigation back link');
   assert.ok(pageHtml.includes('Hồ sơ Cửa hàng'), 'Must render initial checklist steps');
 
   // Page Loading State
@@ -405,7 +428,7 @@ async function runOnboardingWebTestSuite() {
     error: null,
   });
   assert.ok(
-    updatedControlledFlowHtml.includes('Chúc Mừng! Cửa Hàng Đã Sẵn Sàng Vận Hành'),
+    updatedControlledFlowHtml.includes('Chúc mừng! Cửa hàng đã sẵn sàng vận hành'),
     'Controlled state update must reflect 100% completion'
   );
   console.log('  PASS: OnboardingPage integration and live prop synchronization verified');
