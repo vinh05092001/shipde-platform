@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { missingStatementHistory, reevaluateMissingStatement } from './missing-statement-history';
+import { readMissingPage } from './missing-statement-list.repository';
+import { readSweepCandidates } from './missing-statement-sweep';
 import { predictMilestones, type SettlementTerms } from './settlement-milestones';
 
 const TERMS: SettlementTerms = Object.freeze({
@@ -85,7 +87,7 @@ async function shipment(deliveredAt: Date | null = DELIVERED) {
       delivered_at: deliveredAt,
     },
   });
-  return { merchant, id: row.id };
+  return { merchant, id: row.id, accountId: account.id };
 }
 
 const request = (s: { merchant: string; id: string }, now: Date, patch = {}) => ({
@@ -96,6 +98,83 @@ const request = (s: { merchant: string; id: string }, now: Date, patch = {}) => 
   has_statement_line: false,
   valid_exclusion: false,
   ...patch,
+});
+
+test('AC-MIS-02-20 only a canonical exit appends once, and a new delivery reopens history', async () => {
+  const tracked = await shipment();
+  const otherShop = await shipment();
+  const untracked = await shipment();
+  const event = (
+    shipmentId: string,
+    normalizedStatus: 'DELIVERED' | 'RETURNED',
+    occurredAt: Date
+  ) => ({
+    shipment_id: shipmentId,
+    normalized_status: normalizedStatus,
+    raw_status: normalizedStatus,
+    occurred_at: occurredAt,
+    source: 'POLLING',
+  });
+  await reevaluateMissingStatement(db, request(tracked, at(M.a)));
+  await reevaluateMissingStatement(db, request(otherShop, at(M.a)));
+  const readCurrent = () =>
+    readMissingPage(db, {
+      merchantId: tracked.merchant,
+      accountIds: [tracked.accountId],
+      scope: { tenantWide: true },
+      page: 1,
+      pageSize: 25,
+    });
+  assert.deepEqual(
+    (await readCurrent()).map((item) => item.id),
+    [tracked.id]
+  );
+  await db.shipmentEvent.create({ data: event(tracked.id, 'DELIVERED', DELIVERED) });
+  await db.shipmentEvent.create({
+    data: event(tracked.id, 'RETURNED', at(DELIVERED.toISOString(), -1)),
+  });
+  assert.equal((await missingStatementHistory(db, tracked.merchant, tracked.id)).length, 1);
+
+  const exit = event(tracked.id, 'RETURNED', at(DELIVERED.toISOString(), 1000));
+  await db.shipmentEvent.createMany({
+    data: [exit, exit, event(untracked.id, 'RETURNED', exit.occurred_at)],
+    skipDuplicates: true,
+  });
+  const history = await missingStatementHistory(db, tracked.merchant, tracked.id);
+  assert.deepEqual(
+    history.map((entry) => entry.outcome),
+    ['ELIGIBLE_WAITING_BATCH', 'SHIPMENT_NOT_DELIVERED']
+  );
+  assert.deepEqual(history[1].causes, ['DATA']);
+  assert.equal(history[1].reason_code, null);
+  assert.equal(history[1].milestone_a, null);
+  assert.deepEqual(await readCurrent(), []);
+  assert.deepEqual(await readSweepCandidates(db, null, { merchant_id: tracked.merchant }), []);
+  const now = new Date(Date.parse(history[1].evaluated_at) + 1);
+  assert.equal((await reevaluateMissingStatement(db, request(tracked, now))).status, 'UNCHANGED');
+  assert.equal((await missingStatementHistory(db, untracked.merchant, untracked.id)).length, 0);
+  assert.equal((await missingStatementHistory(db, otherShop.merchant, otherShop.id)).length, 1);
+
+  await db.shipmentEvent.create({
+    data: event(tracked.id, 'DELIVERED', at(DELIVERED.toISOString(), 2000)),
+  });
+  const returned = await reevaluateMissingStatement(db, request(tracked, now));
+  assert.equal(returned.status, 'APPENDED');
+  assert.ok(returned.status === 'APPENDED' && returned.latest);
+  assert.deepEqual(returned.latest.causes, ['DATA']);
+  assert.deepEqual(
+    (await readCurrent()).map((item) => item.id),
+    [tracked.id]
+  );
+});
+
+test('AC-MIS-02-20 recorded status is authoritative without tracking events', async () => {
+  const tracked = await shipment();
+  await reevaluateMissingStatement(db, request(tracked, at(M.a)));
+  await db.shipment.update({ where: { id: tracked.id }, data: { current_status: 'RETURNED' } });
+  const history = await missingStatementHistory(db, tracked.merchant, tracked.id);
+  assert.equal(history.length, 2);
+  assert.equal(history[1].outcome, 'SHIPMENT_NOT_DELIVERED');
 });
 
 test('AC-MIS-02-05 time, data and policy changes append to a history whose earlier rows never change', async () => {
