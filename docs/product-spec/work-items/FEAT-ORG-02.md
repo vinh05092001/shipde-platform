@@ -6,16 +6,26 @@
 | --------------- | ----- |
 | Work Item ID    | `FEAT-ORG-02` |
 | Feature ID      | `FEAT-ORG-02` |
-| Status          | `READY_FOR_CODEX` |
+| Status          | `MERGED` |
 | Delivery order  | 16 |
 | Dependencies    | `TASK-FOUND-04` (merged), `FEAT-AUTH-01` (merged), `FEAT-AUTH-06` (merged), `FEAT-RBAC-01` (merged), `FEAT-RBAC-02` (merged), `FEAT-ORG-01` (merged) |
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `database ownership`, `auth`, `audit` |
 | Allowed paths   | `docs/product-spec/work-items/FEAT-ORG-02.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/*`, `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/package.json`, `apps/api/src/app.module.ts`, `apps/api/src/branches/*`, `apps/web/src/components/BranchManagementView.tsx`, `apps/web/src/app/settings/branches/page.tsx`, `apps/web/src/tests/branches-page-states.test.ts`, `apps/web/package.json` |
+| Difficulty | `L1` |
+| Reuse Decision | `IN_REPO` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-org-02-branches` |
-| Pull Request    | Pending |
+| Pull Request    | Branch management [#461](https://github.com/vinh05092001/shipde-platform/pull/461), default-branch locking and test follow-up [#474](https://github.com/vinh05092001/shipde-platform/pull/474) |
+
+## WHERE
+
+`docs/product-spec/work-items/FEAT-ORG-02.md:9` records the delivery status and merged implementation for Branches. The existing register is authoritative for the delivery row.
+
+## Verify & RED
+
+Test not applicable: documentation-only correction. The register already says MERGED and GitHub records #461 and #474 at 9daaeaec114b31c74dbbe68dcceff41977f9f5d3 and 699da31b58ff87dbf846292eb57a36d739506aaa.
 
 ## Business outcome
 
