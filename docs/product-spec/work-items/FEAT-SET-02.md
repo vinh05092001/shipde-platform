@@ -183,3 +183,27 @@ Review record:
 ## Residual limitations
 
 Approved versions are not yet used by the missing-statement check (A3); a draft cannot be rejected or withdrawn (later slice). The A1 HTTP suite remains outside the A2 remerge verification. Threshold values are shop-entered and sourced; Ship Dễ does not verify them against the carrier. The rule assumes the carrier holds the whole batch below the threshold; partial remittance rules, if a carrier has them, need their own version shape.
+
+## A3 feasibility at 2026-12-06
+
+The operator assigned Codex as sole writer in `.worktrees/20261206-set02a3-carry`, branch `feat/feat-set-02-a3-carry-classifier`, at `12d735d814577e5b0af12f6cf010809ed7861316`. The A3 write and classification are blocked on the source of the cutoff membership and opening balance. This handoff records the dependency before schema design.
+
+| Input or consumer | Evidence at this checkout |
+|---|---|
+| Cutoff B | FEAT-SET-01 D13 resolves approved settlement terms on each shipment's local delivery day. `predictEffectiveMilestones` predicts B, the first scheduled close strictly after eligibility. Several shipments can share B. FEAT-BAT-01 D15 defines a reported batch's members as promoted statement lines. A manual batch can have no lines, and a revised import replaces the lines. `SettlementBatch` has an external reference unique within shop/account and no scheduled cutoff key. A source-only delivery can have B before any carrier batch exists. |
+| Expected COD | For a delivered shipment, the COD ledger reads `Shipment.cod_amount` (BIGINT) in `apps/api/src/cod-ledger/cod-ledger-view.ts`. D4 calls for every member's expected COD. `evaluateAccountRemittance` accepts exact nonnegative safe integers and checks both the batch sum and carry addition. Carrier-reported COD, net transfers and bank receipts measure different amounts. |
+| Opening balance | The [data dictionary](../docs/04-data/DATA-DICTIONARY.md#audit-and-settlement) requires a confirmed `SettlementPolicyVersion.opening_carry_vnd`. FEAT-SET-01 D4 delegates the field to FEAT-SET-02. Neither policy model stores it. There is also no finalized cutoff record linking one account's predecessor and closing carry. Carrier transfer status, bank status and a closed audit period supply no such balance. |
+| Effective threshold | `SettlementThresholdApprovalService.effectiveIn` accepts a transaction, merchant/account scope and a calendar date. It selects the latest APPROVED start on or before that date. D11 requires freezing the version used even if another version is later approved with a backdated start. |
+| Classification | `missing-statement-list.ts` and `missing-statement-sweep.ts` both supply `valid_exclusion: false`. The list excludes matched/linked shipments and limits rows by viewer grants and page. The sweep selects candidates in pages and writes individual shipment histories. Both need the same finalized account/cutoff verdict and evidence that the shipment belonged to it. The pure classifier already applies proven exclusion from B and removes shipments with statement evidence. |
+
+For example, at a 500,000 VND threshold, a visible 200,000 VND shipment with confirmed zero opening carry is held if it is the sole member. A second 300,000 VND member makes the whole batch due, even if a list filter hides it. Keeping the sole member and changing the confirmed opening carry to 300,000 VND also makes the whole batch due. The same visible row therefore supports opposite classifications.
+
+### Decisions needed to release A3
+
+1. Define who or what finalizes the complete expected membership for a merchant, carrier account and B, including already-matched shipments. Specify how schedule revisions, backfilled deliveries and concurrent membership changes are assigned once a cutoff has been finalized.
+2. Identify the confirmed opening source and its first applicable cutoff. Define how to prove the immediately preceding finalized cutoff across empty or missing cutoffs and schedule changes. An account with no prior record has an unknown balance until a source confirms it.
+3. Specify the business date for D11 when delivery and cutoff fall on opposite sides of a threshold change. Define the classification when threshold or carry evidence is unavailable and when a later remittance releases an earlier held cohort.
+
+Once resolved, the database acceptance test must isolate two shops and two accounts sharing a cutoff, replay the same frozen membership, threshold version and balance after a backdated approval, and race finalization against a new member on a second connection. Inject a failure after the first write and overflow both the member sum and the addition of opening carry. Verify that each failed transaction leaves no partial verdict, member or balance, and exercise the list and history against the same committed decision. These A3 transaction guarantees remain unverified.
+
+At the inspected base, running `bun test ./src/settlement-thresholds/settlement-thresholds.unit.spec.ts ./src/settlement-thresholds/settlement-threshold-approval.unit.spec.ts ./src/missing-statements/missing-statement.unit.spec.ts` from `apps/api` passed all 16 existing tests. Calling the pure evaluator with the three examples above produced the stated verdicts. Both a member sum of `MAX_SAFE_INTEGER + 1` and that same total reached by adding opening carry raised `RangeError`.
