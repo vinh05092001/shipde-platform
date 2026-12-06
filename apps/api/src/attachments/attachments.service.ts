@@ -9,9 +9,15 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APP_CONFIG } from '../config.token';
-import { type UploadAttachmentDto, sanitizeFileName, getFileExtension } from './attachments.dto';
+import {
+  type UploadAttachmentDto,
+  normalizeUploadEntityType,
+  sanitizeFileName,
+  getFileExtension,
+} from './attachments.dto';
 import { maskAttachmentAuditObject, writeAttachmentAudit } from './upload-audit';
 import { returnScopes, resolveReturnScope } from './return-scope';
+import { resolveClaimUploadScope } from './claim-scope';
 import { formatAttachment } from './upload-result';
 import { canonicalEntityId } from './read-query';
 import {
@@ -48,16 +54,52 @@ export class AttachmentsService {
     // ID-or-tracking-code lookup.
     opts: { exactId?: boolean } = {}
   ): Promise<FormattedAttachment> {
-    const scopes = await returnScopes(this.prisma, this.rbacService, actor);
-    const identity = requestIdentity(dto, key);
-    const cached = await existingReceipt(this.prisma, actor.merchantId, identity);
-    const scope = await resolveReturnScope(this.prisma, actor, dto, scopes, {
-      exactId: opts.exactId === true,
-    });
-    const authorizeReplay = (cached: FormattedAttachment) => {
-      if (cached.warehouse_id !== scope.warehouse_id || cached.branch_id !== scope.branch_id)
+    const entityType = normalizeUploadEntityType(dto.entity_type);
+    if (!entityType) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'VALIDATION_ERROR',
+        'Dữ liệu tải tệp không hợp lệ.',
+        false,
+        undefined,
+        [
+          {
+            field: 'entity_type',
+            code: 'INVALID_ENTITY_TYPE',
+            message: 'Chỉ chấp nhận bằng chứng hàng hoàn hoặc khiếu nại.',
+          },
+        ]
+      );
+    }
+
+    let identity: ReturnType<typeof requestIdentity>;
+    let cached: FormattedAttachment | undefined;
+    let scope: { warehouse_id: string | null; branch_id: string | null };
+
+    if (entityType === 'RETURN') {
+      const scopes = await returnScopes(this.prisma, this.rbacService, actor);
+      identity = requestIdentity(dto, key);
+      cached = await existingReceipt(this.prisma, actor.merchantId, identity);
+      scope = await resolveReturnScope(this.prisma, actor, dto, scopes, {
+        exactId: opts.exactId === true,
+      });
+    } else {
+      scope = await resolveClaimUploadScope(this.prisma, this.rbacService, actor, dto);
+      identity = requestIdentity(dto, key);
+      cached = await existingReceipt(this.prisma, actor.merchantId, identity);
+    }
+
+    const authorizeReplay = (replayed: FormattedAttachment) => {
+      if (replayed.entity_type !== entityType) {
+        throw new CanonicalApiException(
+          HttpStatus.CONFLICT,
+          'IDEMPOTENCY_CONFLICT',
+          'Idempotency-Key đã được dùng cho yêu cầu khác.'
+        );
+      }
+      if (replayed.warehouse_id !== scope.warehouse_id || replayed.branch_id !== scope.branch_id)
         throw new CanonicalApiException(403, 'SCOPE_FORBIDDEN', 'Phạm vi bằng chứng đã thay đổi.');
-      return cached;
+      return replayed;
     };
     if (cached) return authorizeReplay(cached);
     const computedSha256 = createHash('sha256').update(buffer).digest('hex');
@@ -135,9 +177,9 @@ export class AttachmentsService {
             checksum_sha256: computedSha256,
             storage_key: storageKey,
             storage_bucket: storageBucket,
-            entity_type: 'RETURN',
+            entity_type: entityType,
             entity_id: canonicalEntityId(dto.entity_id),
-            // Explicit columns only: the scope result also carries return_id, not an Attachment field.
+            // Explicit columns only: scope results also carry return_id/claim_id, not Attachment fields.
             warehouse_id: scope.warehouse_id,
             branch_id: scope.branch_id,
             uploaded_by: actor.userId || 'system',
