@@ -1,4 +1,4 @@
-/** FEAT-CAR-02 Slice B: pure form rules for the GHN OBSERVE connect form (A1 contract). */
+/** FEAT-CAR-02: pure form rules for connecting a GHN account. */
 
 import type { CarrierAccountSummary, Failure, Result } from './api';
 
@@ -7,6 +7,7 @@ export type Environment = 'sandbox' | 'production';
 export interface ConnectDraft {
   alias: string;
   environment: Environment | '';
+  permission_profile: CarrierAccountSummary['permission_profile'];
   external_account_ref: string;
   token: string;
   warehouse_id?: string;
@@ -15,6 +16,7 @@ export interface ConnectDraft {
 export const EMPTY_DRAFT: ConnectDraft = {
   alias: '',
   environment: '',
+  permission_profile: 'OBSERVE',
   external_account_ref: '',
   token: '',
 };
@@ -23,6 +25,7 @@ export const EMPTY_DRAFT: ConnectDraft = {
 export const FIELD_OF: Record<string, keyof ConnectDraft> = {
   alias: 'alias',
   environment: 'environment',
+  permission_profile: 'permission_profile',
   external_account_ref: 'external_account_ref',
   'credential.token': 'token',
   'scope.warehouse_id': 'warehouse_id',
@@ -33,6 +36,7 @@ export type FieldErrors = Partial<Record<keyof ConnectDraft, string>>;
 const MESSAGES: Record<keyof ConnectDraft, string> = {
   alias: 'Nhập tên gợi nhớ (tối đa 128 ký tự, không chứa ký tự điều khiển).',
   environment: 'Chọn môi trường Thử nghiệm hoặc Thật.',
+  permission_profile: 'Chọn quyền Chỉ theo dõi hoặc Cho phép thao tác.',
   external_account_ref: 'Nhập mã cửa hàng GHN (Shop ID) chỉ gồm chữ số.',
   token: 'Nhập API token GHN.',
   warehouse_id: 'Chọn kho hợp lệ hoặc kết nối cho toàn cửa hàng.',
@@ -59,7 +63,7 @@ export function validateDraft(draft: ConnectDraft): FieldErrors {
 export function connectBody(draft: ConnectDraft, shopId: string) {
   return {
     carrier_code: 'GHN',
-    permission_profile: 'OBSERVE',
+    permission_profile: draft.permission_profile,
     alias: draft.alias.trim(),
     environment: draft.environment,
     external_account_ref: draft.external_account_ref.trim(),
@@ -106,6 +110,8 @@ export const FAILURE_TEXT: Record<Failure['kind'], string> = {
   key_conflict: 'Yêu cầu trước đó có nội dung khác. Chưa có gì được lưu; hãy gửi lại.',
   forbidden: 'Bạn không có quyền kết nối tài khoản hãng trong phạm vi này. Chưa có gì được lưu.',
   expired: 'Phiên đăng nhập đã hết hạn. Chưa có gì được lưu; vui lòng đăng nhập lại.',
+  mfa_required:
+    'Cần xác thực lại hai yếu tố trước khi cấp quyền thao tác. Chưa có gì được lưu; hãy đăng nhập lại rồi thử lại.',
   rejected: 'Máy chủ từ chối yêu cầu. Chưa có gì được lưu; thử lại sau.',
   unavailable:
     'Dịch vụ kiểm tra kết nối chưa hoạt động cho môi trường này. Chưa có gì được lưu; thử lại sau.',
@@ -121,6 +127,8 @@ export function failureText(kind: Failure['kind'], afterUnknown: boolean) {
   if (!afterUnknown || kind === 'unknown') return FAILURE_TEXT[kind];
   if (kind === 'expired')
     return `Phiên đăng nhập đã hết hạn. ${MAYBE_SAVED}; hãy đăng nhập lại rồi ${CHECK_LIST}`;
+  if (kind === 'mfa_required')
+    return `Cần xác thực lại hai yếu tố. ${MAYBE_SAVED}; hãy đăng nhập lại rồi ${CHECK_LIST}`;
   if (kind === 'forbidden')
     return `Bạn không còn quyền kết nối tài khoản hãng. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;
   return `Yêu cầu không được chấp nhận. ${MAYBE_SAVED}; hãy ${CHECK_LIST}`;

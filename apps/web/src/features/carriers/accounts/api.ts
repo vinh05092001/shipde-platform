@@ -19,7 +19,7 @@ export interface CarrierAccountSummary {
 export type Failure =
   | { kind: 'invalid'; fields: FieldErrors; other: boolean; correlationId: string | null }
   | { kind: 'alias_conflict' | 'key_conflict'; correlationId: string | null }
-  | { kind: 'forbidden' | 'expired'; correlationId: string | null }
+  | { kind: 'forbidden' | 'expired' | 'mfa_required'; correlationId: string | null }
   // B4: any other 4xx is a definite rejection of this request.
   | { kind: 'rejected'; correlationId: string | null }
   // D1: the verification service is closed, so nothing was written.
@@ -45,7 +45,11 @@ function failure(res: Response, body: unknown): Failure {
     body && typeof body === 'object' ? (body as { error?: Record<string, unknown> }).error : null;
   const code = error && typeof error.code === 'string' ? error.code : '';
   if (res.status === 401) return { kind: 'expired', correlationId };
-  if (res.status === 403) return { kind: 'forbidden', correlationId };
+  if (res.status === 403)
+    return {
+      kind: code === 'MFA_FRESH_AUTH_REQUIRED' ? 'mfa_required' : 'forbidden',
+      correlationId,
+    };
   if (res.status === 400)
     return { kind: 'invalid', ...serverFieldErrors(error?.fields), correlationId };
   if (res.status === 409)
