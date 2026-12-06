@@ -174,6 +174,10 @@ No UI in A1 or A2. B1 (`/reconciliation/rates/claims`, SCR-RATE-01 claim policy 
 
 ## Verify & RED
 
+- Production browser coverage in `apps/web/e2e/claim-policies-rates-alias-a11y.spec.ts` checks both the rates redirect and the claims destination at 1440×900 and 390×844. Four Chromium cases verify the active tab, keyboard expansion and collapse, focused screenshots, WCAG 2.1 A/AA and zero horizontal overflow with a synthetic claims session.
+- Mobile regression (2026-12-06). The original four cases passed, but `shipde-ops/shots/20261206-rates-route/390-alias-expanded-focused.png` showed the carrier, category and review link outside the table’s visible area, with the deadline broken across seven lines. The updated cases require all summary values and both controls to fit while the disclosure is focused, at most two deadline lines at 390px, unique disclosure IDs across policies, and keyboard navigation to the selected version’s review page. The production rerun on port 3243 and its viewport captures are pending.
+- Local checks for this repair passed: web TypeScript (`tsgo --project apps/web/tsconfig.json --noEmit --incremental false`), Biome formatting of the three touched TypeScript files, and Gitleaks on the changed paths. Rendering a draft and an approved version confirmed their distinct disclosure targets, native review URLs and Vietnamese status, action and deadline copy.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-policies/claim-policy-review.unit.spec.ts src/claim-policies/claim-policy-review-tx.unit.spec.ts src/claim-policies/claim-policies.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
