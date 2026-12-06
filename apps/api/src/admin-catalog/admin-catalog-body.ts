@@ -8,6 +8,9 @@ const ROW_PATH = /^\/api\/v1\/admin\/carrier-catalog\/revisions\/[^/]+\/[^/]+\/[
 /** Optional absolute-form origin, the row path prefix, three segments, then the rest of the target. */
 const ROW_TARGET =
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/admin\/carrier-catalog\/revisions\/)([^/?#]+)\/([^/?#]+)\/([^/?#]+)(\/?(?:[?#].*)?)$/is;
+const PUBLISH_PATH = /^\/api\/v1\/admin\/carrier-catalog\/revisions\/[^/]+\/publish\/?$/i;
+const PUBLISH_TARGET =
+  /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/admin\/carrier-catalog\/revisions\/)([^/?#]+)(\/publish\/?(?:[?#].*)?)$/is;
 /** Decodes cleanly and matches no revision, kind or row, so the service answers its own 404. */
 const UNKNOWN = 'invalid';
 /** A2 D12: a row edit with a 2000-character description and every other field fits. */
@@ -80,7 +83,7 @@ function read(req: CatalogBodyRequest, res: ServerResponse, next: () => void) {
 
 /**
  * D6 and D12, registered before the global JSON parser. POST to the revision list (create a draft)
- * and PATCH of a row keep the body text, up to the limit, for the service to parse after
+ * POST to publish, and PATCH of a row keep the body text, up to the limit, for the service to parse after
  * authorization; any other request to the list route has its body drained unread. The global parser
  * skips a finished request, so a malformed or oversized body cannot bypass the canonical envelope.
  */
@@ -90,12 +93,22 @@ export function registerAdminCatalogBodySkip(app: { use: (...args: any[]) => unk
     res: ServerResponse,
     next: () => void
   ) {
-    if (req.url) req.url = rewriteRowPath(req.url);
+    if (req.url) {
+      req.url = rewriteRowPath(req.url);
+      if (req.method === 'POST') {
+        req.url = req.url.replace(
+          PUBLISH_TARGET,
+          (_, prefix: string, revision: string, suffix: string) =>
+            `${prefix}${decoded(revision)}${suffix}`
+        );
+      }
+    }
     // Match the pathname Express routes on, so an absolute-form target cannot skip this reader.
     const pathname = (req.url ?? req.path ?? '')
       .replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i, '')
       .split('?')[0];
     if (req.method === 'PATCH' && ROW_PATH.test(pathname)) return read(req, res, next);
+    if (req.method === 'POST' && PUBLISH_PATH.test(pathname)) return read(req, res, next);
     if (!REVISIONS_PATH.test(pathname)) return next();
     if (req.method === 'POST') return read(req, res, next);
     drain(req, next);

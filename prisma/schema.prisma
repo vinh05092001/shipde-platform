@@ -3568,6 +3568,27 @@ model CarrierCatalogDraft {
   @@map("carrier_catalog_drafts")
 }
 
+// FEAT-ADM-01 A3: publication history is append-only. Each revision has at most one successor.
+model CarrierCatalogPublication {
+  catalogRevision      String    @id @map("catalog_revision") @db.VarChar(40)
+  previousLiveRevision String?   @unique @map("previous_live_revision") @db.VarChar(40)
+  recordedAt           DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  previous  CarrierCatalogPublication? @relation("CatalogPublicationChain", fields: [previousLiveRevision], references: [catalogRevision], onDelete: Restrict, onUpdate: Restrict)
+  successor CarrierCatalogPublication? @relation("CatalogPublicationChain")
+  pointers  CarrierCatalogLive[]
+
+  @@map("carrier_catalog_publications")
+}
+
+model CarrierCatalogLive {
+  id              Int                       @id
+  catalogRevision String                    @map("catalog_revision") @db.VarChar(40)
+  publication     CarrierCatalogPublication @relation(fields: [catalogRevision], references: [catalogRevision], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("carrier_catalog_live")
+}
+
 // FEAT-TRK-03: carrier raw tracking status -> canonical shipment status, versioned per carrier.
 // Platform reference data (no merchant_id). A version is in force from its effective_from until
 // the same carrier's next effective_from, so versions of one carrier cannot overlap (D3).

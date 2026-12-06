@@ -3527,6 +3527,57 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/carrier-catalog/revisions/{revision}/publish:
+    post:
+      tags: [Carrier Catalog]
+      operationId: publishAdminCarrierCatalogDraft
+      summary: Công bố phiên bản nháp danh mục (quản trị nền tảng)
+      description: >-
+        FEAT-ADM-01 A3. Publishes a complete draft whose source is still live. The draft becomes
+        immutable, tenant reads switch atomically, and one platform audit records the change.
+        Repeating the command for a published draft returns its original publication, even after a
+        successor is live. 404 RESOURCE_NOT_FOUND for a malformed or unregistered revision. 409
+        CATALOG_DRAFT_STALE when another revision replaced its source, or CATALOG_DRAFT_INCOMPLETE
+        when the draft does not contain a complete and consistent copy of the source row set.
+        The UTF-8 JSON body is an empty object of at most 4096 bytes.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: revision
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^CATALOG-[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: The committed publication, or its original result on replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierCatalogPublishResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-address-mappings/resolve:
     get:
       tags: [Carrier Catalog]
@@ -16834,6 +16885,30 @@ components:
           $ref: '#/components/schemas/CarrierCatalogDraft'
         meta:
           type: object
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
+    CarrierCatalogPublishResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [catalog_revision, previous_live_revision, status]
+          properties:
+            catalog_revision:
+              type: string
+            previous_live_revision:
+              type: string
+            status:
+              type: string
+              enum: [PUBLISHED]
+        meta:
+          type: object
+          additionalProperties: false
           required: [correlation_id]
           properties:
             correlation_id:
