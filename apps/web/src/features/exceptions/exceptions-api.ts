@@ -10,13 +10,15 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:300
 export const PERMISSION = 'shipment:track_exceptions';
 export const PAGE_SIZE = 50;
 
-/** Type and status (Slice B) plus the D12 filters the screen offers (Slice B2, D16). */
+/** Type and status (Slice B) plus the D12 filters the screen offers (Slice B2/B3, D16). */
 export interface WorkboxFilters extends Partial<Record<RangeKey, number>> {
   type: '' | ExceptionWorkItem['exception_type'];
   status: '' | ExceptionWorkItem['status'];
   carrier_code?: ExceptionWorkItem['carrier_code'];
+  /** Lowercase warehouse row UUID (Slice B3, D12). */
+  warehouse_id?: string;
   due_state?: ExceptionWorkItem['due_state'];
-  /** `UNASSIGNED` or the signed-in user's id (D16). */
+  /** `UNASSIGNED`, the signed-in user's id, or another operator's UUID (D16/B3). */
   assigned_to?: string;
 }
 

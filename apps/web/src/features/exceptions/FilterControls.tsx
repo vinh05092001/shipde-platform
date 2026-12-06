@@ -8,6 +8,7 @@ import {
   UNASSIGNED,
   draftOf,
   isFiltered,
+  parseOptionalUuidFilter,
   parseRanges,
 } from './filter-query';
 import {
@@ -89,14 +90,33 @@ export function FilterControls({
 }) {
   const [draft, setDraft] = useState(() => draftOf(filters));
   const [invalid, setInvalid] = useState<RangeKey[]>([]);
-  const owner =
-    filters.assigned_to === undefined
+  const [warehouseDraft, setWarehouseDraft] = useState(() => filters.warehouse_id ?? '');
+  const [warehouseInvalid, setWarehouseInvalid] = useState(false);
+  const initialCustomOwner =
+    filters.assigned_to !== undefined &&
+    filters.assigned_to !== UNASSIGNED &&
+    filters.assigned_to !== userId
+      ? filters.assigned_to
+      : '';
+  const [customOwnerMode, setCustomOwnerMode] = useState(() => initialCustomOwner !== '');
+  const [customOwnerDraft, setCustomOwnerDraft] = useState(() => initialCustomOwner);
+  const [customOwnerInvalid, setCustomOwnerInvalid] = useState(false);
+  const warehouseInputId = useId();
+  const customOwnerInputId = useId();
+
+  const owner = customOwnerMode
+    ? 'OTHER'
+    : filters.assigned_to === undefined
       ? ''
       : filters.assigned_to === UNASSIGNED
         ? UNASSIGNED
-        : 'SELF';
+        : filters.assigned_to === userId
+          ? 'SELF'
+          : 'OTHER';
   const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa có người xử lý' }];
   if (userId) owners.push({ value: 'SELF', name: 'Tôi phụ trách' });
+  owners.push({ value: 'OTHER', name: 'Người xử lý khác (UUID)' });
+
   const set = <K extends keyof WorkboxFilters>(key: K, value: WorkboxFilters[K] | '') => {
     const next = { ...filters };
     if (value === '' || value === undefined) delete next[key];
@@ -104,13 +124,38 @@ export function FilterControls({
     onChange(next);
   };
 
+  const handleOwnerSelect = (value: string) => {
+    if (value === 'OTHER') {
+      setCustomOwnerMode(true);
+      setCustomOwnerInvalid(false);
+      return;
+    }
+    setCustomOwnerMode(false);
+    setCustomOwnerDraft('');
+    setCustomOwnerInvalid(false);
+    set('assigned_to', value === 'SELF' ? (userId ?? '') : value);
+  };
+
   const apply = (event: React.FormEvent) => {
     event.preventDefault();
     const { ranges, invalid: bad } = parseRanges(draft);
+    const parsedWarehouse = parseOptionalUuidFilter(warehouseDraft);
+    const whBad = parsedWarehouse === 'INVALID';
+    const parsedOwner = customOwnerMode ? parseOptionalUuidFilter(customOwnerDraft) : null;
+    const ownerBad = customOwnerMode && (parsedOwner === 'INVALID' || parsedOwner === null);
+
     setInvalid(bad);
-    if (bad.length) return;
+    setWarehouseInvalid(whBad);
+    setCustomOwnerInvalid(ownerBad);
+    if (bad.length || whBad || ownerBad) return;
+
     const next = { ...filters };
     for (const { min, max } of RANGES) for (const key of [min, max]) delete next[key];
+    if (parsedWarehouse) next.warehouse_id = parsedWarehouse;
+    else delete next.warehouse_id;
+    if (customOwnerMode && parsedOwner) {
+      next.assigned_to = parsedOwner;
+    }
     onChange({ ...next, ...ranges });
   };
 
@@ -154,8 +199,52 @@ export function FilterControls({
         all="Mọi người xử lý"
         value={owner}
         options={owners}
-        onChange={(v) => set('assigned_to', v === 'SELF' ? (userId ?? '') : v)}
+        onChange={handleOwnerSelect}
       />
+      {customOwnerMode && (
+        <div className="flex w-72 flex-col gap-1 text-sm font-semibold">
+          <label htmlFor={customOwnerInputId}>Mã người xử lý (UUID)</label>
+          <input
+            id={customOwnerInputId}
+            className="modern-input font-mono text-xs font-normal"
+            autoComplete="off"
+            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            value={customOwnerDraft}
+            aria-invalid={customOwnerInvalid || undefined}
+            aria-describedby={customOwnerInvalid ? `${customOwnerInputId}-error` : undefined}
+            onChange={(event) => setCustomOwnerDraft(event.target.value)}
+          />
+          {customOwnerInvalid && (
+            <p
+              id={`${customOwnerInputId}-error`}
+              className="text-xs font-normal text-(--status-risk-text)"
+            >
+              Nhập đúng mã UUID người xử lý.
+            </p>
+          )}
+        </div>
+      )}
+      <div className="flex w-72 flex-col gap-1 text-sm font-semibold">
+        <label htmlFor={warehouseInputId}>Mã kho (UUID)</label>
+        <input
+          id={warehouseInputId}
+          className="modern-input font-mono text-xs font-normal"
+          autoComplete="off"
+          placeholder="Để trống để lọc mọi kho"
+          value={warehouseDraft}
+          aria-invalid={warehouseInvalid || undefined}
+          aria-describedby={warehouseInvalid ? `${warehouseInputId}-error` : undefined}
+          onChange={(event) => setWarehouseDraft(event.target.value)}
+        />
+        {warehouseInvalid && (
+          <p
+            id={`${warehouseInputId}-error`}
+            className="text-xs font-normal text-(--status-risk-text)"
+          >
+            Nhập đúng mã UUID của kho (hoặc để trống).
+          </p>
+        )}
+      </div>
       {RANGES.map(({ legend, unit, min, max }) => (
         <fieldset key={legend} className="flex flex-col gap-1">
           <legend className="text-sm font-semibold">
