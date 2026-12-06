@@ -135,6 +135,8 @@ No UI in A1. Slice B ships SCR-TRACK-01 by shipment id with loading (skeleton), 
 
 ## Verify & RED
 
+The Phase 2 browser check adds `apps/web/e2e/feat-trk-04-waybill.production.spec.ts` to Slice B2. It runs the production waybill route with fixture-backed staff access at 1440×900 and 390×844. Coverage includes keyboard lookup, carrier filtering, older events, loading and freshness, safe 401/403/404 states, and retry after 503. It verifies Axe A/AA, zero overflow, and that internal screen codes are absent from visible copy.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/tracking/tracking.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
