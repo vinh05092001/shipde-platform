@@ -1,9 +1,15 @@
 'use client';
 
 import React, { useId, useState } from 'react';
-import type { CodLedgerEntry } from '@shipde/contracts';
+import type { CodLedgerBankLeg, CodLedgerEntry } from '@shipde/contracts';
 import { Money } from '@/components/ui/OperationalComponents';
-import { CARRIER_LABEL, STATE_BADGE, STATE_HINT, formatTimestamp } from './labels';
+import {
+  BANK_STATUS_BADGE,
+  CARRIER_LABEL,
+  STATE_BADGE,
+  STATE_HINT,
+  formatTimestamp,
+} from './labels';
 
 export const LEDGER_COLUMNS = 8;
 
@@ -16,12 +22,22 @@ function NoAmount({ label }: { label: string }) {
   );
 }
 
-/** One delivered COD shipment: expected against carrier-reported COD, with a statement drill-down. */
-export function CodLedgerRow({ entry }: { entry: CodLedgerEntry }) {
+/** One delivered COD shipment: expected against carrier-reported COD, optional bank leg, and drill-down. */
+export function CodLedgerRow({
+  entry,
+  bankLeg,
+  showBankColumn = false,
+}: {
+  entry: CodLedgerEntry;
+  bankLeg?: CodLedgerBankLeg;
+  showBankColumn?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const state = STATE_BADGE[entry.state];
   const multiple = entry.state === 'MULTIPLE_STATEMENTS';
+  const colSpan = showBankColumn ? LEDGER_COLUMNS + 1 : LEDGER_COLUMNS;
+  const bankBadge = bankLeg ? BANK_STATUS_BADGE[bankLeg.bank_status] : null;
   return (
     <>
       <tr data-testid={`ledger-row-${entry.shipment_id}`}>
@@ -46,6 +62,24 @@ export function CodLedgerRow({ entry }: { entry: CodLedgerEntry }) {
             <Money amount={entry.difference_vnd} showSign />
           )}
         </td>
+        {showBankColumn && (
+          <td className="text-right" data-testid={`ledger-bank-${entry.shipment_id}`}>
+            {bankLeg && bankBadge ? (
+              <div className="flex flex-col items-end gap-1">
+                {bankLeg.bank_received_cod_vnd !== null ? (
+                  <Money amount={bankLeg.bank_received_cod_vnd} />
+                ) : (
+                  <NoAmount label={bankBadge.label} />
+                )}
+                <span className={`rounded px-2 py-0.5 text-xs ${bankBadge.className}`}>
+                  {bankBadge.label}
+                </span>
+              </div>
+            ) : (
+              <NoAmount label="Chưa có thông tin ngân hàng" />
+            )}
+          </td>
+        )}
         <td>
           <div className="flex flex-wrap items-center gap-2">
             <span className={`rounded px-2 py-0.5 ${state.className}`}>{state.label}</span>
@@ -63,7 +97,7 @@ export function CodLedgerRow({ entry }: { entry: CodLedgerEntry }) {
         </td>
       </tr>
       <tr id={detailId} hidden={!open} data-testid={`ledger-detail-${entry.shipment_id}`}>
-        <td colSpan={LEDGER_COLUMNS} className="bg-(--bg-subtle)">
+        <td colSpan={colSpan} className="bg-(--bg-subtle)">
           <div className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <p className="font-semibold">{state.label}</p>
@@ -71,6 +105,22 @@ export function CodLedgerRow({ entry }: { entry: CodLedgerEntry }) {
               <p className="mt-2 text-(--text-secondary)">
                 Mã vận đơn nội bộ: <code className="font-mono break-all">{entry.shipment_id}</code>
               </p>
+              {bankLeg && bankBadge && (
+                <div className="mt-2 space-y-1 border-t border-(--border-subtle) pt-2">
+                  <p className="font-semibold">Tiền về ngân hàng: {bankBadge.label}</p>
+                  {bankLeg.bank_batch ? (
+                    <p className="text-xs text-(--text-secondary) tabular-nums">
+                      Lô <code className="font-mono">{bankLeg.bank_batch.batch_ref}</code> · Giá trị
+                      ròng lô: <Money amount={bankLeg.bank_batch.net_vnd} /> · Đã phân bổ:{' '}
+                      <Money amount={bankLeg.bank_batch.allocated_vnd} />
+                    </p>
+                  ) : (
+                    <p className="text-xs text-(--text-secondary)">
+                      Không có dữ liệu lô chuyển khoản (hoặc vượt phạm vi tài khoản hãng).
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <p className="font-semibold">Bảng kê của hãng ({entry.statement_count})</p>

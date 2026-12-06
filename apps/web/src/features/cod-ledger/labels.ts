@@ -1,4 +1,4 @@
-import type { CodLedgerEntry, CodLedgerState } from '@shipde/contracts';
+import type { CodLedgerBankStatus, CodLedgerEntry, CodLedgerState } from '@shipde/contracts';
 
 export const CARRIER_LABEL: Record<CodLedgerEntry['carrier_code'], string> = {
   GHN: 'GHN',
@@ -28,6 +28,17 @@ export const STATE_HINT: Record<CodLedgerState, string> = {
   MULTIPLE_STATEMENTS:
     'Vận đơn xuất hiện trên nhiều bảng kê. Số tiền từng bảng kê được giữ riêng, không cộng dồn.',
 };
+
+export const BANK_STATUS_BADGE: Record<CodLedgerBankStatus, { label: string; className: string }> =
+  {
+    RECEIVED: { label: 'Đã về ngân hàng', className: 'badge-ok' },
+    PARTIALLY_RECEIVED: { label: 'Về một phần', className: 'badge-warn' },
+    AWAITING_BANK: { label: 'Chờ tiền về NH', className: 'badge-info' },
+    NO_TRANSFER_DUE: { label: 'Không phát sinh chuyển', className: 'badge-info' },
+    MULTIPLE_BATCHES: { label: 'Nhiều lô đối soát', className: 'badge-warn' },
+    NOT_IN_BATCH: { label: 'Chưa vào lô', className: 'badge-info' },
+    RESTRICTED: { label: 'Giới hạn quyền TK hãng', className: 'badge-warn' },
+  };
 
 const TIMESTAMP = new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short',
