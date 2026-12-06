@@ -5074,6 +5074,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/attachments/{id}/quarantine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm quarantine of private return evidence
+     * @description Requires iam:shop_config and return-evidence access at both linked locations. Keeps the object private and blocks downloads.
+     */
+    post: operations['quarantineReturnAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/attachments/{id}/download': {
     parameters: {
       query?: never;
@@ -25292,6 +25314,45 @@ export interface operations {
       413: components['responses']['Error'];
       500: components['responses']['Error'];
       /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  quarantineReturnAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @constant */
+          confirm: true;
+        };
+      };
+    };
+    responses: {
+      /** @description Quarantined return attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      /** @description CONFIRMATION_REQUIRED or VALIDATION_ERROR */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_DELETE_PENDING when a competing request or retention owns the claim */
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

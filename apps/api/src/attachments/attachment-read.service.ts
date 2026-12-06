@@ -37,6 +37,16 @@ import { formatAttachment } from './upload-result';
 // (quarantined, infected, unknown) stays unreadable until A4 adds clearance handling.
 const readableScans = new Set(['HEURISTIC_PASSED', 'CLEAN']);
 
+function assertDownloadCleared(metadata: Prisma.JsonValue) {
+  const scan = (metadata as Record<string, unknown> | null)?.scan_status;
+  if (typeof scan !== 'string' || !readableScans.has(scan))
+    throw fail(
+      HttpStatus.CONFLICT,
+      'ATTACHMENT_NOT_CLEARED',
+      'Tệp đính kèm chưa được xác nhận an toàn nên chưa thể tải xuống.'
+    );
+}
+
 /** A1 writes `merchants/<merchant>/attachments/<id>/<opaque name>` into the configured bucket. */
 export function ownsObject(row: Attachment, merchantId: string, bucket: string) {
   const prefix = `merchants/${merchantId}/attachments/${row.id}/`;
@@ -391,13 +401,7 @@ export class AttachmentReadService {
   ) {
     // A row whose object lies outside this tenant's A1 prefix or bucket is never read.
     if (!ownsObject(row, actor.merchantId, this.config.S3_BUCKET)) throw attachmentNotFound();
-    const scan = (row.metadata as Record<string, unknown> | null)?.scan_status;
-    if (typeof scan !== 'string' || !readableScans.has(scan))
-      throw fail(
-        HttpStatus.CONFLICT,
-        'ATTACHMENT_NOT_CLEARED',
-        'Tệp đính kèm chưa được xác nhận an toàn nên chưa thể tải xuống.'
-      );
+    assertDownloadCleared(row.metadata);
     const bytes = await this.storage
       .readPrivateObject(row.storage_key, Number(row.file_size))
       .catch(() => {
@@ -416,14 +420,27 @@ export class AttachmentReadService {
       );
     // Built (and validated) before the audit, so a header failure releases and records nothing.
     const disposition = contentDisposition(row.file_name);
-    await writeAttachmentAudit(
-      this.prisma,
-      actor,
-      row,
-      ipAddress,
-      correlationId,
-      'ATTACHMENT_ACCESSED'
-    );
+    const auditAccess = (db: Prisma.TransactionClient) =>
+      writeAttachmentAudit(db, actor, row, ipAddress, correlationId, 'ATTACHMENT_ACCESSED');
+    if (row.entity_type === 'RETURN') {
+      await this.prisma.$transaction(
+        async (tx) => {
+          // Keep the clearance check and the audit ordered with quarantine and removal.
+          const [current] = await tx.$queryRaw<Pick<Attachment, 'metadata'>[]>`
+            SELECT metadata FROM attachments
+            WHERE id = ${row.id}::uuid AND merchant_id = ${actor.merchantId}::uuid
+              AND entity_type = 'RETURN' AND status = 'ACTIVE' AND deleted_at IS NULL
+            FOR SHARE
+          `;
+          if (!current) throw attachmentNotFound();
+          assertDownloadCleared(current.metadata);
+          await auditAccess(tx);
+        },
+        { isolationLevel: 'ReadCommitted' }
+      );
+    } else {
+      await auditAccess(this.prisma);
+    }
     return { attachment: formatAttachment(row), bytes, disposition };
   }
 
