@@ -1,40 +1,29 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/server/db';
+import { NextResponse } from 'next/server';
 
-export async function GET(req: NextRequest) {
-  return NextResponse.json({
-    success: true,
-    data: {
-      matrix: db.notificationMatrix,
-      digest_window_minutes: db.digestWindowMinutes,
-    },
-  });
-}
-
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const { matrix, digest_window_minutes } = body;
-
-    if (matrix && Array.isArray(matrix)) {
-      db.notificationMatrix = matrix;
-    }
-    if (digest_window_minutes !== undefined) {
-      db.digestWindowMinutes = Number(digest_window_minutes);
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: 'Cập nhật ma trận thông báo & ngưỡng gộp tin thành công (CN-19, BR-23)',
-      data: {
-        matrix: db.notificationMatrix,
-        digest_window_minutes: db.digestWindowMinutes,
+/**
+ * FEAT-COM-09: the prototype route read and wrote a global in-memory notification matrix and
+ * digest window with no sign-in, shop or user scope. It is closed: every method answers 410
+ * without reading the request or touching any store. Notifications live behind the
+ * authenticated, recipient-scoped /api/v1/notifications, used by /settings/notifications.
+ */
+function retired() {
+  const correlation_id = crypto.randomUUID();
+  return NextResponse.json(
+    {
+      error: {
+        code: 'ENDPOINT_RETIRED',
+        message: 'Đường dẫn này đã ngừng hoạt động',
+        retryable: false,
+        next_action: 'Dùng trang Cài đặt > Thông báo (/settings/notifications) để xem thông báo',
       },
-    });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: { code: 'server_error', message: error.message } },
-      { status: 500 }
-    );
-  }
+      meta: { correlation_id },
+    },
+    {
+      status: 410,
+      headers: { 'Cache-Control': 'private, no-store', 'x-correlation-id': correlation_id },
+    }
+  );
 }
+
+export const GET = retired;
+export const POST = retired;

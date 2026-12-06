@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
-import { CATALOG_REVISION, type CarrierCode } from '@shipde/contracts';
+import type { CarrierCode } from '@shipde/contracts';
+import { readLiveCatalogRevision } from '../carrier-catalog/live-revision';
 import type { Candidate } from '../serviceability/evaluate';
 import { liveInput, type LiveCheck } from './live-reasons';
 
@@ -62,7 +63,7 @@ export async function readLiveCheck(
   if (!input) return null;
   const services = await tx.carrierService.findMany({
     where: {
-      catalogRevision: CATALOG_REVISION,
+      catalogRevision: await readLiveCatalogRevision(tx),
       isActive: true,
       carrierCode: { in: [...new Set(rows.map((row) => row.carrier_code))] },
     },

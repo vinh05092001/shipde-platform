@@ -245,8 +245,18 @@ async function postEvidence(
 
 export type UploadAccess = 'allowed' | 'forbidden' | 'unauthenticated' | 'unavailable';
 
-/** Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. */
+export type ReturnEvidenceAccess = Exclude<UploadAccess, 'allowed'> | { canQuarantine: boolean };
+
 export async function loadUploadAccess(token: string, signal: AbortSignal): Promise<UploadAccess> {
+  const access = await loadReturnEvidenceAccess(token, signal);
+  return typeof access === 'string' ? access : 'allowed';
+}
+
+/** Permissions resolved the way the app shell does: GET /me and /roles, then the role's codes. */
+export async function loadReturnEvidenceAccess(
+  token: string,
+  signal: AbortSignal
+): Promise<ReturnEvidenceAccess> {
   try {
     const options = { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal };
     const [me, roles] = await Promise.all([
@@ -272,7 +282,9 @@ export async function loadUploadAccess(token: string, signal: AbortSignal): Prom
       profile as unknown as ShellProfile,
       list as RoleConfiguration[]
     );
-    return UPLOAD_PERMISSIONS.some((code) => granted.includes(code)) ? 'allowed' : 'forbidden';
+    return UPLOAD_PERMISSIONS.some((code) => granted.includes(code))
+      ? { canQuarantine: granted.includes('iam:shop_config') }
+      : 'forbidden';
   } catch (error) {
     if (signal.aborted) throw error;
     return 'unavailable';

@@ -132,7 +132,8 @@ export function decodeFindings(v: unknown, shipmentId: string): ShipmentFindings
   const ids = new Set(list.map((finding) => finding.finding_id.toLowerCase()));
   if (ids.size !== list.length) return null;
   const count = v.finding_count;
-  if (!Number.isSafeInteger(count) || (count as number) < list.length) return null;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count)) return null;
+  if (list.length !== Math.min(count, MAX_FINDINGS)) return null;
   const valid =
     isUuid(v.shipment_id) &&
     isUuid(shipmentId) &&
@@ -140,7 +141,7 @@ export function decodeFindings(v: unknown, shipmentId: string): ShipmentFindings
     typeof v.tracking_code === 'string' &&
     typeof v.order_code === 'string' &&
     oneOf(CARRIERS, v.carrier_code) &&
-    v.findings_truncated === (count as number) > list.length;
+    v.findings_truncated === count > MAX_FINDINGS;
   return valid ? (v as unknown as ShipmentFindings) : null;
 }
 

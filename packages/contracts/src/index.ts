@@ -170,6 +170,7 @@ export const CanonicalCarrierCode = CarrierCode;
 export type CanonicalCarrierCode = CarrierCode;
 
 // --- Carrier Catalog Constants & Normalization (FEAT-CAR-01) ---
+/** Original catalog revision, also the provenance of the pinned quote fee taxonomy. */
 export const CATALOG_REVISION = 'CATALOG-2026-10-31';
 
 export const CARRIER_BOUNDARY_ALIASES: Record<string, CarrierCode> = {
@@ -1477,6 +1478,7 @@ export type CarrierCatalogRevisionListResponse =
   components['schemas']['CarrierCatalogRevisionListResponse'];
 export type CarrierCatalogDraft = components['schemas']['CarrierCatalogDraft'];
 export type CarrierCatalogDraftResponse = components['schemas']['CarrierCatalogDraftResponse'];
+export type CarrierCatalogPublishResponse = components['schemas']['CarrierCatalogPublishResponse'];
 export type CarrierCatalogRow = components['schemas']['CarrierCatalogRow'];
 export type CarrierCatalogRowResponse = components['schemas']['CarrierCatalogRowResponse'];
 export type OutboxEventSummary = components['schemas']['OutboxEventSummary'];
@@ -1527,6 +1529,12 @@ export type SettlementThresholdEffectiveResponse =
   components['schemas']['SettlementThresholdEffectiveResponse'];
 export type SettlementThresholdEmptyActionInput =
   components['schemas']['SettlementThresholdEmptyActionInput'];
+export type SettlementOpeningCarryResponse =
+  components['schemas']['SettlementOpeningCarryResponse'];
+export type SettlementOpeningCarryDetailResponse =
+  components['schemas']['SettlementOpeningCarryDetailResponse'];
+export type SettlementOpeningCarryDiscoveryResponse =
+  components['schemas']['SettlementOpeningCarryDiscoveryResponse'];
 export type CarrierStatementImportInput = components['schemas']['CarrierStatementImportInput'];
 export type CarrierStatementImport = components['schemas']['CarrierStatementImport'];
 export type CarrierStatementImportResponse =

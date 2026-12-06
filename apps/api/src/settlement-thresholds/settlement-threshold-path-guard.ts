@@ -1,10 +1,12 @@
 import { expressTarget } from '../settlement-policies/settlement-policy-path-guard';
 
 /**
- * The threshold approve route as Express routes it: case-insensitive, optional trailing slash.
- * Groups: prefix, threshold id, rest.
+ * The threshold approval and opening carry detail paths as Express matches them.
+ * Groups: prefix, id, rest.
  */
-const APPROVE_PATH = /^(\/api\/v1\/policies\/settlement-thresholds\/)([^/]+)(\/approve\/?)$/is;
+const APPROVE_PATH =
+  /^(\/api\/v1\/policies\/settlement-thresholds\/(?:opening-carry\/)?)([^/]+)(\/approve\/?)$/is;
+const DETAIL_PATH = /^(\/api\/v1\/policies\/settlement-thresholds\/opening-carry\/)([^/]+)(\/?)$/is;
 /** Decodes cleanly and is not a UUID, so the service answers its canonical 404. */
 const UNKNOWN = 'invalid';
 
@@ -27,7 +29,7 @@ function decodable(segment: string): boolean {
  */
 export function rewriteSettlementThresholdPath(url: string): string {
   const { pathname, search } = expressTarget(url);
-  const m = pathname === null ? null : APPROVE_PATH.exec(pathname);
+  const m = pathname === null ? null : (APPROVE_PATH.exec(pathname) ?? DETAIL_PATH.exec(pathname));
   if (!m || decodable(m[2])) return url;
   return `${m[1]}${UNKNOWN}${m[3]}${search ?? ''}`;
 }

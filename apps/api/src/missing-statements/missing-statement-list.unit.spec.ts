@@ -116,7 +116,8 @@ test('AC-MIS-01-07 the page query is tenant-bound, excludes matched and linked w
     sql,
     /NOT EXISTS \( SELECT 1 FROM carrier_statement_line_matches l WHERE l\.merchant_id = s\.merchant_id AND l\.shipment_id = s\.id AND l\.status = 'LINKED'\)/
   );
-  assert.match(sql, /ORDER BY s\.delivered_at ASC NULLS FIRST, s\.id ASC LIMIT \$3 OFFSET \$4$/);
+  assert.match(sql, /missing_statement_delivery_time\(s\.id, s\.delivered_at\) AS delivered_at/);
+  assert.match(sql, /ORDER BY delivered_at ASC NULLS FIRST, s\.id ASC LIMIT \$3 OFFSET \$4$/);
   assert.doesNotMatch(sql, /branch_id|warehouse_id/, 'tenant-wide readers have no scope clause');
   assert.deepEqual(owner.values, [SHOP, [ACC, ACC2], 21, 40]);
 

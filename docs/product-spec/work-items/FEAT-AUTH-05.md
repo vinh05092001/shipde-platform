@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — B2 reuses the merged API, `Sheet`, `CorrelationId` and the FEAT-COM-09 frozen-command pattern; no new dependency. |
 | Risk | `HIGH` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-05.md`; `docs/product-spec/docs/00-control/TRACEABILITY.md`; `docs/product-spec/docs/02-business/BUSINESS-RULES-DECISION-TABLES.md`; `docs/product-spec/docs/02-business/USE-CASES.md`; `docs/product-spec/docs/03-ux/INFORMATION-ARCHITECTURE.md`; `docs/product-spec/docs/03-ux/SCREEN-SPECIFICATIONS.md`; `docs/product-spec/docs/04-data/DATA-DICTIONARY.md`; `docs/product-spec/docs/08-testing/ACCEPTANCE-AND-E2E.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `docs/product-spec/contracts/openapi.yaml`; `prisma/schema.prisma`; `prisma/migrations/**`; `apps/api/src/auth/**`; `apps/api/src/session/**`; `apps/api/src/users/**`; `apps/web/src/app/settings/security/**`; `apps/web/src/components/auth/**`; `apps/web/src/context/AuthContext.tsx`; `packages/config/**`; `packages/contracts/**`; `packages/testkit/**`; `infra/docker/seed.ts`. Defensive API regression fixtures: `apps/api/src/audit/audit-correlation.response.unit.spec.ts` and `apps/api/src/bulk/bulk-fixture.test.ts`. Slice B2: `apps/web/src/components/users/mfa-reset/**`; `apps/web/src/components/UserManagementTab.tsx` (wiring only); `apps/web/e2e/admin-mfa-reset.interactions.spec.ts`; `apps/web/playwright.interactions.config.ts` (test match only); this Work Item, its register row and its TRACEABILITY row. |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-05.md`; `docs/product-spec/docs/00-control/TRACEABILITY.md`; `docs/product-spec/docs/02-business/BUSINESS-RULES-DECISION-TABLES.md`; `docs/product-spec/docs/02-business/USE-CASES.md`; `docs/product-spec/docs/03-ux/INFORMATION-ARCHITECTURE.md`; `docs/product-spec/docs/03-ux/SCREEN-SPECIFICATIONS.md`; `docs/product-spec/docs/04-data/DATA-DICTIONARY.md`; `docs/product-spec/docs/08-testing/ACCEPTANCE-AND-E2E.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `docs/product-spec/contracts/openapi.yaml`; `prisma/schema.prisma`; `prisma/migrations/**`; `apps/api/src/auth/**`; `apps/api/src/session/**`; `apps/api/src/users/**`; `apps/web/src/app/settings/security/**`; `apps/web/src/components/auth/**`; `apps/web/src/context/AuthContext.tsx`; `packages/config/**`; `packages/contracts/**`; `packages/testkit/**`; `infra/docker/seed.ts`. Defensive regression fixtures: `apps/api/src/audit/audit-correlation.response.unit.spec.ts` and `apps/api/src/bulk/bulk-fixture.test.ts`. Slice B2: `apps/web/src/components/users/mfa-reset/**`; `apps/web/src/components/UserManagementTab.tsx` (wiring only); `apps/web/e2e/admin-mfa-reset.interactions.spec.ts`; `apps/web/playwright.interactions.config.ts` (test match only); this Work Item, its register row and its TRACEABILITY row. Slice B3 (web only, no `apps/api`, `packages`, `.github` or gate paths): `apps/web/src/components/auth/**` (adds `mfa-challenge-terminal.ts` and its test), `apps/web/src/context/AuthContext.tsx` (two verify results only) and `apps/web/e2e/login-mfa-terminal.responsive.spec.ts`; this Work Item. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-auth-05-b2-admin-mfa-reset` |
 | Pull Request | `#440` (API and MFA screens, branch `feat/feat-auth-05`, merged). Slice B2 not yet opened; proposed title `[FEAT-AUTH-05] Admins reset another user's lost MFA from the users list`. |
@@ -186,8 +186,45 @@ Decisions (Claude, 2026-12-02, Operator's standing authorization; the Operator m
 | --- | --- | --- | --- |
 | `AC-AUTH-05-25` | B2. Owner resets another member from the users list with a reason, retries after a lost or malformed answer, and meets 400/404/409, a late 403, `MFA_FRESH_AUTH_REQUIRED`, a 401 and a session end while pending | Own row has no action; one request per command; retries resend the same key and reason; success names the user and the revoked-session count with the correlation ID; each failure shows client copy and a lookup code; 403 locks all rows; 401 signs out; answers after a session change are dropped | Playwright interactions over stubbed transport (`apps/web/e2e/admin-mfa-reset.interactions.spec.ts`) |
 
+## Slice B3 — terminal MFA challenge recovery on SCR-AUTH-01 (web only)
+
+Base `bf01756ff`. The existing auth API already answers a spent login challenge with `410 MFA_CHALLENGE_EXPIRED` (`auth.service.ts` `verifyChallenge` and `verifyRecovery`: expired, consumed, invalidated or five failed attempts, with the Vietnamese text "Mã thử thách xác thực đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại."). The API and OpenAPI are unchanged. The web matched only the legacy codes `CHALLENGE_EXPIRED`, `CHALLENGE_CONSUMED` and `CHALLENGE_INVALIDATED`, which the API never sends. A terminal 410 therefore fell through to a field error under the code input of a challenge that could never succeed, and the user stayed on a dead form.
+
+Exact note (Claude, 2026-12-06, Operator's standing authorization; the Operator may override):
+
+- **B3.1 Trace.** `AuthContext.verifyMfaChallenge` and `verifyMfaRecovery` (`POST /auth/mfa/challenge/verify` and `/auth/mfa/recovery/verify`) return `challengeTerminal: true` only for the exact pair HTTP status `410` and `error.code === 'MFA_CHALLENGE_EXPIRED'` (`isTerminalMfaChallenge` in `apps/web/src/components/auth/mfa-challenge-terminal.ts`). `LoginView.handleVerifyMfaChallenge` and `handleVerifyMfaRecovery` act on that flag. The status is read from the response, not inferred from the message.
+- **B3.2 Terminal route.** `LoginView` returns to the existing `CREDENTIALS` sign-in state. It drops the challenge id and expiry, clears the TOTP code, the recovery code and the password, clears field errors, and keeps the non-secret account identifier. It adds no new route, mode or API call and does not retry the spent challenge. No session or token is stored.
+- **B3.3 Feedback.** A client-owned Vietnamese notice (`data-testid="login-mfa-expired"`, `role="alert"`, `tabIndex={-1}`) states that the two-factor session expired and that no sign-in session was created, and asks the user to sign in again. The server text is never shown. Focus moves to the notice and the next Tab stop is the account field. The notice is cleared by the next submit or by leaving the screen.
+- **B3.4 Preserved recoverable failures.** Unchanged: `MFA_CODE_INVALID`/`MFA_RECOVERY_CODE_INVALID` (400) stay a field error on the same form; `RATE_LIMITED` (429) keeps the retry hint on the same form; 5xx and network failures keep the challenge and the form. A `410` with any other code, and the legacy `CHALLENGE_*` branches, behave as before.
+- **B3.5 Late answer.** The challenge id the form currently answers is held in a ref. A terminal answer for a challenge the user already left (back to sign-in, or a newer challenge) is ignored, so it cannot end a newer challenge. `handleBackToCredentials` abandons the active challenge.
+
+| AC/Test ID | Scenario | Expected result | Evidence required |
+| --- | --- | --- | --- |
+| `AC-AUTH-05-08` (web) / `AC-AUTH-05-17` | Challenge answered `410 MFA_CHALLENGE_EXPIRED` on the TOTP or recovery step; or answered 400 wrong code, 429 or 503 | 410: sign-in state with the focused localized alert, account kept, password and codes cleared, no token stored, one verify request, a new sign-in then gets a new challenge and succeeds. Others: challenge form kept, no terminal notice, the same challenge still accepts the right code | `apps/web/src/components/auth/mfa-challenge-terminal.test.ts` (benign unit regression over stubbed `fetch`) and `apps/web/e2e/login-mfa-terminal.responsive.spec.ts` at 1440×900 and 390×844 (keyboard-driven, no horizontal overflow, axe WCAG A/AA on the new state, screenshots) |
+
+Verification (author, 2026-12-06, from `apps/web`; the controller owns builds and browsers, and runs these):
+
+```text
+bun src/components/auth/mfa-challenge-terminal.test.ts
+HEAVY_SLOTS=3 bash C:/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh bun x playwright test e2e/login-mfa-terminal.responsive.spec.ts e2e/mfa.spec.ts --workers=1
+```
+
+- Expected RED on the base `bf01756ff`: the unit test fails at the first terminal assertion (`challengeTerminal` is undefined), and the spec's two 410 tests fail (the form stays on the challenge with a field error and `login-mfa-expired` never appears).
+- The controller verified the in-process assertions, the production build, six serial Chromium scenarios and their Axe checks. It inspected the 1440×900 and 390×844 captures under `shipde-ops/shots/20261207-mfa-terminal/`.
+
+## Defensive backend follow-up
+
+Challenge issue and verification acquire the current tenant user and factor in a consistent order. A successful attempt commits the consumed challenge, session and audit before returning the token. Rejected attempts commit their counter and audit without producing a session. The Redis connection and commands used for the attempt budget have bounded deadlines and fail closed; a post-commit refund failure does not invalidate an already-issued session.
+
+Administrator reset requires the current `iam:manage_users` grant, checks target scopes under the existing tenant grant lock, and requires a usable MFA-verified session within the 30-minute assurance window. The idempotency key is bound to the tenant, actor, target and reason. Audit fields use canonical UUID correlation IDs where valid, otherwise null, and redact authentication material.
+
+The independent review checked the lock order, scope and session ceilings, idempotent replay, Redis deadlines and audit metadata. The two adjacent fixtures are limited to restoring the bulk test's Prisma facade and proving audit correlation handling. Local verification includes focused Bun regression tests and native PostgreSQL MFA reset and user lifecycle cases. The adapter timeout fixture runs locally and does not represent a live Redis deployment.
+
 ## WHERE (key files)
 
+- `apps/web/src/components/auth/mfa-challenge-terminal.ts` — `isTerminalMfaChallenge`, localized title and notice (B3).
+- `apps/web/src/context/AuthContext.tsx` — `challengeTerminal` on the two verify results (B3).
+- `apps/web/src/components/auth/LoginView.tsx` — `restartAfterTerminalChallenge`, `login-mfa-expired` notice and focus, `activeChallengeRef` (B3).
 - `apps/web/src/components/users/mfa-reset/mfa-reset-api.ts:86` — `postMfaReset`: status-first failure kind, strict `parseSuccess`, correlation fallback.
 - `apps/web/src/components/users/mfa-reset/useAdminMfaReset.ts:48` — session-bound state, frozen-command `send`, 403 lock, 401 logout, abort on token change.
 - `apps/web/src/components/users/mfa-reset/mfa-reset-command.ts:44` — `createMfaResetCommand` (reason rules, key, request id).
