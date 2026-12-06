@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 66, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 uses merged `FEAT-AUTH-06` sessions, `FEAT-RBAC-01` capabilities and the `FEAT-CAR-01` carrier codes and canonical status taxonomy. It depends on no unmerged branch. `FEAT-TRK-01` (ingestion) and `FEAT-TRK-04` (timeline) consume the resolution later. |
-| Assigned author | `CLAUDE` |
+| Assigned author | `MIMI` (Slice B UI, 2026-12-06; Slices A1–A3 by `CLAUDE`) |
 | Difficulty | `L3` |
 | Reuse Decision | IN_REPO — SessionGuard, RbacSeedGuard, PermissionsGuard, `RbacService.lockAndAuthorizeActor`, CanonicalApiException, CorrelationMiddleware, `applyBodyParsers`, `CarrierCodeEnum` and `CARRIER_BOUNDARY_ALIASES`. No new dependency. |
 | Risk | MEDIUM. A guessed or stale canonical status drives wrong exceptions, COD and claim decisions downstream. |
-| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 and D10 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/test-manifest/540-tracking-status-mapping.txt`, `apps/api/test-manifest/541-tracking-status-mapping-publish.txt` (A2), `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `prisma/migrations/20261205130000_feat_trk_03_a2_golden_status_crosswalk/**` (A2, data only), `apps/api/test-manifest/542-tracking-status-mapping-unmapped.txt` (A3), `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
+| Allowed paths | `apps/api/src/tracking-status-mapping/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts` (D7 and D10 parser order), `apps/api/src/session/session.service.ts` (D6: export `isSessionExpired` only), `apps/api/test-manifest/540-tracking-status-mapping.txt`, `apps/api/test-manifest/541-tracking-status-mapping-publish.txt` (A2), `prisma/schema.prisma`, `prisma/migrations/20261202190000_feat_trk_03_tracking_status_mappings/**`, `prisma/migrations/20261205130000_feat_trk_03_a2_golden_status_crosswalk/**` (A2, data only), `apps/api/test-manifest/542-tracking-status-mapping-unmapped.txt` (A3), `apps/web/src/features/tracking-status-mappings/**`, `apps/web/src/app/admin/tracking-status-mappings/page.tsx`, `apps/web/src/tests/tracking-status-mappings.test.ts`, `apps/web/e2e/tracking-status-mappings.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
-| Branch | `feat/feat-trk-03-a3` (A1 merged from `feat/feat-trk-03-a1` in #759, A2 from `feat/feat-trk-03-a2` in #897) |
-| Pull Request | A1: #759 (merged). A2: #897 (merged). A3: pending, proposed title `[FEAT-TRK-03] Slice A3: platform operators list the carrier statuses no mapping version reads yet, with counts and today's reading`. |
+| Branch | `feat/feat-trk-03-b-status-mappings-ui` |
+| Pull Request | A1: #759 (merged). A2: #897 (merged). A3: merged. Slice B pending (`[FEAT-TRK-03] Slice B: tracking status mapping admin screen (/admin/tracking-status-mappings)`). |
 
 ## Business outcome
 
@@ -117,7 +117,7 @@ Importing mapping files (A2 accepts one JSON version per request), retiring or e
 | A2 — Publish a version (this PR) | `POST /api/v1/admin/tracking-status-mappings/versions` for platform operators (D9–D12) and a data migration that publishes the CAR-01 golden GHN/GHTK crosswalk as the first versions (D13). OpenAPI and generated types. AC-09. Deferred: the admin screen (B), the unmapped queue (A3) and re-derivation (A4). |
 | A3 — Unmapped status work queue (this PR) | The queue and its polling feed shipped in FEAT-TRK-02 A3 (#988). This slice: `GET /api/v1/admin/tracking-status-mappings/unmapped-statuses` for platform operators with today's reading of every row (D14–D17), OpenAPI and generated types. About 290 hand-written production TypeScript lines, 77 OpenAPI lines and 103 generated; every file under 300. AC-13, AC-14; AC-10 is met for polling by FEAT-TRK-02 and for webhooks by FEAT-TRK-01. Deferred: the screen (B), re-derivation (A4), filtering by today's reading. |
 | A4 — Canonical history under new versions | Explicit, audited re-derivation of canonical history (with FEAT-TRK-04). AC-11. |
-| B — Mapping admin screen | Versions, entries and the unmapped queue. AC-12. |
+| B — Mapping admin screen (this branch) | `/admin/tracking-status-mappings` unmapped-status work queue with today's reading, append-only version publish form with strict 12-status taxonomy & provenance checks, read-only resolve tester, unit + Chromium/AxeBuilder specs (AC-TRK-03-12). |
 
 - [x] T01 — Record decisions D1–D8 and the slice plan.
 - [x] T02 — Write the A1 unit tests and observe RED.
