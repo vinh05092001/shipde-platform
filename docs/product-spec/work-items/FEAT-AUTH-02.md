@@ -88,6 +88,12 @@ On base `78b65590e`, the native Next production build and official UI audit pass
 HEAVY_SLOTS=3 bash C:/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh bun x playwright test e2e/admin-shop-create.responsive.spec.ts --workers=1
 ```
 
+## Live platform-admin session verification
+
+The shop provisioning guard validates the current signed access token through the canonical session service. It checks the live row against the token's hash and session ID, rejects setup-only tokens and unusable sessions, and requires an active platform administrator without merchant scope.
+
+Native PostgreSQL Supertest passed AC-ADMIN-01–13 (including AC-ADMIN-01b), the list route and the defensive session/account cases. Bun passed 34 unit tests and API app/spec typechecks passed. The negative cases cover stale, revoked and rotated sessions, a suspended administrator, missing or wrong scope, and malformed or setup-only credentials.
+
 ## WHERE
 
 - `apps/web/src/app/admin/shops/new/page.tsx:433` — session boundary for administrator provisioning.

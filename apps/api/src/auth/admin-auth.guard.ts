@@ -1,14 +1,30 @@
-import { CanActivate, ExecutionContext, Injectable, Inject, HttpStatus } from '@nestjs/common';
-import { Request } from 'express';
+import {
+  CanActivate,
+  ExecutionContext,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
+import { RoleEnum, SessionStatusEnum } from '@prisma/client';
+import { type Request } from 'express';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { SessionStatusEnum, RoleEnum } from '@prisma/client';
+import { isUserActiveStatus } from '../rbac/rbac.service';
+import { SessionService, inactivityThreshold, isSessionUsable } from '../session/session.service';
 import { CanonicalApiException } from './auth.service';
-import { verifyAccessToken, resolveAccessTokenSecret } from './token.util';
+import { type AccessTokenClaims, resolveAccessTokenSecret, verifyAccessToken } from './token.util';
 
 @Injectable()
 export class AdminAuthGuard implements CanActivate {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  private readonly sessionService: SessionService;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(SessionService) sessionService?: SessionService
+  ) {
+    this.sessionService = sessionService ?? new SessionService(prisma);
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
@@ -25,7 +41,7 @@ export class AdminAuthGuard implements CanActivate {
     }
 
     const rawToken = authHeader.slice(7).trim();
-    if (!rawToken) {
+    if (!rawToken || !rawToken.startsWith('v1.')) {
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
         'SESSION_INVALID',
@@ -35,38 +51,38 @@ export class AdminAuthGuard implements CanActivate {
       );
     }
 
-    let jwtClaims: any = null;
-    if (rawToken.startsWith('v1.')) {
-      try {
-        const secret = resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET);
-        jwtClaims = verifyAccessToken(rawToken, secret);
-      } catch {
-        throw new CanonicalApiException(
-          HttpStatus.UNAUTHORIZED,
-          'SESSION_INVALID',
-          'Phiên đăng nhập đã hết hạn hoặc không hợp lệ',
-          false,
-          'Vui lòng đăng nhập lại'
-        );
-      }
+    let jwtClaims: AccessTokenClaims;
+    try {
+      const secret = resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET);
+      jwtClaims = verifyAccessToken(rawToken, secret);
+    } catch {
+      throw new CanonicalApiException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_INVALID',
+        'Phiên đăng nhập đã hết hạn hoặc không hợp lệ',
+        false,
+        'Vui lòng đăng nhập lại'
+      );
     }
 
-    // Always validate session against database (no JWT-only fallback)
-    const now = new Date();
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    if (jwtClaims.scope === 'setup') {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Tài khoản của bạn bắt buộc phải hoàn tất thiết lập MFA trước khi truy cập khu vực quản trị',
+        false,
+        'Vui lòng hoàn thành thiết lập xác thực hai yếu tố'
+      );
+    }
 
-    const session = await this.prisma.deviceSession.findFirst({
-      where: {
-        OR: [{ session_token_hash: tokenHash }, ...(jwtClaims?.sid ? [{ id: jwtClaims.sid }] : [])],
-        status: SessionStatusEnum.ACTIVE,
-        expires_at: { gt: now },
-      },
-      include: {
-        user: true,
-      },
+    // Validate token and session lifecycle through the canonical SessionService (BR-SESS-01..04).
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const validatedSession = await this.sessionService.validateSession(tokenHash, {
+      userId: jwtClaims.sub,
+      merchantId: jwtClaims.mid ?? null,
     });
 
-    if (!session || !session.user) {
+    if (!validatedSession || validatedSession.sessionId !== jwtClaims.sid) {
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
         'SESSION_INVALID',
@@ -76,7 +92,42 @@ export class AdminAuthGuard implements CanActivate {
       );
     }
 
-    if (session.user.role !== RoleEnum.PLATFORM_ADMIN) {
+    // Re-read the live session and user to deny revoked flags and suspended/non-platform accounts.
+    const now = new Date();
+    const session = await this.prisma.deviceSession.findFirst({
+      where: {
+        id: validatedSession.sessionId,
+        user_id: validatedSession.userId,
+        merchant_id: validatedSession.merchantId,
+        session_token_hash: tokenHash,
+        status: SessionStatusEnum.ACTIVE,
+        is_revoked: false,
+        expires_at: { gt: now },
+        last_active_at: { gt: inactivityThreshold(now) },
+      },
+      include: {
+        user: true,
+      },
+    });
+
+    if (!session || !session.user || !isSessionUsable(session, now)) {
+      throw new CanonicalApiException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_INVALID',
+        'Phiên đăng nhập đã hết hạn hoặc bị thu hồi',
+        false,
+        'Vui lòng đăng nhập lại'
+      );
+    }
+
+    const isActivePlatformAdmin =
+      validatedSession.merchantId === null &&
+      session.merchant_id === null &&
+      session.user.role === RoleEnum.PLATFORM_ADMIN &&
+      session.user.merchant_id === null &&
+      isUserActiveStatus(session.user.status);
+
+    if (!isActivePlatformAdmin) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         'FORBIDDEN',
@@ -87,6 +138,11 @@ export class AdminAuthGuard implements CanActivate {
     }
 
     (req as any).userId = session.user.id;
+    (req as any).merchantId = validatedSession.merchantId;
+    (req as any).sessionId = validatedSession.sessionId;
+    (req as any).sessionTokenHash = tokenHash;
+    (req as any).authAssurance = validatedSession.authAssurance;
+    (req as any).mfaVerifiedAt = validatedSession.mfaVerifiedAt;
     (req as any).adminActor = session.user.id;
     (req as any).user = session.user;
     (req as any).session = session;
