@@ -78,7 +78,8 @@ export class EvidenceReadError extends Error {
 }
 
 type Json = Record<string, unknown>;
-type ScopedEvidence = { type: 'CLAIM' | 'STATEMENT'; id: string; merchantId: string };
+export type BrowsableEvidenceType = 'STATEMENT' | 'DISCREPANCY';
+type ScopedEvidence = { type: 'CLAIM' | BrowsableEvidenceType; id: string; merchantId: string };
 const isRecord = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const hasExactly = (value: unknown, keys: readonly string[]): value is Json =>
@@ -288,8 +289,9 @@ export async function listClaimAttachments(
   return listEvidence(url.toString(), owner.token, params, signal, claim);
 }
 
-const statementAttachmentPath = (id: string) =>
-  `/api/v1/carrier-statements/${id.toLowerCase()}/attachments`;
+const scopedAttachmentResource = { STATEMENT: 'carrier-statements', DISCREPANCY: 'findings' };
+const scopedAttachmentPath = (type: BrowsableEvidenceType, id: string) =>
+  `/api/v1/${scopedAttachmentResource[type]}/${id.toLowerCase()}/attachments`;
 
 export async function listStatementEvidence(
   owner: { token: string; merchantId: string },
@@ -297,12 +299,22 @@ export async function listStatementEvidence(
   params: { page: number; pageSize: number },
   signal: AbortSignal
 ): Promise<ReturnEvidenceListPage> {
+  return listScopedEvidence(owner, 'STATEMENT', id, params, signal);
+}
+
+export async function listScopedEvidence(
+  owner: { token: string; merchantId: string },
+  type: BrowsableEvidenceType,
+  id: string,
+  params: { page: number; pageSize: number },
+  signal: AbortSignal
+): Promise<ReturnEvidenceListPage> {
   if (!UUID.test(id)) throw new EvidenceReadError('rejected', clientFallbackId());
-  const url = new URL(`${API_BASE}${statementAttachmentPath(id)}`);
+  const url = new URL(`${API_BASE}${scopedAttachmentPath(type, id)}`);
   url.searchParams.set('page', String(params.page));
   url.searchParams.set('page_size', String(params.pageSize));
   return listEvidence(url.toString(), owner.token, params, signal, {
-    type: 'STATEMENT',
+    type,
     id: id.toLowerCase(),
     merchantId: owner.merchantId,
   });
@@ -448,10 +460,20 @@ export async function downloadStatementEvidence(
   item: ReturnEvidenceItem,
   signal: AbortSignal
 ): Promise<ReturnEvidenceDownload> {
-  if (!UUID.test(statementId) || item.entityId !== statementId.toLowerCase()) {
+  return downloadScopedEvidence(token, 'STATEMENT', statementId, item, signal);
+}
+
+export async function downloadScopedEvidence(
+  token: string,
+  type: BrowsableEvidenceType,
+  id: string,
+  item: ReturnEvidenceItem,
+  signal: AbortSignal
+): Promise<ReturnEvidenceDownload> {
+  if (!UUID.test(id) || item.entityId !== id.toLowerCase()) {
     throw new EvidenceReadError('rejected', clientFallbackId());
   }
-  return downloadEvidence(statementAttachmentPath(statementId), token, item, signal, true);
+  return downloadEvidence(scopedAttachmentPath(type, id), token, item, signal, true);
 }
 
 async function downloadEvidence(
