@@ -1,11 +1,12 @@
 import { hasPngSignature } from './png-content';
+import { hasPdfHeader, RETURN_PDF_MIME } from './pdf-content';
 import { isStatementCsv } from './statement-csv';
 import { hasStatementZipHeader, STATEMENT_XLSX_MIME } from './statement-xlsx';
 
 /** One accepted evidence format: its file name extensions and its content gate (A2a.1–A2a.3). */
 interface EvidenceFormat {
   extensions: readonly string[];
-  entity?: 'STATEMENT';
+  entity?: 'STATEMENT' | 'RETURN';
   extensionRequired?: boolean;
   /** Returns a field error code when the bytes are not this format. */
   check(bytes: Buffer): string | undefined;
@@ -30,6 +31,12 @@ const FORMATS: Readonly<Record<string, EvidenceFormat>> = {
   'image/png': { extensions: ['.png'], check: (b) => signature(hasPngSignature(b)) },
   'image/jpeg': { extensions: ['.jpg', '.jpeg'], check: (b) => signature(isJpeg(b)) },
   'image/webp': { extensions: ['.webp'], check: (b) => signature(isWebp(b)) },
+  [RETURN_PDF_MIME]: {
+    extensions: ['.pdf'],
+    entity: 'RETURN',
+    extensionRequired: true,
+    check: (bytes) => signature(hasPdfHeader(bytes)),
+  },
   'text/csv': {
     extensions: ['.csv'],
     entity: 'STATEMENT',

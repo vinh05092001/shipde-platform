@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import request from 'supertest';
 import { withUpload, checksum } from './upload.supertest-support';
 import { jpeg, webp } from './format.unit-support';
+import { receiptPdf } from './pdf-content.fixture';
 
 type Server = Parameters<typeof request>[0];
 const get = (server: Server, path: string, token: string) =>
@@ -15,6 +16,48 @@ const binary = (res: request.Response, done: (err: Error | null, body: Buffer) =
   res.on('data', (chunk: Buffer) => chunks.push(chunk));
   res.on('end', () => done(null, Buffer.concat(chunks)));
 };
+
+test('AC-COM-06-44 refuses an incomplete PDF before reservation and downloads passive return PDF bytes exactly', async () => {
+  const bytes = receiptPdf('\r\n', true);
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  await withUpload(
+    process.env.DATABASE_URL,
+    async ({ db, merchant, upload, server, token, secondToken }) => {
+      const body = { file_name: 'return.pdf', mime_type: ' Application/PDF ' };
+      const send = (content: Buffer, checksum?: string) =>
+        upload(
+          {
+            ...body,
+            content_base64: content.toString('base64'),
+            ...(checksum && { checksum_sha256: checksum }),
+          },
+          undefined,
+          'return-pdf-upload-key'
+        );
+
+      const failed = await send(bytes.subarray(0, -30)).expect(400);
+      assert.equal(failed.body.error.code, 'INVALID_FILE_TYPE');
+      assert.equal(failed.body.error.fields[0].code, 'PDF_UNINSPECTABLE');
+      const where = { merchant_id: merchant };
+      assert.equal(await db.attachment.count({ where }), 0);
+      assert.equal(await db.attachmentOrphanCleanup.count({ where }), 0);
+
+      const result = (await send(bytes, digest).expect(201)).body.data;
+      assert.equal(result.mime_type, 'application/pdf');
+      assert.equal(result.checksum_sha256, digest);
+      assert.deepEqual((await send(bytes, digest).expect(201)).body.data, result);
+      const path = `/${result.id}/download`;
+      await get(server, path, secondToken).expect(404);
+      const file = await get(server, path, token).buffer(true).parse(binary).expect(200);
+      assert.equal(file.headers['content-type'], 'application/pdf');
+      assert.match(file.headers['content-disposition'], /^attachment;/);
+      assert.equal(file.headers['x-content-type-options'], 'nosniff');
+      assert.equal(file.headers['x-checksum-sha256'], digest);
+      assert.deepEqual(file.body, bytes);
+    },
+    bytes.length
+  );
+});
 
 test('AC-COM-06-07/08/09/10/13/22 lists, reads and downloads return evidence in scope', async () => {
   await withUpload(
