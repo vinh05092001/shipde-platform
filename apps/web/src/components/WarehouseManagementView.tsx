@@ -614,7 +614,7 @@ export function WarehouseManagementView({
               type="button"
               onClick={handleOpenCreate}
               data-testid="create-warehouse-button"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Thêm kho mới</span>
@@ -697,11 +697,11 @@ export function WarehouseManagementView({
             <WarehouseIcon className="w-6 h-6" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-slate-800">
+            <h2 className="text-sm font-bold text-slate-800">
               {searchQuery || statusFilter !== 'ALL'
                 ? 'Không tìm thấy kho hàng phù hợp'
                 : 'Chưa có kho hàng nào được thiết lập'}
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
               {searchQuery || statusFilter !== 'ALL'
                 ? 'Thử thay đổi từ khóa tìm kiếm hoặc bỏ bộ lọc trạng thái để xem đầy đủ.'
@@ -713,7 +713,7 @@ export function WarehouseManagementView({
               type="button"
               onClick={handleOpenCreate}
               data-testid="empty-create-warehouse-button"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Thêm kho hàng đầu tiên</span>
@@ -750,7 +750,7 @@ export function WarehouseManagementView({
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <ShopBulkCheckbox row={wh} />
-                          <span className="font-bold text-sm text-slate-900">{wh.name}</span>
+                          <h2 className="font-bold text-sm text-slate-900">{wh.name}</h2>
                           <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-slate-100 text-slate-600 rounded-md">
                             {wh.code}
                           </span>
@@ -970,9 +970,9 @@ export function WarehouseManagementView({
                   <WarehouseIcon className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="warehouse-modal-title" className="text-sm font-bold text-slate-900">
+                  <h2 id="warehouse-modal-title" className="text-sm font-bold text-slate-900">
                     {editingWarehouse ? 'Chỉnh sửa kho hàng' : 'Thêm mới kho hàng'}
-                  </h3>
+                  </h2>
                   <p className="text-[11px] text-slate-500">
                     {editingWarehouse
                       ? `Cập nhật thông tin kho ${editingWarehouse.name} (${editingWarehouse.code})`
@@ -1009,7 +1009,7 @@ export function WarehouseManagementView({
                 data-testid="tab-pickup"
                 className={`py-3 px-3 font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === 'pickup'
-                    ? 'border-orange-600 text-orange-600'
+                    ? 'border-orange-600 text-orange-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1021,7 +1021,7 @@ export function WarehouseManagementView({
                 data-testid="tab-return"
                 className={`py-3 px-3 font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === 'return'
-                    ? 'border-orange-600 text-orange-600'
+                    ? 'border-orange-600 text-orange-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1033,7 +1033,7 @@ export function WarehouseManagementView({
                 data-testid="tab-schedule"
                 className={`py-3 px-3 font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === 'schedule'
-                    ? 'border-orange-600 text-orange-600'
+                    ? 'border-orange-600 text-orange-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1045,7 +1045,7 @@ export function WarehouseManagementView({
                 data-testid="tab-printer"
                 className={`py-3 px-3 font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === 'printer'
-                    ? 'border-orange-600 text-orange-600'
+                    ? 'border-orange-600 text-orange-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
@@ -1738,7 +1738,7 @@ export function WarehouseManagementView({
                   type="submit"
                   data-testid="submit-warehouse-button"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {submitting ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
