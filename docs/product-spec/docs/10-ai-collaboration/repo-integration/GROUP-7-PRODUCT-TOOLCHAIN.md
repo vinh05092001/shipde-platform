@@ -95,7 +95,9 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
-      "rxjs": "^7.8.2"
+      "rxjs": "^7.8.2",
+      "saxes": "6.0.0",
+      "yauzl": "3.4.0"
     },
     "capability": "backend modules",
     "registrationPending": false
@@ -231,7 +233,9 @@ Work Item: `GOAL-AUTOCLAW-REPOS-8`. Uses [the existing five-state contract](../R
       "express": "^5.2.1",
       "ioredis": "^5.6.1",
       "reflect-metadata": "^0.2.2",
-      "rxjs": "^7.8.2"
+      "rxjs": "^7.8.2",
+      "saxes": "6.0.0",
+      "yauzl": "3.4.0"
     },
     "capability": "trace Work Item/run/attempt",
     "registrationPending": false
