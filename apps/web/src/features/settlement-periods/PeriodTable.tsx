@@ -21,36 +21,73 @@ export function PeriodTable({
       </p>
     );
   return (
-    <table className="modern-card w-full text-left text-sm">
+    <table aria-label="Kỳ đối soát" className="modern-card w-full text-left text-sm">
       <thead>
         <tr>
-          <th className="p-3">Kỳ</th>
-          <th className="p-3">Tài khoản hãng</th>
-          <th className="p-3">Trạng thái</th>
-          <th className="p-3">Đóng lúc</th>
-          <th className="p-3">
+          <th scope="col" className="p-3">
+            Kỳ
+          </th>
+          <th scope="col" className="hidden p-3 md:table-cell">
+            Tài khoản hãng
+          </th>
+          <th scope="col" className="hidden p-3 md:table-cell">
+            Trạng thái
+          </th>
+          <th scope="col" className="hidden p-3 md:table-cell">
+            Đóng lúc
+          </th>
+          <th scope="col" className="p-3">
             <span className="sr-only">Thao tác</span>
           </th>
         </tr>
       </thead>
       <tbody>
-        {periods.map((p) => (
-          <tr key={p.id} data-testid={`period-${p.id}`} className="border-t">
-            <td className="p-3">
-              {formatDate(p.period_start)} – {formatDate(p.period_end)}
-            </td>
-            <td className="p-3 font-mono text-xs">{p.carrier_account_id.slice(0, 8)}</td>
-            <td className="p-3" data-testid={`status-${p.id}`}>
-              {STATUS_LABEL[p.status]}
-            </td>
-            <td className="p-3">{p.closed_at ? formatTime(p.closed_at) : '—'}</td>
-            <td className="p-3 text-right">
-              <button type="button" className="btn-secondary" onClick={() => onAction(p)}>
-                {p.status === 'OPEN' ? 'Đóng kỳ' : 'Mở lại kỳ'}
-              </button>
-            </td>
-          </tr>
-        ))}
+        {periods.map((p) => {
+          const account = p.carrier_account_id.slice(0, 8);
+          const status = STATUS_LABEL[p.status];
+          const closedAt = p.closed_at ? formatTime(p.closed_at) : '—';
+          return (
+            <tr
+              key={p.id}
+              data-testid={`period-${p.id}`}
+              className="border-t border-(--border-subtle)"
+            >
+              <td className="p-3">
+                <span className="font-medium tabular-nums">
+                  {formatDate(p.period_start)} – {formatDate(p.period_end)}
+                </span>
+                <dl className="mt-2 space-y-1 md:hidden">
+                  <div className="flex flex-wrap gap-x-2">
+                    <dt className="text-(--text-secondary)">Tài khoản hãng</dt>
+                    <dd className="font-mono">{account}</dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2">
+                    <dt className="text-(--text-secondary)">Trạng thái</dt>
+                    <dd>{status}</dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-2">
+                    <dt className="text-(--text-secondary)">Đóng lúc</dt>
+                    <dd className="tabular-nums">{closedAt}</dd>
+                  </div>
+                </dl>
+              </td>
+              <td className="hidden p-3 font-mono text-xs md:table-cell">{account}</td>
+              <td className="hidden p-3 md:table-cell" data-testid={`status-${p.id}`}>
+                {status}
+              </td>
+              <td className="hidden p-3 tabular-nums md:table-cell">{closedAt}</td>
+              <td className="p-3 text-right">
+                <button
+                  type="button"
+                  className="btn-secondary whitespace-nowrap"
+                  onClick={() => onAction(p)}
+                >
+                  {p.status === 'OPEN' ? 'Đóng kỳ' : 'Mở lại kỳ'}
+                </button>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

@@ -3,38 +3,18 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
+import {
+  ACTOR_ID,
+  closedPeriod,
+  openPeriod,
+  PERIOD_CLOSED_ID,
+  PERIOD_OPEN_ID,
+} from './settlement-periods-fixtures';
+
 // FEAT-BAT-03 Slice B2: SettlementPeriodsScreen runs in Chromium against stubbed
 // GET /api/v1/audit-periods and POST /api/v1/audit-periods/{id}/{close|reopen} answers.
 const ORIGIN = 'http://settlement-periods.test';
-const PERIOD_OPEN_ID = '00000000-0000-4000-8000-0000000000p1'.replace('p', 'a');
-const PERIOD_CLOSED_ID = '00000000-0000-4000-8000-0000000000p2'.replace('p', 'a');
-const CARRIER_ACC_ID = '00000000-0000-4000-8000-0000000000c1';
-const ACTOR_ID = '00000000-0000-4000-8000-000000000011';
 const SECRET = 'internal pg error: audit_periods_lock_leak';
-
-const openPeriod = {
-  id: PERIOD_OPEN_ID,
-  carrier_account_id: CARRIER_ACC_ID,
-  period_start: '2026-11-01',
-  period_end: '2026-11-30',
-  status: 'OPEN',
-  closed_at: null,
-  closed_by: null,
-  created_by: ACTOR_ID,
-  created_at: '2026-11-01T00:00:00.000Z',
-};
-
-const closedPeriod = {
-  id: PERIOD_CLOSED_ID,
-  carrier_account_id: CARRIER_ACC_ID,
-  period_start: '2026-10-01',
-  period_end: '2026-10-31',
-  status: 'CLOSED',
-  closed_at: '2026-11-02T03:00:00.000Z',
-  closed_by: ACTOR_ID,
-  created_by: ACTOR_ID,
-  created_at: '2026-10-01T00:00:00.000Z',
-};
 
 const json = (status: number, body: object, correlation: string) => ({
   status,
