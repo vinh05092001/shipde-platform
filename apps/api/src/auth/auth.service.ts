@@ -2442,7 +2442,8 @@ export class AuthService {
     merchantId: string
   ) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
-      WHERE id = ${userId}::uuid AND merchant_id = ${merchantId}::uuid AND status = 'active'
+      WHERE id = ${userId}::uuid AND merchant_id = ${merchantId}::uuid
+        AND status IN ('active', 'ACTIVE')
       FOR NO KEY UPDATE`;
     return rows.length > 0;
   }
@@ -2513,7 +2514,7 @@ export class AuthService {
     }
 
     const user = await this.prisma.user.findFirst({
-      where: { id: userId, merchant_id: merchantId, status: 'active' },
+      where: { id: userId, merchant_id: merchantId, status: { in: ['active', 'ACTIVE'] } },
     });
     if (!user) {
       throw new CanonicalApiException(
@@ -2918,7 +2919,11 @@ export class AuthService {
         return { error: unavailable };
       }
       const user = await tx.user.findFirst({
-        where: { id: scope.user_id, merchant_id: scope.merchant_id, status: 'active' },
+        where: {
+          id: scope.user_id,
+          merchant_id: scope.merchant_id,
+          status: { in: ['active', 'ACTIVE'] },
+        },
         include: { merchant: true },
       });
       if (!user) return { error: unavailable };
