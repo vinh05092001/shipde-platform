@@ -9,7 +9,7 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 25 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01` |
-| Assigned author | A2b1: `CODEX` (2026-12-06). A2c4: `CODEX` (2026-12-06). A2c2: `GEMINI` (2026-12-06, sole writer `agy02`). A2c1: `GEMINI` (2026-12-06, sole writer `agy02`). B1b: `GEMINI` (2026-12-06, sole writer `agy02`). B2b: `GEMINI` (2026-12-06, sole writer `agy02`). B2a: `GEMINI` (2026-12-05, sole writer `agy02`). A4b2: `ANTIGRAVITY` (operator assignment, 2026-12-05, sole write handover from `CODEX`). A4b1: `CODEX` (operator assignment, 2026-12-05). `CODEX` (Slice A1). Slice A3: `CLAUDE` (2026-12-01, under the Operator's standing delivery authorization). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). Slice A4a: `CLAUDE` (2026-12-03, under the Operator's standing authorization). |
+| Assigned author | A2c5: `CODEX` (2026-12-06). A2b1: `CODEX` (2026-12-06). A2c4: `CODEX` (2026-12-06). A2c2: `GEMINI` (2026-12-06, sole writer `agy02`). A2c1: `GEMINI` (2026-12-06, sole writer `agy02`). B1b: `GEMINI` (2026-12-06, sole writer `agy02`). B2b: `GEMINI` (2026-12-06, sole writer `agy02`). B2a: `GEMINI` (2026-12-05, sole writer `agy02`). A4b2: `ANTIGRAVITY` (operator assignment, 2026-12-05, sole write handover from `CODEX`). A4b1: `CODEX` (operator assignment, 2026-12-05). `CODEX` (Slice A1). Slice A3: `CLAUDE` (2026-12-01, under the Operator's standing delivery authorization). Slice B1: `CLAUDE` (2026-12-03, under the Operator's standing authorization). Slice A2a: `CLAUDE` (2026-12-04, under the Operator's standing delivery authorization). Slice A4a: `CLAUDE` (2026-12-03, under the Operator's standing authorization). |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO |
 | Risk | HIGH |
@@ -32,8 +32,9 @@
 | A2c2 | Parent-scoped explicit CLAIM attachment list, metadata and audited binary download (`GET /api/v1/claims/:claim_id/attachments`, `/:id`, `/:id/download`) with live tenant-pinned `claim:verify_submit`, current claim/shipment and stored row location scopes (`search:tenant_wide` never bypasses), SQL-filtered pagination, shared verified storage owner/clearance/SHA-256/audit release path, and preserved `RETURN` routes and CLM-02 checklist. | Claim read cases of 07 through 14, 22 through 25, and `AC-COM-06-31` |
 | A2c3 | Confirmed single claim attachment delete, with live authorization, row fencing and storage recovery. | Claim deletion cases of 15 through 18, 22, 24, 25 and AC-COM-06-32 |
 | A2c4 | Scope STATEMENT image uploads to the canonical CarrierStatement, live reconciliation permission and carrier-account and location grants. | AC-COM-06-33 |
+| A2c5 | Upload discrepancy images within the finding and shipment write scopes. | AC-COM-06-35 |
 | A3b1 | List, inspect and download scoped evidence for a canonical carrier statement. | AC-COM-06-36 |
-| A2c remaining | Discrepancy and shop entity uploads. | Remaining entity cases of 01 through 06, 24 and 25 |
+| A2c remaining | Shop entity uploads. | Remaining entity cases of 01 through 06, 24 and 25 |
 | A2d | PDF return evidence behind a real PDF parser (see "Slice A2d requirements"). | PDF cases of 01, 02, 04, 05 and 06 |
 | A3, in progress on this checkout | List, metadata and download of return evidence with scope filtering, clearance and access audit. | 07 through 14, read cases of 22 through 25 |
 | A4a | Scheduled retention purge of expired attachments and reconciliation of abandoned or rolled-back upload intents. No route. | 19, purge and reconciliation cases of 22, 24 and 25 |
@@ -327,6 +328,7 @@ Merchant operators, warehouse supervisors, and CS staff can securely upload, lin
 | `AC-COM-06-32` | A2c3. Confirm deletion by claim and file ID from a live authorized shop session. | Mutation and removal require the exact parent, tenant, entity type, object owner and current scope. Success removes the private object and records both masked audits. Scope denials leave the row and object intact. Storage failure keeps a recoverable fenced row. | Claim HTTP and PostgreSQL Supertest specs |
 | `AC-COM-06-33` | A2c4. Upload a PNG, JPEG or WebP image to an authorized carrier statement. | The live actor needs reconciliation import permission, carrier-account access and the statement branch and warehouse. Location overrides fail. Foreign or account-hidden statements return the same response as a missing statement. Replays use the original attachment. Legacy RETURN and CLAIM routes keep their existing boundaries. | Statement upload unit and native PostgreSQL Supertest |
 | `AC-COM-06-34` | A2b1. Upload valid UTF-8 CSV data to a carrier statement and replay it. | Canonical text/csv and a .csv file name are mandatory. Invalid encoding, quoting, surplus columns and formula-like cells fail the content gate. CSV is admitted only for STATEMENT and subject to its existing grants. Exact original bytes and hash are preserved. | Statement CSV unit and native PostgreSQL Supertest |
+| `AC-COM-06-35` | A2c5. Upload an image for an authorized discrepancy. | Rechecks live audit and case-write grants, the finding and its shipment in the same shop, and canonical branch and warehouse. A foreign or out-of-scope finding returns 404. Reject mismatching locations. Replays must still pass the current scope. | DTO unit and native PostgreSQL Supertest |
 | `AC-COM-06-36` | A3b1. Browse, inspect and download evidence under `/api/v1/carrier-statements/{statement_id}/attachments`. | The canonical statement and active rows are resolved in one tenant-scoped snapshot. Reconciliation permission and current account/location grants are required. Pagination counts only rows at the statement's current location. Download verifies private object ownership, clearance, size and SHA-256, then records `ATTACHMENT_ACCESSED` before sending bytes. Foreign or account-hidden parents and moved rows are hidden. | Native PostgreSQL and loopback object storage Supertest |
 | `AC-COM-06-40` | B5. Open Tệp đính kèm from Cấu hình with an attachment permission. | Show the existing scoped return upload, list, verified download and confirmed deletion workspace. A role with neither permission has no menu entry. | Shell permission checks, serial Chromium and production screenshots |
 
@@ -372,6 +374,8 @@ Two A1 boundary changes also affect malformed or inconsistent inputs. A missing 
 A1 has twelve unit cases and two HTTP specs. A3 covers the read rules in `read.unit.spec.ts` and the authenticated routes in `attachment-read.supertest.spec.ts`. The HTTP specs require an injected test DATABASE_URL, configured private object storage and the A1 migration. The shared fixture checks isolation, object removal and tenant row cleanup in finally blocks (AC-25).
 
 ## Verify & RED
+
+Slice A2c5: The discrepancy PNG test failed before DISCREPANCY was admitted. DTO coverage verifies strict UUIDs and keeps CSV limited to statements. Native PostgreSQL and object storage tests verify shop and branch denials, successful upload, replay, changed origin denial and legacy route isolation.
 
 Slice B5 (2026-12-06):
 
