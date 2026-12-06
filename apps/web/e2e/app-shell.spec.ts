@@ -107,6 +107,105 @@ test('shop read access does not expose branch imports in navigation or search', 
   );
 });
 
+const settlementPeriodsPath = '/reconciliation/settlement-periods';
+const settlementPeriodsLabel = 'Đóng / mở kỳ đối soát';
+
+for (const width of [1440, 390]) {
+  test(`settlement periods navigation opens the permitted screen at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page, ['reconciliation:run_review_audit']);
+    await page.route('**/api/v1/audit-periods?*', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'x-correlation-id': 'periods-nav-test' },
+        body: JSON.stringify({
+          data: [],
+          meta: { correlation_id: 'periods-nav-test', page: 1, page_size: 50 },
+        }),
+      })
+    );
+    await page.goto('/');
+    const sidebar = page.getByRole('navigation', { name: 'Điều hướng chính' });
+    const sheet = page.getByRole('dialog', { name: 'Điều hướng ứng dụng', exact: true });
+    const mobileTrigger = page.getByRole('button', { name: 'Mở điều hướng', exact: true });
+    if (width === 390) await mobileTrigger.click();
+    await (width === 390 ? sheet : sidebar)
+      .getByRole('link', { name: settlementPeriodsLabel, exact: true })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`${settlementPeriodsPath}$`));
+    await expect(
+      page.getByRole('heading', { name: 'Đóng và mở lại kỳ đối soát', exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
+      settlementPeriodsLabel
+    );
+    if (width === 390) {
+      await expect(sheet).toBeHidden();
+      await mobileTrigger.click();
+    }
+    await expect(
+      (width === 390 ? sheet : sidebar).getByRole('link', {
+        name: settlementPeriodsLabel,
+        exact: true,
+      })
+    ).toHaveAttribute('aria-current', 'page');
+    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
+    if (width === 390) {
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+    }
+    expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await screenshot(page, info, `settlement-periods-${width}`);
+  });
+}
+
+test('settlement periods command palette navigation and missing-grant gating', async ({ page }) => {
+  const openPalette = page.getByRole('button', {
+    name: 'Chuyển đến trang (Ctrl hoặc Command K) ⌘K',
+    exact: true,
+  });
+  await session(page, ['reconciliation:run_review_audit']);
+  await page.route('**/api/v1/audit-periods?*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'x-correlation-id': 'periods-palette-test' },
+      body: JSON.stringify({
+        data: [],
+        meta: { correlation_id: 'periods-palette-test', page: 1, page_size: 50 },
+      }),
+    })
+  );
+  await page.goto('/');
+  await openPalette.click();
+  const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
+  await page.getByLabel('Tìm trang', { exact: true }).fill('ky doi soat');
+  await palette.getByRole('button', { name: new RegExp(settlementPeriodsLabel) }).click();
+  await expect(page).toHaveURL(new RegExp(`${settlementPeriodsPath}$`));
+  await expect(
+    page.getByRole('heading', { name: 'Đóng và mở lại kỳ đối soát', exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
+    settlementPeriodsLabel
+  );
+
+  await session(page, ['reconciliation:view_audit']);
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  await expect(sidebar.getByRole('link', { name: 'Kiểm tra đối soát', exact: true })).toBeVisible();
+  await expect(
+    sidebar.getByRole('link', { name: settlementPeriodsLabel, exact: true })
+  ).toHaveCount(0);
+  await openPalette.click();
+  await page.getByLabel('Tìm trang', { exact: true }).fill('ky doi soat');
+  await expect(palette).toContainText('Không tìm thấy');
+});
+
 test('desktop navigation, palette keyboard controls, focus return and persisted collapse', async ({
   page,
 }, info) => {

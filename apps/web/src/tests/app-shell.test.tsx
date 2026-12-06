@@ -67,6 +67,30 @@ assert.deepEqual(
   deriveBreadcrumbs(importsHref, '', importTargets).map(({ label }) => label),
   ['Ship Dễ', 'Cấu hình', importsLabel]
 );
+const periodsHref = '/reconciliation/settlement-periods';
+const periodsLabel = 'Đóng / mở kỳ đối soát';
+const financeTargets = getNavigation(['reconciliation:run_review_audit']);
+assert(
+  financeTargets.some(({ href }) => href === periodsHref),
+  'reconciliation:run_review_audit grants settlement-periods navigation'
+);
+assert(!financeTargets.some(({ href }) => href === '/reconciliation/periods'));
+assert(!getNavigation(['reconciliation:view_audit']).some(({ href }) => href === periodsHref));
+const periodsNav = renderToStaticMarkup(
+  <ShellNavigation targets={financeTargets} activeHref={periodsHref} />
+);
+assert(periodsNav.includes(`href="${periodsHref}"`));
+assert(periodsNav.includes('aria-current="page"'));
+assert.deepEqual(
+  deriveBreadcrumbs(periodsHref, '', financeTargets).map(({ label }) => label),
+  ['Ship Dễ', 'Đối soát', periodsLabel]
+);
+assert(
+  renderToStaticMarkup(
+    <CommandTargets targets={financeTargets} query="ky doi soat" onSelect={() => {}} />
+  ).includes(periodsLabel),
+  'command palette finds settlement-periods target'
+);
 const palette = renderToStaticMarkup(
   <CommandTargets targets={targets} query="hoàn" onSelect={() => {}} />
 );
