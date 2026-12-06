@@ -130,8 +130,35 @@ test('renders duplicate deduction findings with line ledger, filters by fee comp
   await expect(page.getByText('GHN777888 · Phụ phí')).toBeVisible();
   await expect(page.getByText('GHN555666 · Cước chính')).toHaveCount(0);
 
+  await page.getByLabel('Thành phần phí').selectOption('INSURANCE');
+  await expect(page.getByText('Không có phát hiện nào khớp với bộ lọc đang chọn.')).toBeVisible();
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(page.getByText('GHN555666 · Cước chính')).toBeVisible();
+
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
+});
+
+test('fails closed when API returns synthetic/mismatched import_id payload', async ({ page }) => {
+  await serve(
+    page,
+    () => ({
+      status: 200,
+      json: {
+        ...REPORT_RESPONSE,
+        data: {
+          ...REPORT_RESPONSE.data,
+          import_id: '99999999-9999-4999-8999-999999999999',
+        },
+      },
+    }),
+    { match: API_MATCH }
+  );
+
+  await expect(page.getByTestId('state-error')).toBeVisible();
+  await expect(
+    page.getByText('Dữ liệu phát hiện khấu trừ lặp trả về không đúng hợp đồng.')
+  ).toBeVisible();
 });
 
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {

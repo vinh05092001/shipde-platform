@@ -81,4 +81,61 @@ describe('duplicate-deductions-api', () => {
 
     assert.throws(() => decodeDuplicateDeductions(sampleReport({ unexpected: true })));
   });
+
+  it('fails closed on synthetic or internally inconsistent evidence', () => {
+    // Line count mismatch: scanned + excluded !== line_count
+    assert.throws(() =>
+      decodeDuplicateDeductions(sampleReport({ line_count: 100, scanned_line_count: 90, excluded_line_count: 2 }))
+    );
+
+    // Non-truncated findings length !== finding_count
+    assert.throws(() => decodeDuplicateDeductions(sampleReport({ finding_count: 2 })));
+    assert.throws(() => decodeDuplicateDeductions(sampleReport({ finding_count: 0 })));
+
+    // Truncated flag with count <= 200
+    assert.throws(() =>
+      decodeDuplicateDeductions(sampleReport({ findings_truncated: true, finding_count: 1 }))
+    );
+
+    // Zero findings with non-zero suspected_repeat_total_vnd
+    assert.throws(() =>
+      decodeDuplicateDeductions(
+        sampleReport({ finding_count: 0, findings: [], suspected_repeat_total_vnd: 1000 })
+      )
+    );
+
+    // Non-truncated suspected_repeat_total_vnd !== sum(findings.suspected_repeat_vnd)
+    assert.throws(() =>
+      decodeDuplicateDeductions(sampleReport({ suspected_repeat_total_vnd: 30000 }))
+    );
+
+    // Non-truncated entries length !== occurrence_count
+    const badOcc = sampleReport();
+    badOcc.findings[0].occurrence_count = 3;
+    assert.throws(() => decodeDuplicateDeductions(badOcc));
+
+    // Non-increasing row_number order
+    const badRows = sampleReport();
+    badRows.findings[0].entries[1].row_number = 5;
+    assert.throws(() => decodeDuplicateDeductions(badRows));
+
+    // IDENTICAL_LINE with mismatched SHA-256 hashes
+    const badIdentical = sampleReport();
+    badIdentical.findings[0].entries[1].raw_sha256 = 'b'.repeat(64);
+    assert.throws(() => decodeDuplicateDeductions(badIdentical));
+
+    // SAME_AMOUNT with differing entry amounts
+    const badSameAmount = sampleReport();
+    badSameAmount.findings[0].kind = 'SAME_AMOUNT';
+    badSameAmount.findings[0].entries[1].amount_vnd = 15000;
+    badSameAmount.findings[0].charged_total_vnd = 40000;
+    badSameAmount.findings[0].suspected_repeat_vnd = 15000;
+    badSameAmount.suspected_repeat_total_vnd = 15000;
+    assert.throws(() => decodeDuplicateDeductions(badSameAmount));
+
+    // Non-truncated charged_total_vnd mismatch
+    const badCharged = sampleReport();
+    badCharged.findings[0].charged_total_vnd = 55000;
+    assert.throws(() => decodeDuplicateDeductions(badCharged));
+  });
 });
