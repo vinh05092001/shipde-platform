@@ -23,10 +23,12 @@ import { returnScopes, rowInScope, scopeFilter, type ReturnScopes } from './retu
 import {
   attachmentId,
   claimIdParam,
+  findingIdParam,
   parentAttachmentListQuery,
   statementIdParam,
   type AttachmentListQuery,
 } from './read-query';
+import { authorizeDiscrepancyActor, resolveDiscrepancyOrigin } from './discrepancy-upload-scope';
 import { statementAttachmentOrigin } from './statement-upload-scope';
 import { writeAttachmentAudit } from './upload-audit';
 import { formatAttachment } from './upload-result';
@@ -267,6 +269,117 @@ export class AttachmentReadService {
       if (!row) throw attachmentNotFound();
       return row;
     });
+  }
+
+  /**
+   * FEAT-COM-06 Slice A3b2: list active DISCREPANCY attachments for one canonical finding UUID.
+   * Authorizes live session and audit + case-write grants before validating inputs, then reuses
+   * the discrepancy finding + shipment scope inside the same RepeatableRead snapshot.
+   */
+  async listFindingAttachments(
+    actor: ActorContext,
+    rawFindingId: string,
+    rawQuery: Record<string, unknown>
+  ): Promise<{ data: FormattedAttachment[]; total: number; page: number; page_size: number }> {
+    const missing = () =>
+      fail(HttpStatus.NOT_FOUND, 'RESOURCE_NOT_FOUND', 'Không tìm thấy phát hiện.');
+    return this.discrepancySnapshot(
+      actor,
+      rawFindingId,
+      missing,
+      () => parentAttachmentListQuery(rawQuery),
+      async (tx, where, query) => {
+        const total = await tx.attachment.count({ where });
+        const rows = await tx.attachment.findMany({
+          where,
+          orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.page_size,
+          take: query.page_size,
+        });
+        return { data: rows.map(formatAttachment), total, ...query };
+      }
+    );
+  }
+
+  /** FEAT-COM-06 Slice A3b2: metadata read for one active scoped DISCREPANCY attachment. */
+  async getFindingAttachment(
+    actor: ActorContext,
+    rawFindingId: string,
+    rawId: string
+  ): Promise<FormattedAttachment> {
+    return formatAttachment(await this.authorizedFindingAttachment(actor, rawFindingId, rawId));
+  }
+
+  /** FEAT-COM-06 Slice A3b2: audited verified download for one active scoped DISCREPANCY attachment. */
+  async downloadFindingAttachment(
+    actor: ActorContext,
+    rawFindingId: string,
+    rawId: string,
+    ipAddress: string,
+    correlationId: string
+  ) {
+    const row = await this.authorizedFindingAttachment(actor, rawFindingId, rawId);
+    return this.releaseDownload(actor, row, ipAddress, correlationId);
+  }
+
+  private discrepancySnapshot<T, V>(
+    actor: ActorContext,
+    rawFindingId: string,
+    missing: () => CanonicalApiException,
+    validate: () => V,
+    read: (tx: Prisma.TransactionClient, where: Prisma.AttachmentWhereInput, input: V) => Promise<T>
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const { merchant_id, live, permissions } = await authorizeDiscrepancyActor(
+          tx,
+          this.rbacService,
+          actor,
+          'Bạn không có quyền xem tệp đính kèm của phát hiện này.'
+        );
+        const findingId = findingIdParam(rawFindingId);
+        const input = validate();
+        const origin = await resolveDiscrepancyOrigin(
+          tx,
+          merchant_id,
+          live,
+          permissions,
+          findingId,
+          missing
+        );
+        return read(
+          tx,
+          {
+            merchant_id,
+            entity_type: 'DISCREPANCY',
+            entity_id: findingId,
+            status: 'ACTIVE',
+            deleted_at: null,
+            ...origin,
+          },
+          input
+        );
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  private authorizedFindingAttachment(
+    actor: ActorContext,
+    rawFindingId: string,
+    rawId: string
+  ): Promise<Attachment> {
+    return this.discrepancySnapshot(
+      actor,
+      rawFindingId,
+      attachmentNotFound,
+      () => attachmentId(rawId),
+      async (tx, where, id) => {
+        const row = await tx.attachment.findFirst({ where: { ...where, id } });
+        if (!row) throw attachmentNotFound();
+        return row;
+      }
+    );
   }
 
   /** Shared verified storage owner, clearance, SHA-256 and ATTACHMENT_ACCESSED release path. */

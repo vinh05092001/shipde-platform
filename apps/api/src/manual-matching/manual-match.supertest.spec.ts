@@ -82,7 +82,7 @@ before(async () => {
   inScope = await fx.shipment(account, w1);
   outOfScope = await fx.shipment(account, w2);
   wrongAccount = await fx.shipment(otherAccount, w1);
-  await fx.statementImport(account, 'STAGED', ['a', 'b', 'c', 'race']);
+  await fx.statementImport(account, 'STAGED', ['a', 'b', 'c', 'race', 'missingHistory']);
   await fx.statementImport(account, 'BLOCKED', ['blockedError', 'blockedValid']);
 });
 
@@ -99,6 +99,62 @@ after(async () => {
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previousUrl;
   }
+});
+
+test('AC-MIS-02-22 committed link and unlink update only the affected waybill history', async () => {
+  const warehouse = await fx.warehouse('W-HISTORY');
+  const tracked = await fx.shipment(account, warehouse);
+  const unrelated = await fx.shipment(account, warehouse);
+  const { reevaluateMissingStatement } = await import(
+    '../missing-statements/missing-statement-history'
+  );
+  await reevaluateMissingStatement(db, {
+    merchant_id: shop,
+    shipment_id: tracked,
+    now: new Date(Date.now() - 60_000),
+    terms: null,
+    has_statement_line: false,
+    valid_exclusion: false,
+  });
+  const outcomes = async (shipment_id: string) =>
+    (
+      await db.missingStatementEvaluation.findMany({
+        where: { merchant_id: shop, shipment_id },
+        orderBy: { sequence: 'asc' },
+        select: { outcome: true },
+      })
+    ).map(({ outcome }) => outcome);
+
+  const linked = await link(owner, lines.missingHistory, {
+    shipment_id: tracked,
+    reason: 'Đúng vận đơn',
+  });
+  assert.equal(linked.status, 201);
+  assert.deepEqual(await outcomes(tracked), ['DATA_INCOMPLETE', 'STATEMENT_RECEIVED']);
+  assert.deepEqual(await outcomes(unrelated), []);
+
+  assert.equal(
+    (await link(owner, lines.missingHistory, { shipment_id: tracked, reason: 'Gửi lại' })).status,
+    200
+  );
+  assert.deepEqual(await outcomes(tracked), ['DATA_INCOMPLETE', 'STATEMENT_RECEIVED']);
+
+  const matchId = linked.body.data.id as string;
+  const unlinked = await unlink(owner, matchId, { reason: 'Sửa liên kết' });
+  assert.equal(unlinked.status, 200);
+  assert.deepEqual(await outcomes(tracked), [
+    'DATA_INCOMPLETE',
+    'STATEMENT_RECEIVED',
+    'DATA_INCOMPLETE',
+  ]);
+  assert.deepEqual(await outcomes(unrelated), []);
+
+  assert.equal((await unlink(owner, matchId, { reason: 'Gửi lại' })).status, 200);
+  assert.deepEqual(await outcomes(tracked), [
+    'DATA_INCOMPLETE',
+    'STATEMENT_RECEIVED',
+    'DATA_INCOMPLETE',
+  ]);
 });
 
 test('AC-MAT-03-01 a scoped accountant links a line with a reason; the audit row holds ids only', async () => {
