@@ -127,6 +127,12 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/a
 | AC-AUD-08-01…06 | both unit specs, plus the FEAT-AUD-01 and `tracking.unit.spec.ts` specs (shared reader and guards) | GREEN: 9 of 9 (audit-run specs, round 4) and 25 of 25 pass. |
 | AC-AUD-08-01…06 | `apps/api/src/audit-runs/audit-runs.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1240-audit-runs.txt` for the isolated gate. |
 
+### Accessibility follow-up for AC-AUD-08-07
+
+The captured rate tiers table is a named, keyboard-focusable region with a visible focus indicator. Run and lookup controls preserve rerun and idempotency behavior.
+
+The official UI audit, focused Chromium interactions and a production Next build verified this follow-up. Eleven fixture-backed browser states reported zero Axe violations, no horizontal page overflow and no browser errors. Run details at 1440 px and 390 px were visually inspected.
+
 ## Verification commands
 
 ```sh

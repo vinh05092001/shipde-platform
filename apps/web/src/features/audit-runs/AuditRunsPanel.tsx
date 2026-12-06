@@ -23,21 +23,30 @@ import {
 const STATUS_LABELS: Record<AuditRun['result']['status'], { label: string; className: string }> = {
   CALCULATED: {
     label: 'Đã tính phí dự kiến',
-    className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    className: 'badge-ok',
   },
   DATA_INCOMPLETE: {
     label: 'Thiếu dữ liệu',
-    className: 'bg-amber-50 text-amber-800 border-amber-200',
+    className: 'badge-warn',
   },
   NO_RATE: {
     label: 'Chưa có biểu phí',
-    className: 'bg-slate-100 text-slate-700 border-slate-300',
+    className: 'badge-info',
   },
   RATE_AMBIGUOUS: {
     label: 'Biểu phí chồng lấn',
-    className: 'bg-rose-50 text-rose-800 border-rose-200',
+    className: 'badge-risk',
   },
 };
+
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
+
+const FIELD_CLASS = `mt-1 block min-h-11 w-full rounded-lg border border-(--text-muted) bg-(--bg-card) px-3 py-2 text-sm text-(--text-primary) placeholder:text-(--text-muted) focus-visible:border-(--border-focus) ${FOCUS_RING}`;
+
+const SECONDARY_BUTTON_CLASS = `btn-secondary min-h-11 justify-center shadow-[inset_0_0_0_1px_var(--text-muted)] ${FOCUS_RING}`;
+
+const PRIMARY_BUTTON_CLASS = `btn-primary min-h-11 justify-center ${FOCUS_RING}`;
 
 const ROUTE_LABELS: Record<'INTRA_PROVINCE' | 'INTER_PROVINCE', string> = {
   INTRA_PROVINCE: 'Nội tỉnh',
@@ -109,10 +118,12 @@ function AuditRunsContent({
   const [lookupRunId, setLookupRunId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [rerunNotice, setRerunNotice] = useState<string | null>(null);
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
   const [history, setHistory] = useState<AuditRun[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
+  const idempotencyInputRef = useRef<HTMLInputElement | null>(null);
 
   const recordRun = useCallback((run: AuditRun) => {
     setHistory((prev) => {
@@ -126,6 +137,7 @@ function AuditRunsContent({
       if (e) e.preventDefault();
       setFormError(null);
       setLookupError(null);
+      setRerunNotice(null);
 
       const validated = validateCreateAuditRunArgs(shipmentId, idempotencyKey);
       if ('error' in validated) {
@@ -254,19 +266,22 @@ function AuditRunsContent({
     setShipmentId(targetShipmentId);
     setIdempotencyKey(generateAuditIdempotencyKey());
     setFormError(null);
+    setRerunNotice('Đã tạo Idempotency-Key mới để chuẩn bị chạy lại kiểm toán.');
+    idempotencyInputRef.current?.scrollIntoView({ block: 'nearest' });
+    idempotencyInputRef.current?.focus();
   }, []);
 
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
-        <section
-          aria-labelledby="create-audit-run-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <h2 id="create-audit-run-heading" className="text-base font-semibold text-slate-900">
+        <section aria-labelledby="create-audit-run-heading" className="modern-card p-5">
+          <h2
+            id="create-audit-run-heading"
+            className="text-base font-semibold text-(--text-primary)"
+          >
             Chạy hoặc chạy lại kiểm toán vận đơn
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-(--text-secondary)">
             Mỗi Idempotency-Key mới tạo một lần chạy kế tiếp gắn với lần chạy trước đó; dùng lại
             khóa cũ trả nguyên bản đã lưu.
           </p>
@@ -274,7 +289,7 @@ function AuditRunsContent({
             <div>
               <label
                 htmlFor="audit-shipment-id"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-medium text-(--text-primary)"
               >
                 Mã vận đơn (UUID)
               </label>
@@ -285,57 +300,66 @@ function AuditRunsContent({
                 value={shipmentId}
                 onChange={(e) => setShipmentId(e.target.value)}
                 placeholder="Ví dụ: 11111111-1111-4111-8111-111111111111"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                className={FIELD_CLASS}
               />
             </div>
             <div>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="audit-idempotency-key"
-                  className="block text-sm font-medium text-slate-700"
+                  className="block text-sm font-medium text-(--text-primary)"
                 >
                   Idempotency-Key
                 </label>
                 <button
                   type="button"
-                  onClick={() => setIdempotencyKey(generateAuditIdempotencyKey())}
-                  className="text-xs font-medium text-sky-700 underline hover:text-sky-900"
+                  onClick={() => {
+                    setIdempotencyKey(generateAuditIdempotencyKey());
+                    setRerunNotice('Đã tạo Idempotency-Key mới.');
+                  }}
+                  className={SECONDARY_BUTTON_CLASS}
                 >
                   Tạo khóa mới
                 </button>
               </div>
               <input
+                ref={idempotencyInputRef}
                 id="audit-idempotency-key"
                 name="idempotencyKey"
                 type="text"
                 value={idempotencyKey}
                 onChange={(e) => setIdempotencyKey(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                className={`${FIELD_CLASS} font-mono text-xs`}
               />
             </div>
+            {rerunNotice ? (
+              <p role="status" className="text-sm font-medium text-(--status-ok-text)">
+                {rerunNotice}
+              </p>
+            ) : null}
             {formError ? (
-              <p role="alert" className="text-sm font-medium text-rose-700">
+              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
                 {formError}
               </p>
             ) : null}
             <button
               type="submit"
               disabled={view.kind === 'loading'}
-              className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className={PRIMARY_BUTTON_CLASS}
             >
               Chạy kiểm toán
             </button>
           </form>
         </section>
 
-        <section
-          aria-labelledby="lookup-audit-run-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <h2 id="lookup-audit-run-heading" className="text-base font-semibold text-slate-900">
+        <section aria-labelledby="lookup-audit-run-heading" className="modern-card p-5">
+          <h2
+            id="lookup-audit-run-heading"
+            className="text-base font-semibold text-(--text-primary)"
+          >
             Tra cứu bản ghi kiểm toán đã lưu
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-(--text-secondary)">
             Đọc lại nguyên trạng một lần chạy bất biến theo mã Run ID (chỉ xem được khi vận đơn còn
             trong phạm vi truy cập).
           </p>
@@ -343,7 +367,7 @@ function AuditRunsContent({
             <div>
               <label
                 htmlFor="lookup-audit-run-id"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-medium text-(--text-primary)"
               >
                 Mã lần chạy kiểm toán (Run UUID)
               </label>
@@ -354,18 +378,18 @@ function AuditRunsContent({
                 value={lookupRunId}
                 onChange={(e) => setLookupRunId(e.target.value)}
                 placeholder="Ví dụ: 22222222-2222-4222-8222-222222222222"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                className={FIELD_CLASS}
               />
             </div>
             {lookupError ? (
-              <p role="alert" className="text-sm font-medium text-rose-700">
+              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
                 {lookupError}
               </p>
             ) : null}
             <button
               type="submit"
               disabled={view.kind === 'loading'}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
+              className={SECONDARY_BUTTON_CLASS}
             >
               Xem bản ghi
             </button>
@@ -400,35 +424,31 @@ function AuditRunsContent({
       ) : null}
 
       {view.kind === 'ready' ? (
-        <section
-          aria-labelledby="audit-run-detail-heading"
-          className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
+        <section aria-labelledby="audit-run-detail-heading" className="modern-card space-y-5 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-(--border-subtle) pb-4">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 id="audit-run-detail-heading" className="text-lg font-semibold text-slate-900">
+                <h2
+                  id="audit-run-detail-heading"
+                  className="text-lg font-semibold text-(--text-primary)"
+                >
                   Lần chạy #{view.run.run_number} — {view.run.inputs.shipment.tracking_code}
                 </h2>
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_LABELS[view.run.result.status].className}`}
-                >
+                <span className={STATUS_LABELS[view.run.result.status].className}>
                   {STATUS_LABELS[view.run.result.status].label}
                 </span>
                 {view.source === 'created' ? (
-                  <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-800">
+                  <span className="inline-flex items-center rounded-md border border-(--primary-border) bg-(--primary-subtle) px-2.5 py-0.5 text-xs font-semibold text-(--primary)">
                     Tạo mới (201)
                   </span>
                 ) : null}
                 {view.source === 'replayed' ? (
-                  <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-800">
-                    Phát lại theo khóa chống trùng (200)
-                  </span>
+                  <span className="badge-info">Phát lại theo khóa chống trùng (200)</span>
                 ) : null}
               </div>
-              <p className="mt-1 text-xs text-slate-600">
-                Run ID: <span className="font-mono text-slate-800">{view.run.id}</span> · Tạo lúc{' '}
-                <span className="font-mono text-slate-800">{view.run.created_at}</span>
+              <p className="mt-1 break-all text-xs text-(--text-secondary)">
+                Run ID: <span className="font-mono text-(--text-primary)">{view.run.id}</span> · Tạo
+                lúc <span className="font-mono text-(--text-primary)">{view.run.created_at}</span>
               </p>
               <div className="mt-1">
                 <CorrelationId value={view.correlationId} />
@@ -444,7 +464,7 @@ function AuditRunsContent({
                       void loadRunById(view.run.previous_run_id);
                     }
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                  className={SECONDARY_BUTTON_CLASS}
                 >
                   Xem lần chạy trước (#{view.run.run_number - 1})
                 </button>
@@ -452,7 +472,7 @@ function AuditRunsContent({
               <button
                 type="button"
                 onClick={() => handlePrepareRerun(view.run.shipment_id)}
-                className="rounded-lg border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                className={PRIMARY_BUTTON_CLASS}
               >
                 Chuẩn bị chạy lại với khóa mới
               </button>
@@ -462,22 +482,25 @@ function AuditRunsContent({
           {!view.run.result.authoritative ? (
             <div
               role="note"
-              className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) px-4 py-3 text-sm text-(--text-primary)"
             >
-              Kết quả mang tính tham khảo (chưa phải căn cứ đối soát chính thức — BR-RATE-02): đang
-              áp dụng quy tắc cước cơ bản từ bảng giá nền tảng.
+              <strong className="font-semibold text-(--status-warn-text)">
+                Kết quả mang tính tham khảo
+              </strong>{' '}
+              (chưa phải căn cứ đối soát chính thức — BR-RATE-02): đang áp dụng quy tắc cước cơ bản
+              từ bảng giá nền tảng.
             </div>
           ) : null}
 
           <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-600">Tổng phí dự kiến</p>
-              <p className="mt-1 text-xl font-semibold text-slate-900">
+            <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+              <p className="text-xs font-medium text-(--text-secondary)">Tổng phí dự kiến</p>
+              <p className="mt-1 whitespace-nowrap text-xl font-semibold text-(--text-primary)">
                 {view.run.result.expected_total !== null
                   ? formatVnd(view.run.result.expected_total)
                   : 'Chưa xác định'}
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-(--text-secondary)">
                 Cân nặng tính cước: {formatWeight(view.run.result.weight.chargeable_g)}
                 {view.run.result.weight.basis
                   ? ` (${WEIGHT_BASIS_LABELS[view.run.result.weight.basis]})`
@@ -485,25 +508,27 @@ function AuditRunsContent({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-600">Bộ quy tắc & ngày bảng giá</p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
+            <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+              <p className="text-xs font-medium text-(--text-secondary)">
+                Bộ quy tắc & ngày bảng giá
+              </p>
+              <p className="mt-1 text-sm font-semibold text-(--text-primary)">
                 {view.run.rule_set} v{view.run.rule_version}
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-(--text-secondary)">
                 Ngày áp dụng: <span className="font-mono">{view.run.rules.rate_date}</span> ·{' '}
                 {view.run.rules.rate_cards.length} bảng giá · {view.run.rules.tiers.length} bậc cước
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-medium text-slate-600">Băm ảnh chụp (SHA-256)</p>
-              <p className="mt-1 break-all font-mono text-xs text-slate-800">
+            <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+              <p className="text-xs font-medium text-(--text-secondary)">Băm ảnh chụp (SHA-256)</p>
+              <p className="mt-1 break-all font-mono text-xs text-(--text-primary)">
                 {view.run.input_snapshot_hash}
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 break-all text-xs text-(--text-secondary)">
                 Lần chạy trước:{' '}
-                <span className="font-mono">
+                <span className="font-mono text-(--text-primary)">
                   {view.run.previous_run_id ?? 'Không có (lần chạy đầu tiên)'}
                 </span>
               </p>
@@ -511,9 +536,11 @@ function AuditRunsContent({
           </div>
 
           {view.run.result.reasons.length > 0 ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-              <h3 className="text-sm font-semibold text-amber-900">Lý do chưa tính đủ phí</h3>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">
+            <div className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-4">
+              <h3 className="text-sm font-semibold text-(--status-warn-text)">
+                Lý do chưa tính đủ phí
+              </h3>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-(--text-primary)">
                 {view.run.result.reasons.map((reason) => (
                   <li key={reason}>
                     {REASON_LABELS[reason]} (<span className="font-mono text-xs">{reason}</span>)
@@ -524,48 +551,50 @@ function AuditRunsContent({
           ) : null}
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 p-4">
-              <h3 className="text-sm font-semibold text-slate-900">Ảnh chụp đầu vào (Inputs)</h3>
+            <div className="rounded-lg border border-(--border-subtle) bg-(--bg-card) p-4">
+              <h3 className="text-sm font-semibold text-(--text-primary)">
+                Ảnh chụp đầu vào (Inputs)
+              </h3>
               <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-600">Hãng vận chuyển</dt>
-                  <dd className="font-medium text-slate-900">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-(--text-secondary)">Hãng vận chuyển</dt>
+                  <dd className="font-medium text-(--text-primary)">
                     {view.run.inputs.shipment.carrier_code}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-600">Tuyến vận chuyển</dt>
-                  <dd className="font-medium text-slate-900">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-(--text-secondary)">Tuyến vận chuyển</dt>
+                  <dd className="font-medium text-(--text-primary)">
                     {view.run.inputs.route_type
                       ? ROUTE_LABELS[view.run.inputs.route_type]
                       : 'Chưa xác định'}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-600">Tỉnh gửi → Tỉnh nhận</dt>
-                  <dd className="font-medium text-slate-900">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-(--text-secondary)">Tỉnh gửi → Tỉnh nhận</dt>
+                  <dd className="font-medium text-(--text-primary)">
                     {view.run.inputs.origin.province ?? '—'} →{' '}
                     {view.run.inputs.destination.province ?? '—'}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-600">Cân nặng khai báo / HVC tính</dt>
-                  <dd className="font-medium text-slate-900">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-(--text-secondary)">Cân nặng khai báo / HVC tính</dt>
+                  <dd className="font-medium text-(--text-primary)">
                     {formatWeight(view.run.inputs.shipment.declared_weight_g)} /{' '}
                     {formatWeight(view.run.inputs.shipment.charged_weight_g)}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-600">Kích thước</dt>
-                  <dd className="font-medium text-slate-900">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-(--text-secondary)">Kích thước</dt>
+                  <dd className="font-medium text-(--text-primary)">
                     {formatDimensions(view.run.inputs.shipment.dimensions)}
                   </dd>
                 </div>
               </dl>
             </div>
 
-            <div className="rounded-lg border border-slate-200 p-4">
-              <h3 className="text-sm font-semibold text-slate-900">
+            <div className="rounded-lg border border-(--border-subtle) bg-(--bg-card) p-4">
+              <h3 className="text-sm font-semibold text-(--text-primary)">
                 Thành phần phí & phạm vi chưa phủ
               </h3>
               {view.run.result.components.length > 0 ? (
@@ -573,22 +602,24 @@ function AuditRunsContent({
                   {view.run.result.components.map((comp) => (
                     <li
                       key={comp.code}
-                      className="flex items-center justify-between rounded-md bg-slate-50 px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-3 py-2"
                     >
-                      <span className="font-medium text-slate-800">{comp.code}</span>
-                      <span className="font-semibold text-slate-900">{formatVnd(comp.amount)}</span>
+                      <span className="font-medium text-(--text-primary)">{comp.code}</span>
+                      <span className="whitespace-nowrap font-semibold text-(--text-primary)">
+                        {formatVnd(comp.amount)}
+                      </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-3 text-sm text-slate-600">
+                <p className="mt-3 text-sm text-(--text-secondary)">
                   Không có thành phần phí nào được tính.
                 </p>
               )}
               {view.run.result.uncovered_components.length > 0 ? (
-                <p className="mt-3 text-xs text-slate-600">
+                <p className="mt-3 text-xs text-(--text-secondary)">
                   Chưa bao phủ trong quy tắc v1:{' '}
-                  <span className="font-mono">
+                  <span className="font-mono text-(--text-primary)">
                     {view.run.result.uncovered_components.join(', ')}
                   </span>
                 </p>
@@ -596,26 +627,73 @@ function AuditRunsContent({
             </div>
           </div>
 
+          <div className="rounded-lg border border-(--border-subtle) bg-(--bg-card) p-4">
+            <h3 className="text-sm font-semibold text-(--text-primary)">
+              Ảnh chụp bảng giá áp dụng (Rate cards)
+            </h3>
+            {view.run.rules.rate_cards.length > 0 ? (
+              <ul className="mt-3 space-y-2 text-sm">
+                {view.run.rules.rate_cards.map((card) => (
+                  <li
+                    key={`${card.id}-v${card.version}`}
+                    className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="break-all font-mono text-xs font-semibold text-(--text-primary)">
+                        {card.id}
+                      </span>
+                      <span className="badge-info">Phiên bản v{card.version}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-(--text-secondary)">
+                      Hiệu lực:{' '}
+                      <span className="font-mono text-(--text-primary)">{card.effective_from}</span>{' '}
+                      →{' '}
+                      <span className="font-mono text-(--text-primary)">
+                        {card.effective_to ?? 'Không giới hạn'}
+                      </span>{' '}
+                      · Hệ số quy đổi thể tích:{' '}
+                      <span className="font-mono text-(--text-primary)">
+                        {card.volumetric_divisor.toLocaleString('vi-VN')}
+                      </span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-(--text-secondary)">
+                Không có bảng giá hiệu lực nào được chụp cho ngày áp dụng này.
+              </p>
+            )}
+          </div>
+
           {view.run.rules.tiers.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-slate-200">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
+            <div
+              aria-label="Bậc cước đã chụp"
+              className={`overflow-x-auto rounded-lg border border-(--border-subtle) ${FOCUS_RING}`}
+              role="region"
+              tabIndex={0}
+            >
+              <table className="modern-table min-w-full text-sm">
+                <caption className="sr-only">
+                  Danh sách bậc cước đã chụp trong lần chạy kiểm toán
+                </caption>
+                <thead>
                   <tr>
-                    <th className="px-3 py-2">Từ (g)</th>
-                    <th className="px-3 py-2">Đến (g)</th>
-                    <th className="px-3 py-2">Cước cơ bản</th>
-                    <th className="px-3 py-2">Phí bước nhảy</th>
-                    <th className="px-3 py-2">Bước cân (g)</th>
+                    <th scope="col">Từ (g)</th>
+                    <th scope="col">Đến (g)</th>
+                    <th scope="col">Cước cơ bản</th>
+                    <th scope="col">Phí bước nhảy</th>
+                    <th scope="col">Bước cân (g)</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
+                <tbody className="bg-(--bg-card)">
                   {view.run.rules.tiers.map((tier, idx) => (
                     <tr key={`${tier.weight_from_g}-${tier.weight_to_g}-${idx}`}>
-                      <td className="px-3 py-2 font-mono text-xs">{tier.weight_from_g}</td>
-                      <td className="px-3 py-2 font-mono text-xs">{tier.weight_to_g}</td>
-                      <td className="px-3 py-2">{formatVnd(tier.base_fee)}</td>
-                      <td className="px-3 py-2">{formatVnd(tier.step_fee)}</td>
-                      <td className="px-3 py-2 font-mono text-xs">{tier.step_weight_g}</td>
+                      <td className="font-mono text-xs">{tier.weight_from_g}</td>
+                      <td className="font-mono text-xs">{tier.weight_to_g}</td>
+                      <td className="whitespace-nowrap">{formatVnd(tier.base_fee)}</td>
+                      <td className="whitespace-nowrap">{formatVnd(tier.step_fee)}</td>
+                      <td className="font-mono text-xs">{tier.step_weight_g}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -626,21 +704,24 @@ function AuditRunsContent({
       ) : null}
 
       {history.length > 0 ? (
-        <section
-          aria-labelledby="recent-audit-runs-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <h2 id="recent-audit-runs-heading" className="text-base font-semibold text-slate-900">
+        <section aria-labelledby="recent-audit-runs-heading" className="modern-card p-5">
+          <h2
+            id="recent-audit-runs-heading"
+            className="text-base font-semibold text-(--text-primary)"
+          >
             Lịch sử lần chạy trong phiên này
           </h2>
-          <ul className="mt-3 divide-y divide-slate-200 text-sm">
+          <ul className="mt-3 divide-y divide-(--border-subtle) text-sm">
             {history.map((item) => (
-              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <li
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+              >
                 <div>
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold text-(--text-primary)">
                     #{item.run_number} · {item.inputs.shipment.tracking_code}
                   </span>{' '}
-                  <span className="text-slate-600">
+                  <span className="whitespace-nowrap text-(--text-secondary)">
                     —{' '}
                     {item.result.expected_total !== null
                       ? formatVnd(item.result.expected_total)
@@ -652,7 +733,7 @@ function AuditRunsContent({
                   onClick={() => {
                     void loadRunById(item.id);
                   }}
-                  className="text-xs font-medium text-sky-700 underline hover:text-sky-900"
+                  className={SECONDARY_BUTTON_CLASS}
                 >
                   Đọc lại từ máy chủ
                 </button>
