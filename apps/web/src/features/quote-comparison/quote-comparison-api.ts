@@ -1,5 +1,9 @@
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { clientRequestId, closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import {
+  decodeNormalizedQuoteOption,
+  type NormalizedQuoteOption,
+} from '@/features/live-quotes/normalized-quote';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const QUOTE_COMPARISON_PATH = '/api/v1/shipping-options/comparison';
@@ -22,6 +26,7 @@ export interface LiveQuoteOption {
   total_fee_vnd: number;
   expires_at: string | null;
   sla_days: QuoteSlaDays | null;
+  normalized?: NormalizedQuoteOption;
 }
 
 export interface LiveQuoteResult {
@@ -209,6 +214,7 @@ const BADGE_SET = new Set<string>(['CHEAPEST', 'FASTEST', 'BALANCED']);
 
 const SLA_KEYS = ['min_days', 'max_days'];
 const LIVE_OPT_KEYS = ['service_code', 'total_fee_vnd', 'expires_at', 'sla_days'];
+const LIVE_OPT_NORMALIZED_KEYS = [...LIVE_OPT_KEYS, 'normalized'];
 const LIVE_RES_KEYS = [
   'carrier_account_id',
   'carrier_code',
@@ -254,7 +260,9 @@ function decodeSla(raw: unknown): QuoteSlaDays | null | undefined {
 }
 
 function decodeLiveOption(raw: unknown): LiveQuoteOption | null {
-  if (!isObject(raw) || !closed(raw, LIVE_OPT_KEYS)) return null;
+  if (!isObject(raw)) return null;
+  const hasNormalized = Object.hasOwn(raw, 'normalized');
+  if (!closed(raw, hasNormalized ? LIVE_OPT_NORMALIZED_KEYS : LIVE_OPT_KEYS)) return null;
   if (!isNonEmpty(raw.service_code)) return null;
   if (
     typeof raw.total_fee_vnd !== 'number' ||
@@ -266,12 +274,16 @@ function decodeLiveOption(raw: unknown): LiveQuoteOption | null {
   if (raw.expires_at !== null && !isNonEmpty(raw.expires_at)) return null;
   const sla = decodeSla(raw.sla_days);
   if (sla === undefined) return null;
-  return {
+  const base: LiveQuoteOption = {
     service_code: raw.service_code,
     total_fee_vnd: raw.total_fee_vnd,
     expires_at: raw.expires_at as string | null,
     sla_days: sla,
   };
+  if (!hasNormalized) return base;
+  const normalized = decodeNormalizedQuoteOption(raw.normalized, base);
+  if (!normalized) return null;
+  return { ...base, normalized };
 }
 
 function decodeLiveResult(raw: unknown): LiveQuoteResult | null {
