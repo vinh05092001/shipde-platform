@@ -1,0 +1,4 @@
+# FEAT-COM-06 Slice A2c2: scoped CLAIM attachment list, metadata and download
+bun test ./src/attachments/claim-read.unit.spec.ts
+bun test ./src/attachments/claim-read.http.unit.spec.ts
+bun test ./src/attachments/claim-read.supertest.spec.ts

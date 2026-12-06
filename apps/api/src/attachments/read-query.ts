@@ -52,3 +52,40 @@ export function attachmentId(id: unknown): string {
     invalid('id', 'Mã tệp đính kèm phải là UUID.');
   return id.toLowerCase();
 }
+
+/** Canonical parent claim UUID from a claim-scoped attachment path segment. */
+export function claimIdParam(id: unknown): string {
+  if (typeof id !== 'string' || id !== id.trim() || !isUuid(id))
+    invalid('claim_id', 'Mã hồ sơ khiếu nại phải là UUID.');
+  return id.toLowerCase();
+}
+
+const CLAIM_LIST_QUERY_KEYS = new Set(['page', 'page_size']);
+
+/** Pagination query for GET /api/v1/claims/:claim_id/attachments; rejects unknown overrides. */
+export function claimAttachmentListQuery(query: Record<string, unknown>) {
+  for (const key of Object.keys(query)) {
+    if (!CLAIM_LIST_QUERY_KEYS.has(key)) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'VALIDATION_ERROR',
+        'Tham số tra cứu tệp đính kèm không hợp lệ.',
+        false,
+        undefined,
+        [
+          {
+            field: 'query',
+            code: 'NOT_ALLOWED',
+            message: 'Chỉ hỗ trợ tham số phân trang page và page_size.',
+          },
+        ]
+      );
+    }
+  }
+  return {
+    page: integer(query, 'page', 1, 1_000_000),
+    page_size: integer(query, 'page_size', 20, 100),
+  };
+}
+
+export type ClaimAttachmentListQuery = ReturnType<typeof claimAttachmentListQuery>;

@@ -5039,6 +5039,77 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims/{claim_id}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * List scoped claim attachments (FEAT-COM-06)
+     * @description Lists active CLAIM attachments linked to the named canonical claim UUID. Requires a live merchant session, live tenant-pinned claim:verify_submit, the current claim and its shipment in the session tenant and actor warehouse/branch scopes, and filters stored rows by current location grants in SQL before count and pagination. search:tenant_wide never bypasses claim or attachment location grants. Responses are private, no-store.
+     */
+    get: operations['listClaimAttachments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/claims/{claim_id}/attachments/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Read scoped claim attachment metadata (FEAT-COM-06)
+     * @description Returns metadata for one active CLAIM attachment linked to the named claim UUID. Enforces the same live merchant session, tenant-pinned claim:verify_submit, parent claim/shipment scope and stored row location scope checks as downloadClaimAttachment without writing an access audit or reading storage. Responses are private, no-store.
+     */
+    get: operations['getClaimAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/claims/{claim_id}/attachments/{id}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download scoped private claim attachment content (FEAT-COM-06)
+     * @description Authorizes live merchant session, live tenant-pinned claim:verify_submit, current claim and shipment location scopes, and stored attachment row scope before verifying object ownership, clearance status, bounded private bytes and stored SHA-256, then writes ATTACHMENT_ACCESSED before releasing bytes. search:tenant_wide never bypasses location grants. Objects are never public.
+     */
+    get: operations['downloadClaimAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/returns/{return_id}/direct-evidence': {
     parameters: {
       query?: never;
@@ -24833,6 +24904,119 @@ export interface operations {
       409: components['responses']['Error'];
       /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure */
       500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listClaimAttachments: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Newest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim or its shipment is outside the actor's warehouse or branch scope */
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND for unknown or foreign-tenant claims */
+      404: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim attachment metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AttachmentSingleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim, shipment or stored attachment row is outside the actor's warehouse or branch scope */
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND for unknown, inactive, wrong-claim, wrong-entity or foreign-tenant rows */
+      404: components['responses']['Error'];
+      /** @description INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description SERVICE_UNAVAILABLE when permissions or roles cannot be loaded */
+      503: components['responses']['Error'];
+    };
+  };
+  downloadClaimAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Canonical UUID of the claim parent in the current merchant and actor location scopes. */
+        claim_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Claim attachment content */
+      200: {
+        headers: {
+          /** @description attachment with an ASCII filename fallback and an RFC 5987 filename* */
+          'Content-Disposition'?: string;
+          'Content-Length'?: number;
+          'X-Checksum-Sha256'?: string;
+          'x-correlation-id'?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description FORBIDDEN without claim:verify_submit or shop session, SCOPE_FORBIDDEN when the claim, shipment or stored attachment row is outside the actor's warehouse or branch scope */
+      403: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_FOUND for unknown, inactive, wrong-claim, foreign-tenant or unowned storage rows */
+      404: components['responses']['Error'];
+      /** @description ATTACHMENT_NOT_CLEARED when the content scan does not allow release */
+      409: components['responses']['Error'];
+      /** @description ATTACHMENT_INTEGRITY_FAILED when stored bytes are missing or do not match the SHA-256, INTERNAL_ERROR for an unexpected failure */
+      500: components['responses']['Error'];
+      /** @description STORAGE_UNAVAILABLE on storage read failure or SERVICE_UNAVAILABLE */
       503: components['responses']['Error'];
     };
   };

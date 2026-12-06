@@ -30,6 +30,7 @@ import { normalizeCorrelationId, type AppConfig } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
 import { CanonicalApiException } from '../auth/auth.service';
 import { APP_CONFIG } from '../config.token';
+import { writeAttachmentDownloadResponse } from './upload-result';
 
 type UploadRequest = Request &
   Parameters<RbacService['resolveActorFromSession']>[0] & {
@@ -174,22 +175,7 @@ export class AttachmentsController {
     @Param('id') id: string
   ): Promise<void> {
     const { actor, correlationId } = await this.context(req);
-    const { attachment, bytes, disposition } = await this.reads.download(
-      actor,
-      id,
-      extractClientIp(req),
-      correlationId
-    );
-    res.set({
-      'Content-Type': attachment.mime_type,
-      'Content-Length': String(bytes.length),
-      'Content-Disposition': disposition,
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'X-Checksum-Sha256': attachment.checksum_sha256,
-      'x-correlation-id': correlationId,
-    });
-    res.status(HttpStatus.OK).end(bytes);
+    const payload = await this.reads.download(actor, id, extractClientIp(req), correlationId);
+    writeAttachmentDownloadResponse(res, payload, correlationId);
   }
 }
