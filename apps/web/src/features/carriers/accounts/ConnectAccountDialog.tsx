@@ -48,7 +48,7 @@ type WarehouseView =
   | { kind: 'idle' | 'loading' | 'forbidden' | 'expired' | 'error' }
   | { kind: 'ready'; warehouses: AccountWarehouse[] };
 
-/** FEAT-CAR-02 Slice B: connect a GHN OBSERVE account for the shop or one warehouse. */
+/** FEAT-CAR-02 Slice B: connect a GHN account for the shop or one warehouse. */
 export function ConnectAccountDialog(props: Props) {
   const { shopId, shopName, token, onAccepted, onDismiss, onOrphanSettled } = props;
   // The credential lives only in this component's memory; unmounting discards it.
@@ -134,7 +134,7 @@ export function ConnectAccountDialog(props: Props) {
       return;
     }
     setPending(null);
-    if (result.kind === 'forbidden' || result.kind === 'expired')
+    if (result.kind === 'forbidden' || result.kind === 'expired' || result.kind === 'mfa_required')
       setDraft((d) => ({ ...d, token: '' }));
     setErrors(
       result.kind === 'invalid'
@@ -198,8 +198,6 @@ export function ConnectAccountDialog(props: Props) {
         <dl className="grid grid-cols-3 gap-x-4 gap-y-1 text-sm text-(--text-secondary)">
           <dt className="font-semibold">Hãng</dt>
           <dd className="col-span-2">Giao Hàng Nhanh (GHN)</dd>
-          <dt className="font-semibold">Quyền</dt>
-          <dd className="col-span-2">Chỉ theo dõi (OBSERVE)</dd>
           <dt className="font-semibold">Phạm vi</dt>
           <dd className="col-span-2 break-words">
             {selectedWarehouse ? `Kho: ${selectedWarehouse.name}` : `Toàn cửa hàng: ${shopName}`}
@@ -285,6 +283,34 @@ export function ConnectAccountDialog(props: Props) {
         {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}
         <fieldset
           className="space-y-1"
+          aria-describedby={`car-acc-profile-help${errors.permission_profile ? ' car-acc-permission_profile-error' : ''}`}
+        >
+          <legend className={LABEL}>Quyền tài khoản</legend>
+          {(['OBSERVE', 'ACTION'] as const).map((profile) => (
+            <label key={profile} className="flex items-center gap-2 text-sm min-h-10">
+              <input
+                type="radio"
+                name="permission_profile"
+                checked={draft.permission_profile === profile}
+                disabled={locked && draft.permission_profile !== profile}
+                onChange={() => set('permission_profile', profile)}
+              />
+              {profile === 'OBSERVE' ? 'Chỉ theo dõi (OBSERVE)' : 'Cho phép thao tác (ACTION)'}
+            </label>
+          ))}
+          <p id="car-acc-profile-help" className="text-sm text-(--text-secondary)">
+            {draft.permission_profile === 'ACTION'
+              ? 'Cần quyền cấp phép và xác thực hai yếu tố gần đây. ShipDe chỉ có thể tạo, cập nhật hoặc huỷ vận đơn sau khi kết nối được xác minh và hãng hỗ trợ thao tác.'
+              : 'ShipDe chỉ đọc dữ liệu và không gửi lệnh vận đơn qua tài khoản này.'}
+          </p>
+          {errors.permission_profile && (
+            <p id="car-acc-permission_profile-error" className={ERROR}>
+              {errors.permission_profile}
+            </p>
+          )}
+        </fieldset>
+        <fieldset
+          className="space-y-1"
           aria-describedby={errors.environment ? 'car-acc-environment-error' : undefined}
         >
           <legend className={LABEL}>Môi trường</legend>
@@ -339,7 +365,7 @@ export function ConnectAccountDialog(props: Props) {
                 Mã tra cứu: <span className="font-mono">{failure.correlationId}</span>
               </p>
             )}
-            {failure.kind === 'expired' && (
+            {(failure.kind === 'expired' || failure.kind === 'mfa_required') && (
               <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
                 Đăng nhập lại
               </Link>

@@ -14,6 +14,7 @@ import {
 const valid = {
   alias: ' Kho chính ',
   environment: 'sandbox' as const,
+  permission_profile: 'OBSERVE' as const,
   external_account_ref: '12345',
   token: 'tok',
 };
@@ -41,6 +42,10 @@ assert.deepStrictEqual(connectBody(valid, 'shop-1'), {
   scope: { shop_id: 'shop-1', warehouse_id: null },
   credential: { token: 'tok' },
 });
+assert.strictEqual(
+  connectBody({ ...valid, permission_profile: 'ACTION' }, 'shop-1').permission_profile,
+  'ACTION'
+);
 
 // Server fields map to controls by name only; unknown names become a form-level error.
 assert.deepStrictEqual(

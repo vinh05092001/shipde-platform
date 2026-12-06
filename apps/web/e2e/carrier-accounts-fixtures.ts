@@ -50,7 +50,7 @@ async function build() {
 export type Reply = { status: number; body: unknown };
 export interface Api {
   /** Committed accounts by Idempotency-Key; `id` is the A1 resource UUID. */
-  accounts: { key: string; id: string; alias: string }[];
+  accounts: { key: string; id: string; alias: string; permission_profile?: 'OBSERVE' | 'ACTION' }[];
   posts: Request[];
   gets: number;
   /** Queued replies for POST; when empty the stub commits and returns 202. */
@@ -70,12 +70,12 @@ const fulfill = (route: Parameters<Parameters<Page['route']>[1]>[0], reply: Repl
   typeof reply.body === 'string'
     ? route.fulfill({ status: reply.status, contentType: 'text/html', body: reply.body })
     : route.fulfill({ status: reply.status, json: reply.body });
-const row = ({ id, alias }: { id: string; alias: string }) => ({
+const row = ({ id, alias, permission_profile = 'OBSERVE' }: Api['accounts'][number]) => ({
   id,
   alias,
   carrier_code: 'GHN',
   environment: 'sandbox',
-  permission_profile: 'OBSERVE',
+  permission_profile,
   scope: { shop_id: SHOP, warehouse_id: null },
   ...{ status: 'TESTING', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
 });
@@ -148,7 +148,15 @@ export async function installApi(page: Page) {
     const key = req.headers()['idempotency-key'];
     const body = req.postDataJSON();
     let account = api.accounts.find((a) => a.key === key);
-    if (!account) api.accounts.push((account = { key, id: randomUUID(), alias: body.alias }));
+    if (!account)
+      api.accounts.push(
+        (account = {
+          key,
+          id: randomUUID(),
+          alias: body.alias,
+          permission_profile: body.permission_profile,
+        })
+      );
     return reply
       ? fulfill(route, err(503, 'SERVICE_UNAVAILABLE'))
       : route.fulfill({

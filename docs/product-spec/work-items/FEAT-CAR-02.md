@@ -15,7 +15,7 @@
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
 | Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
 | Reviewer | Claude reviewed the plan. Slices A1, A2a, A2b and B contain Claude-written code, so Codex performs the cross-family exact-head review |
-| Branch | `feat/feat-car-02-b4-carrier-guidance` |
+| Branch | `feat/feat-car-02-b5-action-connect` |
 | Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B merged as #729 (`e79843e0`, `feat/feat-car-02-b`). Slice A2b merged as #938 (`875f3f35`, `feat/feat-car-02-a2b`). Slice A2a merged as #779 (`feat/feat-car-02-a2`). |
 
 Planning used `.worktrees/plan-car02` at `5d10b8ca`. Slice A1 was authored in `.worktrees/car02-a1` on base `02a81254` and merged as #709. Slice A2a is authored in `.worktrees/car02-a2` on base `10c316ce` (`origin/main`). Slice B was authored in `.worktrees/car02-b` on base `6ccd8ad0`. Slice A2b was authored in `.worktrees/car02a2b` on base `1b380748` and merged as #938. D1–D4 are decided below; Slice A2a decisions are D12–D19 (plus D23 Operator Decision 2026-12-05); Slice A2b decisions are D20–D22; Slice B decisions B1–B6 follow.
@@ -336,6 +336,13 @@ pnpm build
 pnpm ai:check
 git diff --check
 ```
+
+### Slice B5 — GHN direct ACTION selection
+
+- SCR-CAR-01 defaults to OBSERVE. Choosing ACTION explains that it requires grant authority and fresh MFA, and that carrier actions stay blocked until verification and capability checks pass.
+- POST uses D23's existing backend checks. The browser shows a distinct sign-in recovery state for canonical `MFA_FRESH_AUTH_REQUIRED` and clears the credential. Generic denial still uses the permission error.
+- The existing immutable replay includes the selected profile. If a retry needs MFA after an unknown outcome, the UI preserves the warning that the first request may have been saved and directs the shop to check the account list.
+- Coverage: AC-CAR-02-06 (ACTION authorization recovery), AC-CAR-02-12 (queue/verification distinction) and AC-CAR-02-13/14 (OBSERVE default, ACTION selection, exact replay and sign-in recovery).
 
 ## Author checklist, review and receipt
 
