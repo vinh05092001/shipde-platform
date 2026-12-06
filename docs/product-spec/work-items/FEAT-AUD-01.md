@@ -17,7 +17,7 @@
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
 | Branch | `feat/feat-aud-01-b-expected-fee-ui` |
 | Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `69414fda2` |
-| Pull Request | A1 #804 (merged). A2 merged (`feat/feat-aud-01-a2`). B pending, proposed title `[FEAT-AUD-01] Slice B: shipment expected fee breakdown UI (/shipments/[id]/expected-fee)` |
+| Pull Request | A1 #804 (merged). A2 #983 (merged, `feat/feat-aud-01-a2`). B #1098 (merged at `0154ee08f`, `[FEAT-AUD-01] Slice B: shipment expected fee breakdown UI (/shipments/[id]/expected-fee)`). |
 
 ## Business outcome
 
@@ -124,6 +124,7 @@ Slice B (`/shipments/[id]/expected-fee`) implements loading, authoritative appro
 - [x] T05 — Record D10–D14 and the A2 matrix (AC-07…10).
 - [x] T06 — A2 tests and implementation; unit rows GREEN.
 - [ ] T07 — A2 HTTP + PostgreSQL suite in the isolated gate.
+- [x] T08 — Slice B screen (`/shipments/[id]/expected-fee`) merged in #1098 (`0154ee08f`); acceptance closure hardened fail-closed decoder, loading/404/copy states, unit/E2E tests, and production Chromium + Axe evidence at 1440×900 and 390×844.
 
 ## Constitution check
 
@@ -154,6 +155,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/e
 | AC-AUD-01-10 | same | RED with the carrier account grant check removed: an account outside the grant read quotes and versions (`NOT_GRANTED` expected). GREEN: pass. |
 | AC-AUD-01-09 | same | RED with an inter-province route mapped to `INTRA_PROVINCE`: a priced result instead of `ZONE_UNRESOLVED`. GREEN: pass. |
 | AC-AUD-01-07, 09, 10 | `apps/api/src/expected-fees/expected-fee-approved.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/942-expected-fee-approved.txt`. AC-08 is unit-only (pure weight and bracket rules). |
+| AC-AUD-01-11 | `apps/web/src/tests/expected-fee.test.ts`, `apps/web/e2e/expected-fee.interactions.spec.ts` | RED at `e8cc20ada`: `decodeShipmentExpectedFee` accepted `authoritative: true` without `rate_version_status: 'APPLIED'`/zone/approved components, non-`CALCULATED` with components, mixed `rate_version`+`rate_card`, and mismatched `expected_total`; E2E lacked 404, synthetic-fail-closed, and foundation-card fallback coverage. GREEN: unit 4/4 pass; `ui-audit.mjs` PASS (0 violations); `oxlint` + `biome check` 0 errors; production Next.js Chromium + AxeBuilder 12/12 states across 1440×900 and 390×844 with 0 overflow, 0 console/page errors, and 0 WCAG 2.1 A/AA violations. |
 
 ## Verification commands
 
