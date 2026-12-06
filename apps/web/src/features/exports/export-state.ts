@@ -219,11 +219,22 @@ export function downloadProblem(
 }
 
 /** The saved name comes from the job only when it is a plain file name; otherwise a fixed one. */
-export function exportFileName(job: ExportJobItem): string {
+export function exportFileName(job: Pick<ExportJobItem, 'resource' | 'file_name'>): string {
   const name = job.file_name;
   const fallback =
-    job.resource === 'users'
-      ? RESOURCE_COPY.users.defaultFileName
-      : RESOURCE_COPY.warehouses.defaultFileName;
+    job.resource === 'audit_logs'
+      ? 'nhat-ky-kiem-toan.csv'
+      : RESOURCE_COPY[job.resource].defaultFileName;
   return typeof name === 'string' && /^[A-Za-z0-9_.-]{1,120}\.csv$/.test(name) ? name : fallback;
+}
+
+export function saveExportFile(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }

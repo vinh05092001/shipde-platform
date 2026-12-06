@@ -236,6 +236,14 @@ const targets: NavTarget[] = [
     permissions: ['iam:shop_config'],
   },
   {
+    id: 'exports',
+    label: 'Lịch sử xuất dữ liệu',
+    href: '/settings/exports',
+    group: 'Cấu hình',
+    icon: FileText,
+    permissions: ['iam:manage_users', 'iam:shop_config', 'audit:view'],
+  },
+  {
     id: 'users',
     label: 'Người dùng',
     href: '/settings/users',

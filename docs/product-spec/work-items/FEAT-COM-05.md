@@ -13,11 +13,11 @@
 | Reuse Decision | `IN_REPO` |
 | Delivery order | 24 |
 | Dependencies | `TASK-FOUND-04`, `FEAT-AUTH-01`, `FEAT-AUTH-06`, `FEAT-RBAC-01`, `FEAT-RBAC-02`, `FEAT-ORG-01`, `FEAT-WH-01` |
-| Branch | `feat/feat-com-05-b2a-user-export` |
+| Branch | `feat/feat-com-05-b2b-export-history` |
 | Checkout | A4b: `.worktrees/com05a4b`, starting head and `origin/main` `42ab95856`. B1: `.worktrees/com05-b1`, starting head and `origin/main` `ab248e6ec3ff53dfc3df1b7ef004d2d0a63c8556`. B2a: `.worktrees/20261206-com05b2a-delivery`, starting head `48f9758e9f786affda6462ae91867fdcb953ef40`. |
 | Risk | HIGH. Tenant isolation, RBAC, audit and PII handling. |
 | Allowed paths | A2: `apps/api/src/exports/`, `apps/api/package.json`, `packages/contracts/src/`, `docs/product-spec/contracts/openapi.yaml`, this Work Item and its delivery register row. A4a: the same paths plus `apps/api/test-manifest/1760-export-history.txt`. A4b: the A2 paths plus `apps/api/src/audit-log/audit-log-query.ts`, `apps/api/src/audit-log/audit-log.service.ts` and `apps/api/test-manifest/1770-audit-log-export.txt`. B1: `apps/web/src/features/exports/`, `apps/web/src/app/settings/warehouses/page.tsx`, `apps/web/e2e/warehouse-export*`, `apps/web/e2e/warehouse-list-harness.ts`, this Work Item, its register row and `TRACEABILITY.md`. B2a: `apps/web/src/features/exports/`, `apps/web/src/app/settings/users/page.tsx`, `apps/web/e2e/user-export*`, `apps/web/src/tests/user-export-state.test.ts`, this Work Item, its register row and `TRACEABILITY.md`. No backend, schema, migration, lockfile or dependency change. |
-| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b merged in #967. B1 merged in #771; the earlier web draft #470 is closed. B2a (user CSV export dialog on `/settings/users`) is in progress on `feat/feat-com-05-b2a-user-export`; export history stays in B2b. |
+| Pull Request | A1 merged in #707 and replaced the API scope of #482. A2 merged in #732. A4a merged in #963. A4b merged in #967. B1 merged in #771; the earlier web draft #470 is closed. B2a (user CSV export dialog on `/settings/users`) is #1106. B2b adds the history page. |
 
 ## Slice A (API)
 
@@ -118,6 +118,26 @@ Users with `iam:manage_users` open "Xuất danh sách người dùng" on `/setti
 - **D-B2a-3 Page state preservation on `/settings/users`.** `UserExportLauncher` mounts in `apps/web/src/app/settings/users/page.tsx` (omitted when `initialForbidden` is set, and gated on live `iam:manage_users` from `GET /api/v1/me` + `GET /api/v1/roles`), leaving `UserManagementTab` state (search, filters, table rows, bulk selection) untouched and never modifying `UserManagementTab.tsx`.
 - **D-B2a-4 Clamped truncation counts as partial.** `jobOutcome` classifies a completed export as `partial` when `outOfScope > 0`, `otherFailed > 0`, or `metadata.truncation_note` is present (so clamped user CSV exports render the partial warning while keeping download enabled).
 
+### B2b — export history (`IN_PROGRESS`)
+
+`/settings/exports` covers **AC-COM-05-15**. Navigation and launchers follow the viewer's live capabilities.
+The server remains authoritative for the available resources and download permission. The history consumes the cursor
+from A4a's collection endpoint, resets it on resource changes and clears prior results on an expired or denied session.
+The list retains display fields only. Download is available for completed CSV jobs only when the summary includes the
+canonical entitlement. The browser builds the authenticated request, checks the response type and sanitizes the filename.
+On mobile, the same accessible table lays out rows vertically so the status and download action fit without side scrolling.
+
+Allowed paths for B2b are `apps/web/src/app/settings/exports/`, `apps/web/src/features/exports/`,
+`apps/web/src/components/shell/navigation.ts`, `apps/web/src/tests/export-history.test.ts`,
+`apps/web/e2e/export-history.interactions.spec.ts`, this Work Item, its register row and traceability row.
+
+The new unit suite failed before the decoder existed and now passes. The 36 serial Chromium checks cover the new page
+and existing warehouse and user launchers, including date/status rendering, paging, filter resets, retry, permission and
+session changes, and authenticated CSV versus a JSON response. The page suite passes axe on Chromium mobile. The
+production Next build with synthetic responses was inspected at 1440×900 and 390×844 in populated and empty states.
+The two viewports had no horizontal overflow, browser errors or axe violations in the history panel.
+Artifacts are under `shipde-ops/shots/20261206-com05b2b-final`.
+
 ### Later PRs
 
 | Slice | Scope | Acceptance IDs |
@@ -131,7 +151,7 @@ Users with `iam:manage_users` open "Xuất danh sách người dùng" on `/setti
 | A4c | Queued generation under ADR-004 | Shared AC-COM-05-01, 08, 09 |
 | B1 (`MERGED`, #771) | Warehouse export dialog on the warehouse settings page | AC-COM-05-14 for warehouses |
 | B2a (`IN_PROGRESS`) | User CSV export dialog on `/settings/users` | AC-COM-05-14 for users |
-| B2b | Export history page on A4a's collection history | AC-COM-05-15 |
+| B2b (`IN_PROGRESS`) | Export history page on A4a's collection history | AC-COM-05-15 |
 
 ## WHERE (key files)
 
@@ -290,7 +310,7 @@ Authorized operators can download a file of their tenant's users, of the warehou
 | `AC-COM-05-12` | Audit log recorded for export creation and download | `audit_logs` contains `EXPORT_REQUESTED` and `EXPORT_DOWNLOADED` with masked PII | Audit log test (Slice A) |
 | `AC-COM-05-13` | Actor with `pii:unmask` receives unmasked identifiers | Phone and email in export appear in plaintext | PII privilege test (Slice A) |
 | `AC-COM-05-14` | Web UI ExportModal state coverage | All 8 required AGENTS.md states (idle, loading, empty, validation, forbidden, partial, success, error) rendered and verified | `apps/web/e2e/warehouse-export.interactions.spec.ts` and `warehouse-export-forbidden.interactions.spec.ts` (B1, warehouses); `apps/web/e2e/user-export.interactions.spec.ts` and `user-export-forbidden.interactions.spec.ts` (B2a, users) |
-| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | Slice B2, after A4 collection history |
+| `AC-COM-05-15` | Web UI ExportsSettingsPage history and triggers | History table renders with status badges, resource filter toolbar, and launch button | Slice B2b, `apps/web/e2e/export-history.interactions.spec.ts` |
 | `AC-COM-05-16` | Repeat the validated request with the same merchant and key | Return the stored job with no additional job, file or audit. Another merchant can use the same key independently. | Keyed replay unit test (A1) |
 | `AC-COM-05-17` | Reuse a merchant's key for a different validated request | 409 `IDEMPOTENCY_CONFLICT`; stored job, file and audit are untouched | Key conflict unit test (A1) |
 | `AC-COM-05-18` | List export history | 200 with the merchant's retained jobs, newest first, only for resources the viewer can export; summaries with masked filters and no row results; 403 `FORBIDDEN` with no export permission; another tenant's jobs never appear | `export-history.unit.spec.ts` and `export-history.supertest.spec.ts` (A4a) |

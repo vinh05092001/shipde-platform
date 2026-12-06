@@ -7,6 +7,7 @@ import { downloadExport, isExportRequestError } from './api';
 import {
   downloadProblem,
   exportFileName,
+  saveExportFile,
   jobOutcome,
   type ExportDialogResource,
 } from './export-state';
@@ -85,14 +86,7 @@ export function ExportResult({
     try {
       const blob = await downloadExport(job.id, { signal: current.signal, onForbidden });
       if (current.signal.aborted) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = exportFileName(job);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      saveExportFile(blob, exportFileName(job));
     } catch (error) {
       if (current.signal.aborted || !isExportRequestError(error)) return;
       setProblem(downloadProblem(error, resource).message);
