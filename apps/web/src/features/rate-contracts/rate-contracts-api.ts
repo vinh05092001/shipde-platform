@@ -322,3 +322,54 @@ export async function registerRateContractDocument(
 
   return { document, replayed: response.status === 200, correlationId };
 }
+
+export interface RateContractDetailResult {
+  document: RateContractDocument;
+  correlationId: string | null;
+}
+
+export async function fetchRateContractDocumentById(
+  token: string,
+  documentId: string,
+  signal: AbortSignal
+): Promise<RateContractDetailResult> {
+  if (storedSessionToken() !== token) {
+    throw new RateContractError('stale-session', null);
+  }
+  const reqId = clientRequestId();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE}${RATE_CONTRACT_DOCUMENTS_PATH}/${encodeURIComponent(documentId)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'X-Correlation-Id': reqId,
+        },
+      }
+    );
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new RateContractError('unavailable', reqId);
+  }
+
+  const body = await readJsonSafe(response);
+  const correlationId =
+    readCorrelationId(body) ?? response.headers.get('x-correlation-id') ?? reqId;
+
+  if (response.status === 401) throw new RateContractError('session', correlationId);
+  if (response.status === 403) throw new RateContractError('forbidden', correlationId);
+  if (response.status === 404) throw new RateContractError('not-found', correlationId);
+  if (response.status === 400) throw new RateContractError('validation', correlationId);
+  if (response.status !== 200) throw new RateContractError('unavailable', correlationId);
+
+  const document = isObject(body) ? decodeRateContractDocument(body.data) : null;
+  if (!document || document.id.toLowerCase() !== documentId.toLowerCase()) {
+    throw new RateContractError('invalid', correlationId);
+  }
+  return { document, correlationId };
+}
