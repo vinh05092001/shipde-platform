@@ -121,7 +121,15 @@ const reply = (data: ExceptionOutcomeMetrics, correlationId = 'outcomes-ok') => 
 test('shows KPIs, per-type table, switches period presets and passes a11y', async ({ page }) => {
   const seen = await serve(
     page,
-    (url) => (url.searchParams.has('from') ? reply(emptyMetrics()) : reply(populatedMetrics())),
+    (url) => {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      if (from && to) {
+        const spanDays = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+        if (spanDays === 7) return reply(emptyMetrics());
+      }
+      return reply(populatedMetrics());
+    },
     options
   );
 
@@ -130,6 +138,10 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
   await expect(page.getByTestId('kpi-avg-duration')).toHaveText('1 giờ 30 phút');
   await expect(page.getByTestId('kpi-total-cases')).toHaveText('12');
   await expect(page.getByRole('row', { name: /Giao thất bại/ })).toContainText('57,14%');
+  await expect(page.getByRole('button', { name: '30 ngày mặc định' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   expect(seen.map((u) => u.search)).toEqual(['']);
 
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -137,9 +149,139 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
   await page.getByRole('button', { name: '7 ngày gần nhất' }).click();
   await expect(page.getByTestId('outcomes-empty')).toBeVisible();
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('Chưa có dữ liệu');
+  await expect(page.getByRole('button', { name: '7 ngày gần nhất' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   expect(seen.length).toBe(2);
   expect(seen[1].searchParams.has('from')).toBe(true);
   expect(seen[1].searchParams.has('to')).toBe(true);
+  expect(
+    Math.round(
+      (Date.parse(seen[1].searchParams.get('to')!) -
+        Date.parse(seen[1].searchParams.get('from')!)) /
+        86_400_000
+    )
+  ).toBe(7);
+
+  await page.getByRole('button', { name: '30 ngày gần nhất' }).click();
+  await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
+  await expect(page.getByRole('button', { name: '30 ngày gần nhất' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  expect(seen.length).toBe(3);
+  expect(
+    Math.round(
+      (Date.parse(seen[2].searchParams.get('to')!) -
+        Date.parse(seen[2].searchParams.get('from')!)) /
+        86_400_000
+    )
+  ).toBe(30);
+
+  await page.getByRole('button', { name: '90 ngày gần nhất' }).click();
+  await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
+  await expect(page.getByRole('button', { name: '90 ngày gần nhất' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  expect(seen.length).toBe(4);
+  expect(
+    Math.round(
+      (Date.parse(seen[3].searchParams.get('to')!) -
+        Date.parse(seen[3].searchParams.get('from')!)) /
+        86_400_000
+    )
+  ).toBe(90);
+
+  await page.getByRole('button', { name: '30 ngày mặc định' }).click();
+  await expect(page.getByRole('button', { name: '30 ngày mặc định' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  expect(seen.length).toBe(5);
+  expect(seen[4].search).toBe('');
+});
+
+test('390px populated outcomes table is keyboard-focusable, horizontally scrollable and passes axe', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({
+    content: [
+      'body { margin: 0; max-width: 390px; }',
+      '.overflow-x-auto { overflow-x: auto; max-width: 100%; }',
+      '.min-w-max { min-width: max-content; }',
+      'th, td { white-space: nowrap; padding: 8px 12px; }',
+    ].join('\n'),
+  });
+
+  await serve(page, () => reply(populatedMetrics()), options);
+  await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
+
+  const scrollRegion = page.getByTestId('outcomes-by-type-scroll');
+  await expect(scrollRegion).toBeVisible();
+  await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+  await expect(scrollRegion).toHaveAttribute('role', 'region');
+  await expect(scrollRegion).toHaveAttribute('aria-label', 'Bảng chi tiết theo loại ngoại lệ');
+
+  const dimensions = await scrollRegion.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeGreaterThan(dimensions.clientWidth);
+
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+
+  await scrollRegion.scrollIntoViewIfNeeded();
+  await scrollRegion.focus();
+  await expect(scrollRegion).toBeFocused();
+  const initialLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
+  expect(initialLeft).toBe(0);
+
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('ArrowRight');
+  }
+  await expect.poll(() => scrollRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const scrolledLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
+
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect.poll(() => scrollRegion.evaluate((el) => el.scrollLeft)).toBeLessThan(scrolledLeft);
+});
+
+test('400 shows validation hint without leaking server text and recovers on retry', async ({
+  page,
+}) => {
+  allow(page, 400);
+  let first = true;
+  await serve(
+    page,
+    () => {
+      if (first) {
+        first = false;
+        return failure(400, 'VALIDATION_ERROR');
+      }
+      return reply(populatedMetrics());
+    },
+    options
+  );
+
+  const panel = page.getByTestId('state-error');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText(
+    'Khoảng thời gian quá rộng hoặc không hợp lệ. Hãy chọn khoảng ngắn hơn (tối đa 92 ngày).'
+  );
+  await expect(panel).toContainText('corr-400');
+  await expect(panel).not.toContainText(SECRET);
+  await expect(page.getByTestId('kpi-rescue-rate')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
 });
 
 test('drops arithmetically inconsistent payload and recovers on retry', async ({ page }) => {

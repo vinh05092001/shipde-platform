@@ -93,6 +93,14 @@ assert.equal(
   buildOutcomesPath('7d', anchor),
   `${EXCEPTION_OUTCOMES_PATH}?from=2026-11-28T12%3A00%3A00.000Z&to=2026-12-05T12%3A00%3A00.000Z`
 );
+assert.equal(
+  buildOutcomesPath('30d', anchor),
+  `${EXCEPTION_OUTCOMES_PATH}?from=2026-11-05T12%3A00%3A00.000Z&to=2026-12-05T12%3A00%3A00.000Z`
+);
+assert.equal(
+  buildOutcomesPath('90d', anchor),
+  `${EXCEPTION_OUTCOMES_PATH}?from=2026-09-06T12%3A00%3A00.000Z&to=2026-12-05T12%3A00%3A00.000Z`
+);
 assert.equal(formatRescueRate(null), 'Chưa có dữ liệu');
 assert.equal(formatRescueRate(6250), '62,5%');
 assert.equal(formatDurationSeconds(null), 'Chưa có dữ liệu');
