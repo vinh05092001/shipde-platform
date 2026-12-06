@@ -6,6 +6,7 @@ import { KeyRound } from 'lucide-react';
 import { isStoredOwner } from '@/features/claim-policies/session-request';
 import { UUID } from './api';
 import { blockedAccountReason, canManageWebhookSecret, type WebhookSecretAccount } from './labels';
+import { clearPendingRotations } from './pending-rotation';
 import type { OwnerAccessStatus } from './useBuiltInShopOwner';
 import { WebhookSecretDialog } from './WebhookSecretDialog';
 
@@ -71,6 +72,10 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
   // Keep an already-open dialog mounted after a 403 FORBIDDEN so the owner can read the alert
   // and correlation ID before closing; scope/session/account changes still close it immediately.
   const dialogOpen = open && ownerStatus === 'owner' && eligible;
+  const signInAgain = () => {
+    clearPendingRotations();
+    onSignIn();
+  };
 
   return (
     <div
@@ -95,7 +100,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
             href="/"
             className="btn-secondary"
             onClick={() => {
-              if (token && shopId && isStoredOwner({ token, merchantId: shopId })) onSignIn();
+              if (token && shopId && isStoredOwner({ token, merchantId: shopId })) signInAgain();
             }}
           >
             Đăng nhập lại
@@ -152,7 +157,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
           }}
           onForbidden={onForbidden}
           onAccountChanged={onSettled}
-          onSignIn={onSignIn}
+          onSignIn={signInAgain}
         />
       )}
     </div>

@@ -103,7 +103,7 @@ export function formatRotatedAt(rotatedAt: string | null): string {
 }
 
 export const MAYBE_ROTATED =
-  'Chưa rõ lần xoay trước đã được lưu hay chưa. Đóng hộp thoại, xác minh lại quyền truy cập rồi mở lại để kiểm tra phiên bản khóa hiện tại.';
+  'Chưa rõ lần xoay trước đã được lưu hay chưa. Đóng hộp thoại, xác minh lại quyền truy cập rồi mở lại để kiểm tra yêu cầu xoay trước.';
 
 export function failureText(
   operation: WebhookSecretOperation,
@@ -128,7 +128,7 @@ export function failureText(
     key_conflict:
       'Mã yêu cầu xoay trước đó gắn với nội dung hoặc tài khoản khác. Chọn lại thời gian chuyển tiếp và xác nhận yêu cầu mới.',
     unknown: isRotate
-      ? 'Chưa xác nhận được kết quả xoay bí mật từ máy chủ. Bấm "Gửi lại yêu cầu xoay" sẽ gửi lại đúng tài khoản, thời gian chuyển tiếp và mã yêu cầu ban đầu để tránh xoay hai lần.'
+      ? 'Chưa xác nhận được kết quả xoay bí mật từ máy chủ. Gửi lại yêu cầu xoay sẽ dùng đúng tài khoản, thời gian chuyển tiếp và mã yêu cầu ban đầu để tránh xoay hai lần.'
       : 'Chưa nhận được phản hồi hợp lệ khi lấy bí mật webhook. Không có thay đổi nào; hãy thử lại.',
   };
   if (isRotate && afterUnknown && kind !== 'unknown') {

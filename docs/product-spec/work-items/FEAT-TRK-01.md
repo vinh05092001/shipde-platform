@@ -147,7 +147,9 @@ None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate contro
 
 The handover preserved all ten web files from AGY02's draft at `1414a42b91bdf89406b3f521adb510be15412616`. The local delivery uses main at `874f2a9a00894b32343f46e1915c8e7330da8c6f`, including the merged A2b API. Only the web consumer and its delivery records changed.
 
-Before repair, the client accepted a missing active shop, an account without shop scope and a two-hour receipt for a confirmed one-hour overlap. The focused regressions now reject all three. The existing sign-in page handles fresh-MFA escalation. Closing the dialog or replacing its owner drops the secret and the frozen rotation command.
+Before repair, the client accepted a missing active shop, an account without shop scope and a two-hour receipt for a confirmed one-hour overlap. The focused regressions now reject all three. The existing sign-in page handles fresh-MFA escalation.
+
+Closing the dialog, changing scope or reloading drops the response and any revealed signing secret. Before sending a rotation, the browser saves its account ID, overlap, idempotency key and client-generated lookup ID in same-tab session storage. A one-way fingerprint binds the request to the active bearer and shop. Recovery requires an explicit retry for that account with the original command and the API's fresh-MFA check. A sign-out or new session ends this recovery path. If the browser cannot safely save the command, the rotation stays unsent.
 
 | Check | Evidence |
 |---|---|

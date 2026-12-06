@@ -10,7 +10,7 @@ import { contractErrors } from './openapi-response';
 // + WebhookSecretDialog compiled with real Tailwind CSS (globals.css) against stubbed A2b endpoints.
 // Every on-contract 200/4xx stub is checked against docs/product-spec/contracts/openapi.yaml.
 const preview = process.env.TRK01_PREVIEW_ORIGIN;
-const ORIGIN = preview || 'http://webhook-secret.test';
+const ORIGIN = preview || 'http://localhost';
 if (preview && new URL(preview).hostname !== '127.0.0.1')
   throw new Error('Use a loopback production preview');
 const SHOP_A = '11111111-1111-4111-8111-111111111111';
@@ -113,6 +113,7 @@ function SwitchHarness() {
   const [token, setToken] = useState('tok-session-1');
   const [shopId, setShopId] = useState('${SHOP_A}');
   const [idx, setIdx] = useState(0);
+  const [mount, setMount] = useState(0);
   const [lockedFor, setLockedFor] = useState<string | null>(null);
   return (
     <main className="p-4 space-y-4">
@@ -126,9 +127,13 @@ function SwitchHarness() {
         <button type="button" data-testid="switch-account" onClick={() => setIdx((i) => (i === 0 ? 1 : 0))}>
           Switch account
         </button>
+        <button type="button" data-testid="remount-action" onClick={() => setMount((i) => i + 1)}>
+          Remount webhook action
+        </button>
       </div>
       <p data-testid="active-scope">{shopId}:{token}:{accounts[idx].id}</p>
       <WebhookSecretAction
+        key={mount}
         account={accounts[idx]}
         token={token}
         shopId={shopId}
@@ -390,7 +395,6 @@ async function setupRoutes(page: Page, initialMe = makeMeReply()) {
 }
 
 async function mountSettingsPage(page: Page, token = 'tok-owner-1') {
-  const { pageScript, css } = await (assets ??= buildAssets());
   await page.goto(`${ORIGIN}/settings/carriers`);
   await page.evaluate(
     ({ shopId, tok, userId }) => {
@@ -416,10 +420,15 @@ async function mountSettingsPage(page: Page, token = 'tok-owner-1') {
     },
     { shopId: SHOP_A, tok: token, userId: USER_OWNER }
   );
+  await renderSettingsPage(page);
+  await expect(page.getByTestId(`carrier-account-${ACC_ACTIVE}`)).toBeVisible();
+}
+
+async function renderSettingsPage(page: Page) {
+  const { pageScript, css } = await (assets ??= buildAssets());
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: pageScript });
   await page.evaluate(() => (window as unknown as { mountSettings: () => void }).mountSettings());
-  await expect(page.getByTestId(`carrier-account-${ACC_ACTIVE}`)).toBeVisible();
 }
 
 async function mountSwitchHarness(page: Page) {
@@ -706,47 +715,62 @@ test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap
   expect(h.sent[1].idempotencyKey).not.toBe(h.sent[0].idempotencyKey);
 });
 
-test('AC-TRK-01-07 uncertain rotation replays exact account, body and Idempotency-Key; close clears frozen key', async ({
+function stubLostRotation(h: HarnessState) {
+  h.allowedStatuses.push(503);
+  let version = 1;
+  let previousVersion: number | null = null;
+  let previousExpiry: string | null = null;
+  const receipts = new Map<string, { body: string; reply: StubReply }>();
+  const commit = async () => {
+    const { accountId, idempotencyKey, body } = h.sent.at(-1)!;
+    expect(accountId).toBe(ACC_ACTIVE);
+    if (!idempotencyKey || !body) throw new Error('Missing rotate request');
+    const receipt = receipts.get(idempotencyKey);
+    if (receipt) {
+      expect(body).toBe(receipt.body);
+      return receipt.reply;
+    }
+    const overlap = (JSON.parse(body) as { overlap_seconds: number }).overlap_seconds;
+    const now = Date.parse('2026-12-06T08:00:00.000Z') + (version - 1) * 60_000;
+    previousVersion = version;
+    previousExpiry = new Date(now + overlap * 1000).toISOString();
+    version += 1;
+    const reply = makeSecretReply(
+      'rotate',
+      accountId,
+      {
+        key_version: version,
+        signature_prefix: `v${version}`,
+        secret: version === 2 ? SYNTHETIC_V2 : SYNTHETIC_V3,
+        previous_key_version: previousVersion,
+        previous_expires_at: previousExpiry,
+        rotated_at: new Date(now).toISOString(),
+      },
+      'corr-rot-ok'
+    );
+    receipts.set(idempotencyKey, { body, reply });
+    return version === 2 ? makeErrorReply(503, 'SERVICE_UNAVAILABLE', 'corr-rot-503') : reply;
+  };
+  h.rotates.push(commit, commit);
+  return () => ({ version, previousVersion, previousExpiry });
+}
+
+const ORIGINAL_ROTATION = {
+  version: 2,
+  previousVersion: 1,
+  previousExpiry: '2026-12-06T09:00:00.000Z',
+};
+
+test('AC-TRK-01-07 reconciles committed rotation after close, account switch and remount without shortening overlap', async ({
   page,
 }) => {
   const h = await setupRoutes(page);
-  h.allowedStatuses.push(503);
-  h.rotates.push(
-    makeErrorReply(503, 'SERVICE_UNAVAILABLE', 'corr-rot-503'),
-    makeSecretReply(
-      'rotate',
-      ACC_ACTIVE,
-      {
-        key_version: 2,
-        signature_prefix: 'v2',
-        secret: SYNTHETIC_V2,
-        previous_key_version: 1,
-        previous_expires_at: '2026-12-06T08:15:00.000Z',
-        rotated_at: '2026-12-06T08:00:00.000Z',
-      },
-      'corr-rot-ok'
-    ),
-    makeErrorReply(503, 'SERVICE_UNAVAILABLE', 'corr-rot-503-2'),
-    makeSecretReply(
-      'rotate',
-      ACC_ACTIVE,
-      {
-        key_version: 3,
-        signature_prefix: 'v3',
-        secret: SYNTHETIC_V3,
-        previous_key_version: 2,
-        previous_expires_at: '2026-12-06T09:05:00.000Z',
-        rotated_at: '2026-12-06T08:05:00.000Z',
-      },
-      'corr-rot-3'
-    )
-  );
-  await mountSettingsPage(page);
+  const rotationState = stubLostRotation(h);
+  await mountSwitchHarness(page);
 
   await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
   const dialog = page.getByTestId('webhook-secret-dialog');
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
-  await dialog.getByRole('button', { name: '15 phút', exact: true }).click();
   await dialog.getByTestId('webhook-secret-rotate-ack').check();
   await dialog.getByTestId('webhook-secret-rotate-submit').click();
 
@@ -763,24 +787,157 @@ test('AC-TRK-01-07 uncertain rotation replays exact account, body and Idempotenc
   );
   await expect(dialog.getByRole('button', { name: 'Huỷ xoay' })).toBeDisabled();
 
-  await dialog.getByTestId('webhook-secret-rotate-submit').click();
-  await expect(dialog.getByTestId('webhook-secret-rotate-success')).toContainText('v2');
-  expect(h.sent[1]).toEqual(h.sent[0]);
-
-  // Second uncertain rotation followed by dialog close must clear the frozen command/key.
-  await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
-  await dialog.getByTestId('webhook-secret-rotate-ack').check();
-  await dialog.getByTestId('webhook-secret-rotate-submit').click();
-  await expect(dialog.getByTestId('webhook-secret-error-unknown')).toBeVisible();
+  expect(rotationState()).toEqual(ORIGINAL_ROTATION);
   await dialog.getByRole('button', { name: 'Đóng' }).click();
   await expect(dialog).toHaveCount(0);
 
   await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
+  await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
+  await page.getByTestId('switch-account').evaluate((el: HTMLButtonElement) => el.click());
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId(`webhook-secret-open-${ACC_SECOND}`).click();
+  await expect(dialog.getByTestId('webhook-secret-error-unknown')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Đóng' }).click();
+  await page.getByTestId('switch-account').click();
+  await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
+  await page.getByTestId('remount-action').evaluate((el: HTMLButtonElement) => el.click());
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
+  await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
+  expect(h.sent).toHaveLength(1);
+  await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
+  const ack = dialog.getByTestId('webhook-secret-rotate-ack');
+  // On the original implementation this confirms a new mutation and replaces v1 before expiry.
+  if (await ack.isEnabled()) await ack.check();
+  await dialog.getByTestId('webhook-secret-rotate-submit').click();
+  await expect(dialog.getByTestId('webhook-secret-rotate-success')).toBeVisible();
+  expect(rotationState()).toEqual(ORIGINAL_ROTATION);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1]).toEqual(h.sent[0]);
+  await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
+  await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
+  await expect(ack).not.toBeChecked();
+  await expect(ack).toBeEnabled();
+  await expect(dialog.getByTestId('webhook-secret-rotate-submit')).toBeDisabled();
+  expect(h.sent).toHaveLength(2);
+});
+
+test('AC-TRK-01-07 full reload reconciles the committed rotation without shortening overlap', async ({
+  page,
+}) => {
+  const h = await setupRoutes(page);
+  const rotationState = stubLostRotation(h);
+  if (preview) {
+    await page.addInitScript(
+      ({ shop, user }) => {
+        localStorage.setItem('shipde_user', JSON.stringify({ id: user, role: 'OWNER' }));
+        localStorage.setItem('shipde_merchant', JSON.stringify({ id: shop, name: 'DEMO' }));
+        localStorage.setItem('shipde_token', 'tok-owner-1');
+      },
+      { shop: SHOP_A, user: USER_OWNER }
+    );
+    await page.goto(`${ORIGIN}/settings/carriers`);
+  } else {
+    await mountSettingsPage(page);
+  }
+
+  const openAccount = page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`);
+  const dialog = page.getByTestId('webhook-secret-dialog');
+  const openRotate = dialog.getByTestId('webhook-secret-open-rotate-btn');
+  const ack = dialog.getByTestId('webhook-secret-rotate-ack');
+  const submit = dialog.getByTestId('webhook-secret-rotate-submit');
+  await openAccount.click();
+  await openRotate.click();
+  await ack.check();
+  await submit.click();
+  await expect(dialog.getByTestId('webhook-secret-error-unknown')).toBeVisible();
+  expect(rotationState()).toEqual(ORIGINAL_ROTATION);
+  expect(h.sent).toHaveLength(1);
+
+  await page.evaluate(() => Object.assign(window, { beforeWebhookReload: true }));
+  await page.reload();
+  expect(await page.evaluate(() => 'beforeWebhookReload' in window)).toBe(false);
+  if (!preview) await renderSettingsPage(page);
+  await expect(dialog).toHaveCount(0);
+  await page.getByTestId(`webhook-secret-open-${ACC_SECOND}`).click();
+  await expect(dialog.getByTestId('webhook-secret-error-unknown')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Đóng' }).click();
+  await openAccount.click();
+  await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
+  await openRotate.click();
+  expect(h.sent).toHaveLength(1);
+  // Before the fix a fresh confirmation sends a second mutation instead of replaying v2.
+  if (await ack.isEnabled()) await ack.check();
+  await submit.click();
+  await expect(dialog.getByTestId('webhook-secret-rotate-success')).toBeVisible();
+  expect(rotationState()).toEqual(ORIGINAL_ROTATION);
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1]).toEqual(h.sent[0]);
+  await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
+
+  await page.reload();
+  if (!preview) await renderSettingsPage(page);
+  await openAccount.click();
+  await openRotate.click();
+  await expect(ack).toBeEnabled();
+  await expect(ack).not.toBeChecked();
+  await expect(submit).toBeDisabled();
+  expect(h.sent).toHaveLength(2);
+});
+
+test('AC-TRK-01-07 a pending replay requires fresh MFA and sign-out ends its session scope', async ({
+  page,
+}) => {
+  const h = await setupRoutes(page);
+  const rotationState = stubLostRotation(h);
+  h.allowedStatuses.push(403);
+  h.rotates[1] = makeErrorReply(403, 'MFA_FRESH_AUTH_REQUIRED');
+  await mountSettingsPage(page);
+
+  const openAccount = page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`);
+  const dialog = page.getByTestId('webhook-secret-dialog');
+  const submit = dialog.getByTestId('webhook-secret-rotate-submit');
+  await openAccount.click();
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
   await dialog.getByTestId('webhook-secret-rotate-ack').check();
-  await dialog.getByTestId('webhook-secret-rotate-submit').click();
-  await expect(dialog.getByTestId('webhook-secret-rotate-success')).toContainText('v3');
-  expect(h.sent[3].idempotencyKey).not.toBe(h.sent[2].idempotencyKey);
+  await submit.click();
+  await expect(dialog.getByTestId('webhook-secret-error-unknown')).toBeVisible();
+  expect(h.sent).toHaveLength(1);
+  const persistedFields = await page.evaluate(() => {
+    const raw = sessionStorage.getItem('shipde.webhook-rotation.v1');
+    const record = raw ? JSON.parse(raw) : null;
+    return {
+      scopeFields: Object.keys(record ?? {}).sort(),
+      commandFields: Object.keys(record?.commands?.[0] ?? {}).sort(),
+      containsBearer: Boolean(raw?.includes(localStorage.getItem('shipde_token') ?? '')),
+    };
+  });
+  expect(persistedFields).toEqual({
+    scopeFields: ['commands', 'fingerprint'],
+    commandFields: ['accountId', 'key', 'overlapSeconds', 'requestId'],
+    containsBearer: false,
+  });
+
+  await submit.click();
+  const mfaAlert = dialog.getByTestId('webhook-secret-error-fresh_mfa');
+  await expect(mfaAlert).toBeVisible();
+  await expect(submit).toBeDisabled();
+  expect(h.sent).toHaveLength(2);
+  expect(h.sent[1]).toEqual(h.sent[0]);
+  expect(rotationState()).toEqual(ORIGINAL_ROTATION);
+
+  await mfaAlert.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' }).click();
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem('shipde.webhook-rotation.v1')))
+    .toBeNull();
+  await mountSettingsPage(page, 'tok-owner-2');
+  await openAccount.click();
+  await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
+  await expect(submit).toHaveText('Xác nhận xoay bí mật');
+  await expect(submit).toBeDisabled();
+  expect(h.sent).toHaveLength(2);
 });
 
 test('AC-TRK-01-07 MFA denial routes into existing MFA flow without auto-replay; 403 FORBIDDEN locks all rows; custom-role OWNER denied live', async ({
@@ -866,7 +1023,7 @@ test('AC-TRK-01-07 concurrency, abort on close/session/account switch, and stale
   // No automatic replay on the new session.
   expect(h.sent).toHaveLength(1);
 
-  // Hold an uncertain rotation on Account 1, then switch account -> clears frozen state and aborts cleanly.
+  // Switch accounts with a rotation in flight, before the browser can establish its outcome.
   let releaseRot = () => {};
   const rotGate = new Promise<void>((r) => {
     releaseRot = r;
@@ -888,6 +1045,17 @@ test('AC-TRK-01-07 concurrency, abort on close/session/account switch, and stale
   await page.waitForTimeout(100);
   await expect(page.locator('body')).not.toContainText(SYNTHETIC_V2);
   expect(h.sent).toHaveLength(2);
+
+  await page.getByTestId('switch-account').click();
+  await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
+  await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
+  await expect(dialog.getByTestId('webhook-secret-rotate-submit')).toHaveText(
+    'Gửi lại yêu cầu xoay'
+  );
+  await expect(dialog.getByTestId('webhook-secret-rotate-ack')).toBeDisabled();
+  expect(h.sent).toHaveLength(2);
+  await dialog.getByRole('button', { name: 'Đóng' }).click();
+  await page.getByTestId('switch-account').click();
 
   // Switch shop scope while Account 2 dialog is open -> closes immediately and blocks cross-shop account.
   await page.getByTestId(`webhook-secret-open-${ACC_SECOND}`).click();

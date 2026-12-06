@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy, Eye, EyeOff, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useDialogFocus } from '../catalog/useDialogFocus';
 import { ownerEpoch, stillOwns } from '@/features/claim-policies/session-request';
@@ -25,6 +25,13 @@ import {
   OVERLAP_PRESETS,
   parseOverlapInput,
 } from './labels';
+import {
+  forgetRotation,
+  loadPendingRotations,
+  pendingRotationSession,
+  rememberRotation,
+  subscribePendingRotations,
+} from './pending-rotation';
 
 export interface WebhookSecretDialogProps {
   account: { id: string; carrier: string; alias: string };
@@ -42,16 +49,6 @@ interface EphemeralSecret {
   correlationId: string;
   source: WebhookSecretOperation;
   visible: boolean;
-}
-
-interface FrozenRotate {
-  scopeKey: string;
-  accountId: string;
-  shopId: string | null;
-  token: string | null;
-  overlapSeconds: number;
-  key: string;
-  requestId: string;
 }
 
 interface DialogFailure {
@@ -76,15 +73,28 @@ const OK_CLASS =
  * Security invariants:
  * - Secret value stays masked until deliberate reveal and lives only in ephemeral component state.
  * - Never written to localStorage/sessionStorage, URL, console, telemetry or DOM attributes while masked.
- * - Aborts in-flight requests and discards all ephemeral state and pending rotation retry keys on
- *   close, unmount, or any session/shop/account change.
+ * - Aborts in-flight requests and drops the secret on close or scope change. Pending rotation
+ *   request metadata survives reload in the same tab, owner session, shop and account.
  */
 export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   const { account, token, shopId, onDismiss, onForbidden, onAccountChanged, onSignIn } = props;
-  const scopeKey = `${shopId ?? ''}:${token ?? ''}:${account.id.toLowerCase()}`;
+  const accountKey = account.id.toLowerCase();
+  const scopeKey = `${shopId ?? ''}:${token ?? ''}:${accountKey}`;
   const [epoch] = useState(ownerEpoch);
-  const currentSession = () =>
-    Boolean(token && shopId && stillOwns({ token, merchantId: shopId }, epoch));
+  const owner = token && shopId ? { token, merchantId: shopId } : null;
+  const currentSession = () => stillOwns(owner, epoch);
+  const getRotationSession = () => pendingRotationSession(owner, epoch);
+  const rotationSession = useSyncExternalStore(
+    subscribePendingRotations,
+    getRotationSession,
+    () => null
+  );
+  const frozen = rotationSession?.commands.get(accountKey) ?? null;
+  const [storageWriteFailed, setStorageWriteFailed] = useState(false);
+
+  useLayoutEffect(() => {
+    if (token && shopId) void loadPendingRotations({ token, merchantId: shopId }, epoch);
+  }, [token, shopId, epoch]);
 
   const [ephemeralRaw, setEphemeralRaw] = useState<EphemeralSecret | null>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -92,8 +102,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   const [overlapText, setOverlapText] = useState(String(DEFAULT_OVERLAP_SECONDS));
   const [overlapError, setOverlapError] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [frozenRaw, setFrozenRaw] = useState<FrozenRotate | null>(null);
-  const [uncertainScope, setUncertainScope] = useState<string | null>(null);
   const [busyOp, setBusyOp] = useState<{ scopeKey: string; op: WebhookSecretOperation } | null>(
     null
   );
@@ -102,9 +110,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   const live = useRef({
     mounted: true,
     scopeKey,
-    token,
-    shopId,
-    accountId: account.id,
     generation: 0,
     busy: false,
     abort: null as AbortController | null,
@@ -114,9 +119,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     const ref = live.current;
     ref.mounted = true;
     ref.scopeKey = scopeKey;
-    ref.token = token;
-    ref.shopId = shopId;
-    ref.accountId = account.id;
     return () => {
       ref.mounted = false;
       ref.generation += 1;
@@ -124,14 +126,22 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
       ref.abort?.abort();
       ref.abort = null;
     };
-  }, [scopeKey, token, shopId, account.id]);
+  }, [scopeKey]);
 
   // Scope-bound views: if session/shop/account ever changes without remounting, stale state vanishes immediately.
   const ephemeral = ephemeralRaw?.scopeKey === scopeKey ? ephemeralRaw : null;
-  const frozen = frozenRaw?.scopeKey === scopeKey ? frozenRaw : null;
-  const failure = failureRaw?.scopeKey === scopeKey ? failureRaw : null;
-  const uncertain = uncertainScope === scopeKey;
   const busy = busyOp?.scopeKey === scopeKey ? busyOp.op : null;
+  const pendingFailure: DialogFailure | null =
+    frozen && !busy
+      ? {
+          scopeKey,
+          operation: 'rotate',
+          kind: 'unknown',
+          correlationId: frozen.requestId,
+          afterUnknown: false,
+        }
+      : null;
+  const failure = failureRaw?.scopeKey === scopeKey ? failureRaw : pendingFailure;
 
   const dismiss = () => {
     const ref = live.current;
@@ -140,8 +150,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     ref.abort?.abort();
     ref.abort = null;
     setEphemeralRaw(null);
-    setFrozenRaw(null);
-    setUncertainScope(null);
     setFailureRaw(null);
     setCopyStatus('idle');
     setBusyOp(null);
@@ -201,12 +209,8 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
 
     setEphemeralRaw(null);
     if (result.failure === 'forbidden') {
-      setFrozenRaw(null);
       onForbidden(ownerToken);
-    } else if (result.failure === 'fresh_mfa' || result.failure === 'expired') {
-      setFrozenRaw(null);
     } else if (result.failure === 'not_found' || result.failure === 'state_conflict') {
-      setFrozenRaw(null);
       onAccountChanged();
     }
     setFailureRaw({
@@ -221,21 +225,23 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   const handleRotateSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const ref = live.current;
-    if (ref.busy || !token || authorizationBlocked || !currentSession()) return;
+    if (
+      ref.busy ||
+      !owner ||
+      rotationSession?.status !== 'ready' ||
+      !showRotate ||
+      authorizationBlocked ||
+      failure?.afterUnknown ||
+      !currentSession()
+    ) {
+      return;
+    }
 
-    let command = frozen;
+    let command = getRotationSession()?.commands.get(accountKey) ?? null;
+    // Allow the pending command to render before a user can confirm its replay.
+    if (command !== frozen) return;
     const replaying = command !== null;
-    if (command) {
-      // Defensive live scope check before replaying a frozen uncertain rotation command.
-      if (
-        command.accountId !== account.id ||
-        command.shopId !== shopId ||
-        command.token !== token
-      ) {
-        setFrozenRaw(null);
-        return;
-      }
-    } else {
+    if (!command) {
       const parsed = parseOverlapInput(overlapText);
       if (!parsed.ok) {
         setOverlapError(parsed.message);
@@ -244,28 +250,30 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
       }
       if (!acknowledged) return;
       command = {
-        scopeKey,
         accountId: account.id,
-        shopId,
-        token,
         overlapSeconds: parsed.seconds,
         key: newWebhookRotateKey(),
         requestId: newWebhookRequestId(),
       };
+      // A reload must be able to recover the original command before the request can leave.
+      if (!rememberRotation(rotationSession, command)) {
+        setStorageWriteFailed(true);
+        return;
+      }
     }
 
+    setStorageWriteFailed(false);
     ref.abort?.abort();
     const abort = new AbortController();
     const generation = ++ref.generation;
     const ownerScope = scopeKey;
-    const ownerToken = token;
+    const ownerToken = owner.token;
     ref.abort = abort;
     ref.busy = true;
     setOverlapError(null);
     setFailureRaw(null);
     setCopyStatus('idle');
     setEphemeralRaw(null);
-    setFrozenRaw(command);
     setBusyOp({ scopeKey: ownerScope, op: 'rotate' });
 
     const result = await rotateWebhookSecret(
@@ -291,8 +299,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     setBusyOp(null);
 
     if (result.ok) {
-      setFrozenRaw(null);
-      setUncertainScope(null);
+      forgetRotation(owner, epoch, command);
       setAcknowledged(false);
       setShowRotate(false);
       setFailureRaw(null);
@@ -308,7 +315,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     }
 
     if (result.failure === 'unknown') {
-      setUncertainScope(ownerScope);
       setFailureRaw({
         scopeKey: ownerScope,
         operation: 'rotate',
@@ -320,7 +326,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     }
 
     // A rejected replay cannot establish the outcome of the original send.
-    if (!replaying) setFrozenRaw(null);
+    if (!replaying) forgetRotation(owner, epoch, command);
     if (
       result.failure === 'forbidden' ||
       result.failure === 'fresh_mfa' ||
@@ -335,7 +341,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
       operation: 'rotate',
       kind: result.failure,
       correlationId: result.correlationId,
-      afterUnknown: uncertain || replaying,
+      afterUnknown: replaying,
     });
   };
 
@@ -367,7 +373,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     setCopyStatus('idle');
   };
 
-  const parsedOverlap = parseOverlapInput(overlapText);
+  const parsedOverlap = parseOverlapInput(frozen ? String(frozen.overlapSeconds) : overlapText);
   const forbidden = failure?.kind === 'forbidden';
   const needsMfaStepUp = failure?.kind === 'fresh_mfa';
   const needsSignIn = failure?.kind === 'expired' || needsMfaStepUp;
@@ -408,6 +414,13 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
             Đóng
           </button>
         </div>
+
+        {(rotationSession?.status === 'unavailable' || storageWriteFailed) && (
+          <p role="alert" className={WARN_CLASS} data-testid="webhook-secret-storage-unavailable">
+            Không thể lưu yêu cầu xoay bí mật trong thẻ này. Kiểm tra bộ nhớ của trình duyệt rồi thử
+            lại.
+          </p>
+        )}
 
         {/* Safe post-rotation confirmation banner (no secret value in status text) */}
         {ephemeral?.source === 'rotate' && (
@@ -561,7 +574,9 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={busy !== null || authorizationBlocked}
+                  disabled={
+                    busy !== null || authorizationBlocked || rotationSession?.status !== 'ready'
+                  }
                   data-testid="webhook-secret-open-rotate-btn"
                   onClick={() => {
                     setShowRotate(true);
@@ -570,7 +585,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   }}
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  <span>Xoay bí mật webhook</span>
+                  <span>{frozen ? 'Kiểm tra yêu cầu xoay trước' : 'Xoay bí mật webhook'}</span>
                 </button>
               )}
             </div>
@@ -709,7 +724,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                 disabled={rotateLocked}
                 onClick={() => {
                   setShowRotate(false);
-                  setFrozenRaw(null);
                   setOverlapError(null);
                   setAcknowledged(false);
                   if (failure?.operation === 'rotate') setFailureRaw(null);
@@ -724,6 +738,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   busy !== null ||
                   authorizationBlocked ||
                   failure?.afterUnknown ||
+                  rotationSession?.status !== 'ready' ||
                   (!frozen && !acknowledged)
                 }
                 aria-busy={busy === 'rotate'}
@@ -763,7 +778,6 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   className="btn-secondary"
                   onClick={() => {
                     clearEphemeral();
-                    setFrozenRaw(null);
                     if (currentSession()) onSignIn();
                   }}
                 >
