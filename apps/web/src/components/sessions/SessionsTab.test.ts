@@ -740,7 +740,11 @@ async function runAsyncTests() {
   assert.ok(htmlUnauthenticated.includes('data-testid="unauthenticated-alert"'));
   assert.ok(htmlUnauthenticated.includes('data-testid="login-recovery-button"'));
   assert.ok(htmlUnauthenticated.includes('Đăng nhập lại'));
-  assert.ok(htmlUnauthenticated.includes('href="/auth/login"'));
+  const recoveryLink = htmlUnauthenticated.match(
+    /<a\b[^>]*data-testid="login-recovery-button"[^>]*>/
+  )?.[0];
+  const recoveryHref = recoveryLink?.match(/\bhref="([^"]+)"/)?.[1];
+  assert.strictEqual(recoveryHref, '/', 'Recovery must lead to the console sign-in screen');
   console.log('  PASS: Unauthenticated alert and login recovery link rendered');
 
   // ---------------------------------------------------------------------------
