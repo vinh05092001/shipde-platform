@@ -25,6 +25,10 @@ test('lists versions with source, author, reviewer, status and range; detail tog
   await expect(row).toContainText('Bản nháp');
   await expect(row).toContainText('7 ngày sau khi giao thành công');
   await expect(row).toContainText('01/12/2026 – 30/06/2027');
+  await expect(row.getByRole('link', { name: /Mở xét duyệt.*v2/ })).toHaveAttribute(
+    'href',
+    `/reconciliation/rates/claims/${policy(2).id}/review`
+  );
   await expect(page.getByTestId(`policy-row-${policy(1).id}`)).toContainText('không thời hạn');
   expect(seen[0].searchParams.get('page')).toBe('1');
   expect(seen[0].searchParams.get('page_size')).toBe('50');
@@ -77,7 +81,10 @@ test('A2 review statuses show their label, submitter, reviewer and reject reason
   await expect(detail).toContainText(reviewed.reviewed_by);
   await expect(detail).toContainText('Lý do từ chối');
   await expect(detail).toContainText('Sai phụ lục');
-  // Display only: review actions belong to a later slice.
+  await expect(row.getByRole('link', { name: /Xem kết quả duyệt.*v4/ })).toHaveAttribute(
+    'href',
+    `/reconciliation/rates/claims/${rejected.id}/review`
+  );
   await expect(page.getByRole('button', { name: /Duyệt|Từ chối|Gửi duyệt/ })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
