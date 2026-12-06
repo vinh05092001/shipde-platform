@@ -740,7 +740,16 @@ async function runAsyncTests() {
   assert.ok(htmlUnauthenticated.includes('data-testid="unauthenticated-alert"'));
   assert.ok(htmlUnauthenticated.includes('data-testid="login-recovery-button"'));
   assert.ok(htmlUnauthenticated.includes('Đăng nhập lại'));
-  assert.ok(htmlUnauthenticated.includes('href="/auth/login"'));
+  const recoveryLink = htmlUnauthenticated.match(
+    /<a\b[^>]*data-testid="login-recovery-button"[^>]*>/
+  )?.[0];
+  const recoveryHref = recoveryLink?.match(/\bhref="([^"]+)"/)?.[1];
+  assert.strictEqual(recoveryHref, '/', 'Recovery must lead to the console sign-in screen');
+  assert.match(
+    recoveryLink ?? '',
+    /\bclass="[^"]*\bbtn-primary\b/,
+    'Login recovery must use the shared primary button palette'
+  );
   console.log('  PASS: Unauthenticated alert and login recovery link rendered');
 
   // ---------------------------------------------------------------------------
@@ -780,6 +789,11 @@ async function runAsyncTests() {
   assert.ok(
     htmlRevokeAllInFlight.includes('data-testid="confirm-revoke-all-button"'),
     'Dialog confirm button must be rendered'
+  );
+  assert.match(
+    htmlRevokeAllInFlight,
+    /<button\b(?=[^>]*\baria-label="Đóng hộp thoại xác nhận")(?=[^>]*\bdisabled="")[^>]*>/,
+    'Dialog close must have a Vietnamese accessible name and stay disabled during revocation'
   );
   assert.ok(
     htmlRevokeAllInFlight.includes('animate-spin'),
