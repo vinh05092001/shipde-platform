@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 70, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions, RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` branch/warehouse grants), the order scope rule (`FEAT-SRC-01`), the FEAT-TRK-04 event order and the foundation `shipments`, `shipment_events` and `exception_cases` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03, under the Operator's standing authorization) |
+| Assigned author | `MIMI` (Slice B UI, 2026-12-06; Slice A1 by `CLAUDE`) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A case opened for another shop's or another warehouse's shipment leaks it; a deadline measured from the wrong clock hides an overdue parcel. One idempotent row insert per shipment and type; no carrier call. |
-| Allowed paths | `apps/api/src/exception-detection/**`, one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/750-exception-detection.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/exception-detection/**`, one import line in `apps/api/src/app.module.ts`, the guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/750-exception-detection.txt`, `apps/web/src/features/exception-detection/**`, `apps/web/src/app/shipments/[id]/exception-detection/page.tsx`, `apps/web/src/tests/exception-detection.test.ts`, `apps/web/e2e/exception-detection.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-exc-01-a1` |
-| Implementation checkout | `.worktrees/exc01` from main `5ef8dff3`. |
-| Pull Request | Pending. Proposed title `[FEAT-EXC-01] Slice A1: open slow-pickup and stuck-parcel exception cases from carrier time`. |
+| Branch | `feat/feat-exc-01-b-exception-detection-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main. |
+| Pull Request | Slice A1 merged; Slice B pending (`[FEAT-EXC-01] Slice B: shipment exception-detection runner UI (/shipments/[id]/exception-detection)`). |
 
 ## Business outcome
 
@@ -86,16 +86,18 @@ New operation `detectShipmentExceptions` and schemas `ExceptionDetectionCase`, `
 | AC-EXC-01-03 | A1. Recent, moved-on (older scan arrived last) and event-less shipments; detection run late. | No case; the basis is the event that occurred last; the deadline is the same whenever detection runs. | unit + integration |
 | AC-EXC-01-04 | A1. Out-of-scope warehouse, another shop, unknown and `%FF` ids; a granted shipment whose existing case is stored under another warehouse. | Same 404 `RESOURCE_NOT_FOUND`, one denial audit row, no case written or returned (the owner still gets that case); the other shop's own run writes its case in its shop only. | integration |
 | AC-EXC-01-05 | A1. No session, a role without the permission, a body, a revoked session. | 401 UNAUTHENTICATED (also for `%FF`), 403 FORBIDDEN, 400 VALIDATION_ERROR, 401 SESSION_INVALID with next_action LOGIN; no case written. | unit + integration |
+| AC-EXC-01-06 | B. An authorized operator triggers body-free exception detection on `/shipments/[id]/exception-detection` and repeats the run; forbidden and unauthenticated calls are handled safely. | Body-free POST (`Content-Type` and `body` omitted) renders basis status, carrier `occurred_at`, newly opened vs idempotent existing case and deadline, passes AxeBuilder; 403 and 401 never echo raw server text. | unit + Chromium interaction + AxeBuilder |
 
 ## UI states
 
-No UI in A1. Cases appear in SCR-EXC-01 through FEAT-EXC-02.
+Slice B (`/shipments/[id]/exception-detection`): idle trigger panel, running disabled button, ready state showing basis status + carrier `occurred_at` + opened/idempotent/no-case summary + link to `/exceptions`, `403` `ForbiddenPanel` (`shipment:track_exceptions`), `404` out-of-scope/not-found alert, `401` clean signed-out recovery, and retryable error panel with correlation ID. Cases appear in SCR-EXC-01 through FEAT-EXC-02.
 
 ## Slice plan and task breakdown
 
 | Slice | Deliverable |
 |---|---|
-| A1 — Detection command (this branch) | Two time rules, idempotent case, contract, AC-01…05. About 360 production lines. |
+| A1 — Detection command (merged) | Two time rules, idempotent case, contract, AC-01…05. About 360 production lines. |
+| B — Shipment exception-detection runner UI (this branch) | `/shipments/[id]/exception-detection` body-free POST runner, strict closed-schema decoder, unit + Chromium/AxeBuilder specs (AC-EXC-01-06). |
 | A2 — Sweep and failure rules | Scheduled sweep over active shipments; delivery failure and return risk once FEAT-TRK-03 maps failed attempts; `exception.opened` notification. |
 
 - [x] T01 — Record D1–D7 and the A1 matrix.
