@@ -193,6 +193,7 @@ async function expectAccessibleAndNoOverflow(page: Page, maxWidth: number) {
   expect(layout.scrollWidth - layout.clientWidth).toBeLessThanOrEqual(0);
 
   const results = await new AxeBuilder({ page })
+    .options({ preload: { assets: ['media'] } })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   const summary = results.violations.flatMap((violation) =>
