@@ -1045,7 +1045,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  : 'border-transparent text-slate-600 hover:text-slate-800'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -1392,7 +1392,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Toàn Hệ Thống (*)</span>
                                 </span>
                               ) : !userStores.length ? (
-                                <span className="text-[10px] text-slate-400">
+                                <span className="text-[10px] text-slate-600">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1418,7 +1418,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Tất Cả Kho (*)</span>
                                 </span>
                               ) : !userWarehouses.length ? (
-                                <span className="text-[10px] text-slate-400">
+                                <span className="text-[10px] text-slate-600">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1443,7 +1443,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Tất Cả TK Vận Chuyển (*)</span>
                                 </span>
                               ) : !userCarriers.length ? (
-                                <span className="text-[10px] text-slate-400">
+                                <span className="text-[10px] text-slate-600">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1759,6 +1759,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     type="button"
                     onClick={() => void fetchInvitations()}
                     disabled={invitationsLoading}
+                    aria-label="Làm mới danh sách lời mời"
                     className="p-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-slate-600 text-xs transition"
                     title="Làm mới danh sách"
                   >
@@ -1809,7 +1810,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
                             <th className="py-3 px-4">Người Nhận</th>
                             <th className="py-3 px-4">Vai Trò Chỉ Định</th>
                             <th className="py-3 px-4">Phạm Vi Chi Nhánh / Kho</th>
@@ -1842,7 +1843,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                       </>
                                     )}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 mt-0.5">
+                                  <div className="text-[11px] text-slate-600 mt-0.5">
                                     Tạo ngày: {new Date(inv.created_at).toLocaleDateString('vi-VN')}
                                   </div>
                                 </td>
@@ -1869,7 +1870,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                           </span>
                                         ))
                                       ) : (
-                                        <span className="text-[10px] text-slate-400">
+                                        <span className="text-[10px] text-slate-600">
                                           không gán phạm vi
                                         </span>
                                       )}
@@ -1913,7 +1914,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
                                 <td className="py-3 px-4 text-slate-600">
                                   <div>{new Date(inv.expires_at).toLocaleDateString('vi-VN')}</div>
-                                  <div className="text-[10px] text-slate-400">
+                                  <div className="text-[10px] text-slate-600">
                                     {new Date(inv.expires_at).toLocaleTimeString('vi-VN')}
                                   </div>
                                 </td>

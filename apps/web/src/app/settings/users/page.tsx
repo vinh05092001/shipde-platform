@@ -15,12 +15,14 @@ export default function UsersSettingsPage(props?: UserManagementTabProps) {
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 transition"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
-            <span className="text-slate-300">/</span>
+            <span className="text-slate-400" aria-hidden="true">
+              /
+            </span>
             <span className="text-xs font-bold text-slate-700">
               Cài đặt Cửa hàng &amp; Phân quyền
             </span>

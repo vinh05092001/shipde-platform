@@ -14,7 +14,7 @@
 | Difficulty      | `L2` |
 | Reuse Decision  | `IN_REPO` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/invitations/*`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-01.md`, `apps/web/src/components/forms/InviteUserModal.tsx`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/invite/accept/*`, `apps/api/package.json`, `apps/web/src/tests/comprehensive-rules.test.ts`, `apps/web/next.config.mjs` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/invitations/*`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-01.md`, `apps/web/src/components/forms/InviteUserModal.tsx`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/e2e/settings-users-a11y.spec.ts`, `apps/web/src/app/invite/accept/*`, `apps/api/package.json`, `apps/web/src/tests/comprehensive-rules.test.ts`, `apps/web/next.config.mjs` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-usr-01-user-invitations` |
 | Pull Request    | #448 |
@@ -135,6 +135,11 @@ The invitations modal and list in `SCR-USR-01` (`/settings/users`) and public ac
 - `pnpm security:secrets`
 
 ## Acceptance evidence
+
+### Staff settings browser verification (2026-12-07)
+
+- Production Next Chromium exercises the staff list, empty search, keyboard invitation and confirmation, and the forbidden state at 1440×900 and 390×844. The suite checks WCAG 2.1 A/AA and horizontal overflow using synthetic API responses.
+- Reviewed desktop and mobile screenshots of the staff list, invitation dialog, confirmation and permission refusal.
 
 ### Invite acceptance browser verification (2026-12-06)
 
