@@ -171,13 +171,21 @@ export function ReturnEvidencePanel() {
           </label>
           <label className="block space-y-1">
             <span className="font-semibold">Ảnh bằng chứng (PNG, JPEG, WebP)</span>
-            <input
-              type="file"
-              accept={EVIDENCE_FILE_ACCEPT}
-              className="modern-input w-full"
-              data-testid="evidence-file"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            />
+            <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
+              <span aria-hidden="true" className="shrink-0 font-medium">
+                Chọn ảnh
+              </span>
+              <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
+                {file?.name ?? 'Chưa chọn ảnh'}
+              </span>
+              <input
+                type="file"
+                accept={EVIDENCE_FILE_ACCEPT}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                data-testid="evidence-file"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+            </span>
             {frozen && (
               <p className="break-all text-(--text-secondary)" data-testid="evidence-frozen-file">
                 Đang giữ ảnh: {frozen.fileName}

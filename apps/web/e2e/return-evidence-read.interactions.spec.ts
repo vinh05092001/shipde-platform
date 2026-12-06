@@ -158,12 +158,16 @@ import { createRoot } from 'react-dom/client';
 import { ReturnEvidencePanel } from '../../src/features/return-evidence/ReturnEvidencePanel';
 import { ReturnEvidenceListPanel } from '../../src/features/return-evidence/ReturnEvidenceListPanel';
 import { AuthProvider, useAuth } from '../../src/context/AuthContext';
+import AttachmentsSettingsPage from '../../src/app/settings/attachments/page';
 const win = window as unknown as Record<string, unknown>;
 function SessionProbe() { win.endSession = useAuth().logout; return null; }
 function Harness() {
   const { isAuthenticated } = useAuth();
   const [n, setN] = React.useState(0);
   win.remountPanel = () => setN((v) => v + 1);
+  if (isAuthenticated && new URLSearchParams(window.location.search).has('attachment-settings')) {
+    return <AttachmentsSettingsPage />;
+  }
   return isAuthenticated ? (
     <main className="space-y-4 p-4">
       <ReturnEvidencePanel key={'u-' + n} />
@@ -667,4 +671,14 @@ test('separates empty, permission (403), error (503), and unauthenticated (401) 
   await page.evaluate(() => (window as unknown as { remountPanel: () => void }).remountPanel());
   await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByTestId('evidence-read-panel')).toHaveCount(0);
+});
+
+test('attachment settings uses the scoped return evidence workspace', async ({ page }) => {
+  await page.evaluate(() => {
+    window.history.replaceState(null, '', '/?attachment-settings');
+    (window as unknown as { signInAgain: () => void }).signInAgain();
+  });
+  await expect(page.getByRole('heading', { level: 1, name: 'Tệp đính kèm' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'hộp rách (1).png', exact: true })).toBeVisible();
+  expect(readStub.listRequests.at(-1)?.url).toContain('entity_type=RETURN');
 });
