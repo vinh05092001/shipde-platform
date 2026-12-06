@@ -1,25 +1,61 @@
 'use client';
 
 import Link from 'next/link';
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { OrderIngestionHistoryPanel } from './OrderIngestionHistoryPanel';
 import { OrderIngestionPanel } from './OrderIngestionPanel';
 
-/** `/orders/ingestions` (FEAT-SRC-02 Slice B, D20). */
+type IngestionTab = 'send' | 'history';
+
+/** `/orders/ingestions` (FEAT-SRC-02 Slice B, D20; Slice B4 history tab, D30). */
 export function OrderIngestionPage() {
   const { token, isHydrating, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState<IngestionTab>('send');
   if (isHydrating) return null;
   return (
     <main className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
       <header className="space-y-1">
         <h1 className="text-2xl font-bold">Nhận đơn từ OMS/POS</h1>
         <p className="text-sm text-(--text-secondary)">
-          Gửi một lô đơn xuất từ OMS/POS và xem kết quả từng dòng. Mỗi đơn chỉ được tạo một lần theo
-          mã đơn nguồn.
+          Gửi một lô đơn xuất từ OMS/POS hoặc tra cứu lịch sử các lô đã nhận. Mỗi đơn chỉ được tạo
+          một lần theo mã đơn nguồn.
         </p>
       </header>
       {token ? (
-        <OrderIngestionPanel key={token} token={token} onSignedOut={logout} />
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="Chế độ nhận đơn"
+            className="flex gap-2 border-b border-(--border-subtle) pb-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'send'}
+              data-testid="ingest-tab-send"
+              className={activeTab === 'send' ? 'btn-primary text-sm' : 'btn-secondary text-sm'}
+              onClick={() => setActiveTab('send')}
+            >
+              Gửi lô đơn
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'history'}
+              data-testid="ingest-tab-history"
+              className={activeTab === 'history' ? 'btn-primary text-sm' : 'btn-secondary text-sm'}
+              onClick={() => setActiveTab('history')}
+            >
+              Lịch sử lô đã nhận
+            </button>
+          </div>
+          {activeTab === 'send' ? (
+            <OrderIngestionPanel key={token} token={token} onSignedOut={logout} />
+          ) : (
+            <OrderIngestionHistoryPanel key={token} token={token} onSignedOut={logout} />
+          )}
+        </div>
       ) : (
         <div
           role="alert"
