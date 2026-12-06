@@ -2,18 +2,24 @@ import { Controller, Inject, Param, Post, Req, Res, UseFilters } from '@nestjs/c
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { RateLimitService } from '../auth/rate-limit.service';
+import { extractClientIp } from '../utils/ip.util';
 import { CarrierWebhooksErrorFilter } from './carrier-webhooks-error.filter';
 import { CarrierWebhooksService } from './carrier-webhooks.service';
 
 /**
- * FEAT-TRK-01 Slice A1: public carrier webhook receiver. The documented public-route exception
+ * FEAT-TRK-01 Slices A1/A2a: public carrier webhook receiver. The documented public-route exception
  * (D1): no session or RBAC guard, because the carrier has neither; the per-account HMAC signature
- * is the authentication, and the tenant comes from the verified account.
+ * is the authentication, and the tenant comes from the verified account. A per-client-IP rate limit
+ * (D8) runs before signature verification or any database lookup.
  */
 @Controller('api/v1/carrier-webhooks')
 @UseFilters(CarrierWebhooksErrorFilter)
 export class CarrierWebhooksController {
-  constructor(@Inject(CarrierWebhooksService) private readonly webhooks: CarrierWebhooksService) {}
+  constructor(
+    @Inject(CarrierWebhooksService) private readonly webhooks: CarrierWebhooksService,
+    @Inject(RateLimitService) private readonly limits: RateLimitService
+  ) {}
 
   @Post(':accountId')
   async receive(
@@ -21,6 +27,19 @@ export class CarrierWebhooksController {
     @Res() res: Response,
     @Param('accountId') accountId: string
   ) {
+    // D8: per-client-IP quota across all account IDs runs before signature verification or DB work.
+    const limit = await this.limits.checkCarrierWebhookLimit(extractClientIp(req));
+    if (!limit.allowed) {
+      throw new CanonicalApiException(
+        429,
+        'RATE_LIMITED',
+        limit.reason ?? 'Quá nhiều yêu cầu webhook từ địa chỉ IP này. Vui lòng thử lại sau.',
+        true,
+        undefined,
+        undefined,
+        limit.retryAfterSeconds ?? 1
+      );
+    }
     // Only the route-scoped raw reader produces a Buffer; anything else never reached it.
     if (!Buffer.isBuffer(req.body)) {
       throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Nội dung webhook không hợp lệ');

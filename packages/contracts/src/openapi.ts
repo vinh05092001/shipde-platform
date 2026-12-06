@@ -282,7 +282,7 @@ export interface paths {
     put?: never;
     /**
      * Receive one signed carrier webhook delivery (FEAT-TRK-01)
-     * @description Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes from the account. The signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with other bytes is 409.
+     * @description Public carrier callback; the per-account HMAC-SHA256 signature is the authentication, and the tenant comes from the account. A per-client-IP rate limit (120 requests per 60 seconds across account IDs) runs before signature verification or database reads and returns 429 RATE_LIMITED with Retry-After when exceeded. The signature covers `v1:<timestamp>:<event id or empty>:` followed by the exact body bytes, which are stored unchanged. A delivery signed more than 300 seconds from server time is a replay. The event id, or the body's SHA-256 when absent, is the per-account dedupe key: a redelivery returns 200 DUPLICATE with the stored event, and the same event id with other bytes is 409.
      */
     post: operations['receiveCarrierWebhook'];
     delete?: never;
@@ -15148,6 +15148,7 @@ export interface operations {
       };
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
       503: components['responses']['Error'];
     };
   };

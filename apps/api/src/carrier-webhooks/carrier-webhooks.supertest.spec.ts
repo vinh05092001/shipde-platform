@@ -32,16 +32,23 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
   );
   const vault = new CarrierVault(randomBytes(32));
   const { Test } = await import('@nestjs/testing');
+  const { APP_CONFIG } = await import('../config.token');
+  const { RateLimitService } = await import('../auth/rate-limit.service');
+  const { RbacService } = await import('../rbac/rbac.service');
   const { CorrelationMiddleware } = await import('../correlation/correlation.middleware');
   const { PrismaService } = await import('../prisma/prisma.service');
   const { CarrierWebhooksModule } = await import('./carrier-webhooks.module');
   const { applyBodyParsers } = await import('../body-parsers');
   const db = new PrismaService({ datasourceUrl: url });
   const module = await Test.createTestingModule({ imports: [CarrierWebhooksModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({})
     .overrideProvider(PrismaService)
     .useValue(db)
     .overrideProvider(CarrierVault)
     .useValue(vault)
+    .overrideProvider(RateLimitService)
+    .useValue(new RateLimitService())
     .compile();
   const app = module.createNestApplication<NestExpressApplication>();
   // Production order (main.ts): body parsers first, then the correlation middleware.
@@ -49,6 +56,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
   const correlation = new CorrelationMiddleware();
   app.use(correlation.use.bind(correlation));
   await app.init();
+  await app.get(RbacService).seedPromise;
 
   const [shopA, shopB, accountA, accountB] = [1, 2, 3, 4].map(() => randomUUID());
   t.after(async () => {
