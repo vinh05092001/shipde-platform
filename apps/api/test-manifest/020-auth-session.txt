@@ -4,5 +4,6 @@ bun src/auth/auth.login.supertest.spec.ts
 bun src/session/session.supertest.spec.ts
 bun src/users/users.mfa-reset.supertest.spec.ts
 bun test ./src/auth/totp.util.spec.ts
+bun test ./src/auth/default-verification-adapter.unit.spec.ts
 bun test ./src/auth/admin-shops.unit.spec.ts
 bun src/auth/admin-shops.supertest.spec.ts
