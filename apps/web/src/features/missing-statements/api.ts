@@ -225,8 +225,12 @@ function validEvaluation(v: unknown): v is MissingStatementHistoryEntry {
     hasExactly(v, HISTORY_KEYS) &&
     isSequence(v.sequence) &&
     parseDateTime(v.evaluated_at) !== null &&
-    (v.outcome === 'STATEMENT_RECEIVED' || includes(MISSING_STATES, v.outcome)) &&
+    (v.outcome === 'STATEMENT_RECEIVED' ||
+      v.outcome === 'SHIPMENT_NOT_DELIVERED' ||
+      includes(MISSING_STATES, v.outcome)) &&
     (v.reason_code === null || includes(REASONS, v.reason_code)) &&
+    (v.outcome !== 'SHIPMENT_NOT_DELIVERED' ||
+      (v.reason_code === null && v.milestone_a === null)) &&
     (v.policy_version_id === null ||
       (typeof v.policy_version_id === 'string' &&
         v.policy_version_id.length >= 1 &&

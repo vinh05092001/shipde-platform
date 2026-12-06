@@ -45,7 +45,7 @@ export function missingPageSql(q: MissingPageQuery): Prisma.Sql {
            s.delivered_at
     FROM shipments s
     WHERE s.merchant_id = ${q.merchantId}::uuid
-      AND s.current_status = 'DELIVERED'
+      AND missing_statement_is_delivered(s.id, s.current_status)
       AND s.carrier_account_id = ANY(${[...q.accountIds]}::uuid[])
       ${scopeSql(q.scope)}
       AND NOT EXISTS (
