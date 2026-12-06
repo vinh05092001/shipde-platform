@@ -9,15 +9,15 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 95, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A1 is merged (#888) and extends the FEAT-MAT-01 A1 waybill match read (#851). Slice A2 extends the merged FEAT-MAT-01 A2 statement run (#903) and its `waybill_match_results` table, whose CHECKs already admit `SECONDARY_EXACT` and `NO_SOURCE_ORDER_ID`. Uses the same merged sessions, RBAC, carrier-account and order read scope rules, and the foundation `shipments` table. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B secondary waybill match lookup UI, 2026-12-06, under the Operator's standing authorization) |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong secondary match attaches a carrier charge or COD to the wrong parcel. The rule therefore only ever matches one exact candidate of the same shop and carrier account and never overrides a primary conflict. A1 is read-only. A2 writes the secondary result into the same immutable per-line row FEAT-MAT-01 A2 stores; no new table, migration or carrier call. |
-| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/test-manifest/1220-source-order-matching.txt`, A2: `apps/api/test-manifest/1750-statement-source-order-matching.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/waybill-matching/**`, `apps/api/test-manifest/1220-source-order-matching.txt`, A2: `apps/api/test-manifest/1750-statement-source-order-matching.txt`, `apps/web/src/features/secondary-waybill-match/**`, `apps/web/src/app/reconciliation/waybill-matches/page.tsx`, `apps/web/src/tests/secondary-waybill-match.test.ts`, `apps/web/e2e/secondary-waybill-match.interactions.spec.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-mat-02-a2` |
-| Implementation checkout | A1 `.worktrees/mat02` from `feat/feat-mat-01-a1-primary-exact-match` `3d034afa`; A2 `.worktrees/mat02a2` from main `fd23f13d`. |
-| Pull Request | A1 #888 (merged, branch `feat/feat-mat-02-a1`). A2 pending, proposed title `[FEAT-MAT-02] Slice A2: tie a statement line to its shipment by source order id when its waybill finds nothing`. |
+| Branch | `feat/feat-mat-02-b-secondary-match-ui` |
+| Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `1a0e145da`. |
+| Pull Request | A1 #888 (merged). A2 merged (`feat/feat-mat-02-a2`). B pending, proposed title `[FEAT-MAT-02] Slice B: primary and secondary source-order waybill match lookup UI (/reconciliation/waybill-matches)`. |
 
 ## Business outcome
 
@@ -100,10 +100,11 @@ Out of scope: lineage through `order_ingestions.external_order_id` (an OMS id, n
 | AC-MAT-02-07 | A2. Lines whose waybill matches or is AMBIGUOUS also carry an id; a line's id points at a shipment another line matched by its waybill. | The primary answers stand and their ids are never looked up; the claimed shipment's line is AMBIGUOUS SECONDARY_EXACT with no shipment. | unit + integration |
 | AC-MAT-02-08 | A2. A warehouse-scoped accountant's statement has a secondary match in an ungranted warehouse; a stored id the normalizer rejects. | 403 FORBIDDEN with nothing written, the owner's run stores it; 500 INTERNAL_ERROR with nothing written. | unit + integration |
 | AC-MAT-02-09 | A2. The secondary read is bounded and capped. | One query per 1000 ids, bound to the shop and the import account, at most 21 rows per code; more than 20 candidates is AMBIGUOUS. | unit |
+| AC-MAT-02-10 | B. Finance looks up a waybill with optional `source_order_id` on `/reconciliation/waybill-matches`, sees `SECONDARY_EXACT` match or `AMBIGUOUS_CANDIDATES` / `NO_CANDIDATE` / `NO_SOURCE_ORDER_ID` reason, handles 401/403/404 safely, and passes axe WCAG 2.1 AA. | Strict decoder validates `rule`/`status`/`reason`/`shipment` invariants; interactive lookup renders matched shipment links and safe error panels with zero axe violations. | unit (`secondary-waybill-match.test.ts`) + Playwright Chromium & AxeBuilder (`secondary-waybill-match.interactions.spec.ts`) |
 
 ## UI states
 
-No UI in A1 or A2.
+Slice B (`/reconciliation/waybill-matches`) implements carrier account UUID + waybill + optional `source_order_id` lookup, `MATCHED` (`PRIMARY_EXACT` / `SECONDARY_EXACT`) shipment summary with links to expected-fee and fee-discrepancies, `AMBIGUOUS` / `NO_MATCH` explicit reason cards, 404 scope alert, `ForbiddenPanel` (403), `SessionScreen` (401), and retryable `ErrorPanel`.
 
 ## Slice plan and task breakdown
 
@@ -111,6 +112,7 @@ No UI in A1 or A2.
 |---|---|
 | A1 — Secondary rule on the match read (this branch) | Parameter, rule, reason, contract, AC-01…05. About 110 production lines. |
 | A2 — Statement lines (branch `feat/feat-mat-02-a2`) | Apply both rules to each staged FEAT-IMP-04 line and persist rule, status and reason in the FEAT-MAT-01 A2 run (D6–D10, AC-06…09). About 120 production lines. |
+| B — Waybill & source-order lookup UI (`/reconciliation/waybill-matches`, this branch) | Interactive primary + secondary `source_order_id` match lookup (`AC-MAT-02-10`). |
 
 - [x] T01 — Record D1–D5 and the A1 matrix.
 - [x] T02 — Write the A1 tests; observe RED on unit rows.
