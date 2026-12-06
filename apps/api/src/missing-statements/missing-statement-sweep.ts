@@ -22,10 +22,11 @@ export interface SweepCursor {
   readonly shipment_id: string;
 }
 
-/** D12: narrows a sweep to one shop, optionally one of its carrier accounts. */
+/** D12: narrows a sweep to one shop, optionally one carrier account or shipment. */
 export interface SweepScope {
   readonly merchant_id: string;
   readonly carrier_account_id?: string;
+  readonly shipment_id?: string;
 }
 
 export interface SweepCandidate {
@@ -78,7 +79,13 @@ export function sweepCandidatesSql(
   scope: SweepScope | null,
   limit: number
 ): Prisma.Sql {
-  checkIds(after?.merchant_id, after?.shipment_id, scope?.merchant_id, scope?.carrier_account_id);
+  checkIds(
+    after?.merchant_id,
+    after?.shipment_id,
+    scope?.merchant_id,
+    scope?.carrier_account_id,
+    scope?.shipment_id
+  );
   if (!Number.isInteger(limit) || limit < 1 || limit > SWEEP_BATCH_LIMIT)
     throw new TypeError('limit is out of range');
   const cursor = after
@@ -89,6 +96,9 @@ export function sweepCandidatesSql(
     scope?.carrier_account_id === undefined
       ? Prisma.empty
       : Prisma.sql`AND s.carrier_account_id = ${scope.carrier_account_id}::uuid`;
+  const shipment = scope?.shipment_id
+    ? Prisma.sql`AND s.id = ${scope.shipment_id}::uuid`
+    : Prisma.empty;
   return Prisma.sql`
     SELECT c.merchant_id, c.shipment_id, c.carrier_account_id, c.delivered_at, c.has_statement_line
     FROM (
@@ -110,6 +120,7 @@ export function sweepCandidatesSql(
       WHERE TRUE
         ${shop}
         ${account}
+        ${shipment}
         ${cursor}
     ) c
     WHERE (c.is_delivered AND (NOT c.has_statement_line OR c.last_outcome <> 'STATEMENT_RECEIVED'))
@@ -198,7 +209,7 @@ export async function sweepMissingStatements(
  * and accounts with more candidates than fit in the immediate batch. */
 export async function sweepMissingStatementsAfterCommit(
   db: PrismaClient,
-  scope: Required<SweepScope>
+  scope: SweepScope & { readonly carrier_account_id: string }
 ): Promise<void> {
   try {
     const { failed } = await sweepMissingStatements(db, { now: new Date(), scope });
