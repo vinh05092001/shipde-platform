@@ -16,6 +16,7 @@ import {
   type ReturnEvidenceListPage,
   saveEvidenceBlob,
 } from '../return-evidence/evidence-read-api';
+import { ClaimAttachmentUpload } from './ClaimAttachmentUpload';
 
 const PAGE_SIZE = 10;
 const MESSAGES = {
@@ -220,6 +221,15 @@ export function ClaimAttachmentsPanel({
             </ul>
           )}
         </>
+      )}
+      {owner && (
+        <ClaimAttachmentUpload
+          owner={owner}
+          claimId={claimId}
+          allowed={listing !== null}
+          onSessionInvalid={onSessionInvalid}
+          onUploaded={() => read(1)}
+        />
       )}
     </section>
   );

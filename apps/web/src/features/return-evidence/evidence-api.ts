@@ -93,7 +93,11 @@ const ATTACHMENT_KEYS = (
 ).split(' ');
 
 /** AttachmentSingleResponse, checked strictly and bound to the command that was sent. */
-function parseAttachment(body: unknown, command: EvidenceCommand): EvidenceDone | null {
+function parseAttachment(
+  body: unknown,
+  command: EvidenceCommand,
+  expectedMerchantId?: string
+): EvidenceDone | null {
   if (!hasExactly(body, ['success', 'data', 'meta']) || body.success !== true) return null;
   const { data, meta } = body;
   if (!hasExactly(meta, ['correlation_id']) || typeof meta.correlation_id !== 'string') return null;
@@ -103,6 +107,7 @@ function parseAttachment(body: unknown, command: EvidenceCommand): EvidenceDone 
     typeof data.id === 'string' &&
     UUID.test(data.id) &&
     typeof data.merchant_id === 'string' &&
+    (expectedMerchantId === undefined || data.merchant_id === expectedMerchantId) &&
     typeof data.file_name === 'string' &&
     data.file_size === command.size &&
     data.mime_type === command.mimeType &&
@@ -110,7 +115,7 @@ function parseAttachment(body: unknown, command: EvidenceCommand): EvidenceDone 
     /^[0-9a-f]{64}$/.test(checksum) &&
     (command.checksum === null || checksum === command.checksum) &&
     typeof data.storage_key === 'string' &&
-    data.entity_type === 'RETURN' &&
+    data.entity_type === command.entityType &&
     data.entity_id === command.returnRef &&
     isNullableString(data.branch_id) &&
     isNullableString(data.warehouse_id) &&
@@ -162,6 +167,27 @@ export async function postReturnEvidence(
   signal: AbortSignal,
   onStatus: (status: number) => void
 ): Promise<EvidenceDone> {
+  return postEvidence(token, command, signal, onStatus);
+}
+
+export async function postClaimEvidence(
+  owner: { token: string; merchantId: string },
+  command: EvidenceCommand,
+  signal: AbortSignal
+): Promise<EvidenceDone> {
+  if (command.entityType !== 'CLAIM' || !UUID.test(command.returnRef) || !owner.merchantId) {
+    throw new EvidenceError('rejected', command.requestId);
+  }
+  return postEvidence(owner.token, command, signal, () => undefined, owner.merchantId);
+}
+
+async function postEvidence(
+  token: string,
+  command: EvidenceCommand,
+  signal: AbortSignal,
+  onStatus: (status: number) => void,
+  expectedMerchantId?: string
+): Promise<EvidenceDone> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}/api/v1/attachments/upload`, {
@@ -185,9 +211,12 @@ export async function postReturnEvidence(
   const correlationId = correlationOf(body, response, command.requestId);
   if (response.status !== 201) {
     if (response.ok) throw new EvidenceError('unavailable', correlationId);
+    if (response.status === 404 && expectedMerchantId !== undefined) {
+      throw new EvidenceError('rejected', correlationId);
+    }
     throw failureOf(response.status, body, correlationId);
   }
-  const done = parseAttachment(body, command);
+  const done = parseAttachment(body, command, expectedMerchantId);
   if (!done) throw new EvidenceError('unavailable', correlationId);
   return done;
 }
