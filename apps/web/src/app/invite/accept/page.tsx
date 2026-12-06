@@ -535,7 +535,8 @@ function AcceptInvitationContent() {
                   )}
                   {passwordConfirm && rules.match && (
                     <p className="text-emerald-600 text-[11px] mt-1 flex items-center gap-1">
-                      <Check aria-hidden="true" className="size-3 shrink-0" /> Mật khẩu xác nhận khớp
+                      <Check aria-hidden="true" className="size-3 shrink-0" /> Mật khẩu xác nhận
+                      khớp
                     </p>
                   )}
                 </div>

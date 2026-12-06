@@ -17,7 +17,12 @@ test('invite requirements and login have readable contrast and the error can be 
   await page.goto('/invite/accept#token=local-fixture');
   await expect(page.getByText('Tối thiểu 8 ký tự', { exact: false })).toBeVisible();
   const contrast = () => new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
-  expect.soft((await contrast()).violations.map((rule) => rule.id), 'invite form').toEqual([]);
+  expect
+    .soft(
+      (await contrast()).violations.map((rule) => rule.id),
+      'invite form'
+    )
+    .toEqual([]);
 
   const credential = `Local!${crypto.randomUUID()}0`;
   await page.locator('#accept-name').fill('Người dùng mẫu');
@@ -34,5 +39,8 @@ test('invite requirements and login have readable contrast and the error can be 
   );
   await activate.click();
   await expect(page.getByRole('link', { name: 'Đăng Nhập Ngay' })).toBeVisible();
-  expect((await contrast()).violations.map((rule) => rule.id), 'activation success').toEqual([]);
+  expect(
+    (await contrast()).violations.map((rule) => rule.id),
+    'activation success'
+  ).toEqual([]);
 });
