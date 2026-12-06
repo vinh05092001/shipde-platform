@@ -867,6 +867,23 @@ export class RateLimitService {
     };
   }
 
+  /**
+   * FEAT-TRK-01 Slice A2a public carrier webhook route (SECURITY-NFR "rate limit ... webhook routes"):
+   * per client IP, at most 120 deliveries per 60 seconds across all account IDs, consumed atomically
+   * before signature verification or any database lookup. No account ID or request data enters the
+   * key; fails closed like every other consume when Redis is configured but unusable.
+   */
+  async checkCarrierWebhookLimit(ip: string): Promise<RateLimitResult> {
+    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const consume = await this.consumeAttemptKey(`ratelimit:carrier:webhook:ip:${safeIp}`, 120, 60);
+    if (consume.allowed) return { allowed: true };
+    return {
+      allowed: false,
+      retryAfterSeconds: consume.retryAfterSeconds,
+      reason: 'Quá nhiều yêu cầu webhook từ địa chỉ IP này. Vui lòng thử lại sau.',
+    };
+  }
+
   clear(): void {
     this.memoryStore.clear();
     this.cooldownStore.clear();

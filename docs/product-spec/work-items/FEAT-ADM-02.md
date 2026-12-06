@@ -64,7 +64,7 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 - `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts` (generated), `packages/contracts/src/index.ts`.
 - This Work Item, its register row and the FEAT-ADM-02 row of `docs/product-spec/docs/00-control/TRACEABILITY.md`.
 
-A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `version` column and its trigger (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/page.tsx`, `apps/web/src/features/admin-jobs/**`, `apps/web/e2e/admin-jobs*.ts`, the test match in `apps/web/playwright.interactions.config.ts`, and this Work Item, its register row and traceability row.
+A2 paths: `apps/api/src/admin-jobs/**`, one registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1670-admin-jobs-commands.txt`, the `DISCARDED` value and the `version` column and its trigger (D8) in `prisma/schema.prisma` with their migrations, the `OutboxStatus` constant in `packages/contracts/src/index.ts`, plus the A1 contract and docs paths. B adds `apps/web/src/app/admin/jobs/page.tsx`, `apps/web/src/features/admin-jobs/**`, `apps/web/src/tests/admin-jobs-outbox-command.test.ts`, `apps/web/e2e/admin-jobs*.ts`, the test match in `apps/web/playwright.interactions.config.ts`, and this Work Item, its register row and traceability row.
 
 ## Slice sizing rule
 
