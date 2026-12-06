@@ -18,6 +18,8 @@ import {
   saveEvidenceBlob,
 } from '../return-evidence/evidence-read-api';
 
+import { ScopedEvidenceUpload } from '../return-evidence/ScopedEvidenceUpload';
+
 const PAGE_SIZE = 10;
 const messages = {
   unauthenticated: 'Phiên đăng nhập đã hết hạn.',
@@ -80,24 +82,26 @@ function EvidenceList({
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<EvidenceReadError | null>(null);
-  const current = useRef<AbortController | null>(null);
+  const currentList = useRef<AbortController | null>(null);
+  const currentDownload = useRef<AbortController | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
   const replaced = useCallback(() => {
-    current.current?.abort();
+    currentList.current?.abort();
+    currentDownload.current?.abort();
     setDownloading(null);
     setDownloadError(null);
     setState({ kind: 'replaced' });
   }, []);
 
   const read = useCallback(
-    async (page: number) => {
+    async (page: number, showLoading = true) => {
       const since = ownerEpoch();
       if (!owner || !stillOwns(owner, since)) return replaced();
-      current.current?.abort();
+      currentList.current?.abort();
       const request = new AbortController();
-      current.current = request;
-      setState({ kind: 'loading' });
+      currentList.current = request;
+      if (showLoading) setState({ kind: 'loading' });
       setDownloadError(null);
       try {
         const listing = await listStatementEvidence(
@@ -112,6 +116,8 @@ function EvidenceList({
       } catch (error) {
         if (request.signal.aborted) return;
         if (!stillOwns(owner, since)) return replaced();
+        currentDownload.current?.abort();
+        setDownloading(null);
         setState({ kind: 'failed', page, error: evidenceFailure(error) });
       }
     },
@@ -130,7 +136,8 @@ function EvidenceList({
     return () => {
       subscribed = false;
       window.removeEventListener('storage', onStorage);
-      current.current?.abort();
+      currentList.current?.abort();
+      currentDownload.current?.abort();
     };
   }, [read, replaced]);
 
@@ -140,11 +147,11 @@ function EvidenceList({
   };
 
   const download = async (item: ReturnEvidenceItem, page: number) => {
-    if (!owner || downloading || item.clearance !== 'cleared') return;
+    if (!owner || currentDownload.current || item.clearance !== 'cleared') return;
     const since = ownerEpoch();
     if (!stillOwns(owner, since)) return replaced();
     const request = new AbortController();
-    current.current = request;
+    currentDownload.current = request;
     setDownloading(item.id);
     setDownloadError(null);
     try {
@@ -157,13 +164,24 @@ function EvidenceList({
       if (!stillOwns(owner, since)) return replaced();
       const failure = evidenceFailure(error);
       if (['unauthenticated', 'forbidden', 'scope_forbidden', 'not_found'].includes(failure.kind)) {
+        currentList.current?.abort();
         setState({ kind: 'failed', page, error: failure });
       } else {
         setDownloadError(failure);
       }
     } finally {
+      if (currentDownload.current === request) currentDownload.current = null;
       if (!request.signal.aborted) setDownloading(null);
     }
+  };
+
+  const invalidateList = (kind: 'unauthenticated' | 'forbidden', correlationId: string) => {
+    const page = state.kind === 'ready' ? state.listing.page : 1;
+    currentList.current?.abort();
+    currentDownload.current?.abort();
+    setDownloading(null);
+    setDownloadError(null);
+    setState({ kind: 'failed', page, error: new EvidenceReadError(kind, correlationId) });
   };
 
   const listing = state.kind === 'ready' ? state.listing : null;
@@ -257,6 +275,17 @@ function EvidenceList({
             </nav>
           )}
         </>
+      )}
+      {listing && owner && (
+        <ScopedEvidenceUpload
+          owner={owner}
+          entityType="STATEMENT"
+          entityId={statementId}
+          allowed
+          onSessionInvalid={(correlationId) => invalidateList('unauthenticated', correlationId)}
+          onScopeForbidden={(correlationId) => invalidateList('forbidden', correlationId)}
+          onUploaded={() => void read(1, false)}
+        />
       )}
     </section>
   );

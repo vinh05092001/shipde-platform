@@ -67,6 +67,9 @@ export type EvidenceProblem =
   | 'file_empty'
   | 'too_large';
 
+export const STATEMENT_EVIDENCE_FILE_ACCEPT = `${EVIDENCE_FILE_ACCEPT},text/csv,.csv`;
+export type AttachmentEvidenceMimeType = EvidenceMimeType | 'text/csv';
+
 export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsupported_format';
 
 /**
@@ -75,10 +78,10 @@ export type EvidenceUploadProblem = Exclude<EvidenceProblem, 'not_png'> | 'unsup
  * instead of storing the photo twice.
  */
 export interface EvidenceCommand {
-  readonly entityType: 'RETURN' | 'CLAIM';
+  readonly entityType: 'RETURN' | 'CLAIM' | 'STATEMENT';
   readonly returnRef: string;
   readonly fileName: string;
-  readonly mimeType: EvidenceMimeType;
+  readonly mimeType: AttachmentEvidenceMimeType;
   readonly size: number;
   /** Lowercase SHA-256 hex, or null where the browser has no Web Crypto (non-HTTPS origin). */
   readonly checksum: string | null;
@@ -149,6 +152,16 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string | null> {
 
 export type CommandResult = { command: EvidenceCommand } | { problem: EvidenceUploadProblem };
 
+/** The server remains authoritative for CSV syntax, shape and limits. */
+function statementCsvMime(bytes: Uint8Array): 'text/csv' | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return text.trim() && !text.includes(String.fromCharCode(0)) ? 'text/csv' : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads the file once and freezes the exact request; the file may change on disk afterwards. */
 export async function createEvidenceCommand(
   rawRef: string,
@@ -158,15 +171,16 @@ export async function createEvidenceCommand(
   const refProblem = returnRefProblem(rawRef);
   if (refProblem) return { problem: refProblem };
   if (!file) return { problem: 'file_missing' };
-  if (!mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
+  const csv = entityType === 'STATEMENT' && /[.]csv$/i.test(file.name.trim());
+  if (!csv && !mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
   if (file.size === 0) return { problem: 'file_empty' };
   if (file.size > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length === 0) return { problem: 'file_empty' };
   if (bytes.length > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
-  const mimeType = detectEvidenceMime(file.name, bytes);
+  const mimeType = csv ? statementCsvMime(bytes) : detectEvidenceMime(file.name, bytes);
   if (!mimeType) return { problem: 'unsupported_format' };
-  const returnRef = entityType === 'CLAIM' ? rawRef.trim().toLowerCase() : rawRef.trim();
+  const returnRef = entityType === 'RETURN' ? rawRef.trim() : rawRef.trim().toLowerCase();
   const checksum = await sha256(bytes);
   const body = JSON.stringify({
     file_name: file.name,
