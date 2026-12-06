@@ -6,17 +6,17 @@
 |---|---|
 | Work Item ID | `FEAT-TRK-01` |
 | Feature ID | `FEAT-TRK-01` |
-| Status | `IN_PROGRESS` |
+| Status | `READY_FOR_CODEX` |
 | Delivery order | 64, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 also uses the merged `FEAT-CAR-02` carrier account rows and `CarrierVault`. It does not depend on shipments (`FEAT-SHP-*`) or canonical mapping (`FEAT-TRK-03`). |
-| Assigned author | `GEMINI` (Slices A2a, A2b API); `CLAUDE` (Slice A1) |
-| Difficulty | `L3` |
+| Assigned author | Codex (Slice B handover from AGY02); `GEMINI` (Slices A2a, A2b API); `CLAUDE` (Slice A1) |
+| Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public. A forged or replayed delivery could later move a shipment's state or a COD outcome, and a lost or rewritten delivery removes the evidence a claim needs. |
-| Allowed paths | `apps/api/src/carrier-webhooks/**`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/carrier-accounts/carrier-vault.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-trk-01-a2b-webhook-secret` |
-| Pull Request | Pending. Proposed title `[FEAT-TRK-01] Slice A2b: owner webhook secret reveal, versioned rotation and bounded overlap`. |
+| Allowed paths | Slice B: `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx`, `apps/web/src/features/carriers/webhook-secret/**`, `apps/web/src/tests/carrier-webhook-secret.test.ts`, `apps/web/e2e/carrier-webhook-secret.interactions.spec.ts`, this Work Item and its trace/register rows. Prior slices: `apps/api/src/carrier-webhooks/**`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/carrier-accounts/carrier-vault.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Reviewer | Independent high-tier cross-family reviewer of the exact Slice B head |
+| Branch | `feat/feat-trk-01-b-webhook-secret-ui` |
+| Pull Request | Slice B local handoff. API #1160 merged at `e0f78d68024393c7e7deeb210787b243b79ec2cf`. |
 
 ## Business outcome
 
@@ -89,6 +89,14 @@ Slice A2b adds metadata-only webhook secret columns to `carrier_accounts` (`webh
 
 None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate controls to the carrier account screen.
 
+### Slice B design plan
+
+1. Manage the selected carrier account from its row in SCR-CAR-01 as the live built-in shop owner.
+2. Keep the account visible in one responsive dialog with a separate rotation confirmation.
+3. Reuse the carrier dialog focus trap, theme tokens, status surfaces and monospace version labels.
+4. Cover owner loading/denial, masked entry, explicit reveal, bounded overlap, masked success, uncertain retry and fresh-MFA sign-in.
+5. Name the Vietnamese controls for reveal, hide, copy, clear, rotate, retry and close.
+
 ## Slice plan and task breakdown
 
 | Slice | Deliverable and evidence |
@@ -105,6 +113,8 @@ None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate contro
 - [x] T04 — Run the Supertest against an isolated database in the controller gate (PR #760).
 - [x] T05 — Slice A2a: record D8, add causal RED/GREEN isolated Nest HTTP rate-limit coverage, wire `RateLimitService` via `AuthModule` + `Retry-After` filter + OpenAPI `429` regeneration, and inject test limiter in `carrier-webhooks.supertest.spec.ts`.
 - [x] T06 — Slice A2b API: record D9–D11, add causal RED/GREEN unit and isolated Nest HTTP tests, add metadata-only Prisma migration, implement versioned vault/signature/overlap verification and merchant-scoped owner reveal/rotate with fresh MFA and atomic idempotent receipts, regenerate OpenAPI contracts, and add PG AC-TRK-01-07 subtest.
+
+- [x] T07 — Slice B (AC-TRK-01-07). Bind reveal and confirmed rotation to the active session, shop and account. Keep secrets in dialog memory and retry an uncertain command only with its original input and key.
 
 ## Constitution check
 
@@ -132,6 +142,23 @@ None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate contro
 - `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/openapi.ts` — versioned webhook signature header, `revealCarrierWebhookSecret`, `rotateCarrierWebhookSecret`, and generated schemas.
 
 ## Verify & RED
+
+### Slice B owner UI, AC-TRK-01-07
+
+The handover preserved all ten web files from AGY02's draft at `1414a42b91bdf89406b3f521adb510be15412616`. The local delivery uses main at `874f2a9a00894b32343f46e1915c8e7330da8c6f`, including the merged A2b API. Only the web consumer and its delivery records changed.
+
+Before repair, the client accepted a missing active shop, an account without shop scope and a two-hour receipt for a confirmed one-hour overlap. The focused regressions now reject all three. The existing sign-in page handles fresh-MFA escalation.
+
+Closing the dialog, changing scope or reloading drops the response and any revealed signing secret. Before sending a rotation, the browser saves its account ID, overlap, idempotency key and client-generated lookup ID in same-tab session storage. A one-way fingerprint binds the request to the active bearer and shop. Recovery requires an explicit retry for that account with the original command and the API's fresh-MFA check. A sign-out or new session ends this recovery path. If the browser cannot safely save the command, the rotation stays unsent.
+
+| Check | Evidence |
+|---|---|
+| Web unit | From `apps/web`, `bun test ./src/tests/carrier-webhook-secret.test.ts` passed 9 tests covering live owner scope, eligibility, strict receipts, overlap and command transport. |
+| UI audit | `bun C:/ShipDeWorker/npm/ui-audit.mjs .` passed with zero style guard violations. |
+| Serial Chromium | `playwright test -c playwright.interactions.config.ts carrier-webhook-secret.interactions.spec.ts --workers=1` passed 7 tests. Coverage includes explicit reveal/copy/clear, keyboard focus, axe, masking, immutable replay, session replacement, 403/MFA, 404 and 409. |
+| Contract and build | `bun run contract:check` found zero drift across 285 endpoints. The production Next build and TypeScript check passed. |
+| Production screenshots | Two Chromium runs against local `next start` passed at 1440×900 and 390×844. Both reached the existing login MFA challenge after denial. All eight PNGs in `shipde-ops/shots/20261206-trk01b-handoff/` show the DEMO account in masked, confirm, masked success or MFA states. The confirmation button fits fully at both widths. |
+| Browser evidence boundary | Both command endpoints were intercepted with synthetic responses in Chromium. API authorization, persistence and audit evidence belongs to A2b. |
 
 AC-TRK-01-01 (Slice A1). RED: with the event id left out of the signed content, the signature spec failed (pass 3, fail 1) because a changed event id still verified. GREEN: pass 4, fail 0.
 
@@ -176,9 +203,9 @@ git diff --check
 ## Author checklist, review record and receipt
 
 - [ ] Attach isolated PostgreSQL Supertest results (`carrier-webhooks.supertest.spec.ts`) from CI / isolated PG gate and the `pnpm ai:check` summary.
-- [ ] Codex records an exact-head verdict. This document carries no approval.
+- [ ] Independent cross-family reviewer records an exact-head verdict.
 - [ ] Record READY-to-merge time, repair rounds and cleanup in the PR receipt.
 
 ## Residual limitations
 
-Web UI controls for webhook secret reveal and rotation belong to Slice B (a separate writer). The signature format is Ship Dễ's own; GHN, GHTK, J&T and Viettel Post callbacks need adapter slices to verify their formats. Events are not yet linked to shipments or mapped to canonical status. Deleting an account or shop cascades to its ledger and rotation receipt rows, and the retention policy for raw payloads is not set yet. Native PostgreSQL execution of `carrier-webhooks.supertest.spec.ts` (including the new AC-TRK-01-07 PG subtest and forward migration check) requires an injected isolated `DATABASE_URL` in CI / isolated PG gate (D7).
+Slice B uses the merged A2b endpoints. Browser acceptance uses synthetic API responses. The signature format is Ship Dễ's own; GHN, GHTK, J&T and Viettel Post callbacks need adapter slices to verify their formats. Events are not yet linked to shipments or mapped to canonical status. Deleting an account or shop cascades to its ledger and rotation receipt rows, and the retention policy for raw payloads is not set yet. Native PostgreSQL execution of `carrier-webhooks.supertest.spec.ts` (including the new AC-TRK-01-07 PG subtest and forward migration check) requires an injected isolated `DATABASE_URL` in CI / isolated PG gate (D7).
