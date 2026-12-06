@@ -6,6 +6,9 @@ import type { CarrierStatementValidation } from '@shipde/contracts';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { issueCodeText } from './labels';
 import { useStatementValidation } from './useStatementValidation';
+import { useValidationIssues } from './useValidationIssues';
+import { isValidationCode, isValidationField } from './validation-issues-decode';
+import { ValidationIssuesView } from './ValidationIssuesSection';
 import { REASON_TEXT, VALIDATION_MESSAGES, headlineOf, rowsLine } from './validation-labels';
 
 type Report = CarrierStatementValidation;
@@ -18,8 +21,8 @@ const TONE = {
 };
 
 /**
- * SCR-IMPORT-01 validation panel (FEAT-IMP-02 Slice B1, D13-D17): the A1 report of one import.
- * Mount with `key={importId}` so a new upload starts it empty.
+ * SCR-IMPORT-01 validation panel (FEAT-IMP-02 Slice B1 + B2, D13–D21): the A1 report and A2 paged
+ * issue lines of one import. Mount with `key={importId}` so a new upload starts it empty.
  */
 export function StatementValidationPanel({
   token,
@@ -31,19 +34,35 @@ export function StatementValidationPanel({
   onSignIn: () => void;
 }) {
   const { outcome, loading, reload } = useStatementValidation(token, importId);
+  const report = outcome?.report ?? null;
+  const issues = useValidationIssues({ token, importId, reportToken: report });
   const kind = outcome?.kind;
   const message = kind && kind !== 'loaded' ? VALIDATION_MESSAGES[kind] : null;
+
+  const inspectGroup = (group: Group) => {
+    issues.applyFilter({
+      severity: group.severity,
+      field: isValidationField(group.field) ? group.field : null,
+      code: isValidationCode(group.code) ? group.code : null,
+    });
+  };
+
   return (
     <section
       aria-labelledby="statement-validation-heading"
-      className="modern-card space-y-3 p-5 text-sm"
+      className="modern-card space-y-4 p-5 text-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="statement-validation-heading" className="text-base font-semibold">
           Kiểm tra trước khi dùng bảng kê
         </h2>
         {(kind === 'loaded' || message?.canReload) && (
-          <button type="button" className="btn-secondary" disabled={loading} onClick={reload}>
+          <button
+            type="button"
+            className="btn-secondary min-h-10 rounded-lg px-3 py-2"
+            disabled={loading}
+            onClick={reload}
+          >
             {loading ? 'Đang tải…' : 'Tải lại'}
           </button>
         )}
@@ -65,13 +84,41 @@ export function StatementValidationPanel({
           )}
         </div>
       )}
-      {outcome?.report && <ValidationReport report={outcome.report} />}
+      {report && (
+        <>
+          <ValidationReport report={report} onInspectGroup={inspectGroup} />
+          <ValidationIssuesView
+            report={report}
+            filter={issues.filter}
+            pageNumber={issues.pageNumber}
+            outcome={issues.outcome}
+            loading={issues.loading}
+            hasPrev={issues.hasPrev}
+            hasNext={issues.hasNext}
+            onSeverityChange={issues.setSeverity}
+            onFieldChange={issues.setField}
+            onCodeChange={issues.setCode}
+            onClearFilters={issues.clearFilters}
+            onPrevPage={issues.prevPage}
+            onNextPage={issues.nextPage}
+            onRetry={issues.retry}
+            onRestart={issues.restartFirstPage}
+            onSignIn={onSignIn}
+          />
+        </>
+      )}
     </section>
   );
 }
 
 /** The loaded report (D16): headline, reasons, line accounting, batch counts, issue groups. */
-export function ValidationReport({ report }: { report: Report }) {
+export function ValidationReport({
+  report,
+  onInspectGroup,
+}: {
+  report: Report;
+  onInspectGroup?: (group: Group) => void;
+}) {
   const headline = headlineOf(report);
   const { lines, batches } = report;
   const blocking = report.issues.filter((g) => g.severity === 'BLOCKING');
@@ -124,11 +171,13 @@ export function ValidationReport({ report }: { report: Report }) {
         title={`Vấn đề chặn: ${report.blocking.issue_count} vấn đề trên ${report.blocking.line_count} dòng`}
         testId="validation-blocking"
         groups={blocking}
+        onInspectGroup={onInspectGroup}
       />
       <IssueGroups
         title={`Cảnh báo (không chặn): ${report.non_blocking.issue_count} vấn đề trên ${report.non_blocking.line_count} dòng`}
         testId="validation-warning"
         groups={warning}
+        onInspectGroup={onInspectGroup}
       />
     </div>
   );
@@ -138,10 +187,12 @@ function IssueGroups({
   title,
   testId,
   groups,
+  onInspectGroup,
 }: {
   title: string;
   testId: string;
   groups: Group[];
+  onInspectGroup?: (group: Group) => void;
 }) {
   if (groups.length === 0)
     return (
@@ -150,26 +201,57 @@ function IssueGroups({
       </p>
     );
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <caption className="text-left font-medium">{title}</caption>
+    <div className="max-w-full overflow-x-auto">
+      <table className="w-full border-collapse">
+        <caption className="pb-1.5 text-left font-medium">{title}</caption>
         <thead>
-          <tr className="text-left text-(--text-secondary)">
-            <th scope="col">Cột</th>
-            <th scope="col">Vấn đề</th>
-            <th scope="col">Số vấn đề</th>
-            <th scope="col">Số dòng</th>
-            <th scope="col">Các dòng đầu</th>
+          <tr className="border-b border-(--border-subtle) text-left text-(--text-secondary)">
+            <th scope="col" className="py-1.5 pr-3">
+              <span className="sm:hidden">Vấn đề</span>
+              <span className="hidden sm:inline">Cột</span>
+            </th>
+            <th scope="col" className="hidden py-1.5 pr-3 sm:table-cell">
+              Vấn đề
+            </th>
+            <th scope="col" className="hidden py-1.5 pr-3 sm:table-cell">
+              Số vấn đề
+            </th>
+            <th scope="col" className="hidden py-1.5 pr-3 sm:table-cell">
+              Số dòng
+            </th>
+            <th scope="col" className="py-1.5">
+              Các dòng đầu
+            </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-(--border-subtle)">
           {groups.map((group) => (
             <tr key={`${group.field}-${group.code}`} data-testid={testId}>
-              <td className="font-mono">{group.field}</td>
-              <td>{issueCodeText(group.code)}</td>
-              <td>{group.issue_count}</td>
-              <td>{group.line_count}</td>
-              <td>{rowsLine(group)}</td>
+              <td className="py-2 pr-3 align-top sm:align-middle">
+                <span className="break-all font-mono sm:break-normal">{group.field}</span>
+                <span className="mt-1 block sm:hidden">{issueCodeText(group.code)}</span>
+                <span className="mt-1 block text-xs tabular-nums text-(--text-secondary) sm:hidden">
+                  {group.issue_count} vấn đề · {group.line_count} dòng
+                </span>
+              </td>
+              <td className="hidden py-2 pr-3 sm:table-cell">{issueCodeText(group.code)}</td>
+              <td className="hidden py-2 pr-3 tabular-nums sm:table-cell">{group.issue_count}</td>
+              <td className="hidden py-2 pr-3 tabular-nums sm:table-cell">{group.line_count}</td>
+              <td className="py-2 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{rowsLine(group)}</span>
+                  {onInspectGroup && (
+                    <button
+                      type="button"
+                      data-testid={`validation-inspect-${group.field}-${group.code}`}
+                      className="btn-secondary min-h-10 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs"
+                      onClick={() => onInspectGroup(group)}
+                    >
+                      Xem các dòng
+                    </button>
+                  )}
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>

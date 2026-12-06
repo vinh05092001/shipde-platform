@@ -91,3 +91,66 @@ export const ok = (data: Json, correlation = 'corr-200') => ({
   data,
   meta: { correlation_id: correlation },
 });
+
+/** FEAT-IMP-02 Slice B2: on-contract A2 issue-line page fixtures (no values echoed). */
+export function blockedIssuesPage1(over: Json = {}): Json {
+  return {
+    import_id: IMPORT,
+    items: [
+      {
+        row_number: 2,
+        status: 'WARNING',
+        issues: [{ field: 'charged_weight_g', code: 'DATA_INCOMPLETE', severity: 'WARNING' }],
+      },
+      {
+        row_number: 4,
+        status: 'ERROR',
+        issues: [
+          { field: 'cod_vnd', code: 'INVALID_AMOUNT', severity: 'BLOCKING' },
+          { field: 'charged_weight_g', code: 'DATA_INCOMPLETE', severity: 'WARNING' },
+        ],
+      },
+    ],
+    next_cursor: 'cur_page_2_row_4',
+    ...over,
+  };
+}
+
+export function blockedIssuesPage2(over: Json = {}): Json {
+  return {
+    import_id: IMPORT,
+    items: [
+      {
+        row_number: 9,
+        status: 'WARNING',
+        issues: [{ field: 'waybill', code: 'DUPLICATE_WAYBILL', severity: 'WARNING' }],
+      },
+    ],
+    next_cursor: null,
+    ...over,
+  };
+}
+
+export function stagedIssuesPage(over: Json = {}): Json {
+  return {
+    import_id: IMPORT,
+    items: [
+      {
+        row_number: 3,
+        status: 'WARNING',
+        issues: [{ field: 'charged_weight_g', code: 'DATA_INCOMPLETE', severity: 'WARNING' }],
+      },
+    ],
+    next_cursor: null,
+    ...over,
+  };
+}
+
+export function emptyIssuesPage(over: Json = {}): Json {
+  return {
+    import_id: IMPORT,
+    items: [],
+    next_cursor: null,
+    ...over,
+  };
+}
