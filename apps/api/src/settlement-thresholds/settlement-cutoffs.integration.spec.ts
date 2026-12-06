@@ -184,6 +184,39 @@ test('A3 locks an earlier B established by the delivery policy before the new ca
   assert.equal(newCalendar?.opening_carry_vnd, 55_000n);
 });
 
+test('A3 the delivery-day policy proves FIRST before the new calendar close', async () => {
+  const { scope, seed, policy } = await account(await merchant(), 25_000n, false);
+  await db.settlementPolicyVersion.update({
+    where: { id: policy.id, ...scope },
+    data: { effective_to: new Date('2026-12-01Z') },
+  });
+  await db.settlementPolicyVersion.create({
+    data: {
+      ...policy,
+      id: randomUUID(),
+      version: 2,
+      effective_from: new Date('2026-12-02Z'),
+      batch_cutoff_time: '19:00',
+    },
+  });
+  const id = await shipment(scope, 30_000n, { delivered: new Date('2026-12-01T11:00:00Z') });
+  await db.settlementOpeningCarry.update({
+    where: { id: seed.id },
+    data: { first_cutoff: NEXT, approved_by: randomUUID(), approved_at: new Date() },
+  });
+  assert.equal(await finalizeNextSettlementCutoff(db, scope, new Date(NEXT.getTime() - 1)), null);
+  const first = await finalizeNextSettlementCutoff(db, scope, NEXT);
+  assert.equal(first?.cutoff.toISOString(), NEXT.toISOString());
+  assert.equal(first?.predecessor_cutoff, null);
+  assert.equal(first?.closing_carry_vnd, 55_000n);
+  const member = await db.settlementCutoffMember.findFirstOrThrow({
+    where: { ...scope, shipment_id: id },
+  });
+  assert.equal(member.policy_version_id, policy.id);
+  const next = await finalizeNextSettlementCutoff(db, scope, new Date('2026-12-02T12:00:00Z'));
+  assert.equal(next?.opening_carry_vnd, 55_000n);
+});
+
 test('A3 freezes delivery evidence as of B using occurred, received and event ID order', async () => {
   const { scope } = await account(await merchant(), 0n);
   const active = await shipment(scope, 200_000n);
@@ -273,6 +306,32 @@ test('A3 ignores deliveries before the maximum lookback and fails closed on rele
   const complete = await finalizeNextSettlementCutoff(db, outside.scope, B);
   assert.equal(complete?.closing_carry_vnd, 250_000n);
   assert.equal(await finalizeNextSettlementCutoff(db, inside.scope, B), null);
+});
+
+test('A3 an explicitly ended historical delivery needs no policy before FIRST', async () => {
+  const shop = await merchant();
+  const beforeFirst = await account(shop, 0n, true, '2026-12-01Z');
+  const atFirst = await account(shop, 0n, true, '2026-12-01Z');
+  for (const [scope, endedAt] of [
+    [beforeFirst.scope, new Date(B.getTime() - 1)],
+    [atFirst.scope, B],
+  ] as const) {
+    const id = await shipment(scope, 999_000n, { delivered: new Date('2026-11-30T03:00:00Z') });
+    await db.shipmentEvent.create({
+      data: {
+        shipment_id: id,
+        source: 'POLL',
+        raw_status: 'returned',
+        normalized_status: 'RETURNED',
+        occurred_at: endedAt,
+        received_at: B,
+      },
+    });
+    await shipment(scope, 200_000n);
+  }
+  const complete = await finalizeNextSettlementCutoff(db, beforeFirst.scope, B);
+  assert.equal(complete?.expected_cod_vnd, 200_000n);
+  assert.equal(await finalizeNextSettlementCutoff(db, atFirst.scope, B), null);
 });
 
 async function shipment(
@@ -485,6 +544,13 @@ test('A3 independently locks full account cohorts, replays frozen terms, and sha
 test('A3 a draft cannot supply zero, and both overflow modes leave no decision or membership', async () => {
   const shop = await merchant();
   const draft = await account(shop, 0n, false);
+  await db.settlementOpeningCarry.update({
+    where: { id: draft.seed.id },
+    data: {
+      source_kind: 'CARRIER_NEW_ACCOUNT_CONFIRMATION',
+      source_reference: 'Carrier account-opening fixture',
+    },
+  });
   const memberOverflow = await account(shop, 0n);
   const carryOverflow = await account(shop, MAX_VND);
   for (const { scope } of [draft, memberOverflow, carryOverflow]) await shipment(scope, 1n);
@@ -602,5 +668,67 @@ test('A3 finalization waits for the second connection and observes its committed
   assert.equal(
     (await list(scope)).items.find((row) => row.shipment_id === late)?.reason_code,
     'NO_LOCKED_REMITTANCE'
+  );
+});
+
+test('continuation P1: late delivery quarantines the changed B and its locked successor', async () => {
+  const { scope } = await account(await merchant(), 0n);
+  const first = await shipment(scope, 200_000n);
+  const late = await shipment(scope, 300_000n, { delivered: null });
+  const successor = await shipment(scope, 50_000n, { delivered: new Date('2026-12-02T03:00:00Z') });
+  assert.equal((await finalizeNextSettlementCutoff(db, scope, B))?.closing_carry_vnd, 200_000n);
+  assert.equal((await finalizeNextSettlementCutoff(db, scope, NEXT))?.closing_carry_vnd, 250_000n);
+  await producer.shipmentEvent.create({
+    data: {
+      shipment_id: late,
+      source: 'POLLING',
+      raw_status: 'LATE_FIXTURE',
+      normalized_status: 'DELIVERED',
+      occurred_at: DELIVERY,
+      received_at: new Date(NEXT.getTime() + 1),
+    },
+  });
+  const page = (await list(scope, 50, new Date(NEXT.getTime() + 1000))).items;
+  assert.deepEqual(
+    [first, successor].map((id) => page.find((row) => row.shipment_id === id)?.state),
+    ['DATA_INCOMPLETE', 'DATA_INCOMPLETE']
+  );
+});
+
+test('continuation P1: restatement of locked membership quarantines B and carry', async () => {
+  const { scope } = await account(await merchant(), 0n);
+  const first = await shipment(scope, 200_000n);
+  const corrected = await shipment(scope, 300_000n, { delivered: null });
+  const next = await shipment(scope, 50_000n, { delivered: new Date('2026-12-02T03:00:00Z') });
+  const event = await producer.shipmentEvent.create({
+    data: {
+      shipment_id: corrected,
+      source: 'POLLING',
+      raw_status: 'RESTATEMENT_FIXTURE',
+      normalized_status: 'DELIVERED',
+      occurred_at: DELIVERY,
+      received_at: DELIVERY,
+    },
+  });
+  const original = await finalizeNextSettlementCutoff(db, scope, B);
+  assert.equal(original?.expected_cod_vnd, 500_000n);
+  const successor = await finalizeNextSettlementCutoff(db, scope, NEXT);
+  assert.equal(successor?.opening_carry_vnd, 0n);
+  await producer.shipmentEvent.update({
+    where: { id: event.id },
+    data: { normalized_status: 'RETURNED' },
+  });
+  const page = (await list(scope, 50, new Date(NEXT.getTime() + 1000))).items;
+  const carried = await finalizeNextSettlementCutoff(db, scope, new Date('2026-12-03T10:00:00Z'));
+  assert.deepEqual(
+    await db.settlementCutoff.findFirst({ where: { ...scope, cutoff: B } }),
+    original
+  );
+  assert.deepEqual(
+    {
+      states: [first, next].map((id) => page.find((row) => row.shipment_id === id)?.state),
+      advanced: carried !== null,
+    },
+    { states: ['DATA_INCOMPLETE', 'DATA_INCOMPLETE'], advanced: false }
   );
 });

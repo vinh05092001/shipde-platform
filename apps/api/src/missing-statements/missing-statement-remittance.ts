@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { earliestAffectedCutoff } from '../settlement-thresholds/settlement-cutoff-invalidation';
 import type { MissingStatementInput } from './missing-statement-classifier';
 
 export type FrozenRemittance = NonNullable<MissingStatementInput['remittance']>;
@@ -18,6 +19,7 @@ export async function readFrozenRemittances(
     },
     select: {
       shipment_id: true,
+      carrier_account_id: true,
       policy_version_id: true,
       cutoff: true,
       eligible_at: true,
@@ -25,12 +27,22 @@ export async function readFrozenRemittances(
       decision: { select: { held: true } },
     },
   });
+  const invalidations = new Map<string, Date | null>();
+  for (const carrier_account_id of new Set(rows.map((row) => row.carrier_account_id))) {
+    invalidations.set(
+      carrier_account_id,
+      await earliestAffectedCutoff(tx, { merchant_id: merchantId, carrier_account_id })
+    );
+  }
   return new Map(
     rows.map((row) => [
       row.shipment_id,
       {
         policy_version_id: row.policy_version_id,
         valid_exclusion: row.decision.held,
+        invalidated:
+          row.cutoff.getTime() >=
+          (invalidations.get(row.carrier_account_id)?.getTime() ?? Infinity),
         milestones: {
           a: row.eligible_at.toISOString(),
           b: row.cutoff.toISOString(),

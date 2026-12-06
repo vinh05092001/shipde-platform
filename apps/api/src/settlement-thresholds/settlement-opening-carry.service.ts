@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { loadApprovedSettlementPolicies } from '../settlement-policies/effective-settlement-policy.repository';
-import { isScheduledCutoff, lockCutoffAccount } from './settlement-cutoffs';
+import { isProvenFirstCutoff, lockCutoffAccount } from './settlement-cutoffs';
 import { APPROVE_PERMISSION } from './settlement-threshold-approval.service';
 import { invalid, MAX_SOURCE_CODE_POINTS } from './settlement-threshold-input';
 import {
@@ -24,13 +24,17 @@ export const OPENING_CARRY_FIELDS = new Set([
   'carrier_account_id',
   'first_cutoff',
   'opening_carry_vnd',
+  'source_kind',
   'source_reference',
   'supersedes_draft_id',
 ]);
 
 const UTC_MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/;
+const PRIOR_CLOSE = 'PRIOR_CARRIER_CLOSE';
+const NEW_ACCOUNT = 'CARRIER_NEW_ACCOUNT_CONFIRMATION';
+export const OPENING_CARRY_READ_PERMISSIONS = [AUTHOR_PERMISSION, APPROVE_PERMISSION] as const;
 
-function draftInput(body: unknown) {
+export function openingCarryInput(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body');
   if (Object.keys(body).some((key) => !OPENING_CARRY_FIELDS.has(key)))
     invalid('body', 'UNKNOWN_FIELD');
@@ -38,6 +42,7 @@ function draftInput(body: unknown) {
     carrier_account_id,
     first_cutoff,
     opening_carry_vnd,
+    source_kind = PRIOR_CLOSE,
     source_reference,
     supersedes_draft_id,
   } = body as Record<string, unknown>;
@@ -55,10 +60,14 @@ function draftInput(body: unknown) {
     cutoff.toISOString().slice(0, 19) !== first_cutoff.slice(0, 19)
   )
     invalid('first_cutoff');
+  if (source_kind !== PRIOR_CLOSE && source_kind !== NEW_ACCOUNT) invalid('source_kind');
+  const amount =
+    opening_carry_vnd === undefined && source_kind === NEW_ACCOUNT ? 0 : opening_carry_vnd;
   if (
-    typeof opening_carry_vnd !== 'number' ||
-    !Number.isSafeInteger(opening_carry_vnd) ||
-    opening_carry_vnd < 0
+    typeof amount !== 'number' ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0 ||
+    (source_kind === NEW_ACCOUNT && amount !== 0)
   )
     invalid('opening_carry_vnd');
   if (
@@ -68,10 +77,12 @@ function draftInput(body: unknown) {
     /\p{Cc}/u.test(source_reference)
   )
     invalid('source_reference');
+  const kind: SettlementOpeningCarry['source_kind'] = source_kind;
   return {
     carrier_account_id: carrier_account_id.toLowerCase(),
     first_cutoff: cutoff,
-    opening_carry_vnd: BigInt(opening_carry_vnd),
+    opening_carry_vnd: BigInt(amount),
+    source_kind: kind,
     source_reference: source_reference.trim(),
     supersedes_draft_id: supersedes_draft_id?.toLowerCase(),
   };
@@ -95,6 +106,7 @@ function view(row: SettlementOpeningCarry) {
     carrier_account_id: row.carrier_account_id,
     first_cutoff: row.first_cutoff.toISOString(),
     opening_carry_vnd: Number(row.opening_carry_vnd),
+    source_kind: row.source_kind,
     status: row.approved_by === null ? ('DRAFT' as const) : ('APPROVED' as const),
     created_by: row.created_by,
     created_at: row.created_at.toISOString(),
@@ -180,9 +192,40 @@ export class SettlementOpeningCarryService {
     );
   }
 
+  current(actor: ActorContext, query: Record<string, unknown>) {
+    return this.db.$transaction(
+      async (tx) => {
+        const scope = await authorizeThresholdReader(
+          tx,
+          this.rbac,
+          actor,
+          OPENING_CARRY_READ_PERMISSIONS
+        );
+        if (Object.keys(query).some((key) => key !== 'carrier_account_id'))
+          invalid('query', 'UNKNOWN_FIELD');
+        const account = query.carrier_account_id;
+        if (typeof account !== 'string' || !isUuid(account)) invalid('carrier_account_id');
+        const row = await tx.settlementOpeningCarry.findFirst({
+          where: {
+            merchant_id: scope.merchantId,
+            carrier_account_id: account.toLowerCase(),
+            carrier_account: scope.accounts,
+          },
+          select: { id: true, approved_by: true },
+        });
+        if (!row) return notFound();
+        return {
+          id: row.id,
+          status: row.approved_by === null ? ('DRAFT' as const) : ('APPROVED' as const),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
   draft(actor: ActorContext, body: unknown, correlationId: string) {
     return this.write(actor, AUTHOR_PERMISSION, async (tx, scope) => {
-      const { supersedes_draft_id, ...input } = draftInput(body);
+      const { supersedes_draft_id, ...input } = openingCarryInput(body);
       const account = await tx.carrierAccount.findFirst({
         where: { AND: [scope.accounts, { id: input.carrier_account_id }] },
         select: { id: true },
@@ -191,7 +234,8 @@ export class SettlementOpeningCarryService {
       const key = { merchant_id: scope.merchantId, carrier_account_id: account.id };
       if (!(await lockCutoffAccount(tx, key))) return notFound();
       const policies = await loadApprovedSettlementPolicies(tx, scope.merchantId, [account.id]);
-      if (!isScheduledCutoff(policies, account.id, input.first_cutoff)) invalid('first_cutoff');
+      if (!(await isProvenFirstCutoff(tx, key, policies, input.first_cutoff)))
+        invalid('first_cutoff');
       if (supersedes_draft_id) {
         const draft = await tx.settlementOpeningCarry.findFirst({
           where: { ...key, id: supersedes_draft_id, approved_by: null },
@@ -231,8 +275,7 @@ export class SettlementOpeningCarryService {
       const policies = await loadApprovedSettlementPolicies(tx, scope.merchantId, [
         target.carrier_account_id,
       ]);
-      if (!isScheduledCutoff(policies, target.carrier_account_id, target.first_cutoff))
-        return conflict();
+      if (!(await isProvenFirstCutoff(tx, key, policies, target.first_cutoff))) return conflict();
       const row = await tx.settlementOpeningCarry.update({
         where: { id: target.id, ...key },
         data: { approved_by: scope.userId, approved_at: new Date() },

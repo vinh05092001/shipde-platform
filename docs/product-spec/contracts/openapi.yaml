@@ -12152,13 +12152,55 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /policies/settlement-thresholds/opening-carry:
+    get:
+      tags: [Reconciliation]
+      operationId: getCurrentSettlementOpeningCarry
+      description: >-
+        Recovers the current opening carry ID for one carrier account after a lost draft or
+        replacement response. Requires reconciliation:author_rate_policy or
+        reconciliation:approve_rate_policy and access to the carrier account. The response contains
+        the ID and status. The saved evidence is available separately to the checker.
+        A missing record or unknown, foreign or out-of-grant account returns 404.
+        Unknown or repeated parameters or a request body return 400.
+      parameters:
+        - in: query
+          name: carrier_account_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Current opening carry
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettlementOpeningCarryDiscoveryResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Reconciliation]
       operationId: draftSettlementOpeningCarry
       description: >-
         Records the opening carry and source reference for the account's first scheduled cutoff.
-        Requires reconciliation:author_rate_policy and a carrier-account grant. Supply an explicit amount,
-        including for 0 VND. A draft is ineffective until independently approved. To correct the current
+        Requires reconciliation:author_rate_policy and a carrier-account grant. PRIOR_CARRIER_CLOSE
+        or an omitted source kind requires an explicit amount. CARRIER_NEW_ACCOUNT_CONFIRMATION
+        accepts omitted or explicit zero VND and requires a reference to provider-issued evidence of
+        no prior balance for this account and first cutoff. A distinct checker reviews the saved
+        evidence before the draft becomes effective. To correct the current
         unapproved draft for the account, submit the full evidence with its supersedes_draft_id. This
         retires the old ID and returns a fresh draft ID for review. An approved record cannot be replaced.
       requestBody:
@@ -12197,7 +12239,7 @@ paths:
       tags: [Reconciliation]
       operationId: getSettlementOpeningCarry
       description: >-
-        Reads the saved opening carry amount and source reference by draft ID before approval.
+        Reads the saved opening carry amount, source kind and source reference by draft ID before approval.
         Requires reconciliation:approve_rate_policy in the session tenant and access to the carrier account.
         A foreign, out-of-grant, unknown or malformed id returns 404. The response is private and no-store.
       parameters:
@@ -24821,10 +24863,42 @@ components:
           $ref: '#/components/schemas/RateVersion'
         meta:
           $ref: '#/components/schemas/Meta'
+    SettlementOpeningCarrySourceKind:
+      type: string
+      enum: [PRIOR_CARRIER_CLOSE, CARRIER_NEW_ACCOUNT_CONFIRMATION]
+    SettlementOpeningCarryDiscoveryResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [DRAFT, APPROVED]
+        meta:
+          $ref: '#/components/schemas/Meta'
     SettlementOpeningCarryInput:
       type: object
       additionalProperties: false
-      required: [carrier_account_id, first_cutoff, opening_carry_vnd, source_reference]
+      required: [carrier_account_id, first_cutoff, source_reference]
+      if:
+        required: [source_kind]
+        properties:
+          source_kind:
+            const: CARRIER_NEW_ACCOUNT_CONFIRMATION
+      then:
+        properties:
+          opening_carry_vnd:
+            const: 0
+      else:
+        required: [opening_carry_vnd]
       properties:
         carrier_account_id:
           type: string
@@ -24837,6 +24911,8 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        source_kind:
+          $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
         supersedes_draft_id:
           type: string
           format: uuid
@@ -24854,7 +24930,7 @@ components:
         data:
           type: object
           additionalProperties: false
-          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, status, created_by, created_at, approved_by, approved_at]
+          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, source_kind, status, created_by, created_at, approved_by, approved_at]
           properties:
             id:
               type: string
@@ -24869,6 +24945,8 @@ components:
               type: integer
               minimum: 0
               maximum: 9007199254740991
+            source_kind:
+              $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
             status:
               type: string
               enum: [DRAFT, APPROVED]
@@ -24894,7 +24972,7 @@ components:
         data:
           type: object
           additionalProperties: false
-          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, status, created_by, created_at, approved_by, approved_at, source_reference]
+          required: [id, carrier_account_id, first_cutoff, opening_carry_vnd, source_kind, status, created_by, created_at, approved_by, approved_at, source_reference]
           properties:
             id:
               type: string
@@ -24909,6 +24987,8 @@ components:
               type: integer
               minimum: 0
               maximum: 9007199254740991
+            source_kind:
+              $ref: '#/components/schemas/SettlementOpeningCarrySourceKind'
             status:
               type: string
               enum: [DRAFT, APPROVED]

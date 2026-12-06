@@ -11,6 +11,7 @@ import {
   nextScheduledClose,
 } from '../missing-statements/settlement-milestones';
 import { evaluateAccountRemittance } from './account-remittance';
+import { earliestAffectedCutoff, recordCutoffInvalidation } from './settlement-cutoff-invalidation';
 import { completeMembership, COHORT_PAGE_SIZE } from './settlement-cutoff-membership';
 import { SettlementThresholdApprovalService } from './settlement-threshold-approval.service';
 
@@ -29,7 +30,7 @@ export async function lockCutoffAccount(tx: Tx, scope: CutoffScope): Promise<boo
   return rows.length === 1;
 }
 
-export function isScheduledCutoff(
+function isScheduledCutoff(
   policies: readonly ApprovedPolicyRow[],
   account: string,
   cutoff: Date
@@ -39,6 +40,22 @@ export function isScheduledCutoff(
     policy.ok &&
     nextScheduledClose(new Date(cutoff.getTime() - 1), policy.terms) === cutoff.getTime()
   );
+}
+
+export async function isProvenFirstCutoff(
+  tx: Tx,
+  scope: CutoffScope,
+  policies: readonly ApprovedPolicyRow[],
+  cutoff: Date
+): Promise<boolean> {
+  if (isScheduledCutoff(policies, scope.carrier_account_id, cutoff)) return true;
+  const membership = await completeMembership(tx, scope, policies, {
+    first: cutoff,
+    previous: null,
+    scheduled: cutoff,
+    now: cutoff,
+  });
+  return Boolean(membership?.members.length);
 }
 
 function successor(
@@ -76,17 +93,20 @@ export function finalizeNextSettlementCutoff(db: PrismaClient, scope: CutoffScop
         orderBy: { cutoff: 'desc' },
         select: { cutoff: true, closing_carry_vnd: true },
       });
+      if (previous) {
+        const affected = await earliestAffectedCutoff(tx, scope);
+        if (affected) {
+          await recordCutoffInvalidation(tx, scope, affected);
+          return null;
+        }
+      }
       const policies = await loadApprovedSettlementPolicies(tx, scope.merchant_id, [
         scope.carrier_account_id,
       ]);
       const scheduled = previous
         ? successor(policies, scope.carrier_account_id, previous.cutoff)
         : opening.first_cutoff;
-      if (
-        !scheduled ||
-        (!previous && !isScheduledCutoff(policies, scope.carrier_account_id, scheduled))
-      )
-        return null;
+      if (!scheduled) return null;
       const membership = await completeMembership(tx, scope, policies, {
         first: opening.first_cutoff,
         previous: previous?.cutoff ?? null,
@@ -95,6 +115,12 @@ export function finalizeNextSettlementCutoff(db: PrismaClient, scope: CutoffScop
       });
       if (!membership) return null;
       const { cutoff, members } = membership;
+      if (
+        !previous &&
+        !members.length &&
+        !isScheduledCutoff(policies, scope.carrier_account_id, cutoff)
+      )
+        return null;
       const day = localDeliveryDate(cutoff);
       const threshold = await SettlementThresholdApprovalService.effectiveIn(
         tx,

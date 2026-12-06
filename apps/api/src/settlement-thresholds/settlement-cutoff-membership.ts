@@ -85,16 +85,36 @@ function statusAtCutoffs(tx: Prisma.TransactionClient, scope: Scope, candidates:
     ) e ON TRUE`;
 }
 
-export async function completeMembership(
+async function endedBeforeFirst(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  shipmentId: string,
+  deliveredAt: Date,
+  first: Date
+) {
+  if (deliveredAt >= first) return false;
+  const [status] = await tx.$queryRaw<{ ended: boolean | null }[]>`
+    SELECT e.occurred_at >= ${deliveredAt}
+      AND e.normalized_status IN ('RETURNED', 'CANCELLED') AS ended
+    FROM shipment_events e JOIN shipments s ON s.id = e.shipment_id
+    WHERE s.id = ${shipmentId}::uuid AND s.merchant_id = ${scope.merchant_id}::uuid
+      AND s.carrier_account_id = ${scope.carrier_account_id}::uuid AND e.occurred_at < ${first}
+    ORDER BY e.occurred_at DESC, e.received_at DESC, e.id DESC LIMIT 1`;
+  return status?.ended === true;
+}
+
+async function scanMembership(
   tx: Prisma.TransactionClient,
   scope: Scope,
   policies: readonly ApprovedPolicyRow[],
-  window: { first: Date; previous: Date | null; scheduled: Date; now: Date }
+  window: MembershipWindow,
+  checkClosed = false
 ) {
   const { first, previous, scheduled, now } = window;
   const earliest = new Date(first.getTime() - MAX_LOOKBACK_MS);
   const latest = new Date(Math.min(scheduled.getTime(), now.getTime()));
   let cutoff = scheduled;
+  let late: Date | null = null;
   const members = new Map<string, Member>();
   let cursor: string | null = null;
   for (;;) {
@@ -112,7 +132,10 @@ export async function completeMembership(
           scope.carrier_account_id,
           delivered_at
         );
-        if (!prediction.ok || !policy_version_id) return null;
+        if (!prediction.ok || !policy_version_id) {
+          if (await endedBeforeFirst(tx, scope, row.id, delivered_at, first)) continue;
+          return null;
+        }
         const b = new Date(prediction.milestones.b);
         if (b < first || b > latest) continue;
         candidates.push({
@@ -137,7 +160,11 @@ export async function completeMembership(
         // With no recorded timestamp, the delivery event must still be canonical at its B.
         if (!status.delivered || (deliveryEventId && deliveryEventId !== status.event_id)) continue;
         // A late member of an already locked cutoff requires reconciliation.
-        if (previous && member.cutoff <= previous) return null;
+        if (previous && member.cutoff <= previous) {
+          if (!checkClosed) return null;
+          if (!late || member.cutoff < late) late = member.cutoff;
+          continue;
+        }
         if (member.cutoff > cutoff) continue;
         // A delivery-day policy can prove a close before the next calendar close.
         if (member.cutoff < cutoff) {
@@ -148,7 +175,38 @@ export async function completeMembership(
       }
     }
     if (rows.length < COHORT_PAGE_SIZE)
-      return cutoff <= now ? { cutoff, members: [...members.values()] } : null;
+      return cutoff <= now ? { cutoff, members: [...members.values()], late } : null;
     cursor = rows.at(-1)!.id;
   }
+}
+
+type MembershipWindow = { first: Date; previous: Date | null; scheduled: Date; now: Date };
+
+export function completeMembership(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  policies: readonly ApprovedPolicyRow[],
+  window: MembershipWindow
+) {
+  return scanMembership(tx, scope, policies, window);
+}
+
+/** Find deliveries absent from the frozen chain, using the effective policy at their delivery. */
+export async function findLateCutoff(
+  tx: Prisma.TransactionClient,
+  scope: Scope,
+  policies: readonly ApprovedPolicyRow[],
+  first: Date,
+  through: Date
+): Promise<Date | null> {
+  const end = new Date(through.getTime() + 1);
+  const scan = await scanMembership(
+    tx,
+    scope,
+    policies,
+    { first, previous: through, scheduled: end, now: end },
+    true
+  );
+  // Missing or ambiguous facts could affect the first cutoff. Keep the chain on hold.
+  return scan ? scan.late : first;
 }

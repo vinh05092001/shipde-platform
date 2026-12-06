@@ -234,7 +234,7 @@ test('AC-SET-02-12 bad ids are the same 404 after the guards; a body is 400', as
   assert.equal(await statusOf(v.id), 'DRAFT');
 });
 
-test('A3 opening carry requires explicit VND and gives only a scoped checker access to review evidence', async (t) => {
+test('A3 opening carry uses referenced evidence and supports scoped recovery after a lost response', async (t) => {
   const account = await accountFor(shop);
   await db.settlementPolicyVersion.createMany({
     data: [account, accountB].map((carrier_account_id) => ({
@@ -308,6 +308,8 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   const post = (token: string | null) => auth(request(server()).post(path), token);
   const getCarry = (token: string | null, id: string) =>
     auth(request(server()).get(`${path}/${id}`), token);
+  const discover = (token: string | null, accountId: string) =>
+    auth(request(server()).get(path), token).query({ carrier_account_id: accountId });
   const approveCarry = (token: string | null, id: string) =>
     auth(request(server()).post(`${path}/${id}/approve`), token);
   const omitted = {
@@ -317,6 +319,11 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   };
   const body = { ...omitted, opening_carry_vnd: 125_000 };
   const fresh = { ...omitted, carrier_account_id: accountB };
+  const newAccount = {
+    ...fresh,
+    source_kind: 'CARRIER_NEW_ACCOUNT_CONFIRMATION',
+    source_reference: 'Carrier initial reconciliation fixture',
+  };
   for (const input of [omitted, fresh]) {
     const missing = await post(scopedAuthor).send(input);
     denied(missing, 400, 'VALIDATION_ERROR');
@@ -329,6 +336,22 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
     denied(await post(actor).send(body), 404, 'NOT_FOUND');
   }
   denied(await post(owner).send({ ...body, source_reference: ' ' }), 400, 'VALIDATION_ERROR');
+  for (const input of [
+    { ...newAccount, opening_carry_vnd: 1 },
+    { ...newAccount, opening_carry_vnd: null },
+    { ...newAccount, source_reference: undefined },
+    { ...fresh, source_kind: 'PRIOR_CARRIER_CLOSE' },
+    { ...body, source_kind: 'CONNECTED_LOCALLY' },
+  ]) {
+    denied(await post(scopedAuthor).send(input), 400, 'VALIDATION_ERROR');
+  }
+  denied(
+    await post(scopedAuthor)
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(newAccount).replace(/}$/, ',"opening_carry_vnd":0.0}')),
+    400,
+    'VALIDATION_ERROR'
+  );
   denied(
     await post(owner)
       .set('Content-Type', 'application/json')
@@ -348,12 +371,36 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   const { id } = created.body.data;
   assert.equal(created.body.data.opening_carry_vnd, body.opening_carry_vnd);
   assert.equal(created.body.data.status, 'DRAFT');
+  assert.equal(created.body.data.source_kind, 'PRIOR_CARRIER_CLOSE');
   assert.equal(created.body.data.source_reference, undefined);
   denied(await post(scopedAuthor).send(body), 409, 'INVALID_STATE_TRANSITION');
+  denied(await discover(null, account), 401, 'UNAUTHENTICATED');
+  denied(await discover(accountant, account), 403, 'FORBIDDEN');
+  for (const actor of [otherOwner, outOfGrantAuthor, outOfGrantChecker, noAccounts]) {
+    denied(await discover(actor, account), 404, 'NOT_FOUND');
+  }
+  denied(await discover(scopedChecker, 'invalid'), 400, 'VALIDATION_ERROR');
+  denied(
+    await auth(
+      request(server()).get(`${path}?carrier_account_id=${account}&carrier_account_id=${accountB}`),
+      scopedChecker
+    ),
+    400,
+    'VALIDATION_ERROR'
+  );
+  denied(await discover(scopedChecker, account).send(body), 400, 'VALIDATION_ERROR');
+  for (const actor of [scopedAuthor, scopedChecker]) {
+    const current = await discover(actor, account);
+    assert.equal(current.status, 200);
+    assert.deepEqual(current.body.data, { id, status: 'DRAFT' });
+    assert.equal(current.headers['cache-control'], 'private, no-store');
+    assert.equal(current.headers.etag, undefined);
+  }
   const explicitZero = await post(owner).send({ ...fresh, opening_carry_vnd: 0 });
   assert.equal(explicitZero.status, 201);
   assert.equal(explicitZero.body.data.opening_carry_vnd, 0);
   assert.equal(explicitZero.body.data.status, 'DRAFT');
+  assert.equal(explicitZero.body.data.source_kind, 'PRIOR_CARRIER_CLOSE');
   denied(await approveCarry(owner, explicitZero.body.data.id), 403, 'SELF_REVIEW_FORBIDDEN');
   denied(await getCarry(scopedChecker, explicitZero.body.data.id), 404, 'NOT_FOUND');
   denied(await getCarry(null, '%FF'), 401, 'UNAUTHENTICATED');
@@ -378,6 +425,7 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   assert.equal(detail.body.data.id, id);
   assert.equal(detail.body.data.opening_carry_vnd, body.opening_carry_vnd);
   assert.equal(detail.body.data.status, 'DRAFT');
+  assert.equal(detail.body.data.source_kind, 'PRIOR_CARRIER_CLOSE');
   assert.ok(detail.body.data.source_reference === body.source_reference);
   denied(await approveCarry(null, id), 401, 'UNAUTHENTICATED');
   denied(await approveCarry(scopedAuthor, id), 403, 'FORBIDDEN');
@@ -408,6 +456,7 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
   const staleDetail = await getCarry(approver, staleId);
   assert.equal(staleDetail.status, 200);
   assert.equal(staleDetail.body.data.opening_carry_vnd, 0);
+  assert.equal(staleDetail.body.data.source_kind, 'PRIOR_CARRIER_CLOSE');
   const corrected = {
     ...fresh,
     opening_carry_vnd: 42_000,
@@ -449,6 +498,75 @@ test('A3 opening carry requires explicit VND and gives only a scoped checker acc
     replacementAudit.some((entry) => entry.action === 'settlement_opening_carry.superseded')
   );
   assert.ok(!JSON.stringify(replacementAudit).includes(corrected.source_reference));
+
+  const newConfirmation = await accountFor(shop);
+  const policy = await db.settlementPolicyVersion.findFirstOrThrow({
+    where: { merchant_id: shop, carrier_account_id: accountB },
+  });
+  await db.settlementPolicyVersion.create({
+    data: {
+      ...policy,
+      id: randomUUID(),
+      carrier_account_id: newConfirmation,
+      effective_to: new Date('2026-11-30Z'),
+    },
+  });
+  await db.settlementPolicyVersion.create({
+    data: {
+      ...policy,
+      id: randomUUID(),
+      carrier_account_id: newConfirmation,
+      version: 2,
+      effective_from: new Date('2026-12-01Z'),
+      batch_cutoff_time: '19:00',
+    },
+  });
+  await db.shipment.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: newConfirmation,
+      order_id: historicalOrder.id,
+      order_code: orderCode,
+      carrier_code: 'GHN',
+      tracking_code: randomUUID(),
+      current_status: 'DELIVERED',
+      delivered_at: new Date('2026-11-30T03:00:00Z'),
+      cod_amount: 125_000n,
+    },
+  });
+  const confirmation = { ...newAccount, carrier_account_id: newConfirmation };
+  const missingBeforeDraft = await discover(owner, newConfirmation);
+  denied(missingBeforeDraft, 404, 'NOT_FOUND');
+  const zero = await post(owner).send(confirmation);
+  assert.equal(zero.status, 201);
+  assert.equal(zero.body.data.opening_carry_vnd, 0);
+  await assert.rejects(
+    db.settlementOpeningCarry.update({
+      where: { id: zero.body.data.id },
+      data: { opening_carry_vnd: 1n },
+    }),
+    /settlement_opening_carries_source_kind_check/
+  );
+  const replacementZero = {
+    ...confirmation,
+    opening_carry_vnd: 0,
+    supersedes_draft_id: zero.body.data.id,
+  };
+  const saved = await post(owner).send(replacementZero);
+  assert.equal(saved.status, 201);
+  denied(await post(owner).send(replacementZero), 409, 'INVALID_STATE_TRANSITION');
+  denied(await getCarry(approver, zero.body.data.id), 404, 'NOT_FOUND');
+  denied(await approveCarry(approver, zero.body.data.id), 404, 'NOT_FOUND');
+  const recovered = await discover(approver, newConfirmation);
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.body.data.id, saved.body.data.id);
+  const review = await getCarry(approver, recovered.body.data.id);
+  assert.equal(review.body.data.source_kind, newAccount.source_kind);
+  assert.equal(review.body.data.source_reference, newAccount.source_reference);
+  const confirmed = await approveCarry(approver, recovered.body.data.id);
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.data.opening_carry_vnd, 0);
+  denied(await approveCarry(approver, recovered.body.data.id), 409, 'INVALID_STATE_TRANSITION');
 
   t.mock.method(app.get(SettlementOpeningCarryService), 'detail', async () => {
     throw new Error(body.source_reference);

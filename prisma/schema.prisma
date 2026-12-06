@@ -2836,23 +2836,42 @@ model SettlementThresholdVersion {
 }
 
 // FEAT-SET-02 A3: the source-backed opening balance that anchors one account's cutoff chain.
+enum SettlementOpeningCarrySourceKind {
+  PRIOR_CARRIER_CLOSE
+  CARRIER_NEW_ACCOUNT_CONFIRMATION
+}
+
 model SettlementOpeningCarry {
-  id                 String    @id @default(uuid()) @db.Uuid
-  merchant_id        String    @db.Uuid
-  carrier_account_id String    @db.Uuid
-  first_cutoff       DateTime  @db.Timestamptz
+  id                 String                           @id @default(uuid()) @db.Uuid
+  merchant_id        String                           @db.Uuid
+  carrier_account_id String                           @db.Uuid
+  first_cutoff       DateTime                         @db.Timestamptz
   opening_carry_vnd  BigInt
-  source_reference   String    @db.VarChar(512)
-  created_by         String    @db.Uuid
-  created_at         DateTime  @default(now()) @db.Timestamptz
-  approved_by        String?   @db.Uuid
-  approved_at        DateTime? @db.Timestamptz
+  source_kind        SettlementOpeningCarrySourceKind @default(PRIOR_CARRIER_CLOSE)
+  source_reference   String                           @db.VarChar(512)
+  created_by         String                           @db.Uuid
+  created_at         DateTime                         @default(now()) @db.Timestamptz
+  approved_by        String?                          @db.Uuid
+  approved_at        DateTime?                        @db.Timestamptz
 
   carrier_account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
   cutoffs SettlementCutoff[]
+  invalidation SettlementCutoffInvalidation?
 
   @@unique([merchant_id, carrier_account_id])
   @@map("settlement_opening_carries")
+}
+
+model SettlementCutoffInvalidation {
+  merchant_id        String   @db.Uuid
+  carrier_account_id String   @db.Uuid
+  invalid_from       DateTime @db.Timestamptz
+  detected_at        DateTime @default(now()) @db.Timestamptz
+
+  opening SettlementOpeningCarry @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, carrier_account_id], onDelete: Cascade, map: "settlement_cutoff_invalidations_scope_fkey")
+
+  @@id([merchant_id, carrier_account_id])
+  @@map("settlement_cutoff_invalidations")
 }
 
 // One immutable account-level expected remittance decision per cutoff B.

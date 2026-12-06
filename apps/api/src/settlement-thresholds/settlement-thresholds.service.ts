@@ -18,7 +18,7 @@ import {
   type ThresholdScope,
 } from './settlement-threshold-scope';
 
-type Authorize = typeof authorizeThresholdReader;
+type Authorize = typeof authorizeThresholdWriter;
 
 /** D5: the same grants as the other settlement and rate policies (FEAT-SET-01, FEAT-CLP-01). */
 export const VIEW_PERMISSION = 'reconciliation:view_contract_rates';

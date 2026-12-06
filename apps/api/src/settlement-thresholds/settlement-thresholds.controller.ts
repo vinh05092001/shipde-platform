@@ -1,8 +1,11 @@
 import {
   Body,
+  type CanActivate,
   Controller,
+  type ExecutionContext,
   Get,
   Inject,
+  Injectable,
   Param,
   Post,
   Query,
@@ -15,6 +18,7 @@ import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type {
   SettlementOpeningCarryDetailResponse,
+  SettlementOpeningCarryDiscoveryResponse,
   SettlementOpeningCarryResponse,
   SettlementThresholdEffectiveResponse,
   SettlementThresholdListResponse,
@@ -23,14 +27,19 @@ import type {
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
-import { SettlementOpeningCarryService } from './settlement-opening-carry.service';
+import {
+  OPENING_CARRY_READ_PERMISSIONS,
+  SettlementOpeningCarryService,
+} from './settlement-opening-carry.service';
 import { type BodyRequest, throwBodyProblem } from './settlement-threshold-body-parser';
 import {
   APPROVE_PERMISSION,
   SettlementThresholdApprovalService,
 } from './settlement-threshold-approval.service';
 import { effectiveInput, invalid, listInput, thresholdInput } from './settlement-threshold-input';
+import { forbidden } from './settlement-threshold-scope';
 import { SettlementThresholdsExceptionFilter } from './settlement-thresholds.filter';
 import {
   AUTHOR_PERMISSION,
@@ -40,6 +49,20 @@ import {
 
 type ThresholdRequest = Request &
   BodyRequest & { correlationId?: string; actorContext?: ActorContext };
+
+@Injectable()
+export class OpeningCarryDiscoveryGuard implements CanActivate {
+  constructor(@Inject(RbacService) private readonly rbac: RbacService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest();
+    const actor = await this.rbac.resolveActorFromSession(req);
+    const permissions = await this.rbac.getActorPermissions(actor);
+    if (!OPENING_CARRY_READ_PERMISSIONS.some((grant) => permissions.includes(grant))) forbidden();
+    req.actorContext = actor;
+    return true;
+  }
+}
 
 /** FEAT-SET-02: remittance thresholds and opening carry. */
 @Controller('api/v1/policies/settlement-thresholds')
@@ -149,6 +172,20 @@ export class SettlementThresholdsController {
     const data = await this.openingCarry.draft(actor, body, correlation_id);
     const out: SettlementOpeningCarryResponse = { data, meta: { correlation_id } };
     this.send(res, 201, out);
+  }
+
+  @Get('opening-carry')
+  @UseGuards(OpeningCarryDiscoveryGuard)
+  async currentOpeningCarry(
+    @Req() req: ThresholdRequest,
+    @Res() res: Response,
+    @Query() query: Record<string, unknown>
+  ) {
+    const actor = this.actor(req);
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const data = await this.openingCarry.current(actor, query);
+    const out: SettlementOpeningCarryDiscoveryResponse = { data, meta: { correlation_id } };
+    this.send(res, 200, out);
   }
 
   @Post('opening-carry/:id/approve')

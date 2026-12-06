@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
+import { openingCarryInput } from './settlement-opening-carry.service';
 import { registerSettlementThresholdBodyParser } from './settlement-threshold-body-parser';
 import { rewriteSettlementThresholdPath } from './settlement-threshold-path-guard';
 import { SettlementThresholdsController } from './settlement-thresholds.controller';
@@ -63,6 +64,36 @@ function controller() {
 }
 
 const shop = { userId: 'u', merchantId: 'm' };
+
+test('A3 only referenced new-account evidence permits omitted or explicit zero VND', () => {
+  const base = {
+    carrier_account_id: ID,
+    first_cutoff: '2026-12-01T10:00:00Z',
+    source_reference: '  Carrier evidence fixture  ',
+  };
+  const confirmation = { ...base, source_kind: 'CARRIER_NEW_ACCOUNT_CONFIRMATION' };
+  const prior = openingCarryInput({ ...base, opening_carry_vnd: 0 });
+  assert.equal(prior.source_kind, 'PRIOR_CARRIER_CLOSE');
+  assert.equal(prior.opening_carry_vnd, 0n);
+  const zero = openingCarryInput(confirmation);
+  assert.equal(zero.opening_carry_vnd, 0n);
+  assert.equal(zero.source_reference, base.source_reference.trim());
+  assert.deepEqual(openingCarryInput({ ...confirmation, opening_carry_vnd: 0 }), zero);
+  for (const [value, field] of [
+    [base, 'opening_carry_vnd'],
+    [{ ...base, source_kind: 'PRIOR_CARRIER_CLOSE' }, 'opening_carry_vnd'],
+    [{ ...base, source_kind: null }, 'source_kind'],
+    [{ ...confirmation, opening_carry_vnd: NaN }, 'opening_carry_vnd'],
+    [{ ...confirmation, opening_carry_vnd: 1 }, 'opening_carry_vnd'],
+    [{ ...confirmation, opening_carry_vnd: null }, 'opening_carry_vnd'],
+    [{ ...confirmation, source_reference: '' }, 'source_reference'],
+  ] as const) {
+    assert.throws(
+      () => openingCarryInput(value),
+      (error) => error instanceof CanonicalApiException && error.fields?.[0]?.field === field
+    );
+  }
+});
 
 test('AC-SET-02-12 an undecodable approve id becomes a fixed unknown id; others pass unchanged', () => {
   assert.equal(

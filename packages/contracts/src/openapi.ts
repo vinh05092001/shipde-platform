@@ -4819,9 +4819,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description Recovers the current opening carry ID for one carrier account after a lost draft or replacement response. Requires reconciliation:author_rate_policy or reconciliation:approve_rate_policy and access to the carrier account. The response contains the ID and status. The saved evidence is available separately to the checker. A missing record or unknown, foreign or out-of-grant account returns 404. Unknown or repeated parameters or a request body return 400. */
+    get: operations['getCurrentSettlementOpeningCarry'];
     put?: never;
-    /** @description Records the opening carry and source reference for the account's first scheduled cutoff. Requires reconciliation:author_rate_policy and a carrier-account grant. Supply an explicit amount, including for 0 VND. A draft is ineffective until independently approved. To correct the current unapproved draft for the account, submit the full evidence with its supersedes_draft_id. This retires the old ID and returns a fresh draft ID for review. An approved record cannot be replaced. */
+    /** @description Records the opening carry and source reference for the account's first scheduled cutoff. Requires reconciliation:author_rate_policy and a carrier-account grant. PRIOR_CARRIER_CLOSE or an omitted source kind requires an explicit amount. CARRIER_NEW_ACCOUNT_CONFIRMATION accepts omitted or explicit zero VND and requires a reference to provider-issued evidence of no prior balance for this account and first cutoff. A distinct checker reviews the saved evidence before the draft becomes effective. To correct the current unapproved draft for the account, submit the full evidence with its supersedes_draft_id. This retires the old ID and returns a fresh draft ID for review. An approved record cannot be replaced. */
     post: operations['draftSettlementOpeningCarry'];
     delete?: never;
     options?: never;
@@ -4836,7 +4837,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Reads the saved opening carry amount and source reference by draft ID before approval. Requires reconciliation:approve_rate_policy in the session tenant and access to the carrier account. A foreign, out-of-grant, unknown or malformed id returns 404. The response is private and no-store. */
+    /** @description Reads the saved opening carry amount, source kind and source reference by draft ID before approval. Requires reconciliation:approve_rate_policy in the session tenant and access to the carrier account. A foreign, out-of-grant, unknown or malformed id returns 404. The response is private and no-store. */
     get: operations['getSettlementOpeningCarry'];
     put?: never;
     post?: never;
@@ -11471,12 +11472,24 @@ export interface components {
       data: components['schemas']['RateVersion'];
       meta: components['schemas']['Meta'];
     };
+    /** @enum {string} */
+    SettlementOpeningCarrySourceKind: 'PRIOR_CARRIER_CLOSE' | 'CARRIER_NEW_ACCOUNT_CONFIRMATION';
+    SettlementOpeningCarryDiscoveryResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'DRAFT' | 'APPROVED';
+      };
+      meta: components['schemas']['Meta'];
+    };
     SettlementOpeningCarryInput: {
       /** Format: uuid */
       carrier_account_id: string;
       /** Format: date-time */
       first_cutoff: string;
-      opening_carry_vnd: number;
+      opening_carry_vnd?: number;
+      source_kind?: components['schemas']['SettlementOpeningCarrySourceKind'];
       /**
        * Format: uuid
        * @description Current unapproved draft for this account, when submitting a correction.
@@ -11493,6 +11506,7 @@ export interface components {
         /** Format: date-time */
         first_cutoff: string;
         opening_carry_vnd: number;
+        source_kind: components['schemas']['SettlementOpeningCarrySourceKind'];
         /** @enum {string} */
         status: 'DRAFT' | 'APPROVED';
         /** Format: uuid */
@@ -11515,6 +11529,7 @@ export interface components {
         /** Format: date-time */
         first_cutoff: string;
         opening_carry_vnd: number;
+        source_kind: components['schemas']['SettlementOpeningCarrySourceKind'];
         /** @enum {string} */
         status: 'DRAFT' | 'APPROVED';
         /** Format: uuid */
@@ -24768,6 +24783,34 @@ export interface operations {
       415: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
+    };
+  };
+  getCurrentSettlementOpeningCarry: {
+    parameters: {
+      query: {
+        carrier_account_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current opening carry */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettlementOpeningCarryDiscoveryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
     };
   };
   draftSettlementOpeningCarry: {

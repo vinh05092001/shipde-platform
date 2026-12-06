@@ -32,6 +32,7 @@ export interface MissingStatementInput {
     readonly milestones: Milestones;
     readonly policy_version_id: string;
     readonly valid_exclusion: boolean;
+    readonly invalidated?: boolean;
   } | null;
 }
 
@@ -84,7 +85,10 @@ export function classifyMissingStatement(
   }
 
   const { milestones } = prediction;
-  if (input.remittance === null && now >= Date.parse(milestones.b)) {
+  if (
+    (input.remittance === null || input.remittance?.invalidated) &&
+    now >= Date.parse(milestones.b)
+  ) {
     return {
       state: 'DATA_INCOMPLETE',
       reason_code: 'NO_LOCKED_REMITTANCE',
