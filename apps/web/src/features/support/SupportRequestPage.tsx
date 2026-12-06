@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useCallback, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { SignedOutNotice } from './SignedOutNotice';
+import { SupportReopenBox } from './SupportReopenBox';
 import { SupportReplyBox } from './SupportReplyBox';
 import { SupportRequestDetail } from './SupportRequestDetail';
 import { SupportThread } from './SupportThread';
@@ -33,6 +34,15 @@ export function SupportRequestPage({ id }: { id: string }) {
                 onSignedOut={logout}
                 onChanged={changed}
               />
+              {ticket.status === 'RESOLVED' && typeof ticket.version === 'number' && (
+                <SupportReopenBox
+                  ticketId={id}
+                  version={ticket.version}
+                  token={token}
+                  onSignedOut={logout}
+                  onReopened={changed}
+                />
+              )}
             </>
           )}
         </SupportRequestDetail>
