@@ -1,0 +1,68 @@
+# Portable Edge Routing and Verification Harness
+
+This directory defines the portable Caddy v2.11.9 edge routing policy (`infra/prod/Caddyfile`) and its synthetic loopback verification harness (`infra/prod/verify-edge.mjs`) for `GOAL-PRODUCTION-READINESS-1`.
+
+> **Verification scope boundary:** Running the native Caddy v2.11.9 loopback fixture on Windows proves host/path routing, static vs. private cache policy, upstream isolation, spoofed proxy-header stripping (`Forwarded`, `X-Real-IP`), and `/health/ready` failover/recovery against synthetic HTTP responders only. It does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN behavior, or production traffic.
+
+## Listener contract and verification
+
+Use native Caddy v2.11.9 verified against the publisher SHA256 checksum ([Caddy v2.11.9 release](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)). The current listener binds HTTP on `127.0.0.1` with `admin off`, `auto_https off`, and `persist_config off`.
+
+Run from the repository root:
+
+```sh
+bun infra/prod/verify-edge.mjs --contract-only
+bun infra/prod/verify-edge.mjs
+```
+
+- `--contract-only` validates CRLF-safe source anchors across `apps/web`, `apps/api`, and `infra/prod/Caddyfile` without starting Caddy.
+- The full command requires native Caddy v2.11.9 on `PATH`. It runs `caddy validate`, starts disposable synthetic loopback upstreams and a synthetic `<STATIC_ROOT>/next-static` fixture, verifies every routing/cache/header/readiness invariant, and tears down all child processes and temporary files on exit.
+
+| Host and request | Destination | Cache policy |
+|---|---|---|
+| Web `GET` or `HEAD` at `/_next/static/*` | Exported release assets under `<STATIC_ROOT>/next-static` | `200`, `206`, `304` use `public, max-age=31536000, immutable`. Misses (`404`) and errors use `no-store`. |
+| Web `/api/admin/shops` | Next bridge (`apps/web/src/app/api/admin/shops/route.ts`), then private Nest `/admin/shops` | `no-store` |
+| Web pages (including recipient and invite pages) and other Web routes | Next (`WEB_UPSTREAM`) | `no-store` |
+| API `/api/v1/*` and `/auth/*` | Nest API (`API_UPSTREAM`) | `no-store` |
+| Unassigned hosts, other Web `/api/*` paths, direct `/health*` and unversioned `/admin/*` on API host | Edge `404` | `no-store` |
+
+### Header and readiness invariants
+
+- The edge preserves the matched request's method, query string, body, `Host`, `Origin`, `Authorization`, and `Cookie`.
+- `(private_proxy)` strips client-supplied `Forwarded` and `X-Real-IP`, forces `Cache-Control: no-store`, and strips `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, and `Surrogate-Control`. Caddy reconstructs `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` from the direct peer connection.
+- Set `TRUST_PROXY_HOPS=1` for API traffic arriving through this single directly connected edge. On the private admin bridge hop, Next calls the private Nest upstream directly. Revisit `TRUST_PROXY_HOPS` whenever an ingress or CDN adds another hop.
+- Caddy actively probes `API_UPSTREAM` at `/health/ready` every `2s` (`1s` timeout, expecting `200`). When the probe fails, API traffic receives `503` with `Cache-Control: no-store` without forwarding to API, even while `/health/live` stays `200`. A passing `/health/ready` probe restores admission. Because Caddy may treat an upstream as available before its first cold-start probe completes, preflight `/health/ready` directly before admitting traffic until a startup admission gate is added.
+
+## Environment and secret contract (name-only)
+
+Do not commit secret values or live credentials into this directory or into environment templates. Inject all secrets at runtime from the operator secret store.
+
+### Edge listener variables (`infra/prod/Caddyfile`)
+
+- `EDGE_PORT`: Loopback HTTP listen port.
+- `WEB_HOST`, `API_HOST`: Distinct bare hostnames for Web and API traffic.
+- `WEB_UPSTREAM`, `API_UPSTREAM`: Private `host:port` upstream addresses.
+- `STATIC_ROOT`: Absolute release directory containing `next-static` (fails closed if unset).
+
+### Web service variables (`apps/web`)
+
+- `NEXT_PUBLIC_API_URL`: Build-time public API HTTPS origin embedded into the browser bundle.
+- `API_BASE_URL`: Runtime private Nest API origin used server-side by `/api/admin/shops`.
+- Name-only secret: `AUTH_TOKEN_SECRET` (HMAC signing key verified by `apps/web/src/app/api/admin/shops/route.ts`).
+
+### API and Worker runtime variables (`packages/config/src/index.ts`)
+
+- Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
+- Name-only secrets (required in production by `validateConfig`; inject via secret manager):
+  - `DATABASE_URL`
+  - `REDIS_PASSWORD` (when Redis authentication is enabled)
+  - `S3_ACCESS_KEY`
+  - `S3_SECRET_KEY`
+  - `AUTH_TOKEN_SECRET` (minimum 32 characters)
+  - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
+  - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
+
+## Deferred work items (out of scope for this slice)
+
+1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
+2. **Pending TLS, CDN, and Replica Rollout Work Items (separate):** Add HTTPS/TLS termination, certificate provisioning/renewal, HTTP-to-HTTPS redirect, startup readiness gating, multi-replica API drain/recovery, static-only CDN caching, and independent worker queue verification in follow-up Work Items using this same host and routing contract.

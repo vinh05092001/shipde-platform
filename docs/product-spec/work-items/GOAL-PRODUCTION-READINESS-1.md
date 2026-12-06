@@ -1,0 +1,86 @@
+# GOAL-PRODUCTION-READINESS-1 — Define portable edge routing and loopback verification harness
+
+## Control
+
+| Field | Value |
+|---|---|
+| Work Item ID | `GOAL-PRODUCTION-READINESS-1` |
+| Feature ID | `GOAL-PRODUCTION-READINESS` |
+| Status | `READY_FOR_CODEX` |
+| Delivery order | `408` |
+| Dependencies | `TASK-FOUND-03` |
+| Assigned author | `Gemini` (sole writer continuation, 2026-12-06) |
+| Difficulty | `L4` |
+| Reuse Decision | `EXTERNAL_OSS https://github.com/caddyserver/caddy pin:v2.11.9 SPDX:Apache-2.0` |
+| Risk | `HIGH` |
+| Allowed paths | `infra/prod/**`, `docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` |
+| Reviewer | Fresh independent high-tier cross-family reviewer |
+| Branch | `feat/task-found-08-proxy-topology` |
+| Checkout | `20261206-infra-edge-topology` |
+| Base SHA | `78b65590eddf60d0ee40fe0bbc14ec05451601aa` |
+| Owner | Ship Dễ operator |
+| Authority | Local implementation and synthetic loopback evidence. Production release requires operator approval. |
+| Pull Request | Pending |
+
+## Business outcome
+
+Provide a portable Caddy v2.11.9 edge routing policy, a CRLF-safe synthetic loopback verification harness, and a name-only environment/secret contract that admit only intended Web and API traffic while keeping authenticated responses out of shared caches and stripping spoofed proxy headers (`Forwarded`, `X-Real-IP`).
+
+## Source references and dependencies
+
+- [Security, NFR and observability](../docs/06-architecture/SECURITY-NFR-OBSERVABILITY.md), Security baseline and TLS in transit.
+- [CI/CD and deployment](../docs/09-delivery/CI-CD-DEPLOYMENT.md), Deployment readiness gates.
+- `TASK-FOUND-03` provides the API/worker foundation; merged commit `c0b6fb7ea` defines Next.js static asset compression and immutable cache headers.
+- The OpenAPI server description generalizes `/api/v1` to all non-health endpoints, while browser authentication directly calls Nest `/auth/*` (`apps/web/src/context/AuthContext.tsx`). This edge policy preserves `/auth/*` as an explicit compatibility route. Next.js uses its own `/api/admin/shops` bridge (`apps/web/src/app/api/admin/shops/route.ts`) with private Nest `/admin/shops` as its server-side upstream.
+
+## Scope and authority
+
+- **In scope:** Portable Caddy v2.11.9 configuration (`infra/prod/Caddyfile`), CRLF-safe contract and synthetic loopback harness (`infra/prod/verify-edge.mjs`) including the `X-Real-IP` stripping invariant, and operator runbook with name-only environment and secret documentation (`infra/prod/README.md`).
+- **Out of scope (deferred to separate pending Work Items):**
+  - **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI packaging (`api`, `worker`, `web`, and `assets` targets) is moved out of this slice because Docker/WSL cannot be built or started on this host. It must be authored and verified on an approved isolated Linux builder with dependency-backed startup proof.
+  - **Pending TLS, CDN, and Replica Rollout Work Items (separate):** TLS termination, certificate provisioning/renewal, HTTP-to-HTTPS redirect, startup readiness admission gate, multi-replica API drain/recovery, CDN static-only caching, backup/restore, and production traffic testing.
+
+## Acceptance matrix
+
+| ID | Scenario | Expected result | Evidence |
+|---|---|---|---|
+| AC-01 | Validate contract anchors on Windows/Linux (CRLF-safe) | `verify-edge.mjs --contract-only` verifies `apps/web`, `apps/api`, and `infra/prod/Caddyfile` anchors (`bind 127.0.0.1`, `header_up -Forwarded`, `header_up -X-Real-IP`, `no-store`, `/api/v1/* /auth/*`, `/api/admin/shops`, `/health/ready`) | `bun infra/prod/verify-edge.mjs --contract-only` |
+| AC-02 | Send Web, API, auth, admin bridge, and disallowed requests through native Caddy v2.11.9 loopback fixture | Hosts and paths select only their owning upstream; method, query, body, `Host`, `Origin`, `Authorization`, and `Cookie` are preserved; client-supplied `Forwarded` and `X-Real-IP` are stripped; `X-Forwarded-For` is reconstructed as `127.0.0.1`; disallowed routes and unknown hosts return `404` without touching upstreams | Controller-confirmed native Caddy v2.11.9 loopback fixture + updated `X-Real-IP` assertion in `infra/prod/verify-edge.mjs` |
+| AC-03 | Fetch a synthetic release asset, a missing asset, and private responses | Static `200`/`304` responses use `public, max-age=31536000, immutable` and support gzip compression; missing assets, application responses, and edge errors use `no-store` and strip CDN cache headers | Controller-confirmed native Caddy v2.11.9 loopback fixture |
+| AC-04 | Toggle API `/health/ready` while `/health/live` stays `200` | Failed readiness probe causes `503` with `no-store` without forwarding to API; passing readiness probe restores `200` admission | Controller-confirmed native Caddy v2.11.9 loopback fixture |
+| AC-05 | Document runtime environment and secrets without leaking values | `infra/prod/README.md` lists edge, Web, and API/worker variables with name-only secrets (`DATABASE_URL`, `REDIS_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `AUTH_TOKEN_SECRET`, `MFA_ENCRYPTION_KEY`, `AUDIT_IDENTIFIER_HMAC_KEY`) and passes secret scan | `bun run security:secrets` |
+
+## Verification commands
+
+- `node tools/ai-brain/validate-work-item.js --wi GOAL-PRODUCTION-READINESS-1 --file docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict`
+- `python3 docs/product-spec/scripts/validate_docs.py`
+- `bun infra/prod/verify-edge.mjs --contract-only`
+- `bun infra/prod/verify-edge.mjs` (requires native Caddy v2.11.9 verified against publisher SHA256 on `PATH`)
+- `git diff --check`
+- `bun run security:secrets`
+
+## WHERE
+
+- `infra/prod/Caddyfile:9` strips client-supplied `X-Real-IP` alongside `Forwarded` and sets `no-store`.
+- `infra/prod/verify-edge.mjs:7` implements CRLF-safe file reads, contract anchor checks, and the synthetic loopback fixture.
+- `apps/web/next.config.mjs:10` defines application compression and immutable static cache headers.
+- `apps/web/src/app/api/admin/shops/route.ts:4` defines the private server-side API address and `AUTH_TOKEN_SECRET` check.
+- `apps/api/src/health/health.controller.ts:22` defines the `/health/ready` readiness endpoint.
+- `packages/config/src/index.ts:151` validates the production environment and required secret names.
+
+## Verify & RED
+
+```sh
+bun infra/prod/verify-edge.mjs --contract-only
+bun infra/prod/verify-edge.mjs
+```
+
+- Prior RED observed `foundation-register-mismatch` under the hardcoded `TASK-FOUND-01..06` namespace, unverified Docker/OCI files included without a Linux builder, CRLF-sensitive newline regex in `verify-edge.mjs`, and missing `X-Real-IP` stripping assertion in the loopback harness.
+- Controller verified the downloaded native Caddy v2.11.9 archive against publisher SHA-256 and ran `bun infra/prod/verify-edge.mjs` on the final candidate. Loopback route isolation, cache policy, `X-Real-IP` sanitization and readiness recovery passed.
+- GREEN in this writer pass: adopted `GOAL-PRODUCTION-READINESS-1` in the existing `GOAL` register namespace, removed the unbuilt Docker recipe to a separate pending OCI Work Item, hardened `verify-edge.mjs` with CRLF-safe reads and the `X-Real-IP` stripping invariant, documented name-only secrets in `infra/prod/README.md`, and verified `--contract-only`, strict WI validation, docs validation invariants, `git diff --check`, and secret scan.
+
+## Residual limitations
+
+- Windows loopback proof against synthetic HTTP responders does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN caching, or production traffic.
+- The Docker/OCI packaging recipe is deferred to a separate pending OCI Work Item on an approved isolated Linux builder.
+- Codex independently reviewed the Gemini-authored Caddy configuration, fixture, and scope against the final loopback run.
