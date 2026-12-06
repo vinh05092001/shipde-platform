@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { Sheet } from '@/components/ui/sheet';
 import { useAuth } from '@/context/AuthContext';
 import {
   CorrelationId,
@@ -22,7 +23,7 @@ import {
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
-import { loadUploadAccess, type UploadAccess } from './evidence-api';
+import { loadReturnEvidenceAccess, type ReturnEvidenceAccess } from './evidence-api';
 import type { EvidenceProblem } from './evidence-command';
 import type { BulkDeleteErrorCode, EvidenceDeleteFailure } from './evidence-delete-api';
 import { EvidenceDeleteDialog } from './EvidenceDeleteDialog';
@@ -175,7 +176,7 @@ function ClearanceBadge({ item }: { item: ReturnEvidenceItem }) {
   return (
     <span className="badge-warn">
       <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      <span>Chưa xác nhận an toàn</span>
+      <span>{item.clearance === 'quarantined' ? 'Đã cách ly' : 'Chưa xác nhận an toàn'}</span>
     </span>
   );
 }
@@ -313,6 +314,37 @@ function DeleteFeedback({
 
   const outcome = deleteState.outcome;
   if (!outcome) return null;
+
+  if (outcome.kind === 'quarantine') {
+    const kind = outcome.error?.kind;
+    let message = 'Đã cách ly tệp. Hệ thống đã chặn tải xuống.';
+    if (kind === 'forbidden' || kind === 'scope_forbidden') {
+      message =
+        'Bạn không có quyền cách ly tệp này (403). Kiểm tra quyền hoặc phạm vi kho, chi nhánh.';
+    } else if (kind === 'not_found' || kind === 'rejected') {
+      message = 'Yêu cầu cách ly bị từ chối. Kiểm tra lại tệp trong danh sách.';
+    } else if (kind) {
+      message =
+        'Chưa xác định được kết quả cách ly. Kiểm tra trạng thái trong danh sách tải lại trước khi tiếp tục.';
+    }
+    return (
+      <div
+        ref={feedbackRef}
+        tabIndex={-1}
+        role={kind ? 'alert' : 'status'}
+        className="scroll-mt-20 space-y-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3"
+      >
+        <p>
+          {!kind && <strong className="break-all">{outcome.fileName} · </strong>}
+          {message}
+        </p>
+        <CorrelationId value={outcome.correlationId} />
+        <button type="button" className="btn-secondary" onClick={onDismiss}>
+          Đóng thông báo
+        </button>
+      </div>
+    );
+  }
 
   if (outcome.kind === 'reconciled') {
     return (
@@ -472,12 +504,36 @@ function DeleteFeedback({
   );
 }
 
+function QuarantineButton({
+  item,
+  disabled,
+  onClick,
+}: {
+  item: ReturnEvidenceItem;
+  disabled: boolean;
+  onClick: (item: ReturnEvidenceItem) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn-secondary"
+      disabled={disabled}
+      aria-label={`Cách ly tệp ${item.fileName}`}
+      onClick={() => onClick(item)}
+    >
+      <ShieldAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <span>Cách ly tệp</span>
+    </button>
+  );
+}
+
 function DetailPanel({
   detail,
   downloadingId,
   deleteLocked,
   deleting,
   onDownload,
+  onQuarantine,
   onDelete,
   onRetry,
   onClose,
@@ -487,6 +543,7 @@ function DetailPanel({
   deleteLocked: boolean;
   deleting: boolean;
   onDownload: (item: ReturnEvidenceItem) => void;
+  onQuarantine?: (item: ReturnEvidenceItem) => void;
   onDelete: (item: ReturnEvidenceItem) => void;
   onRetry: () => void;
   onClose: () => void;
@@ -596,19 +653,28 @@ function DetailPanel({
                 <Trash2 aria-hidden="true" className="h-4 w-4" />
                 <span>Xóa</span>
               </button>
-              <button
-                type="button"
-                className="btn-primary"
-                data-testid="evidence-detail-download"
-                disabled={downloadingId !== null || deleting}
-                aria-label={`Tải xuống ${detail.data.item.fileName}`}
-                onClick={() => onDownload(detail.data!.item)}
-              >
-                <Download aria-hidden="true" className="h-4 w-4" />
-                <span>
-                  {downloadingId === detail.data.item.id ? 'Đang tải xuống…' : 'Tải xuống'}
-                </span>
-              </button>
+              {detail.data.item.clearance !== 'quarantined' && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="evidence-detail-download"
+                  disabled={downloadingId !== null || deleting}
+                  aria-label={`Tải xuống ${detail.data.item.fileName}`}
+                  onClick={() => onDownload(detail.data!.item)}
+                >
+                  <Download aria-hidden="true" className="h-4 w-4" />
+                  <span>
+                    {downloadingId === detail.data.item.id ? 'Đang tải xuống…' : 'Tải xuống'}
+                  </span>
+                </button>
+              )}
+              {onQuarantine && (
+                <QuarantineButton
+                  item={detail.data.item}
+                  disabled={deleteLocked}
+                  onClick={onQuarantine}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -617,7 +683,15 @@ function DetailPanel({
   );
 }
 
-function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
+function ReadWorkspace({
+  token,
+  canQuarantine,
+  onSignedOut,
+}: {
+  token: string;
+  canQuarantine: boolean;
+  onSignedOut: () => void;
+}) {
   const {
     filterInput,
     setFilterInput,
@@ -640,11 +714,13 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
     clearSelection,
     deleteState,
     requestSingleDelete,
+    requestQuarantine,
+    mayQuarantine,
     requestBulkDelete,
     cancelDeleteConfirmation,
     confirmDelete,
     dismissDeleteOutcome,
-  } = useReturnEvidenceRead(token, onSignedOut);
+  } = useReturnEvidenceRead(token, onSignedOut, canQuarantine);
 
   const feedbackRef = useRef<HTMLDivElement | null>(null);
   const desktopSelectAllRef = useRef<HTMLInputElement | null>(null);
@@ -803,7 +879,7 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
           <p className="text-(--text-secondary)">
             {appliedFilter
               ? 'Kiểm tra lại mã vận đơn/UUID hoặc xóa bộ lọc để xem toàn bộ danh sách.'
-              : 'Các ảnh bằng chứng hàng hoàn sau khi tải lên sẽ xuất hiện tại đây.'}
+              : 'Tải lại danh sách để xem tệp bằng chứng vừa lưu.'}
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {appliedFilter && (
@@ -941,16 +1017,25 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                             <Eye aria-hidden="true" className="h-4 w-4" />
                             <span>Xem chi tiết</span>
                           </button>
-                          <button
-                            type="button"
-                            className="btn-primary"
-                            disabled={download.downloadingId !== null || deleteState.deleting}
-                            aria-label={`Tải xuống ${item.fileName}`}
-                            onClick={() => startDownload(item)}
-                          >
-                            <Download aria-hidden="true" className="h-4 w-4" />
-                            <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
-                          </button>
+                          {item.clearance !== 'quarantined' && (
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={download.downloadingId !== null || deleteState.deleting}
+                              aria-label={`Tải xuống ${item.fileName}`}
+                              onClick={() => startDownload(item)}
+                            >
+                              <Download aria-hidden="true" className="h-4 w-4" />
+                              <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
+                            </button>
+                          )}
+                          {mayQuarantine(item) && (
+                            <QuarantineButton
+                              item={item}
+                              disabled={deleteLocked}
+                              onClick={requestQuarantine}
+                            />
+                          )}
                           <button
                             type="button"
                             className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
@@ -1039,16 +1124,25 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
                         <Eye aria-hidden="true" className="h-4 w-4 shrink-0" />
                         <span>Xem chi tiết</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn-primary justify-center whitespace-nowrap"
-                        disabled={download.downloadingId !== null || deleteState.deleting}
-                        aria-label={`Tải xuống ${item.fileName}`}
-                        onClick={() => startDownload(item)}
-                      >
-                        <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
-                        <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
-                      </button>
+                      {item.clearance !== 'quarantined' && (
+                        <button
+                          type="button"
+                          className="btn-primary justify-center whitespace-nowrap"
+                          disabled={download.downloadingId !== null || deleteState.deleting}
+                          aria-label={`Tải xuống ${item.fileName}`}
+                          onClick={() => startDownload(item)}
+                        >
+                          <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
+                          <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
+                        </button>
+                      )}
+                      {mayQuarantine(item) && (
+                        <QuarantineButton
+                          item={item}
+                          disabled={deleteLocked}
+                          onClick={requestQuarantine}
+                        />
+                      )}
                       <button
                         type="button"
                         className="btn-danger col-span-2 justify-center whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
@@ -1103,6 +1197,9 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
             deleteLocked={deleteLocked}
             deleting={deleteState.deleting}
             onDownload={startDownload}
+            onQuarantine={
+              detail.data && mayQuarantine(detail.data.item) ? requestQuarantine : undefined
+            }
             onDelete={requestSingleDelete}
             onRetry={() => {
               if (selectedItem) inspect(selectedItem);
@@ -1112,13 +1209,56 @@ function ReadWorkspace({ token, onSignedOut }: { token: string; onSignedOut: () 
         </div>
       )}
 
-      {deleteState.confirming && (
-        <EvidenceDeleteDialog
-          target={deleteState.confirming}
-          deleting={deleteState.deleting}
-          onConfirm={confirmDelete}
-          onCancel={cancelDeleteConfirmation}
-        />
+      {deleteState.confirming?.mode === 'quarantine' ? (
+        <Sheet
+          open
+          variant="command"
+          title="Cách ly tệp bằng chứng hàng hoàn"
+          onOpenChange={(open) => {
+            if (!open) cancelDeleteConfirmation();
+          }}
+        >
+          <div className="space-y-4 p-4 text-sm text-(--text-primary)">
+            <p className="break-all font-semibold">{deleteState.confirming.items[0].fileName}</p>
+            <p>
+              Hồ sơ hàng hoàn:{' '}
+              <code className="break-all font-mono">
+                {deleteState.confirming.items[0].entityId ?? '—'}
+              </code>
+            </p>
+            <p>
+              Tệp sẽ được giữ trong kho riêng tư. Sau khi cách ly, người dùng vẫn có thể xem thông
+              tin tệp nhưng không thể tải xuống.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-(--border-subtle) pt-3">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={deleteState.deleting}
+                onClick={cancelDeleteConfirmation}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={deleteState.deleting}
+                onClick={confirmDelete}
+              >
+                {deleteState.deleting ? 'Đang cách ly…' : 'Xác nhận cách ly'}
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      ) : (
+        deleteState.confirming && (
+          <EvidenceDeleteDialog
+            target={deleteState.confirming}
+            deleting={deleteState.deleting}
+            onConfirm={confirmDelete}
+            onCancel={cancelDeleteConfirmation}
+          />
+        )
       )}
     </section>
   );
@@ -1133,25 +1273,29 @@ export function ReturnEvidenceListPanel() {
     signOut.current = logout;
   });
   const onSignedOut = useCallback(() => signOut.current(), []);
-  const [access, setAccess] = useState<{ token: string; value: UploadAccess } | null>(null);
+  const [access, setAccess] = useState<{
+    token: string;
+    owner: string | null;
+    value: ReturnEvidenceAccess;
+  } | null>(null);
   const [check, setCheck] = useState(0);
 
   useEffect(() => {
     if (!token) return;
     const abort = new AbortController();
-    loadUploadAccess(token, abort.signal).then(
+    loadReturnEvidenceAccess(token, abort.signal).then(
       (value) => {
-        if (abort.signal.aborted) return;
-        setAccess({ token, value });
+        if (abort.signal.aborted || localStorage.getItem('shipde_token') !== token) return;
+        setAccess({ token, owner, value });
         if (value === 'unauthenticated') signOut.current();
       },
       () => undefined
     );
     return () => abort.abort();
-  }, [token, check]);
+  }, [token, owner, check]);
 
   if (isHydrating || !token || !owner) return null;
-  const known = access?.token === token ? access.value : null;
+  const known = access?.token === token && access.owner === owner ? access.value : null;
   if (!known || known === 'unauthenticated') {
     return <LoadingPanel label="Đang kiểm tra quyền xem bằng chứng" />;
   }
@@ -1173,5 +1317,12 @@ export function ReturnEvidenceListPanel() {
     );
   }
 
-  return <ReadWorkspace key={`${owner}:${token}`} token={token} onSignedOut={onSignedOut} />;
+  return (
+    <ReadWorkspace
+      key={`${owner}:${token}`}
+      token={token}
+      canQuarantine={known.canQuarantine}
+      onSignedOut={onSignedOut}
+    />
+  );
 }

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { CATALOG_REVISION } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { readLiveCatalogRevision } from '../carrier-catalog/live-revision';
 import { PrismaService } from '../prisma/prisma.service';
 import { isUserActiveStatus } from '../rbac/rbac.service';
 import { inactivityThreshold } from '../session/session.service';
@@ -54,6 +54,12 @@ export async function authorizeOperator(tx: Prisma.TransactionClient, actor: Pla
   if (!admin) throw forbidden();
 }
 
+/** Platform commands serialize with a suspension or role change, following FEAT-ADM-02 D10. */
+export async function authorizeCatalogWrite(tx: Prisma.TransactionClient, actor: PlatformActor) {
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.userId}::uuid FOR SHARE`;
+  await authorizeOperator(tx, actor);
+}
+
 /** Read-only carrier catalog revision inventory for Ship Dễ platform operators (FEAT-ADM-01 A1). */
 @Injectable()
 export class AdminCatalogService {
@@ -69,6 +75,7 @@ export class AdminCatalogService {
 
   private async read(tx: Prisma.TransactionClient, actor: PlatformActor) {
     await authorizeOperator(tx, actor);
+    const liveRevision = await readLiveCatalogRevision(tx);
     // D3: every revision present in any catalog table, newest identifier first, bounded.
     const rows = await tx.$queryRaw<Array<{ catalog_revision: unknown }>>`
       SELECT catalog_revision FROM (
@@ -86,8 +93,8 @@ export class AdminCatalogService {
       revisions.length === 0
         ? { ...empty, unmapped_mappings: [] }
         : await this.count(tx, revisions);
-    const data = summarizeRevisions(revisions, groups, CATALOG_REVISION);
-    return { data, liveRevision: CATALOG_REVISION, truncated };
+    const data = summarizeRevisions(revisions, groups, liveRevision);
+    return { data, liveRevision, truncated };
   }
 
   /** D4: row counts for exactly the listed revisions; never an empty IN list. */

@@ -98,13 +98,14 @@ export async function authorizeThresholdReader(
   tx: Prisma.TransactionClient,
   rbac: RbacService,
   actor: ActorContext,
-  permission: string
+  permission: string | readonly string[]
 ): Promise<ThresholdScope> {
   const { merchantId, userId } = actor;
   if (!merchantId || !userId) forbidden();
   await assertLiveSession(tx, actor);
   const scope = await scopeOf(tx, merchantId, userId);
   const permissions = await rbac.getActorPermissions({ ...actor, merchantId, userId }, tx);
-  if (!permissions.includes(permission)) forbidden();
+  const required = typeof permission === 'string' ? [permission] : permission;
+  if (!required.some((grant) => permissions.includes(grant))) forbidden();
   return scope;
 }

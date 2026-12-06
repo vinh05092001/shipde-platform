@@ -62,13 +62,13 @@ function snapshot(input: MissingStatementInput): Snapshot {
   return {
     outcome: outcomeOf(result),
     reason_code: result?.reason_code ?? null,
-    policy_version_id: policyId(input),
+    policy_version_id: input.remittance?.policy_version_id ?? policyId(input),
     milestone_a: m?.a ?? null,
     milestone_b: m?.b ?? null,
     milestone_c: m?.c ?? null,
     delivered_at: iso(input.delivered_at),
     has_statement_line: input.has_statement_line,
-    valid_exclusion: input.valid_exclusion,
+    valid_exclusion: input.remittance?.valid_exclusion ?? input.valid_exclusion,
   };
 }
 

@@ -21,6 +21,7 @@ import {
   EvidenceReadError,
   getReturnEvidenceMetadata,
   listReturnEvidence,
+  quarantineReturnEvidence,
   saveEvidenceBlob,
   type ReturnEvidenceDetail,
   type ReturnEvidenceItem,
@@ -64,6 +65,7 @@ export interface BulkDeleteFailedDetail {
 }
 
 export type EvidenceDeleteOutcome =
+  | { kind: 'quarantine'; fileName: string; error: EvidenceReadError | null; correlationId: string }
   | {
       kind: 'single_deleted';
       fileName: string;
@@ -100,7 +102,7 @@ export interface ReconciliationLock {
 }
 
 export interface EvidenceDeleteState {
-  confirming: DeleteConfirmationTarget | null;
+  confirming: DeleteConfirmationTarget | { mode: 'quarantine'; items: [ReturnEvidenceItem] } | null;
   deleting: boolean;
   outcome: EvidenceDeleteOutcome | null;
   reconciliationRequired: ReconciliationLock | null;
@@ -127,7 +129,11 @@ function liveToken(): string | null {
   }
 }
 
-export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
+export function useReturnEvidenceRead(
+  token: string,
+  onSignedOut: () => void,
+  canQuarantine: boolean
+) {
   const [filterInput, setFilterInput] = useState('');
   const [appliedFilter, setAppliedFilter] = useState('');
   const [filterProblem, setFilterProblem] = useState<EvidenceProblem | null>(null);
@@ -157,6 +163,8 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     error: null,
   });
 
+  const [quarantineForbidden, setQuarantineForbidden] = useState(false);
+  const [deniedIds, setDeniedIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleteState, setDeleteState] = useState<EvidenceDeleteState>({
     confirming: null,
@@ -465,6 +473,12 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
       getReturnEvidenceMetadata(token, item.id, ctl.signal).then(
         (result) => {
           if (!isCurrent()) return;
+          if (result.item.clearance === 'quarantined') {
+            setList((prev) => ({
+              ...prev,
+              items: prev.items.map((row) => (row.id === item.id ? result.item : row)),
+            }));
+          }
           setDetail({ selectedId: item.id, loading: false, data: result, error: null });
         },
         (caught: unknown) => {
@@ -492,7 +506,7 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
 
   const startDownload = useCallback(
     (item: ReturnEvidenceItem) => {
-      if (mutatingRef.current) return;
+      if (mutatingRef.current || item.clearance === 'quarantined') return;
       downloadSeqRef.current += 1;
       const seq = downloadSeqRef.current;
       downloadAbortRef.current?.abort();
@@ -577,6 +591,25 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     [list.loading]
   );
 
+  const mayQuarantine = (item: ReturnEvidenceItem) =>
+    canQuarantine &&
+    !quarantineForbidden &&
+    !deniedIds.includes(item.id) &&
+    item.clearance !== 'quarantined';
+
+  function requestQuarantine(item: ReturnEvidenceItem) {
+    if (
+      !isSessionLive() ||
+      !mayQuarantine(item) ||
+      mutatingRef.current ||
+      list.loading ||
+      reconciliationRef.current
+    )
+      return;
+    if (!list.items.some((row) => row.id === item.id && mayQuarantine(row))) return;
+    setDeleteState((prev) => ({ ...prev, confirming: { mode: 'quarantine', items: [item] } }));
+  }
+
   const requestBulkDelete = useCallback(() => {
     if (mutatingRef.current || list.loading || reconciliationRef.current !== null) return;
     const validIds = new Set(pruneSelectionToPage(selectedIds, listItemsRef.current));
@@ -599,7 +632,7 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
 
   const confirmDelete = useCallback(() => {
     const target = deleteState.confirming;
-    if (!target || target.items.length === 0) return;
+    if (!target || target.items.length === 0 || !isSessionLive()) return;
     if (mutatingRef.current || reconciliationRef.current !== null) return;
 
     mutatingRef.current = true;
@@ -622,6 +655,42 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
       beginListTransition(page, { preserveDeleteOutcome: true });
       setReloadNonce((n) => n + 1);
     };
+
+    if (target.mode === 'quarantine') {
+      const item = target.items[0];
+      const settle = (correlationId: string, error: EvidenceReadError | null) => {
+        mutatingRef.current = false;
+        setDeleteState((prev) => ({
+          ...prev,
+          confirming: null,
+          deleting: false,
+          outcome: { kind: 'quarantine', fileName: item.fileName, error, correlationId },
+          feedbackFocusNonce: prev.feedbackFocusNonce + 1,
+        }));
+        triggerPostDeleteRefresh();
+      };
+      quarantineReturnEvidence(token, item.id, item.entityId, ctl.signal).then(
+        (result) => {
+          if (isCurrent()) settle(result.correlationId, null);
+        },
+        (caught: unknown) => {
+          if (!isCurrent()) return;
+          const error =
+            caught instanceof EvidenceReadError
+              ? caught
+              : new EvidenceReadError('unavailable', 'web-quarantine-error');
+          if (error.kind === 'unauthenticated') {
+            abortAll();
+            onSignedOut();
+            return;
+          }
+          if (error.kind === 'forbidden') setQuarantineForbidden(true);
+          if (error.kind === 'scope_forbidden') setDeniedIds((prev) => [...prev, item.id]);
+          settle(error.correlationId, error);
+        }
+      );
+      return;
+    }
 
     if (target.mode === 'single') {
       const item = target.items[0];
@@ -824,6 +893,8 @@ export function useReturnEvidenceRead(token: string, onSignedOut: () => void) {
     clearSelection,
     deleteState,
     requestSingleDelete,
+    requestQuarantine,
+    mayQuarantine,
     requestBulkDelete,
     cancelDeleteConfirmation,
     confirmDelete,

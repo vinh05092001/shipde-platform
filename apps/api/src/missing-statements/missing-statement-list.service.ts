@@ -13,6 +13,7 @@ import { isUuid, type ListInput } from '../settlement-policies/settlement-policy
 import { missingStatementHistoryPage } from './missing-statement-history';
 import { classifyMissingPage } from './missing-statement-list';
 import { readMissingPage } from './missing-statement-list.repository';
+import { readFrozenRemittances } from './missing-statement-remittance';
 
 export interface MissingStatementPage {
   items: MissingStatementItem[];
@@ -134,6 +135,10 @@ export class MissingStatementListService {
     const policies = await loadApprovedSettlementPolicies(tx, fresh.merchantId, [
       ...new Set(page.map((r) => r.carrier_account_id)),
     ]);
-    return { items: classifyMissingPage(page, policies, now), has_more: rows.length > q.page_size };
+    const remittances = await readFrozenRemittances(tx, fresh.merchantId, page);
+    return {
+      items: classifyMissingPage(page, policies, now, remittances),
+      has_more: rows.length > q.page_size,
+    };
   }
 }

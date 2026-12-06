@@ -582,6 +582,18 @@ async function runAsyncTests() {
   assert.ok(htmlError.includes('Lỗi kết nối máy chủ'));
   assert.ok(htmlError.includes('Thử lại'));
   assert.ok(htmlError.includes('MacBook Pro 16'), 'Existing session state must not be blanked');
+  const firstFetchError = renderWithAuth(
+    React.createElement(SessionsTab, {
+      initialState: 'error',
+      initialErrorMessage: 'Lỗi kết nối máy chủ',
+      authToken: 'dummy-token',
+    })
+  );
+  assert.ok(firstFetchError.includes('Thử lại'));
+  assert.ok(
+    !firstFetchError.includes('data-testid="empty-remote-sessions"'),
+    'An unsuccessful first fetch must not show the confirmed empty state'
+  );
   console.log('  PASS: Error banner rendered without blanking existing state');
 
   console.log('[TEST 9] Forbidden state renders permission denied notice');

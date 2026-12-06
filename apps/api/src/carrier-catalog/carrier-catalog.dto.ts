@@ -1,7 +1,6 @@
 import { CarrierCodeEnum } from '@prisma/client';
 import {
   CarrierCode,
-  CATALOG_REVISION,
   StatusCategory,
   FeeComponentCategory,
   CompatibilityDomain,

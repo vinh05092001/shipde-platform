@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 
@@ -107,6 +108,14 @@ export function isRevisionId(value: unknown): value is string {
   return (
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
+}
+
+/** D10: editing and publishing hold the same register row lock. */
+export async function lockCatalogDraft(tx: Prisma.TransactionClient, revision: string) {
+  const [draft] = await tx.$queryRaw<Array<{ status: string; source_revision: string }>>`
+    SELECT status, source_revision FROM carrier_catalog_drafts
+    WHERE catalog_revision = ${revision} FOR UPDATE`;
+  return draft;
 }
 
 /** D8: the new identifier, read from the raw text; it must sort after the live revision. */

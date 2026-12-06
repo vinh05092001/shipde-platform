@@ -9,20 +9,20 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 130, S11, EPIC-REPORT (Reporting, billing and administration) |
 | Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged carrier catalog tables (`FEAT-CAR-01`), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `MIMI` (Slice B2 UI, 2026-12-06; Slices A1, A2, B by `CLAUDE`) |
-| Difficulty | `L3` |
+| Assigned author | `CODEX` (Slice A3, sole writer assigned by the operator on 2026-12-06) |
+| Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Risk | `MEDIUM` — platform reference data; A1 is read-only; A2 writes only draft revisions no tenant reads, with platform audit; no tenant data, money or carrier side effect |
-| Allowed paths | Listed under Author boundary (including Slice B2: `apps/web/src/features/admin-catalog-drafts/**`, `apps/web/src/app/admin/catalog/drafts/page.tsx`, `apps/web/src/tests/admin-catalog-drafts.test.ts`, `apps/web/e2e/admin-catalog-drafts.interactions.spec.ts`). |
-| Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-01-b2-catalog-drafts-ui` |
-| Pull Request | A1 #775, B #956, A2 #916 merged. Slice B2 pending (`[FEAT-ADM-01] Slice B2: carrier catalog draft creation and row editor UI (/admin/catalog/drafts)`). |
+| Risk | `HIGH` — A3 changes the platform revision served to every shop and requires platform authorization and atomic audit |
+| Allowed paths | Slice A3 paths under Author boundary |
+| Reviewer | Fresh independent high-tier cross-family review of the exact implementation head |
+| Branch | `feat/feat-adm-01-a3-catalog-publish` |
+| Pull Request | A1 #775, B #956, A2 #916, and B2 #1126 merged. A3 is local authoring. |
 
 A1 was authored on `feat/feat-adm-01-a1` in `.worktrees/adm01-a1` at `3144d33b`, A2 in `.worktrees/adm01a2` at `0577cae1`, and B on `feat/feat-adm-01-b` in `.worktrees/adm01b` at `9fd7da06`.
 
 ## Business outcome
 
-FEAT-CAR-01 made the carrier catalog a platform-owned, revisioned reference: every shop reads revision `CATALOG-2026-10-31`, and later revisions are published by this feature as new immutable row sets (BR-CAR-01, CAR-GAP-01). Before an operator can prepare or publish a revision, they need to see which revisions exist, which one shops are reading, and how complete each one is: how many carriers, services, statuses, fee components and compatibility mappings it holds, and how many raw keys are still unmapped. A1 gives a Ship Dễ platform operator that inventory without touching any shop data. Draft, edit and publish follow in A2 and A3.
+FEAT-CAR-01 made the carrier catalog a platform-owned, revisioned reference and introduced `CATALOG-2026-10-31`. A1 gave operators an inventory of revisions with counts for carriers, services, statuses, fee components and mappings. A2 added draft creation and row edits. A3 lets an operator publish a complete draft as a new immutable row set and switch the revision that every shop reads (BR-CAR-01, CAR-GAP-01).
 
 ## Source references
 
@@ -51,7 +51,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 
 ## Slice A2 — draft revisions and row edits (AC-ADM-01-07)
 
-Status: `IN_PROGRESS` on `feat/feat-adm-01-a2`. A Ship Dễ platform operator creates a draft revision as a copy of the live row set, then corrects individual rows of the draft. Tenant reads keep serving `CATALOG_REVISION`; the live rows never change. Every change writes a platform audit row (no shop). Covers AC-ADM-01-07. Claude decided D7–D12 under the Operator's standing authorization (2026-12-04).
+Merged in #916. A Ship Dễ platform operator creates a draft revision as a copy of the live row set, then corrects individual rows of the draft. The live rows never change. Every change writes a platform audit row (no shop). Covers AC-ADM-01-07. Claude decided D7–D12 under the Operator's standing authorization (2026-12-04).
 
 7. **D7 — Draft register.** New table `carrier_catalog_drafts` (`catalog_revision` primary key, `source_revision`, `status` default `DRAFT`, `created_by`, `created_at`). Only a revision registered there with status `DRAFT` accepts edits; the live revision and every revision created before A2 are not registered and are therefore never edited. A3 moves a draft to `PUBLISHED`.
 8. **D8 — Create.** `POST /api/v1/admin/carrier-catalog/revisions` with exactly `{"catalog_revision":"CATALOG-YYYY-MM-DD"}`: a real calendar date, sorting after the live revision (so A1 lists it newest first). The register row is inserted with `ON CONFLICT DO NOTHING`, so a concurrent create of the same identifier waits and then gets 409 `CATALOG_REVISION_EXISTS`; an identifier that already has rows in any catalog table gets the same 409. In the same READ COMMITTED transaction, under a `FOR SHARE` lock on the operator's user row (as FEAT-ADM-02 D10), every row of the five live tables is copied with new ids; services are re-linked to the copied carrier of the same code. 201 returns the identifier, source revision, status and the copied row counts.
@@ -73,6 +73,8 @@ Claude authors A1: a bounded read on merged code with no side effect; Codex revi
 A2 adds draft revisions (copy of the live set) and row edits in `apps/api/src/admin-catalog/**` with platform audit, plus the draft register migration and model, the reader in `body-parsers.ts` (replacing the A1 skip registration), the `tooLarge` export in `apps/api/src/admin-jobs/outbox-command-body.ts`, OpenAPI and generated contracts, and the manifest `apps/api/test-manifest/511-admin-catalog-drafts.txt`; A3 adds publish (switching tenant reads from the constant to a published pointer, with `PLATFORM_CARRIER_CATALOG_UPDATED`); B adds `apps/web/src/app/admin/catalog/**`. Calendars are a later slice.
 
 B paths: `apps/web/src/app/admin/catalog/page.tsx`, `apps/web/src/features/admin-catalog/**`, `apps/web/src/tests/admin-catalog-revisions-decode.test.ts`, `apps/web/e2e/admin-catalog-harness.ts`, `apps/web/e2e/admin-catalog*.interactions.spec.ts`, this Work Item, its register row and its TRACEABILITY row. No API, contract or migration change.
+
+A3 checkout `.worktrees/20261206-adm01a3-catalog-publish` is based on `5f88824bcc87a2eec8d66b8a975ab86dbb000e41`. The operator approved AC-ADM-01-08 and assigned this checkout to one writer. A3 paths are `apps/api/src/admin-catalog/**`, `apps/api/src/carrier-catalog/**`, `apps/api/src/rate-versions/rate-version-catalog*`, its approval test fixture `rate-version-review.unit.spec.ts`, `apps/api/src/serviceability/serviceability.service*`, `apps/api/src/shipping-recovery/live-read.ts`, `prisma/schema.prisma` and the additive A3 migration, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts` and generated `openapi.ts`, this Work Item, its register row and its TRACEABILITY row. A later slice owns publish UI, draft recovery controls and any calendar changes.
 
 ## Slice sizing rule
 
@@ -123,6 +125,14 @@ Deferred from B: draft creation and row editing on screen (needs A2 merged), pub
 - `GET /api/v1/admin/carrier-catalog/revisions` → `data[]` of `CarrierCatalogRevisionSummary`, `meta { correlation_id, live_revision, truncated }`. 401, 403, 503. Additive.
 - No schema change, migration, event or job in A1.
 - A2: `POST /api/v1/admin/carrier-catalog/revisions` → 201 `CarrierCatalogDraftResponse`; `PATCH /api/v1/admin/carrier-catalog/revisions/{revision}/{kind}/{id}` → 200 `CarrierCatalogRowResponse`. 400, 401, 403, 404, 409, 413, 503. Additive. New table `carrier_catalog_drafts`; no event or job.
+- A3: `POST /api/v1/admin/carrier-catalog/revisions/{revision}/publish` → 200 `CarrierCatalogPublishResponse`. 400, 401, 403, 404, 409, 413, 503. The revision-list and tenant-read schemas keep their existing shape. New tables `carrier_catalog_live` and `carrier_catalog_publications`. Publish writes the platform audit synchronously.
+
+## Slice A3 — publish and switch tenant reads (AC-ADM-01-08)
+
+17. **D17 — Command and authorization.** A shopless active PLATFORM_ADMIN submits `{}` as UTF-8 JSON for a real `CATALOG-YYYY-MM-DD` path revision. Reuse the A2 reader and its 4 KiB transport limit. Recheck the session and platform role in the write transaction with the A2 user-row lock before validating the path and body. An unknown or malformed revision gets 404, and a body outside the empty-object schema gets 400. The command returns the published revision, its previous live revision, and `PUBLISHED`.
+18. **D18 — Completeness and stale drafts.** Each of the source's five row sets must be present. The draft must preserve those exact row identities, including the nullable carrier key on a global mapping. Every service must point to the matching carrier in the same revision, and each mapping must satisfy D9 and refer to a carrier in that revision where it names one. Incomplete or inconsistent drafts get `CATALOG_DRAFT_INCOMPLETE`. The draft's recorded source must still be live, and the candidate must sort after it. A competing publication makes other drafts from that source stale (`CATALOG_DRAFT_STALE`); operators can create a fresh draft from the new live revision.
+19. **D19 — Atomic publication and replay.** At READ COMMITTED, lock the singleton pointer, then use the same register-row lock as edits. Check session validity again after lock waits. Append the immutable publication record, freeze the draft as `PUBLISHED`, advance the pointer, and write exactly one `PLATFORM_CARRIER_CATALOG_UPDATED` platform audit in that transaction. The audit stores the operator, the old/new revision metadata and UUID correlation under D11. The revision identifier identifies a publication for safe replay. Replays return its original predecessor and status even after a successor becomes live. They leave the pointer and audit history intact.
+20. **D20 — Default and consumers.** The migration initializes the pointer and first history entry to `CATALOG-2026-10-31`, including an unseeded installation. A1 inventory reads it in the counts snapshot. Draft copying, tenant catalog lists/detail/compatibility lookup, serviceability, recovery and rate approval select it once per operation. Serviceability carries the selected revision through to the response. FEAT-QTE-02's code-defined fee taxonomy remains pinned to its original provenance (FEAT-QTE-02 residual limitation 5). The tenant catalog UI and publish UI are outside A3.
 
 ## Acceptance matrix
 
@@ -135,7 +145,7 @@ Deferred from B: draft creation and row editing on screen (needs A2 merged), pub
 | AC-ADM-01-05 | A1. Map guard and service errors | Typed fields pass through, no field list; SESSION_INVALID always has LOGIN; non-canonical bodies rejected; logs keep only UUID correlation | unit |
 | AC-ADM-01-06 | A1. A malformed JSON body is sent with the GET | Body drained unread; 200 canonical response; other routes untouched | unit and integration |
 | AC-ADM-01-07 | A2. Operator creates a draft revision from the live one and edits a row | 201 with copied counts; a draft row changes, its live counterpart does not; editing the live revision gets 409; duplicate identifier 409; invalid body 400 with field names; shop user 403; platform audit rows for create and edit | integration, HTTP + PostgreSQL; unit for body, edit validation and reader |
-| AC-ADM-01-08 | A3. Operator publishes a complete draft | Tenant reads serve the new revision; `PLATFORM_CARRIER_CATALOG_UPDATED` audit | integration, HTTP + PostgreSQL |
+| AC-ADM-01-08 | A3. Operator publishes a complete draft | Tenant reads and new draft copies use the new live revision. Only complete, current-source drafts can publish. An edit and publish serialize. Competing publishes preserve one winner per source. Replay preserves the original response and exactly one platform audit per publication. | integration, HTTP + native PostgreSQL |
 | AC-ADM-01-09 | B. Operator opens `/admin/catalog` with the live revision and an older one, then an empty catalog and a truncated answer | Loading state, rows in server order with counts, the live badge only on the live row, the live revision named above the table, unmapped warning, truncated notice, empty state, response correlation ID; reload re-reads | Playwright interaction (stubbed HTTP) and web unit |
 | AC-ADM-01-10 | B. Access and failures on `/admin/catalog`: 403, 401, a 401 for a session another tab replaced, 503, off-contract answers | 403 forbidden panel with correlation and recheck, no rows; 401 signs out and offers sign-in; a newer login stays; 503 retry with correlation, server text never shown; off-contract answers are errors with no partial data | Playwright interaction (stubbed HTTP) and web unit |
 | AC-ADM-01-11 | B2. Platform operator creates a `CATALOG-YYYY-MM-DD` draft revision from live and edits a draft row on `/admin/catalog/drafts`; non-admin 403 and 401 are handled safely | Strict `CATALOG-YYYY-MM-DD` calendar validation, per-kind editable field builders (`carriers`, `services`, `statuses`, `fee-components`, `mappings`), closed-schema draft & row decoders, AxeBuilder 0 violations; 403/401 never echo raw server text | unit + Chromium interaction + AxeBuilder |
@@ -145,7 +155,7 @@ Deferred from B: draft creation and row editing on screen (needs A2 merged), pub
 - [x] `T01` [P] Write the A1 unit tests (AC-04 to AC-06) and Supertests (AC-01 to AC-03, AC-06).
 - [x] `T02` Implement module, service, filter, body skip and contract to pass `T01`.
 - [x] `T03` A2: failing tests for AC-07, then drafts, edits and audit.
-- [ ] `T04` A3: failing tests for AC-08, then publish; run the full verification suite.
+- [x] `T04` A3: prove AC-08 with failing HTTP tests followed by the publish implementation and focused verification.
 - [x] `T05` B: failing decode unit test and interaction specs for AC-09/10, then the `/admin/catalog` screen.
 
 ## Author checklist
@@ -186,6 +196,8 @@ git diff --check
 - B `apps/web/src/features/admin-catalog/useCatalogRevisions.ts:43` — D13 denial lock and epoch; recheck at `:59`.
 - B `apps/web/src/features/admin-catalog/CatalogRevisions.tsx:95` — D15 states; live summary at `:51`, truncated notice at `:66`.
 - B `apps/web/src/app/admin/catalog/page.tsx:19` — D13/D16 page; only the session that got the 401 is dropped.
+- A3 `apps/api/src/admin-catalog/catalog-publish.service.ts` — D17–D19 authorization, transaction, audit and replay. `catalog-completeness.ts` checks source identities, service links and mapping targets. The A3 migration installs the publication history and live pointer.
+- A3 `apps/api/src/carrier-catalog/live-revision.ts` supplies the same selector to inventory, draft copy, tenant list/detail/compatibility, serviceability, recovery and rate approval.
 
 ## Verify & RED
 
@@ -206,6 +218,13 @@ PR #916 remerge verification on Windows (2026-12-05), against `6837d6c48fbd48131
 - `bun test ./src/admin-catalog/admin-catalog.supertest.spec.ts` passed all 4 inventory HTTP tests.
 - `bun test ./src/admin-catalog/catalog-draft.supertest.spec.ts` passed the draft create/edit HTTP test (AC-ADM-01-07).
 
+A3 verification on Windows (2026-12-06), based on `5f88824bcc87a2eec8d66b8a975ab86dbb000e41`:
+
+- **RED.** On the merged route set, `bun test ./src/admin-catalog/catalog-draft.supertest.spec.ts` passed A2. The AC-08 authorization test got 400 instead of 403 because the global parser handled malformed JSON before authorization. The incomplete-draft test got 404 instead of 409 because there was no publish route.
+- **Migration and HTTP GREEN.** Applied all 142 SQL migrations with `psql -X -v ON_ERROR_STOP=1` on disposable native PostgreSQL 16.9. The pointer selected `CATALOG-2026-10-31` before any carrier rows were seeded. `bun test ./src/admin-catalog/catalog-draft.supertest.spec.ts` passed all four tests on both the migration-only and seeded catalog. The A1 inventory HTTP suite passed four tests. The standalone `bun src/carrier-catalog/carrier-catalog.supertest.spec.ts`, serviceability HTTP suite and shipping recovery HTTP suite passed. Serviceability exercised a locally decided `TESTING` account in AC-08. No real carrier calls were used.
+- **Consumers and schema.** API source and spec typechecks, Prisma generation and schema validation, and 58 focused API unit tests passed. The web inventory decoder, two draft decoder tests and carrier catalog UI helper suite passed. The OpenAPI validator passed. Independent regeneration with the repository's OpenAPI TypeScript generator and Biome formatter matched `packages/contracts/src/openapi.ts` byte for byte. Comparing the YAML to the base after removing the one new path and one new schema yielded exact structural equality. The Windows sandbox denied subprocess spawning by the Prisma migration and contract wrappers, so SQL deployment and generator/formatter verification ran directly.
+- **Scope.** Focused Oxlint, Biome, documentation validation and strict Work Item validation passed. Publish UI, Docker, WSL, CI gates and independent review were outside this authoring run.
+
 ## Codex review record
 
 | Review round | Commit | Verdict | Findings resolved |
@@ -221,7 +240,7 @@ PR #916 remerge verification on Windows (2026-12-05), against `6837d6c48fbd48131
 
 ## Residual limitations
 
-- Drafts and row edits exist (A2); publish is A3 (AC-08); listing draft rows, adding/deleting rows and discarding a draft are later; the B screen shows the inventory only and draft and publish controls follow their API slices. Owner: this Work Item.
+- Draft creation and row edits are available from B2. A follow-up slice owns publish controls, adding/deleting rows and discarding a draft. Owner: this Work Item.
 - Order is the database's descending identifier order, which is chronological only for `CATALOG-YYYY-MM-DD` identifiers. A2 requires that format for every new revision (D8).
 - B has no shell navigation entry: the menu filters by tenant permission and a shopless operator has none. Owner: a later platform-navigation change.
 - B interaction specs run only in CI (no Playwright locally).

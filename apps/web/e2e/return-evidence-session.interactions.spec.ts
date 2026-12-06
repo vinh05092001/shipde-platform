@@ -31,7 +31,7 @@ test('a 403 locks uploads for the session, survives a remount and keeps an unans
   await fill(page);
   await submit(page);
   await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
-  await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
   await expect(page.getByTestId('evidence-error')).toContainText('(403)');
   await expect(page.getByTestId('evidence-error')).toContainText('corr-late-403');
   await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
@@ -54,14 +54,14 @@ test('a 401 signs out, and the unanswered upload is resent with its key after si
   stub.upload = (route) => answers.shift()!(route);
   await fill(page);
   await submit(page);
-  await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
   // Signed out, the panel leaves the screen to the console's sign-in view.
   await expect(page.getByTestId('evidence-panel')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await signInAgain(page);
   await expect(page.getByTestId('evidence-uncertain')).toBeVisible();
   await expect(page.getByTestId('evidence-ref')).toHaveValue('GHN123456');
-  await page.getByRole('button', { name: 'Gửi lại đúng ảnh này' }).click();
+  await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).click();
   await expect(page.getByTestId('evidence-done')).toBeVisible();
   expect(stub.sent).toHaveLength(3);
   expect(new Set(stub.sent.map((entry) => entry.key)).size).toBe(1);

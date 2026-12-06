@@ -4,11 +4,15 @@ import type { components } from '@shipde/contracts';
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
 export const MAX_RETURN_REF_CODE_POINTS = 255;
 
-// Image formats from the shared attachment contract.
-export type EvidenceMimeType = Extract<
+type EvidenceImageMimeType = Extract<
   components['schemas']['UploadAttachmentRequest']['mime_type'],
   `image/${string}`
 >;
+
+const RETURN_PDF_MIME = 'application/pdf';
+export type EvidenceMimeType =
+  | EvidenceImageMimeType
+  | Extract<components['schemas']['UploadAttachmentRequest']['mime_type'], typeof RETURN_PDF_MIME>;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const WEBP_FIRST_CHUNKS = new Set(['VP8 ', 'VP8L', 'VP8X']);
@@ -45,18 +49,22 @@ function hasWebpSignature(bytes: Uint8Array): boolean {
   return WEBP_FIRST_CHUNKS.has(asciiAt(bytes, 12, 16));
 }
 
-const EVIDENCE_FORMATS: Readonly<Record<EvidenceMimeType, EvidenceFormat>> = {
+const EVIDENCE_FORMATS: Readonly<Record<EvidenceImageMimeType, EvidenceFormat>> = {
   'image/png': { extensions: ['.png'], matchesBytes: hasPngSignature },
   'image/jpeg': { extensions: ['.jpg', '.jpeg'], matchesBytes: hasJpegSignature },
   'image/webp': { extensions: ['.webp'], matchesBytes: hasWebpSignature },
 };
 
-export const EVIDENCE_MIME_TYPES = Object.keys(EVIDENCE_FORMATS) as readonly EvidenceMimeType[];
+export const EVIDENCE_MIME_TYPES = Object.keys(
+  EVIDENCE_FORMATS
+) as readonly EvidenceImageMimeType[];
 
 export const EVIDENCE_FILE_ACCEPT = EVIDENCE_MIME_TYPES.flatMap((mime) => [
   mime,
   ...EVIDENCE_FORMATS[mime].extensions,
 ]).join(',');
+
+export const RETURN_EVIDENCE_FILE_ACCEPT = `${EVIDENCE_FILE_ACCEPT},${RETURN_PDF_MIME},.pdf`;
 
 export type ReturnRefProblem = 'ref_empty' | 'ref_invalid';
 
@@ -103,7 +111,10 @@ export function returnRefProblem(raw: string): ReturnRefProblem | null {
 }
 
 /** Case-insensitive extension lookup matching the API's PNG/JPEG/WebP format table. */
-export function mimeTypeForFileName(fileName: string): EvidenceMimeType | null {
+export function mimeTypeForFileName(
+  fileName: string,
+  includeReturnPdf = false
+): EvidenceMimeType | null {
   const base = fileName
     .replace(/^.*[\\/]/, '')
     .trim()
@@ -111,6 +122,7 @@ export function mimeTypeForFileName(fileName: string): EvidenceMimeType | null {
   const dot = base.lastIndexOf('.');
   if (dot === -1) return null;
   const extension = base.slice(dot);
+  if (includeReturnPdf && extension === '.pdf') return RETURN_PDF_MIME;
   for (const mime of EVIDENCE_MIME_TYPES) {
     if (EVIDENCE_FORMATS[mime].extensions.includes(extension)) return mime;
   }
@@ -118,7 +130,7 @@ export function mimeTypeForFileName(fileName: string): EvidenceMimeType | null {
 }
 
 /** Detects the canonical evidence MIME type from the actual file header/container bytes. */
-export function detectEvidenceMimeFromBytes(bytes: Uint8Array): EvidenceMimeType | null {
+export function detectEvidenceMimeFromBytes(bytes: Uint8Array): EvidenceImageMimeType | null {
   for (const mime of EVIDENCE_MIME_TYPES) {
     if (EVIDENCE_FORMATS[mime].matchesBytes(bytes)) return mime;
   }
@@ -126,9 +138,19 @@ export function detectEvidenceMimeFromBytes(bytes: Uint8Array): EvidenceMimeType
 }
 
 /** Returns the canonical MIME only when filename extension and content signature agree. */
-export function detectEvidenceMime(fileName: string, bytes: Uint8Array): EvidenceMimeType | null {
-  const byExtension = mimeTypeForFileName(fileName);
+export function detectEvidenceMime(
+  fileName: string,
+  bytes: Uint8Array,
+  includeReturnPdf = false
+): EvidenceMimeType | null {
+  const byExtension = mimeTypeForFileName(fileName, includeReturnPdf);
   if (!byExtension) return null;
+  if (byExtension === RETURN_PDF_MIME) {
+    // The server inspects the full document. The chooser only checks the declared format.
+    return /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(asciiAt(bytes, 0, Math.min(bytes.length, 10)))
+      ? RETURN_PDF_MIME
+      : null;
+  }
   return detectEvidenceMimeFromBytes(bytes) === byExtension ? byExtension : null;
 }
 
@@ -179,19 +201,24 @@ export async function createEvidenceCommand(
   const refProblem = returnRefProblem(rawRef);
   if (refProblem) return { problem: refProblem };
   if (!file) return { problem: 'file_missing' };
+  const includeReturnPdf = entityType === 'RETURN';
   const statementName = entityType === 'STATEMENT' ? file.name.trim().toLowerCase() : '';
   const tableMime = statementName.endsWith('.csv')
     ? statementCsvMime
     : statementName.endsWith('.xlsx')
       ? statementXlsxMime
       : null;
-  if (!tableMime && !mimeTypeForFileName(file.name)) return { problem: 'unsupported_format' };
+  if (!tableMime && !mimeTypeForFileName(file.name, includeReturnPdf)) {
+    return { problem: 'unsupported_format' };
+  }
   if (file.size === 0) return { problem: 'file_empty' };
   if (file.size > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length === 0) return { problem: 'file_empty' };
   if (bytes.length > MAX_EVIDENCE_BYTES) return { problem: 'too_large' };
-  const mimeType = tableMime ? tableMime(bytes) : detectEvidenceMime(file.name, bytes);
+  const mimeType = tableMime
+    ? tableMime(bytes)
+    : detectEvidenceMime(file.name, bytes, includeReturnPdf);
   if (!mimeType) return { problem: 'unsupported_format' };
   const returnRef = entityType === 'RETURN' ? rawRef.trim() : rawRef.trim().toLowerCase();
   const checksum = await sha256(bytes);

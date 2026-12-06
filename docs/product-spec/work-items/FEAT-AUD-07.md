@@ -15,9 +15,9 @@
 | Risk | HIGH. A finding shown on the wrong waybill or with another shop's statement figures leaks money data; a finding without its rule and figures cannot be disputed with the carrier. |
 | Allowed paths | `apps/api/src/audit-findings/**`, one import and one module line in `apps/api/src/app.module.ts`, one import, one call and the comment in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1390-audit-findings.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B adds `apps/web/src/features/audit-findings/**`, `apps/web/src/app/shipments/[id]/findings/page.tsx`, `apps/web/src/tests/audit-findings.test.ts` and `apps/web/e2e/shipment-findings.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-aud-07-a1` (A1, merged #882); `feat/feat-aud-07-b` (Slice B) |
+| Branch | `feat/feat-aud-07-b` |
 | Implementation checkout | `.worktrees/aud07` from main `138796bc` (A1); `.worktrees/aud07b` from main `4294e57e` (B). |
-| Pull Request | A1 #882 (merged). Slice B pending: `[FEAT-AUD-07] Slice B: finance staff open a waybill's findings panel and see every finding with its rule and evidence`. |
+| Pull Request | A1 merged in #882. Slice B merged in #1000 at `de3507eb240c187cd7cc5ff804d6f29aaf646f88`. |
 
 ## Business outcome
 
@@ -48,7 +48,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 6. **D6 — Errors, path and caching.** The canonical /orders filter (`OrderErrorFilter`, catch-all) is reused. An undecodable id segment (`%FF`) is rewritten to a fixed unknown value by a path guard registered in `applyBodyParsers` (after the tracking and recovery path guards), so it reaches the session guards and then the canonical 404, never Express's 400; the same guard drains a GET body unread so the global JSON parser cannot answer it with a non-canonical 400/413/415. Responses are `Cache-Control: private, no-store`, written with `res.end` (no ETag, never 304).
 
 7. **D7 — Slice B is a read-only drill-down screen.** The panel lives at `/shipments/{id}/findings` (the per-waybill drill-down of SCR-AUD-01, which "never collapses findings into one destructive label") and consumes only `listShipmentFindings`. It has no action: accepting, disputing or resolving a finding belongs to cases (FEAT-CAS-01). A link from other screens is not added in B.
-8. **D8 — Strict decoding.** The answer is decoded against the closed A1 schemas: exact key sets, the requested shipment id (any hex case), known rule codes, statuses, metrics and carriers, at most 200 unique findings, `finding_count` a safe integer not below the list, `findings_truncated` exactly when the count exceeds the list, `amount_vnd` a safe integer, figures null or safe integers ≥ 0, `observed_source` null exactly when `observed` is null, timestamps RFC 3339 (the tracking feature's parser). Anything else is shown as "unavailable", never partially. The title and description shown come from the server's fixed catalogue; tenant text (fee type) is rendered as text only.
+8. **D8 — Strict decoding.** The answer is decoded against the closed A1 schemas: exact key sets, the requested shipment id (any hex case), known rule codes, statuses, metrics and carriers, the first `min(finding_count, 200)` unique findings per D4, `finding_count` a nonnegative safe integer, `findings_truncated` exactly when the count exceeds the list, `amount_vnd` a safe integer, figures null or safe integers ≥ 0, `observed_source` null exactly when `observed` is null, timestamps RFC 3339 (the tracking feature's parser). Anything else is shown as "unavailable", never partially. The title and description shown come from the server's fixed catalogue; tenant text (fee type) is rendered as text only.
 9. **D9 — States.** Loading (skeleton), empty ("no findings", a 200 with an empty list), list (oldest first as served, one card per finding, never merged by type), truncated (says 200 of N are shown), 403 forbidden (names `reconciliation:run_review_audit`), 404 not found (one text for foreign, missing, out-of-scope and malformed ids), 401 (sign-in panel with the correlation id, reusing the FEAT-TRK-04 `session-end` sign-in generation so a late 401 of an older sign-in or another tab's session is dropped), session changed in another tab, and unavailable (network, 5xx, other status or off-contract body) with retry. Failures are decided on the status line before any body is read; server text is never shown. Refresh keeps the shown list until the new answer arrives.
 10. **D10 — Figures.** Money is shown as integer VND with Vietnamese grouping (`1.234.567 ₫`), weight in grams (`1.250 g`), the signed amount with an explicit sign; a null figure is "—". The observed source is named (statement row with its line number and fee type, or the shipment record). Times are Vietnam time (UTC+07:00) via the tracking feature's formatter.
 
@@ -121,8 +121,20 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/a
 | AC-AUD-07-02 | `apps/api/src/audit-findings/findings.unit.spec.ts` "cited rows are read only through a statement of the session shop" | Round 1 fix. RED on `770b625f` (service restored from that head): no statement-row read pinned to the shop (cited rows came through the unfiltered nested select). GREEN: one `statementRow.findMany` with `statement: { merchant_id }`. |
 | D3 | `apps/api/src/audit-findings/findings.unit.spec.ts` "every rule takes observed from the eligible cited row, else from the shipment" | Round 1 fix. RED on `770b625f`: D6 with a cited row (COD 0) gave 240000 `SHIPMENT`; D4 without an eligible row gave `observed: null`. GREEN: 11 of 11 pass. |
 | AC-AUD-07-04…06 | `apps/web/src/tests/audit-findings.test.ts` (`bun test` from `apps/web`) | Slice B. RED with the `observed_source`/`observed` pairing check removed from the decoder: the off-contract row fails. GREEN: 5 of 5 pass. |
-| AC-AUD-07-04/05 | `apps/web/e2e/shipment-findings.interactions.spec.ts` | Slice B. Type-checked, not run locally (no Playwright by rule); runs in CI. |
+| AC-AUD-07-04/05 | `apps/web/e2e/shipment-findings.interactions.spec.ts` | Playwright Chromium: 7/7 with one worker. Covers cards, refresh, empty, truncation, errors and retry. |
 | AC-AUD-07-01…03 | `apps/api/src/audit-findings/findings.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1390-audit-findings.txt` in the isolated gate. |
+
+### Slice B acceptance checkout, 2026-12-06
+
+Based on `78b65590eddf60d0ee40fe0bbc14ec05451601aa` in `.worktrees/20261206-aud07-proof-recover`. The register still records `IN_PROGRESS`.
+
+| Scope | Local evidence |
+|---|---|
+| AC-04/05, page completeness | `bun test src/tests/audit-findings.test.ts` from `apps/web` failed on the original decoder: a reported total of one and zero rows decoded as a valid empty page. After enforcing the A1 page size, 5 tests passed, including both empty and nonempty short pages, the valid empty response, and 200 of 250 rows. |
+| AC-04, rule and evidence | Rendered the shipped `FindingCard` for two decoded findings. Checked rule title and description, signed VND, grams, statement line and ID, shipment fallback and null figure. A fee label containing an anchor rendered as text. The panel has no claim action. Shell navigation returned `/?view=claims` only with the additional `claim:verify_submit` grant. |
+| AC-05/06, degradation and sessions | The unit suite verified status mapping, network failure, off-contract responses, correlation IDs and suppression of stale answers. |
+| Production route and UI audit | The native Next production build passed. The official UI audit reported zero violations. |
+| Responsive browser evidence | Real Chromium against the production build with a synthetic API fixture passed 2/2 at 1440×900 and 390×844. Both runs verified that keyboard refresh issued a replacement request, found no horizontal overflow and reported zero Axe violations. Reviewed both PNGs, archived in `shipde-ops/shots/20261206-aud07-roadmap`. |
 
 ## Verification commands
 
@@ -154,4 +166,4 @@ git diff --check
 
 ## Residual limitations
 
-No merged module writes findings yet, so until FEAT-AUD-02 … 06 land the list is empty on real data. Findings have no stored rule version or run id until FEAT-AUD-08; the rule text is the current catalogue. The HTTP + PostgreSQL suite was not executed locally.
+The panel reads the stored findings for the selected waybill. Its A1 response carries the current rule catalogue text and omits run IDs and rule versions. The HTTP + PostgreSQL suite was not executed in this acceptance checkout.

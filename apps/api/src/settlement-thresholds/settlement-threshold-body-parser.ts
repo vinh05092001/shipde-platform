@@ -1,13 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CanonicalApiException } from '../auth/auth.service';
+import { OPENING_CARRY_FIELDS } from './settlement-opening-carry.service';
 import { THRESHOLD_FIELDS } from './settlement-threshold-input';
 
 /** Every threshold route as Express matches it: case-insensitive, optional trailing slash. */
 const THRESHOLD_PATH =
-  /^\/api\/v1\/policies\/settlement-thresholds(?:\/effective|\/[^/]+\/approve)?\/?$/i;
+  /^\/api\/v1\/policies\/settlement-thresholds(?:\/effective|\/opening-carry(?:\/[^/]+)?|\/(?:opening-carry\/)?[^/]+\/approve)?\/?$/i;
 /** The create route, the only one whose body is required (D13: approve takes none or `{}`). */
-const CREATE_PATH = /^\/api\/v1\/policies\/settlement-thresholds\/?$/i;
-const APPROVE_PATH = /^\/api\/v1\/policies\/settlement-thresholds\/[^/]+\/approve\/?$/i;
+const CREATE_PATH = /^\/api\/v1\/policies\/settlement-thresholds(?:\/opening-carry)?\/?$/i;
+const APPROVE_PATH =
+  /^\/api\/v1\/policies\/settlement-thresholds\/(?:opening-carry\/)?[^/]+\/approve\/?$/i;
+const OPENING_CARRY_PATH = /\/opening-carry\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** A plain JSON integer literal: no fraction, no exponent. */
@@ -107,7 +110,7 @@ function repeatedKey(text: string): { key: string; depth: number } | null {
  * fails the integer field check instead of passing as a rounded value. A repeated contract field
  * is named so the caller knows what to correct (AC-SET-02-02); any other repeated key is `body`.
  */
-export function parseThresholdBody(raw: Buffer): unknown {
+export function parseThresholdBody(raw: Buffer, fields = THRESHOLD_FIELDS): unknown {
   let text: string;
   let value: unknown;
   try {
@@ -122,7 +125,7 @@ export function parseThresholdBody(raw: Buffer): unknown {
   }
   const repeated = repeatedKey(text);
   if (repeated) {
-    const named = repeated.depth === 1 && THRESHOLD_FIELDS.has(repeated.key);
+    const named = repeated.depth === 1 && fields.has(repeated.key);
     throw new ThresholdBodyError(named ? repeated.key : 'body', 'DUPLICATE_KEY');
   }
   return value;
@@ -197,7 +200,10 @@ export function registerSettlementThresholdBodyParser(app: { use: (...args: any[
     req.on('end', () => {
       if (done) return;
       try {
-        req.body = parseThresholdBody(Buffer.concat(chunks));
+        req.body = parseThresholdBody(
+          Buffer.concat(chunks),
+          OPENING_CARRY_PATH.test(pathname) ? OPENING_CARRY_FIELDS : THRESHOLD_FIELDS
+        );
       } catch (err) {
         const bad = err instanceof ThresholdBodyError ? err : null;
         return defer('invalid_json', bad?.field, bad?.code);
