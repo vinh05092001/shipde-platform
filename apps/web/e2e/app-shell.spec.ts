@@ -49,7 +49,7 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
 }
 
 const importsPath = '/settings/imports';
-const importsLabel = 'Nhập dữ liệu chi nhánh';
+const importsLabel = 'Nhập dữ liệu';
 
 for (const width of [1440, 390]) {
   test(`branch import navigation opens the permitted screen at ${width}px`, async ({
@@ -71,7 +71,9 @@ for (const width of [1440, 390]) {
       .getByRole('link', { name: importsLabel, exact: true })
       .click();
     await expect(page).toHaveURL(new RegExp(`${importsPath}$`));
-    await expect(page.getByRole('heading', { name: importsLabel, exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Nhập dữ liệu chi nhánh', exact: true })
+    ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Lịch sử nhập chi nhánh' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
       importsLabel

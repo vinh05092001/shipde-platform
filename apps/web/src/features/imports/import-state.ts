@@ -1,4 +1,14 @@
-import type { ImportStatus, ImportSummary, UploadImportInput } from '@shipde/contracts';
+import type {
+  ImportStatus,
+  ImportSummary,
+  ImportTemplateType,
+  UploadImportInput,
+} from '@shipde/contracts';
+
+export const IMPORT_TEMPLATE_LABEL: Record<ImportTemplateType, string> = {
+  branches: 'chi nhánh',
+  warehouses: 'kho hàng',
+};
 
 /** Safe projection of a canonical error: never the server's message or echoed values. */
 export interface ImportRequestError {
@@ -79,10 +89,11 @@ export function createFrozenUploadCommand(
   fileName: string,
   fileBase64: string,
   idempotencyKey: string,
-  owner: UploadOwner | null
+  owner: UploadOwner | null,
+  templateType: ImportTemplateType = 'branches'
 ): FrozenUploadCommand {
   const body: UploadBranchBody = Object.freeze({
-    template_type: 'branches',
+    template_type: templateType,
     file_name: fileName.trim(),
     mime_type: 'text/csv',
     file_base64: fileBase64,
