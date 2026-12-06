@@ -1,5 +1,11 @@
 import type { BatchProblem, IngestFailure, IngestRow, IngestSource } from './ingestion-api';
+import type { HistoryFailure } from './ingestion-history-api';
 import type { OrderFailure } from './order-view-api';
+
+export const CHANNEL_LABEL: Record<'API' | 'FILE', string> = {
+  API: 'API',
+  FILE: 'Tệp nguồn',
+};
 
 export const SOURCE_LABEL: Record<IngestSource, string> = {
   PANCAKE: 'Pancake',
@@ -75,4 +81,19 @@ export const ORDER_FAILURE_TEXT: Record<OrderFailure, [string, string]> = {
   ],
   not_found: ['Không tìm thấy đơn', 'Đơn không tồn tại hoặc nằm ngoài phạm vi kho bạn được xem.'],
   unavailable: ['Chưa tải được đơn', 'Không nhận được dữ liệu đơn hợp lệ. Hãy thử lại.'],
+};
+
+/** D30: history list and batch detail failure states; server messages are never shown. */
+export const HISTORY_FAILURE_TEXT: Record<HistoryFailure, [string, string]> = {
+  expired: ['Phiên đăng nhập đã hết hạn', 'Hãy đăng nhập lại để xem lịch sử lô đơn.'],
+  forbidden: [
+    'Bạn không có quyền xem lịch sử nhận đơn (403)',
+    'Cần quyền xem đơn nguồn (order:view). Liên hệ chủ cửa hàng để được cấp quyền.',
+  ],
+  not_found: ['Không tìm thấy lô đơn', 'Lô đơn không tồn tại hoặc nằm ngoài phạm vi bạn được xem.'],
+  invalid: ['Tham số trang không hợp lệ', 'Hãy tải lại từ trang đầu tiên.'],
+  unavailable: [
+    'Chưa tải được lịch sử nhận đơn',
+    'Không nhận được dữ liệu hợp lệ từ máy chủ. Hãy thử lại.',
+  ],
 };
