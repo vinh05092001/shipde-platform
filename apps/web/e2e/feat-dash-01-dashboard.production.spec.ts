@@ -1,0 +1,305 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
+import { item as exceptionItem, list as exceptionList } from './exception-workbox-fixtures';
+import { contractErrors } from './openapi-response';
+import {
+  dashboardFailure,
+  dashboardOk,
+  OPERATION as DASHBOARD_OPERATION,
+  PATH as DASHBOARD_PATH,
+  SERVER_TEXT,
+  type Stub,
+  TOKEN,
+} from './role-dashboard-harness';
+
+// FEAT-DASH-01 Slice B real Next.js evidence on canonical /dashboard only (SCR-DASH-01).
+// Does not touch /?view=dashboard or any Control Tower surface. Uses read-only synthetic API
+// fixtures validated against OpenAPI, plus Axe WCAG 2.1/2.2 A/AA and overflow checks at 1440 & 390.
+const DASHBOARD_ROUTE = '/dashboard';
+const EXCEPTIONS_ROUTE = '/exceptions';
+const VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+] as const;
+
+type DashboardReply = () => Promise<Stub> | Stub;
+
+interface RouteOptions {
+  permissions: string[];
+  dashboardReplies: DashboardReply[];
+  allow403?: boolean;
+}
+
+async function setupDashboardSession(page: Page, origin: string, opts: RouteOptions) {
+  const problems: string[] = [];
+  const dashboardRequests: string[] = [];
+  const exceptionRequests: string[] = [];
+  let replyIndex = 0;
+
+  page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    if (
+      opts.allow403 &&
+      msg.text().startsWith('Failed to load resource') &&
+      msg.text().includes('403')
+    ) {
+      return;
+    }
+    problems.push(`console.error: ${msg.text()}`);
+  });
+
+  await page.addInitScript(
+    ({ token, user, merchant }) => {
+      localStorage.setItem('shipde_token', token);
+      localStorage.setItem('shipde_user', JSON.stringify(user));
+      localStorage.setItem('shipde_merchant', JSON.stringify(merchant));
+    },
+    {
+      token: TOKEN,
+      user: { id: ME_BODY.data.id, role: ME_BODY.data.role, full_name: ME_BODY.data.full_name },
+      merchant: ME_BODY.data.merchant,
+    }
+  );
+
+  await page.route('**/*', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (!url.pathname.startsWith('/api/')) {
+      if (url.origin === origin) return route.continue();
+      if (url.origin === 'https://fonts.googleapis.com') {
+        return route.fulfill({ contentType: 'text/css', body: '' });
+      }
+      return route.abort();
+    }
+
+    const headers = {
+      'access-control-allow-origin': origin,
+      'access-control-allow-methods': 'GET, OPTIONS',
+      'access-control-allow-headers': 'authorization, accept, x-request-id',
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(req.method(), `read-only fixture for ${url.pathname}`).toBe('GET');
+    expect(req.headers().authorization).toBe(`Bearer ${TOKEN}`);
+
+    if (url.pathname === '/api/v1/me') {
+      return route.fulfill({ headers, json: ME_BODY });
+    }
+    if (url.pathname === '/api/v1/roles') {
+      return route.fulfill({ headers, json: rolesBody(opts.permissions) });
+    }
+    if (url.pathname === DASHBOARD_PATH && url.search === '') {
+      dashboardRequests.push(url.pathname);
+      const next =
+        opts.dashboardReplies[Math.min(replyIndex, opts.dashboardReplies.length - 1)] ?? null;
+      replyIndex += 1;
+      if (!next) {
+        problems.push('unanswered dashboard request');
+        return route.fulfill({ status: 500, headers, json: {} });
+      }
+      const stub = await next();
+      if (!stub.offContract) {
+        expect(
+          contractErrors(DASHBOARD_OPERATION, stub.status, stub.json),
+          DASHBOARD_OPERATION
+        ).toEqual([]);
+      }
+      return route.fulfill({ status: stub.status, headers, json: stub.json });
+    }
+    if (url.pathname === '/api/v1/exceptions') {
+      exceptionRequests.push(`${url.pathname}${url.search}`);
+      return route.fulfill({
+        headers,
+        json: exceptionList([exceptionItem(1)]).json,
+      });
+    }
+
+    problems.push(`unexpected request: ${req.method()} ${url.pathname}${url.search}`);
+    return route.abort();
+  });
+
+  return { problems, dashboardRequests, exceptionRequests };
+}
+
+async function auditViewport(page: Page, info: TestInfo, name: string, focus?: Locator) {
+  if (focus) {
+    await expect(focus).toBeFocused();
+    await expect(focus).toBeInViewport();
+    expect(await focus.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  }
+  const overflow = await page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll('#shell-content, main')]
+      .filter((el) => el.scrollWidth > el.clientWidth)
+      .map((el) => el.tagName)
+  );
+  expect(overflow, `horizontal overflow in ${name}`).toEqual([]);
+  const screenshot = info.outputPath(`${name}.png`);
+  await page.screenshot({ path: screenshot });
+  await info.attach(name, { path: screenshot, contentType: 'image/png' });
+  const axe = await new AxeBuilder({ page })
+    .options({ preload: { assets: ['media'] } })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(axe.violations, `axe violations in ${name}`).toEqual([]);
+}
+
+for (const viewport of VIEWPORTS) {
+  const size = `${viewport.width}x${viewport.height}`;
+
+  test.describe(`FEAT-DASH-01 canonical /dashboard ${size}`, () => {
+    test.use({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
+
+    test('loading, authorized SHOP live data, and keyboard drill-down to /exceptions', async ({
+      page,
+      baseURL,
+    }, info) => {
+      test.setTimeout(90_000);
+      let releaseDashboard!: () => void;
+      const pendingDashboard = new Promise<void>((resolve) => {
+        releaseDashboard = resolve;
+      });
+
+      const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
+        permissions: ['order:view', 'shipment:track_exceptions', 'shipment:receive_return'],
+        dashboardReplies: [
+          async () => {
+            await pendingDashboard;
+            return dashboardOk({
+              scope: 'SHOP',
+              orders: { created_today: 14, created_last_7_days: 120 },
+              exceptions: { open: 6, overdue: 2, due_soon: 1, opened_today: 3 },
+              returns: { expected: 4, received_today: 1 },
+              cid: 'corr-prod-shop-1',
+            });
+          },
+        ],
+      });
+
+      await page.goto(DASHBOARD_ROUTE, { waitUntil: 'domcontentloaded' });
+      try {
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Đang tải số liệu tổng quan hôm nay' })
+        ).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+        await expect(page.getByText(/SCR-DASH-01/)).toHaveCount(0);
+        await auditViewport(page, info, `dashboard-loading-${size}`);
+      } finally {
+        releaseDashboard();
+      }
+
+      await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-scope')).toContainText('Toàn shop');
+      await expect(page.getByTestId('role-dashboard-business-date')).toContainText('05/12/2026');
+      await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
+      await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
+      await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
+      await expect(page.getByTestId('role-dashboard-orders-drill-down')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-returns-drill-down')).toHaveCount(0);
+
+      // Keyboard traversal: skip link -> main -> Tải lại -> Mở hộp việc ngoại lệ (/exceptions)
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('role-dashboard-reload')).toBeFocused();
+      await page.keyboard.press('Tab');
+      const drillDown = page.getByTestId('role-dashboard-exceptions-drill-down');
+      await expect(drillDown).toHaveAttribute('href', EXCEPTIONS_ROUTE);
+      await auditViewport(page, info, `dashboard-shop-ready-${size}`, drillDown);
+
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/exceptions$/);
+      await expect(
+        page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
+      ).toBeVisible();
+      await expect(
+        page.getByTestId('exception-row-00000000-0000-4000-8000-000000000001')
+      ).toBeVisible();
+      const destination = info.outputPath(`dashboard-drilldown-exceptions-${size}.png`);
+      await page.screenshot({ path: destination });
+      await info.attach(`dashboard-drilldown-exceptions-${size}`, {
+        path: destination,
+        contentType: 'image/png',
+      });
+
+      expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH]);
+      expect(trace.exceptionRequests.length).toBeGreaterThanOrEqual(1);
+      expect(trace.problems).toEqual([]);
+      await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
+    });
+
+    test('GRANTED scoped partial-permission quiet-day empty state and reload', async ({
+      page,
+      baseURL,
+    }, info) => {
+      test.setTimeout(60_000);
+      const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
+        permissions: ['order:view', 'shipment:receive_return'],
+        dashboardReplies: [
+          () =>
+            dashboardOk({
+              scope: 'GRANTED',
+              orders: { created_today: 0, created_last_7_days: 0 },
+              exceptions: null,
+              returns: { expected: 0, received_today: 0 },
+              cid: 'corr-prod-granted-empty',
+            }),
+          () =>
+            dashboardOk({
+              scope: 'GRANTED',
+              orders: { created_today: 3, created_last_7_days: 19 },
+              exceptions: null,
+              returns: { expected: 2, received_today: 0 },
+              cid: 'corr-prod-granted-ready',
+            }),
+        ],
+      });
+
+      await page.goto(DASHBOARD_ROUTE);
+      await expect(page.getByTestId('role-dashboard-scope')).toContainText(
+        'Kho & chi nhánh được cấp quyền'
+      );
+      await expect(page.getByTestId('role-dashboard-empty')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-section-orders')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-section-returns')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-section-exceptions')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
+      await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+      await auditViewport(page, info, `dashboard-granted-empty-${size}`);
+
+      await page.getByTestId('role-dashboard-reload').click();
+      await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('3');
+      await expect(page.getByTestId('role-dashboard-empty')).toHaveCount(0);
+      await auditViewport(page, info, `dashboard-granted-ready-${size}`);
+
+      expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH, DASHBOARD_PATH]);
+      expect(trace.problems).toEqual([]);
+      await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
+    });
+
+    test('403 forbidden denial renders ForbiddenPanel without leaking server text', async ({
+      page,
+      baseURL,
+    }, info) => {
+      test.setTimeout(60_000);
+      const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
+        permissions: ['order:view'],
+        dashboardReplies: [() => dashboardFailure(403, 'FORBIDDEN')],
+        allow403: true,
+      });
+
+      await page.goto(DASHBOARD_ROUTE);
+      const forbidden = page.getByTestId('state-forbidden');
+      await expect(forbidden).toBeVisible();
+      await expect(forbidden).toContainText('order:view');
+      await expect(forbidden).toContainText('corr-403');
+      await expect(page.getByTestId('role-dashboard-ready')).toHaveCount(0);
+      await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
+      await auditViewport(page, info, `dashboard-forbidden-${size}`);
+
+      expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH]);
+      expect(trace.problems).toEqual([]);
+    });
+  });
+}
