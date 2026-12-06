@@ -1,4 +1,11 @@
-import type { CodLedgerEntry, CodLedgerState } from '@shipde/contracts';
+import type {
+  CodLedgerBankLeg,
+  CodLedgerBankStatus,
+  CodLedgerEntry,
+  CodLedgerState,
+  CodLedgerSummary,
+  CodLedgerTotals,
+} from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import { STATE_BADGE } from './labels';
@@ -12,7 +19,56 @@ export const STATES = Object.keys(STATE_BADGE) as CodLedgerState[];
 export const PAGE_SIZE = 50;
 
 export type CarrierFilter = '' | CodLedgerEntry['carrier_code'];
+export type LedgerPeriodFilter = { from: string; to: string };
 export type FailureKind = 'session' | 'stale-session' | 'forbidden' | 'validation' | 'unavailable';
+
+const BANK_STATUSES: readonly CodLedgerBankStatus[] = [
+  'RECEIVED',
+  'PARTIALLY_RECEIVED',
+  'AWAITING_BANK',
+  'NO_TRANSFER_DUE',
+  'MULTIPLE_BATCHES',
+  'NOT_IN_BATCH',
+  'RESTRICTED',
+];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_PERIOD_DAYS = 92;
+
+function parseCalendarDayMs(raw: string): number | null {
+  if (!DATE_RE.test(raw)) return null;
+  const d = new Date(`${raw}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) return null;
+  return d.getTime();
+}
+
+/** Validates inclusive Vietnam delivery window (D18: YYYY-MM-DD, to >= from, <= 92 days). */
+export function validateLedgerPeriod(
+  fromRaw: string,
+  toRaw: string
+): { ok: true; period: LedgerPeriodFilter | null } | { ok: false; error: string } {
+  const from = fromRaw.trim();
+  const to = toRaw.trim();
+  if (from === '' && to === '') return { ok: true, period: null };
+  if (from === '' || to === '') {
+    return {
+      ok: false,
+      error: 'Nhập đủ cả Từ ngày và Đến ngày (YYYY-MM-DD) hoặc để trống cả hai.',
+    };
+  }
+  const fromMs = parseCalendarDayMs(from);
+  const toMs = parseCalendarDayMs(to);
+  if (fromMs === null || toMs === null) {
+    return { ok: false, error: 'Ngày kỳ giao phải đúng định dạng YYYY-MM-DD hợp lệ.' };
+  }
+  if (toMs < fromMs) {
+    return { ok: false, error: 'Đến ngày không được nhỏ hơn Từ ngày.' };
+  }
+  const inclusiveDays = Math.round((toMs - fromMs) / 86_400_000) + 1;
+  if (inclusiveDays > MAX_PERIOD_DAYS) {
+    return { ok: false, error: 'Kỳ lọc tối đa 92 ngày (theo quy tắc D18).' };
+  }
+  return { ok: true, period: { from, to } };
+}
 
 /** Fixed Vietnamese text per kind: server messages are never shown (D14). */
 const MESSAGES: Record<FailureKind, string> = {
@@ -118,6 +174,117 @@ export function decodeLedger(body: unknown, page: number): CodLedgerEntry[] | nu
   return body.data.every(isLedgerEntry) ? (body.data as CodLedgerEntry[]) : null;
 }
 
+function isBankBatch(v: unknown): v is NonNullable<CodLedgerBankLeg['bank_batch']> {
+  return (
+    isObject(v) &&
+    closed(v, ['batch_ref', 'carrier_statement_import_id', 'net_vnd', 'allocated_vnd']) &&
+    typeof v.batch_ref === 'string' &&
+    v.batch_ref.length > 0 &&
+    isUuid(v.carrier_statement_import_id) &&
+    isVnd(v.net_vnd) &&
+    isVnd(v.allocated_vnd, 0)
+  );
+}
+
+function isBankLeg(v: unknown, expectedShipmentId: string): v is CodLedgerBankLeg {
+  if (
+    !isObject(v) ||
+    !closed(v, ['shipment_id', 'bank_status', 'bank_received_cod_vnd', 'bank_batch'])
+  ) {
+    return false;
+  }
+  if (
+    typeof v.shipment_id !== 'string' ||
+    v.shipment_id.toLowerCase() !== expectedShipmentId.toLowerCase()
+  ) {
+    return false;
+  }
+  if (!oneOf(BANK_STATUSES, v.bank_status)) return false;
+  const st = v.bank_status as CodLedgerBankStatus;
+  if (st === 'RECEIVED') {
+    return isVnd(v.bank_received_cod_vnd, 0) && isBankBatch(v.bank_batch);
+  }
+  if (st === 'PARTIALLY_RECEIVED' || st === 'AWAITING_BANK' || st === 'NO_TRANSFER_DUE') {
+    return v.bank_received_cod_vnd === null && isBankBatch(v.bank_batch);
+  }
+  return v.bank_received_cod_vnd === null && v.bank_batch === null;
+}
+
+function isLedgerTotals(v: unknown, allowNullReported: boolean): v is CodLedgerTotals {
+  if (
+    !isObject(v) ||
+    !closed(v, [
+      'shipment_count',
+      'expected_cod_vnd',
+      'carrier_reported_cod_vnd',
+      'bank_received_count',
+      'bank_received_cod_vnd',
+    ])
+  ) {
+    return false;
+  }
+  const reportedOk = allowNullReported
+    ? v.carrier_reported_cod_vnd === null || isVnd(v.carrier_reported_cod_vnd, 0)
+    : isVnd(v.carrier_reported_cod_vnd, 0);
+  return (
+    isVnd(v.shipment_count, 0) &&
+    isVnd(v.expected_cod_vnd, 0) &&
+    reportedOk &&
+    isVnd(v.bank_received_count, 0) &&
+    isVnd(v.bank_received_cod_vnd, 0)
+  );
+}
+
+function isLedgerSummary(v: unknown): v is CodLedgerSummary {
+  if (!isObject(v) || !closed(v, ['from', 'to', 'states', 'total'])) return false;
+  if (typeof v.from !== 'string' || parseCalendarDayMs(v.from) === null) return false;
+  if (typeof v.to !== 'string' || parseCalendarDayMs(v.to) === null) return false;
+  if (!Array.isArray(v.states) || v.states.length !== STATES.length) return false;
+  if (!isLedgerTotals(v.total, false)) return false;
+  for (const row of v.states) {
+    if (!isObject(row) || !closed(row, ['state', 'totals'])) return false;
+    if (!oneOf(STATES, row.state)) return false;
+    const allowNull =
+      row.state === 'AWAITING_CARRIER_REPORT' || row.state === 'MULTIPLE_STATEMENTS';
+    if (!isLedgerTotals(row.totals, allowNull)) return false;
+  }
+  return true;
+}
+
+export interface DecodedLedgerA2 {
+  items: CodLedgerEntry[];
+  bankLegs: Map<string, CodLedgerBankLeg> | null;
+  summary: CodLedgerSummary | null;
+}
+
+/**
+ * Decodes CodLedgerListResponse including optional Slice A2 `bank_legs` and `summary` (D20).
+ * Legacy Slice B responses omitting `bank_legs`/`summary` remain accepted; malformed A2 fields fail closed.
+ */
+export function decodeLedgerA2(body: unknown, page: number): DecodedLedgerA2 | null {
+  const items = decodeLedger(body, page);
+  if (!items || !isObject(body)) return null;
+
+  let bankLegs: Map<string, CodLedgerBankLeg> | null = null;
+  if (Object.hasOwn(body, 'bank_legs') && body.bank_legs !== undefined) {
+    if (!Array.isArray(body.bank_legs) || body.bank_legs.length !== items.length) return null;
+    bankLegs = new Map<string, CodLedgerBankLeg>();
+    for (let i = 0; i < items.length; i++) {
+      const leg = body.bank_legs[i];
+      if (!isBankLeg(leg, items[i].shipment_id)) return null;
+      bankLegs.set(items[i].shipment_id, leg);
+    }
+  }
+
+  let summary: CodLedgerSummary | null = null;
+  if (Object.hasOwn(body, 'summary') && body.summary !== undefined && body.summary !== null) {
+    if (!isLedgerSummary(body.summary)) return null;
+    summary = body.summary;
+  }
+
+  return { items, bankLegs, summary };
+}
+
 const metaId = (body: unknown) =>
   isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
     ? body.meta.correlation_id || null
@@ -125,6 +292,8 @@ const metaId = (body: unknown) =>
 
 export interface LedgerPage {
   items: CodLedgerEntry[];
+  bankLegs: Map<string, CodLedgerBankLeg> | null;
+  summary: CodLedgerSummary | null;
   correlationId: string;
 }
 
@@ -193,18 +362,28 @@ export async function fetchCodLedger(
   token: string,
   carrier: CarrierFilter,
   page: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  period: LedgerPeriodFilter | null = null
 ): Promise<LedgerPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
   if (carrier) query.set('carrier_code', carrier);
+  if (period) {
+    query.set('from', period.from);
+    query.set('to', period.to);
+  }
   const { body, correlationId } = await getSessionJson(
     token,
     `/api/v1/cod-ledger?${query}`,
     signal
   );
-  const items = decodeLedger(body, page);
-  if (!items) throw new CodLedgerApiError('unavailable', correlationId);
-  return { items, correlationId };
+  const decoded = decodeLedgerA2(body, page);
+  if (!decoded) throw new CodLedgerApiError('unavailable', correlationId);
+  return {
+    items: decoded.items,
+    bankLegs: decoded.bankLegs,
+    summary: decoded.summary,
+    correlationId,
+  };
 }
 
 /**
