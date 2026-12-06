@@ -87,6 +87,25 @@ afterEach(() => {
 });
 
 describe('return-evidence upload formats (FEAT-COM-06 Slice B1b)', () => {
+  test('accepts a PDF declaration and preserves exact bytes only on the return form', async () => {
+    const bytes = new TextEncoder().encode('%PDF-1.4\n% receipt\n');
+    const file = makeFile('BIEN-BAN.PDF', bytes, '');
+    const result = await createEvidenceCommand('GHN123456', file);
+    assert.ok('command' in result);
+    assert.equal(result.command.mimeType, 'application/pdf');
+    assert.equal(result.command.checksum, sha256(bytes));
+    assert.equal(
+      JSON.parse(result.command.body).content_base64,
+      Buffer.from(bytes).toString('base64')
+    );
+    assert.deepEqual(await createEvidenceCommand(ATTACHMENT_ID, file, 'CLAIM'), {
+      problem: 'unsupported_format',
+    });
+    assert.deepEqual(await createEvidenceCommand('GHN123456', makeFile('wrong.png', bytes)), {
+      problem: 'unsupported_format',
+    });
+  });
+
   test('accepts PNG, JPEG (.jpg/.JPG/.jpeg) and WebP (VP8 /VP8L/VP8X) with canonical MIME and frozen body', async () => {
     const cases: Array<{ name: string; bytes: Uint8Array<ArrayBuffer>; expectedMime: string }> = [
       { name: 'hop-rach.png', bytes: PNG_BYTES, expectedMime: 'image/png' },
