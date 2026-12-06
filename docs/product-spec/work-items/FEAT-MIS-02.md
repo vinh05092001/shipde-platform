@@ -13,9 +13,9 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A lost or rewritten entry hides when a waybill became overdue and why; an entry recorded for the wrong shop leaks one shop's settlement state to another. A1 uses an append-only table. A3a exposes a private read route. |
-| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), `apps/api/src/missing-statements/missing-statement-list.controller.ts`, `apps/api/src/missing-statements/missing-statement-list.service.ts`, `apps/api/src/missing-statements/missing-statement-list.service.unit.spec.ts`, `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts`, `apps/api/src/missing-statements/missing-statement-body-drain.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts` (A3a), this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/missing-statements/missing-statement-reevaluation*`, `apps/api/src/missing-statements/missing-statement-history*`, `apps/api/src/missing-statements/missing-statement-sweep*` (A2), `apps/api/src/app.module.ts` (A2, one module import), `prisma/schema.prisma`, `prisma/migrations/20261205080000_feat_mis_02_missing_statement_evaluations/`, `apps/api/test-manifest/1420-missing-statement-reevaluation.txt`, `apps/api/test-manifest/1421-missing-statement-sweep.txt` (A2), `apps/api/src/missing-statements/missing-statement-list.controller.ts`, `apps/api/src/missing-statements/missing-statement-list.service.ts`, `apps/api/src/missing-statements/missing-statement-list.service.unit.spec.ts`, `apps/api/src/missing-statements/missing-statement-list.integration.spec.ts`, `apps/api/src/missing-statements/missing-statement-body-drain.ts`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts` (A3a), `apps/api/src/settlement-policies/settlement-policy-review.service.ts`, `apps/api/src/settlement-policies/settlement-policy-review.unit.spec.ts` (A3b1), this Work Item, its register row and one TRACEABILITY row. |
 | Reviewer | Codex, review of the exact implementation head |
-| Branch | `feat/feat-mis-02-a3a-waybill-history` |
+| Branch | `feat/feat-mis-02-a3b-policy-trigger` |
 | Implementation checkout | A1 (branch `feat/feat-mis-02-a1`, merged #828): `.worktrees/mis02` from `feat/feat-mis-01-a1` `6c742ba5`. A2: `.worktrees/mis02a2` from `origin/main` `0d0176e9`. A3a: `.worktrees/20261206-mis02a3a-delivery`. |
 | Pull Request | A1 #828 (merged), A2 #1017 (merged), A3a pending. |
 
@@ -57,6 +57,8 @@ No `[NEEDS CLARIFICATION]` marker remains. The author recorded these decisions o
 
 13. **D13 — Shop-scoped, paginated waybill history.** Reuse the missing-statement list grants and scope. Check the current session, audit permission, shop, shipment scope and carrier account before reading entries. A missing or out-of-scope waybill returns the same 404. Return up to 50 immutable entries newest first, with an exclusive `before_sequence` cursor and private no-store caching.
 
+14. **D14 — A3b1 policy approval trigger.** After the approval and audit transaction commits, start one bounded A2 sweep for the approved policy's merchant and carrier account. A read failure or a remainder beyond the first batch is covered by the scheduled sweep.
+
 ## Author boundary and scope
 
 In scope: re-evaluation decision, the history table and migration, the store functions, unit and PostgreSQL tests, the test manifest entry.
@@ -65,7 +67,9 @@ A2 in scope: the candidate query, the sweep pass with per-shop policy resolution
 
 A3a in scope: the guarded history read, generated OpenAPI contract, stable pagination and HTTP/PostgreSQL tests.
 
-Out of scope: import and approval triggers (A3b), exclusion verdicts (FEAT-SET-02), a waybill that leaves `DELIVERED` after it was tracked (it keeps its last entry; A3b), retention, the SCR-AUD-01 timeline (Slice B).
+A3b1 in scope: approval-triggered scoped evaluation after transaction commit.
+
+Out of scope: import trigger (A3b2), exclusion verdicts (FEAT-SET-02), a waybill that leaves `DELIVERED` after it was tracked (it keeps its last entry; A3b), retention, the SCR-AUD-01 timeline (Slice B).
 
 ## Business rules and edge cases
 
@@ -105,6 +109,7 @@ A3a adds `GET /api/v1/missing-statements/{shipment_id}/history` with optional `b
 | AC-MIS-02-10 | A2. PostgreSQL: one shop with an unmatched, a matched and a tracked-then-matched waybill, another shop untouched. | Entries for the unmatched one, STATEMENT_RECEIVED for the tracked one, none for the matched one and none in the other shop; a second pass appends nothing. | integration |
 | AC-MIS-02-11 | A3a. Read a permitted waybill with 53 entries, append one between requests, then read the older page and a permitted waybill with no entries. | Pages cover 53–4 then 3–1 exactly once. An empty history is 200 with no cursor. | HTTP and PostgreSQL |
 | AC-MIS-02-12 | A3a. Read foreign or carrier-denied waybills, request an invalid cursor, and send an If-None-Match header. | Same 404 for invisible and missing rows; 400 for malformed cursor; authorized data is private, no-store and never 304. | Unit, HTTP and PostgreSQL |
+| AC-MIS-02-13 | A3b1. Commit an approval for one account. | The bounded sweep starts after commit for that merchant and account. A rejection or failed approval starts no sweep. | unit |
 
 ## UI states
 
@@ -117,7 +122,9 @@ No UI in A1. SCR-AUD-01 (Slice B) shows the state timeline of a waybill.
 | A1 — Re-evaluation engine and history (this branch) | AC-01…06. About 370 production lines. |
 | A2 — Scheduled sweep (branch `feat/feat-mis-02-a2`) | D9–D12: candidates, per-shop policy resolution, the 5-minute maintenance pass; AC-07…10. About 260 production lines. |
 | A3a — History route | Tenant-scoped waybill history with OpenAPI and HTTP/PostgreSQL tests. |
-| A3b — Triggers | Re-evaluate a shop's account after statement promotion or policy approval, and record when a tracked waybill leaves DELIVERED. |
+| A3b1 — Policy approval | Start scoped re-evaluation after the approval commits. |
+| A3b2 — Statement promotion | Start scoped re-evaluation after the statement promotion commits. |
+| A3b3 — Shipment changes | Record when a tracked waybill leaves DELIVERED. |
 | B — Timeline | SCR-AUD-01 state history of one waybill. |
 
 - [x] T01 — Record D1–D8 and the A1 matrix.
@@ -154,6 +161,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/missing-stat
 | AC-MIS-02-10 | `apps/api/src/missing-statements/missing-statement-sweep.integration.spec.ts` | Written and type-checked; not run locally (no database on this host). Runs in CI. |
 | AC-MIS-02-09 | `apps/api/src/missing-statements/missing-statement-sweep.unit.spec.ts` | Follow-up fix (branch `fix/feat-mis-02-sweep-keyset`): RED at the A2 merge head, the candidate order was `c.merchant_id, c.shipment_id` (text casts); GREEN after ordering on the uuid columns: 7 of 7 pass. |
 | AC-MIS-02-11, 12 | `missing-statement-list.service.unit.spec.ts`, `missing-statement-list.integration.spec.ts` | Causal unit failure before the service existed. Native PostgreSQL and Nest HTTP cover paging, private responses and cross-shop denial. |
+| AC-MIS-02-13 | `settlement-policy-review.unit.spec.ts` | RED with no post-commit sweep. GREEN checks account and merchant scope, commit ordering, failed approval and rejection. |
 
 ## Verification commands
 
@@ -181,4 +189,4 @@ Review rounds:
 
 ## Residual limitations
 
-A2 records changes within one 5-minute interval, not at the moment of import or approval (A3b triggers). A waybill that leaves `DELIVERED` keeps its last entry until A3b. The PostgreSQL spec was not run on this host. History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. This branch must merge after FEAT-MIS-01 A1. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.
+A3b1 starts up to 200 evaluations after a policy approval. Statement promotion and the remainder of a large account continue through the periodic sweep until their follow-up work is delivered. A waybill that leaves `DELIVERED` keeps its last entry until A3b. The PostgreSQL spec was not run on this host. History has no retention rule yet; rows go only with their shipment. The new unique index on `shipments(merchant_id, id)` is built without `CONCURRENTLY` (Prisma migrations run in a transaction), which briefly blocks shipment writes on a large table. This branch must merge after FEAT-MIS-01 A1. The sweep walks the `(merchant_id, id)` index and filters DELIVERED and the D10 conditions row by row; when few shipments after the cursor are candidates a batch still reads many index rows before it fills (bounded by the table, not sorted); a partial index on DELIVERED is not added because most shipments end DELIVERED.

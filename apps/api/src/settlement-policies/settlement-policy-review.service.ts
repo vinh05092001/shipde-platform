@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import type { SettlementPolicy } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { sweepMissingStatementsAfterCommit } from '../missing-statements/missing-statement-sweep';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDeadlockOrSerializationError, RbacService } from '../rbac/rbac.service';
@@ -81,7 +82,7 @@ export class SettlementPolicyReviewService {
 
   private async run(actor: ActorContext, id: string, correlationId: string, t: Transition) {
     const correlation = auditCorrelationId(correlationId);
-    return this.inReviewTx(async (tx) => {
+    const { policy, merchantId } = await this.inReviewTx(async (tx) => {
       // D5: actor, role and role permissions locked; scopes from the same locked user row.
       const scope = await authorizePolicyWriter(tx, this.rbac, actor, t.permission);
       const { merchantId, userId } = scope;
@@ -134,8 +135,15 @@ export class SettlementPolicyReviewService {
           reason: correlation && `correlation_id:${correlation}`,
         },
       });
-      return toPolicy(next);
+      return { policy: toPolicy(next), merchantId };
     });
+    if (t.action === 'approved') {
+      void sweepMissingStatementsAfterCommit(this.db, {
+        merchant_id: merchantId,
+        carrier_account_id: policy.carrier_account_id,
+      });
+    }
+    return policy;
   }
 
   /** D10: the approver differs from the author and from the submitter. */
