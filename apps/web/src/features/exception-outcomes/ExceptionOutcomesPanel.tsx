@@ -62,10 +62,10 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
         <h2 id="outcomes-kpi-heading" className="font-semibold text-slate-900">
           Tổng quan hiệu quả xử lý đơn lỗi
         </h2>
-        <dl className="grid gap-4 min-[360px]:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 min-[360px]:grid-cols-2 xl:grid-cols-4">
           <div className="modern-card overflow-hidden min-w-0">
             <div className="h-1.5 w-full bg-emerald-500" />
-            <div className="space-y-1.5 p-4">
+            <dl className="space-y-1.5 p-4">
               <dt className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                 <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100 inline-flex items-center justify-center shrink-0">
                   <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
@@ -82,12 +82,12 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
                 {countFmt.format(totals.rescued)} / {countFmt.format(totals.resolved)} ca đã chốt
                 kết quả
               </dd>
-            </div>
+            </dl>
           </div>
 
           <div className="modern-card overflow-hidden min-w-0">
             <div className="h-1.5 w-full bg-blue-500" />
-            <div className="space-y-1.5 p-4">
+            <dl className="space-y-1.5 p-4">
               <dt className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                 <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 inline-flex items-center justify-center shrink-0">
                   <ShieldCheck aria-hidden="true" className="h-4 w-4" />
@@ -103,12 +103,12 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
               <dd className="text-xs text-(--text-secondary)">
                 Ca giao thất bại đã xử lý thành công
               </dd>
-            </div>
+            </dl>
           </div>
 
           <div className="modern-card overflow-hidden min-w-0">
             <div className="h-1.5 w-full bg-indigo-500" />
-            <div className="space-y-1.5 p-4">
+            <dl className="space-y-1.5 p-4">
               <dt className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                 <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 inline-flex items-center justify-center shrink-0">
                   <Clock aria-hidden="true" className="h-4 w-4" />
@@ -124,12 +124,12 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
               <dd className="text-xs text-(--text-secondary)">
                 Tính từ lúc tạo ca đến khi có kết quả cuối
               </dd>
-            </div>
+            </dl>
           </div>
 
           <div className="modern-card overflow-hidden min-w-0">
             <div className="h-1.5 w-full bg-amber-500" />
-            <div className="space-y-1.5 p-4">
+            <dl className="space-y-1.5 p-4">
               <dt className="text-xs font-semibold text-slate-600 pt-1">Tổng số ca ngoại lệ</dt>
               <dd
                 data-testid="kpi-total-cases"
@@ -142,9 +142,9 @@ function MetricsContent({ result }: { result: DecodedExceptionOutcomes }) {
                 {countFmt.format(totals.returned)} · Chưa giải quyết:{' '}
                 {countFmt.format(totals.unresolved)}
               </dd>
-            </div>
+            </dl>
           </div>
-        </dl>
+        </div>
       </section>
 
       <section aria-labelledby="outcomes-by-type-heading" className="modern-card overflow-hidden">
