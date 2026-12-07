@@ -9,9 +9,9 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  /* Brand Primary Coral-Orange (fresh, modern 2x-3x SaaS) */
-  --primary: #ea580c;
-  --primary-hover: #c2410c;
+  /* Brand Primary Coral-Terracotta (vibrant, WCAG 2.1 AA >= 5.18:1 on white) */
+  --primary: #c2410c;
+  --primary-hover: #9a3412;
   --primary-subtle: #fff7ed;
   --primary-border: #fed7aa;
 
@@ -30,7 +30,7 @@
   /* Clean Slate Borders */
   --border-subtle: #e2e8f0;
   --border-strong: #cbd5e1;
-  --border-focus: #ea580c;
+  --border-focus: #c2410c;
 
   /* Light Modern Sidebar Tokens (Gu A — bright, airy, modern) */
   --sidebar-bg: #ffffff;

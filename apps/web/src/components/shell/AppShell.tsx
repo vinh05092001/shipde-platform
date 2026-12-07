@@ -152,6 +152,47 @@ export function ShellNavigation({
     section,
     items: sectionTargetsOf(section, targets),
   })).filter(({ items }) => items.length > 0);
+  // Full multi-domain owners (6-7 sections) get the compact 7-section sidebar paired with
+  // horizontal sub-nav tabs; narrower scoped roles keep direct 1-click links in the sidebar.
+  const useCompactSections = visibleSections.length >= 6;
+
+  if (!useCompactSections) {
+    const groups = Array.from(new Set(targets.map((t) => t.group)));
+    return (
+      <nav aria-label="Điều hướng chính">
+        <SidebarContent>
+          {groups.map((group) => (
+            <SidebarGroup key={group} label={group}>
+              <SidebarMenu>
+                {targets
+                  .filter((t) => t.group === group)
+                  .map((target) => (
+                    <li key={target.id}>
+                      <Link
+                        href={target.href}
+                        onClick={onNavigate}
+                        className="shell-nav-link"
+                        aria-label={target.label}
+                        title={target.label}
+                        aria-current={activeHref === target.href ? 'page' : undefined}
+                      >
+                        <target.icon size={18} aria-hidden="true" />
+                        <span className="shell-nav-label">{target.label}</span>
+                      </Link>
+                    </li>
+                  ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+          {!targets.length && (
+            <p role="status" className="shell-empty-nav">
+              Chưa có mục điều hướng. Liên hệ quản trị viên để được cấp quyền.
+            </p>
+          )}
+        </SidebarContent>
+      </nav>
+    );
+  }
 
   return (
     <nav aria-label="Điều hướng chính">
@@ -205,6 +246,10 @@ export function ShellSectionTabs({
   targets: NavTarget[];
   activeHref: string;
 }) {
+  const visibleSectionCount = SIDEBAR_SECTIONS.filter(
+    (s) => sectionTargetsOf(s, targets).length > 0
+  ).length;
+  if (visibleSectionCount < 6) return null;
   const activeSection = activeSectionOf(targets, activeHref);
   if (!activeSection) return null;
   const items = sectionTargetsOf(activeSection, targets);
