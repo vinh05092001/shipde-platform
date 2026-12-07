@@ -1391,6 +1391,7 @@ export class AuthService {
     }
 
     // BR-AUTH-12 limits: IP max 10/hour; identifier 60s cooldown + max 5/hour (recorded upfront)
+    await this.rateLimitService.prepareLoginRateLimits();
     const ipCheck = await this.rateLimitService.checkLoginOtpIpLimit(clientIp);
     if (!ipCheck.allowed) {
       await this.logAudit({
@@ -1582,6 +1583,7 @@ export class AuthService {
     }
     const channel: 'email' | 'phone' = normalized.email ? 'email' : 'phone';
 
+    await this.rateLimitService.prepareLoginRateLimits();
     const otpLimit = await this.rateLimitService.checkOtpAttemptLimit(normalized.stored);
     if (!otpLimit.allowed) {
       await this.logAudit({
@@ -1823,6 +1825,7 @@ export class AuthService {
     }
 
     // BR-AUTH-11: IP gate (max 10 attempts / 15 minutes), recorded upfront
+    await this.rateLimitService.prepareLoginRateLimits();
     const ipCheck = await this.rateLimitService.checkLoginIpLimit(clientIp);
     if (!ipCheck.allowed) {
       await this.logAudit({

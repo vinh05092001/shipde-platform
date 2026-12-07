@@ -159,3 +159,11 @@ Live supertest suites additionally require `pnpm infra:up` (PostgreSQL on :5433)
 
 ## Security fix
 Fixed client IP extraction vulnerability where an attacker could bypass rate limits or forge audit IP records by spoofing the `X-Forwarded-For` header. The system now uses Express's `req.ip` governed by a new `TRUST_PROXY_HOPS` configuration (defaulting to 0 = trust no proxy). A regression test (`auth.supertest.spec.ts` TEST 10.1) prevents spoofing vectors.
+
+## Cold-start shared rate limits (2026-12-07 follow-up)
+
+Password login, login OTP request and login OTP verification now await the rate limiter's bounded Redis connection attempt after input validation and before reading quota. Concurrent requests on the same limiter share that attempt. A healthy first request therefore reads and updates the existing shared buckets under BR-AUTH-11 and BR-AUTH-12.
+
+**Outage policy — requires product decision.** When shared readiness fails, login continues with its existing per-process counters and cooldown. Replicas have independent budgets during that interval. Changing admission during an outage requires a product owner decision.
+
+**Verification.** From `apps/api`, run `bun test ./src/auth/login-rate-limit.unit.spec.ts`. On base `99068917d`, six tests failed and the disabled-OTP gate passed. With the fix all seven passed. The fixtures use ordinary counter values through the documented limits, stop admitted requests at the first database lookup and assert that a limited request never reaches it. They cover shared reads and writes, cross-replica cooldown, one in-flight connection, and local cooldown enforcement followed by reconnection. With `TEST_DB=local`, `bun src/auth/auth.login.supertest.spec.ts` also passed AC-AUTH-01-01 through AC-AUTH-01-15 using the repository's isolated database and memory limiter.
