@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import type { ExpectedReturn } from '@shipde/contracts';
 import { PackageCheck, RefreshCw } from 'lucide-react';
 import { ErrorPanel, ForbiddenPanel, LoadingPanel } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
@@ -24,6 +25,26 @@ function formatOptionalDate(iso: string | null): string {
   if (!iso) return 'Chưa có';
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'Chưa rõ' : dateTimeFmt.format(date);
+}
+
+function formatLocation(item: Pick<ExpectedReturn, 'warehouse_id' | 'branch_id'>): string {
+  return item.warehouse_id || item.branch_id
+    ? [item.warehouse_id, item.branch_id].filter(Boolean).join(' · ')
+    : 'Chưa gắn kho';
+}
+
+function StatusBadge({ status }: { status: ExpectedReturn['current_status'] }) {
+  return (
+    <span
+      className={
+        status === 'RETURNED'
+          ? 'inline-flex items-center rounded-full border border-(--status-warn-border) bg-(--status-warn-bg) px-2.5 py-0.5 text-xs font-semibold text-(--status-warn-text)'
+          : 'inline-flex items-center rounded-full border border-(--status-info-border) bg-(--status-info-bg) px-2.5 py-0.5 text-xs font-semibold text-(--status-info-text)'
+      }
+    >
+      {RETURN_STATUS_LABELS[status]}
+    </span>
+  );
 }
 
 function QueueTable({
@@ -73,79 +94,106 @@ function QueueTable({
         </p>
       </div>
 
-      <div className="overflow-x-auto">
-        <table aria-labelledby="expected-returns-heading" className="w-full min-w-max text-sm">
-          <thead className="text-(--text-secondary)">
-            <tr>
-              <th scope="col" className="pb-2 pr-3 text-left">
-                Mã vận đơn
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Mã đơn hàng
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Hãng
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Trạng thái hoàn
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Kho / Chi nhánh
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Bắt đầu hoàn
-              </th>
-              <th scope="col" className="pb-2 px-2 text-left">
-                Dự kiến về kho
-              </th>
-              <th scope="col" className="pb-2 pl-2 text-right">
-                Thao tác
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((item) => (
-              <tr key={item.shipment_id} className="border-t border-(--border-subtle)">
-                <th scope="row" className="py-2.5 pr-3 text-left font-mono font-semibold">
+      <table aria-labelledby="expected-returns-heading" className="w-full text-left text-sm">
+        <thead className="text-(--text-secondary)">
+          <tr>
+            <th scope="col" className="pb-2 pr-3 text-left">
+              Mã vận đơn
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Mã đơn hàng
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Hãng
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Trạng thái hoàn
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Kho / Chi nhánh
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Bắt đầu hoàn
+            </th>
+            <th scope="col" className="hidden pb-2 px-2 text-left md:table-cell">
+              Dự kiến về kho
+            </th>
+            <th scope="col" className="pb-2 pl-2 text-right">
+              Thao tác
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.items.map((item) => (
+            <tr
+              key={item.shipment_id}
+              data-testid={`expected-return-${item.shipment_id}`}
+              className="border-t border-(--border-subtle)"
+            >
+              <td className="py-3 pr-3 align-top md:align-middle">
+                <span className="font-mono font-semibold break-all md:break-normal md:whitespace-nowrap">
                   {item.tracking_code}
-                </th>
-                <td className="py-2.5 px-2 tabular-nums">{item.order_code}</td>
-                <td className="py-2.5 px-2 font-semibold">{item.carrier_code}</td>
-                <td className="py-2.5 px-2">
-                  <span
-                    className={
-                      item.current_status === 'RETURNED'
-                        ? 'inline-flex items-center rounded-full border border-(--status-warn-border) bg-(--status-warn-bg) px-2.5 py-0.5 text-xs font-semibold text-(--status-warn-text)'
-                        : 'inline-flex items-center rounded-full border border-(--status-info-border) bg-(--status-info-bg) px-2.5 py-0.5 text-xs font-semibold text-(--status-info-text)'
-                    }
-                  >
-                    {RETURN_STATUS_LABELS[item.current_status]}
-                  </span>
-                </td>
-                <td className="py-2.5 px-2 text-xs text-(--text-secondary)">
-                  {item.warehouse_id || item.branch_id
-                    ? [item.warehouse_id, item.branch_id].filter(Boolean).join(' · ')
-                    : 'Chưa gắn kho'}
-                </td>
-                <td className="py-2.5 px-2 tabular-nums text-(--text-secondary)">
-                  {formatOptionalDate(item.returning_since)}
-                </td>
-                <td className="py-2.5 px-2 tabular-nums text-(--text-secondary)">
-                  {formatOptionalDate(item.expected_return_at)}
-                </td>
-                <td className="py-2.5 pl-2 text-right">
-                  <Link
-                    href={`/shipments/${encodeURIComponent(item.shipment_id)}/tracking`}
-                    className="text-xs font-semibold underline"
-                  >
-                    Xem hành trình
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                </span>
+                <dl className="mt-2 space-y-1 text-xs md:hidden">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Mã đơn hàng</dt>
+                    <dd className="tabular-nums">{item.order_code}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Hãng</dt>
+                    <dd className="font-semibold">{item.carrier_code}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Trạng thái hoàn</dt>
+                    <dd>
+                      <StatusBadge status={item.current_status} />
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Kho / Chi nhánh</dt>
+                    <dd className="text-(--text-secondary)">{formatLocation(item)}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Bắt đầu hoàn</dt>
+                    <dd className="tabular-nums text-(--text-secondary)">
+                      {formatOptionalDate(item.returning_since)}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <dt className="text-(--text-secondary)">Dự kiến về kho</dt>
+                    <dd className="tabular-nums text-(--text-secondary)">
+                      {formatOptionalDate(item.expected_return_at)}
+                    </dd>
+                  </div>
+                </dl>
+              </td>
+              <td className="hidden py-3 px-2 tabular-nums md:table-cell">{item.order_code}</td>
+              <td className="hidden py-3 px-2 font-semibold md:table-cell">{item.carrier_code}</td>
+              <td className="hidden py-3 px-2 md:table-cell">
+                <StatusBadge status={item.current_status} />
+              </td>
+              <td className="hidden py-3 px-2 text-xs text-(--text-secondary) md:table-cell">
+                {formatLocation(item)}
+              </td>
+              <td className="hidden py-3 px-2 tabular-nums text-(--text-secondary) md:table-cell">
+                {formatOptionalDate(item.returning_since)}
+              </td>
+              <td className="hidden py-3 px-2 tabular-nums text-(--text-secondary) md:table-cell">
+                {formatOptionalDate(item.expected_return_at)}
+              </td>
+              <td className="py-3 pl-2 text-right align-top md:align-middle">
+                <Link
+                  href={`/shipments/${encodeURIComponent(item.shipment_id)}/tracking`}
+                  aria-label={`Xem hành trình ${item.tracking_code}`}
+                  className="btn-secondary px-3 sm:px-4 whitespace-nowrap"
+                >
+                  Xem hành trình
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-3">
         <span className="text-xs text-(--text-secondary)">
@@ -193,12 +241,11 @@ export function ExpectedReturnsPanel({
           <select
             id="expected-returns-page-size"
             value={pageSize}
-            disabled={loading}
             onChange={(event) => {
               setPageSize(Number(event.target.value) as ExpectedReturnsPageSize);
               setPage(1);
             }}
-            className="rounded-lg border border-(--border-subtle) px-2.5 py-1.5 text-sm tabular-nums"
+            className="min-h-10 rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm font-medium text-(--text-primary) tabular-nums"
           >
             {PAGE_SIZES.map((size) => (
               <option key={size} value={size}>
@@ -210,8 +257,10 @@ export function ExpectedReturnsPanel({
         <button
           type="button"
           className="btn-secondary"
-          disabled={loading}
-          onClick={() => setAttempt((current) => current + 1)}
+          aria-busy={loading}
+          onClick={() => {
+            if (!loading) setAttempt((current) => current + 1);
+          }}
         >
           <RefreshCw aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
           Làm mới danh sách
