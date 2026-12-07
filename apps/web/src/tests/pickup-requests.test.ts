@@ -6,6 +6,7 @@ import {
   failureOf,
   isDate,
   listRequests,
+  listWarehouseOptions,
   PickupListError,
   vietnamToday,
 } from '@/features/pickup-requests/pickup-list-api';
@@ -14,6 +15,8 @@ import {
 const R1 = '00000000-0000-4000-8000-0000000000a1';
 const R2 = '00000000-0000-4000-8000-0000000000a2';
 const USER = '00000000-0000-4000-8000-0000000000f1';
+const WAREHOUSE = '00000000-0000-4000-8000-0000000000d1';
+const OTHER_WAREHOUSE = '00000000-0000-4000-8000-0000000000d2';
 const QUERY = { date: '2026-12-04', status: null };
 const request = (id: string, extra: object = {}) => ({
   id,
@@ -134,6 +137,34 @@ test('AC-13: a 401 signs out and an undecodable page is unavailable with its loo
     listRequests(call(), QUERY, null),
     (e: unknown) =>
       e instanceof PickupListError && e.kind === 'unavailable' && e.correlationId === 'corr-1'
+  );
+});
+
+test('AC-16: the warehouse filter travels with the cursor and rejects a mismatched warehouse', async () => {
+  const query = { ...QUERY, warehouseId: WAREHOUSE };
+  answer(200, page([request(R1)]));
+  await listRequests(call(), query, 'cur_1');
+  assert.deepEqual(Object.fromEntries(new URL(sent[0].url).searchParams), {
+    pickup_date: '2026-12-04',
+    warehouse_id: WAREHOUSE,
+    cursor: 'cur_1',
+  });
+  assert.equal(decodePage(page([request(R2, { warehouse_id: OTHER_WAREHOUSE })]), query), null);
+});
+
+test('AC-16: the warehouse directory is unpaged and rejects a row from another shop', async () => {
+  const row = { id: WAREHOUSE, name: 'Kho Quận 7', code: 'WH-Q7', merchant_id: 'shop-a' };
+  const meta = { limit: null, page: 1, total: 1, correlation_id: 'corr-warehouses' };
+  answer(200, { success: true, data: [row], meta });
+  assert.deepEqual(await listWarehouseOptions(call(), 'shop-a'), [
+    { id: WAREHOUSE, name: 'Kho Quận 7', code: 'WH-Q7' },
+  ]);
+  assert.equal(new URL(sent[0].url).pathname, '/api/v1/warehouses');
+  assert.equal(new URL(sent[0].url).search, '');
+  assert.equal(sent[0].init.cache, 'no-store');
+  await assert.rejects(
+    listWarehouseOptions(call(), 'shop-b'),
+    (error: unknown) => error instanceof PickupListError && error.kind === 'unavailable'
   );
 });
 

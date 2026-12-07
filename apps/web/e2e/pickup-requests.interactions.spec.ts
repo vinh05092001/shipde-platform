@@ -10,6 +10,8 @@ const ORIGIN = 'http://pickups.test';
 const R1 = '00000000-0000-4000-8000-0000000000a1';
 const R2 = '00000000-0000-4000-8000-0000000000a2';
 const USER = '00000000-0000-4000-8000-0000000000f1';
+const W1 = '00000000-0000-4000-8000-0000000000d1';
+const W2 = '00000000-0000-4000-8000-0000000000d2';
 const SECRET = 'internal detail: relation pickup_requests on db-host-7';
 const DATE = '2026-12-04';
 
@@ -18,7 +20,7 @@ const request = (id: string, extra: object = {}) => ({
   status: 'REQUESTED',
   carrier_account_id: '00000000-0000-4000-8000-0000000000c1',
   carrier_code: 'GHN',
-  warehouse_id: '00000000-0000-4000-8000-0000000000d1',
+  warehouse_id: W1,
   pickup_date: DATE,
   shift: 'MORNING',
   window_start: '2026-12-04T01:00:00.000Z',
@@ -98,14 +100,33 @@ test.beforeEach(async ({ page }) => {
 });
 
 interface Answers {
-  list?: (url: URL, n: number) => object;
+  list?: (url: URL, n: number) => object | Promise<object>;
   cancel?: (n: number) => object;
+  warehouses?: (n: number) => object;
 }
 
-/** Routes both operations, mounts the page and records every list URL and cancel request. */
+const warehousesOk = () =>
+  json(200, {
+    success: true,
+    data: [
+      { id: W1, merchant_id: 'm1', name: 'Kho Quận 7', code: 'WH-Q7' },
+      { id: W2, merchant_id: 'm1', name: 'Kho Đà Nẵng', code: 'WH-DN' },
+    ],
+    meta: { total: 2, page: 1, limit: null, correlation_id: 'corr-warehouses' },
+  });
+
+/** Routes the list, cancel and warehouse directory before mounting the real pickup panel. */
 async function serve(page: Page, answers: Answers) {
   const lists: URL[] = [];
+  const warehouses: URL[] = [];
   const cancels: { url: string; body: string | null; key: string | undefined }[] = [];
+  await page.route(`${ORIGIN}/api/v1/warehouses`, async (route) => {
+    const req = route.request();
+    expect(req.method()).toBe('GET');
+    expect(req.headers().authorization).toBe('Bearer session-token');
+    warehouses.push(new URL(req.url()));
+    await route.fulfill(answers.warehouses?.(warehouses.length) ?? warehousesOk());
+  });
   await page.route(
     (url) => url.origin === ORIGIN && url.pathname.startsWith('/api/v1/pickup-requests'),
     async (route: Route) => {
@@ -114,7 +135,9 @@ async function serve(page: Page, answers: Answers) {
       const url = new URL(req.url());
       if (req.method() === 'GET') {
         lists.push(url);
-        return route.fulfill((answers.list ?? (() => listOk([request(R1)])))(url, lists.length));
+        return route.fulfill(
+          await (answers.list ?? (() => listOk([request(R1)])))(url, lists.length)
+        );
       }
       expect(req.method()).toBe('POST');
       cancels.push({
@@ -127,7 +150,7 @@ async function serve(page: Page, answers: Answers) {
   );
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountPickups: () => void }).mountPickups());
-  return { lists, cancels };
+  return { lists, warehouses, cancels };
 }
 
 async function confirmCancel(page: Page) {
@@ -186,6 +209,98 @@ test('AC-14: a confirmed cancel is sent once, with no body or key, and shows the
   expect(cancels).toEqual([
     { url: `/api/v1/pickup-requests/${R1}/cancel`, body: null, key: undefined },
   ]);
+});
+
+test('AC-16: switching warehouses discards a pending page, keeps the new scope and clears the cursor', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'fetch') requests.push(new URL(request.url()).pathname);
+  });
+  let releasePrevious: (answer: object) => void = () => {};
+  const pending = new Promise<object>((resolve) => {
+    releasePrevious = resolve;
+  });
+  const { lists, warehouses } = await serve(page, {
+    list: (url) => {
+      const warehouse = url.searchParams.get('warehouse_id');
+      const cursor = url.searchParams.get('cursor');
+      if (warehouse === W1 && cursor) return pending;
+      if (warehouse === W1) return listOk([request(R1)], 'next_1');
+      if (warehouse === W2)
+        return listOk([request(R2, { warehouse_id: W2, carrier_code: 'GHTK' })]);
+      return listOk([request(R1), request(R2, { warehouse_id: W2, carrier_code: 'GHTK' })]);
+    },
+  });
+  const warehouse = page.getByLabel('Kho lấy hàng');
+  const rows = page.getByTestId('pickup-row');
+  await expect(warehouse).toBeEnabled();
+  await expect(rows).toHaveCount(2);
+  expect(warehouses).toHaveLength(1);
+  expect(warehouses[0].search).toBe('');
+  await warehouse.selectOption(W1);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('GHN');
+  await page.getByTestId('pickup-list-more').click();
+  await expect.poll(() => lists.length).toBe(3);
+  const previous = page.waitForEvent('requestfailed', {
+    predicate: (request) => new URL(request.url()).searchParams.get('cursor') === 'next_1',
+  });
+  await warehouse.selectOption(W2);
+  await previous;
+  releasePrevious(listOk([request(R1)]));
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('GHTK');
+  await warehouse.selectOption('');
+  await expect(rows).toHaveCount(2);
+  expect(lists.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { pickup_date: DATE },
+    { pickup_date: DATE, warehouse_id: W1 },
+    { pickup_date: DATE, warehouse_id: W1, cursor: 'next_1' },
+    { pickup_date: DATE, warehouse_id: W2 },
+    { pickup_date: DATE },
+  ]);
+  expect(
+    requests.every((pathname) =>
+      ['/api/v1/warehouses', '/api/v1/pickup-requests'].includes(pathname)
+    )
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('AC-16: a failed warehouse directory leaves the daily list usable and can be retried', async ({
+  page,
+}) => {
+  const { lists, warehouses } = await serve(page, {
+    warehouses: (n) => (n === 1 ? error(500, 'INTERNAL_ERROR') : warehousesOk()),
+  });
+  const warehouse = page.getByLabel('Kho lấy hàng');
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  await expect(warehouse).toBeDisabled();
+  await expect(page.getByRole('alert')).toContainText('Không tải được kho lấy hàng.');
+  await expect(page.getByRole('alert')).not.toContainText(SECRET);
+  await page.getByRole('button', { name: 'Thử tải lại kho' }).click();
+  await expect(warehouse).toBeEnabled();
+  await expect(warehouse.getByRole('option')).toHaveCount(3);
+  expect(lists).toHaveLength(1);
+  expect(warehouses).toHaveLength(2);
+});
+
+test('AC-16: a forbidden directory leaves the unfiltered daily list available', async ({
+  page,
+}) => {
+  const { lists } = await serve(page, { warehouses: () => error(403, 'PERMISSION_DENIED') });
+  await expect(page.getByLabel('Kho lấy hàng')).toBeDisabled();
+  await expect(page.getByRole('alert')).toContainText('Bạn chưa có quyền xem danh sách kho.');
+  await expect(page.getByRole('button', { name: 'Thử tải lại kho' })).toHaveCount(0);
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  expect(lists[0].searchParams.has('warehouse_id')).toBe(false);
 });
 
 test('AC-14: a lost cancel answer is asked again and the same request comes back', async ({

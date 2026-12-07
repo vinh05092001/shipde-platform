@@ -2,8 +2,10 @@ import type { PickupRequest } from '@shipde/contracts';
 import { decodeRequest } from '../pickup-handover/handover-api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+const PICKUP_REQUESTS_PATH = '/pickup-requests';
 const CLIENT_TIMEOUT_MS = 20_000;
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -30,6 +32,13 @@ export class PickupListError extends Error {
 export interface ListQuery {
   date: string;
   status: PickupStatus | null;
+  warehouseId?: string | null;
+}
+
+export interface WarehouseOption {
+  id: string;
+  name: string;
+  code: string;
 }
 
 export interface ListPage {
@@ -71,6 +80,8 @@ export function decodePage(body: unknown, query: ListQuery): ListPage | null {
     const item = decodeRequest({ data: raw, meta: { correlation_id: id } }, itemId)?.data;
     if (!item || item.pickup_date !== query.date) return null;
     if (query.status && item.status !== query.status) return null;
+    if (query.warehouseId && item.warehouse_id.toLowerCase() !== query.warehouseId.toLowerCase())
+      return null;
     items.push(item);
   }
   if (new Set(items.map((i) => i.id.toLowerCase())).size !== items.length) return null;
@@ -114,7 +125,7 @@ async function call<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/api/v1/pickup-requests${path}`, {
+    res = await fetch(`${API_BASE}/api/v1${path}`, {
       method,
       cache: 'no-store',
       headers: { Accept: 'application/json', Authorization: `Bearer ${c.token}` },
@@ -134,12 +145,45 @@ async function call<T>(
   return decoded;
 }
 
-/** listPickupRequests for one date (and status), from `cursor` when given (D13). */
+/** listPickupRequests for one date and the selected filters, from `cursor` when given (D13). */
 export function listRequests(c: Call, query: ListQuery, cursor: string | null) {
   const params = new URLSearchParams({ pickup_date: query.date });
   if (query.status) params.set('status', query.status);
+  if (query.warehouseId) params.set('warehouse_id', query.warehouseId);
   if (cursor) params.set('cursor', cursor);
-  return call(c, `?${params}`, (body) => decodePage(body, query), 'GET');
+  return call(c, `${PICKUP_REQUESTS_PATH}?${params}`, (body) => decodePage(body, query), 'GET');
+}
+
+/** The unpaged directory includes all granted warehouses, including historical pickup locations. */
+export function listWarehouseOptions(c: Call, merchantId: string) {
+  return call(
+    c,
+    '/warehouses',
+    (body) => {
+      if (!isRecord(body) || body.success !== true || !Array.isArray(body.data)) return null;
+      if (!isRecord(body.meta) || body.meta.limit !== null || body.meta.total !== body.data.length)
+        return null;
+      const options = new Map<string, WarehouseOption>();
+      for (const row of body.data) {
+        if (
+          !isRecord(row) ||
+          row.merchant_id !== merchantId ||
+          typeof row.id !== 'string' ||
+          !UUID.test(row.id) ||
+          typeof row.name !== 'string' ||
+          !row.name.trim() ||
+          typeof row.code !== 'string' ||
+          !row.code.trim()
+        )
+          return null;
+        const id = row.id.toLowerCase();
+        if (options.has(id)) return null;
+        options.set(id, { id, name: row.name, code: row.code });
+      }
+      return [...options.values()];
+    },
+    'GET'
+  );
 }
 
 /** cancelPickupRequest: no body, no Idempotency-Key; only a CANCELLED answer for `id` counts (D14). */
@@ -148,5 +192,5 @@ export function cancelRequest(c: Call, id: string) {
     const answer = decodeRequest(body, id);
     return answer?.data.status === 'CANCELLED' ? answer : null;
   };
-  return call(c, `/${encodeURIComponent(id)}/cancel`, decode, 'POST');
+  return call(c, `${PICKUP_REQUESTS_PATH}/${encodeURIComponent(id)}/cancel`, decode, 'POST');
 }
