@@ -199,6 +199,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-CLM-04-18 | `apps/web/src/tests/claim-tracking-record-outcome.test.ts` | B2. RED with the command match removed from the 200 decoding: a 200 carrying a carrier response was shown as the recorded reference. GREEN: unknown with retry. |
 | AC-CLM-04-19, 20 | `apps/web/src/tests/claim-tracking-record-view.test.ts` | B2. RED with the key kept after every answer: a settled refusal still held the key and locked the forms. GREEN: only unknown keeps the key and command. |
 | AC-CLM-04-17…20 | `claim-tracking-record-view.test.ts`, `claim-tracking-record-outcome.test.ts` | B2. GREEN: 8 of 8 with `bun test` from `apps/web`; the B1 rows still pass. |
+| AC-CLM-04-17 | Production Chromium on the claim case route | The keyboard-opened carrier response sheet used the old spelling on the base. At 1440 and 390 px the sheet shows Ship Dễ, closes on Escape without a write and keeps the original carrier reference visible. Both screenshots were inspected. Axe and document overflow checks passed. |
 | AC-CLM-04-01…07 | `apps/api/src/claim-tracking/claim-tracking.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Listed in `apps/api/test-manifest/1310-claim-tracking.txt` for the isolated gate. |
 
 ## Verification commands

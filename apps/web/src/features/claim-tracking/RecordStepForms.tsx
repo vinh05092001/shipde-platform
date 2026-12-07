@@ -182,7 +182,7 @@ export function RecordStepForms({
               <p>Khiếu nại quay lại trạng thái đã gửi, với cùng mã của hãng.</p>
             )}
             <p className="text-(--text-secondary)">
-              Bước được ghi một lần và không sửa được. ShipDe không gửi gì cho hãng vận chuyển.
+              Bước được ghi một lần và không sửa được. Ship Dễ không gửi gì cho hãng vận chuyển.
             </p>
             {error && (
               <p role="alert" className="text-(--status-risk-text)">
