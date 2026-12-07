@@ -640,7 +640,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 className="w-full flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <Smartphone className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                <span>Đăng nhập bằng mã một lần (OTP)</span>
+                <span>Đăng nhập bằng mã OTP</span>
               </button>
             </>
           )}
