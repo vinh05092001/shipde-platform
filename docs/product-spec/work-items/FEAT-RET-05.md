@@ -125,6 +125,8 @@ Slice B ships `/returns/[id]/custody` (SCR-RET-01 custody panel) inside `Session
 
 ## Verify & RED
 
+AC-RET-05-12 mobile keyboard regression. At 390px, Axe flagged the custody history table because Tab skipped its horizontal scroll region. Chromium now focuses the named table region from the recipient field after handover, and ArrowRight scrolls it in the production build. Axe reported zero violations in the 1440px and 390px production views.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-custody/custody.unit.spec.ts src/return-custody/custody-service.unit.spec.ts` (16 tests).
 
 | AC | Test location | Observed evidence |
