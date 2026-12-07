@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
+import { ShellTargets } from '@/components/shell/AppShell';
 import { TrackingCode, Money, StatusBadge, AutomationBadge } from './ui/OperationalComponents';
 import {
   MASTER_SHIPMENTS,
@@ -26,10 +28,12 @@ import {
 interface Props {
   role: string;
   onNavigate: (tab: string) => void;
-  onCreateOrder?: () => void;
 }
 
-export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrder }) => {
+export const ControlTowerTab: React.FC<Props> = ({ onNavigate }) => {
+  const createOrderTarget = React.useContext(ShellTargets).find(
+    (target) => target.id === 'source-order-new'
+  );
   const metrics = getUnifiedMetrics();
 
   const urgentExceptions = MASTER_EXCEPTIONS.filter((e) => e.status === 'OPEN').slice(0, 3);
@@ -60,6 +64,14 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
             <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
             <span>{metrics.openExceptionsCount} sự cố cần xử lý</span>
           </span>
+          {createOrderTarget && (
+            <Link
+              href={createOrderTarget.href}
+              className="btn-primary inline-flex h-9 min-h-0 items-center px-3 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              {createOrderTarget.label}
+            </Link>
+          )}
         </div>
       </div>
 
