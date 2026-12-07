@@ -67,6 +67,53 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
   );
 }
 
+export function ExceptionWorkboxTable({
+  items,
+  evaluatedAt,
+  page,
+}: {
+  items: ExceptionWorkItem[];
+  evaluatedAt: string;
+  page: number;
+}) {
+  return (
+    // Keyboard-focusable named scroll region (axe scrollable-region-focusable): at 390px the
+    // table overflows sideways inside this region rather than scrolling the document.
+    <div
+      role="region"
+      aria-label="Bảng hộp việc ngoại lệ giao hàng"
+      tabIndex={0}
+      data-testid="exception-table-scroll"
+      className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+    >
+      <table className="modern-table" data-testid="exception-table">
+        <caption className="sr-only">Ngoại lệ giao hàng, hạn gần nhất trước, trang {page}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Mức gấp</th>
+            <th scope="col">Mã vận đơn</th>
+            <th scope="col">Loại</th>
+            <th scope="col">Trạng thái</th>
+            <th scope="col">Tuổi</th>
+            <th scope="col" className="text-right">
+              COD
+            </th>
+            <th scope="col" className="text-right">
+              Giao thất bại
+            </th>
+            <th scope="col">Người xử lý</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <Row key={item.id} item={item} evaluatedAt={evaluatedAt} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** SCR-EXC-01 exception workbox, list part (FEAT-EXC-02 Slice B). Read-only. */
 export function ExceptionWorkbox({
   token,
@@ -181,34 +228,7 @@ export function ExceptionWorkbox({
           )}
         </section>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
-          <table className="modern-table" data-testid="exception-table">
-            <caption className="sr-only">
-              Ngoại lệ giao hàng, hạn gần nhất trước, trang {page}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Mức gấp</th>
-                <th scope="col">Mã vận đơn</th>
-                <th scope="col">Loại</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col">Tuổi</th>
-                <th scope="col" className="text-right">
-                  COD
-                </th>
-                <th scope="col" className="text-right">
-                  Giao thất bại
-                </th>
-                <th scope="col">Người xử lý</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <Row key={item.id} item={item} evaluatedAt={data.evaluatedAt} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ExceptionWorkboxTable items={items} evaluatedAt={data.evaluatedAt} page={page} />
       )}
 
       <nav aria-label="Phân trang" className="flex items-center justify-end gap-3 text-sm">
