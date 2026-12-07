@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
-import type { SourceOrder } from '@shipde/contracts';
+import type { AddressNormalizeResult, SourceOrder } from '@shipde/contracts';
 
 // FEAT-SRC-01 Slice B harness. The real form and detail components run in Chromium against stubbed
 // API transport, so every click goes through React, fetch and the error decoding the app ships.
@@ -64,6 +64,20 @@ export const MASKED: SourceOrder = {
   address: { ...ORDER.address, line1: '***' },
   pii_masked: true,
 };
+
+export function ambiguousAddress(reference_version: string): AddressNormalizeResult {
+  const province = { code: '79', name: 'Thành phố Hồ Chí Minh' };
+  return {
+    status: 'AMBIGUOUS',
+    requires_confirmation: true,
+    unmatched_level: null,
+    reference_version,
+    candidates: [
+      { province, district: null, ward: { code: '26734', name: 'Phường Bến Nghé' } },
+      { province, district: null, ward: { code: '26735', name: 'Xã Bến Nghé' } },
+    ],
+  };
+}
 
 let script: string;
 const problems = new WeakMap<Page, { list: string[]; allowed: number[] }>();

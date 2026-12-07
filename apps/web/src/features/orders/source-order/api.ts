@@ -53,9 +53,11 @@ async function failure(res: Response, requestId: string): Promise<OrderRequestEr
   } | null;
   const fields: Record<string, string> = Object.create(null);
   const list = Array.isArray(body?.error?.fields) ? body.error.fields : [];
-  for (const entry of list as { field?: unknown; message?: unknown }[]) {
-    const field = text(entry?.field);
-    if (field && !Object.hasOwn(fields, field)) fields[field] = fieldMessage(field);
+  for (const entry of list as { field?: unknown; code?: unknown }[]) {
+    const path = text(entry?.field);
+    if (!path) continue;
+    const field = path.startsWith('address.canonical.') ? 'address.canonical' : path;
+    if (!Object.hasOwn(fields, field)) fields[field] = fieldMessage(field, text(entry.code));
   }
   const correlationId =
     text(body?.meta?.correlation_id) || res.headers.get('x-correlation-id') || undefined;

@@ -22,6 +22,13 @@ const RULES: [RegExp, string][] = [
   [/^note$/, 'Tối đa 500 ký tự.'],
 ];
 
-export function fieldMessage(path: string): string {
+export function fieldMessage(path: string, code?: string): string {
+  if (path === 'address.canonical') {
+    if (code === 'REFERENCE_CHANGED')
+      return 'Danh mục địa chỉ đã thay đổi. Kiểm tra lại địa chỉ trước khi lưu đơn.';
+    if (code === 'CONFIRMATION_REQUIRED')
+      return 'Địa chỉ khớp nhiều đơn vị hành chính. Kiểm tra địa chỉ và xác nhận một kết quả.';
+    return 'Địa chỉ đã chọn không khớp. Kiểm tra lại địa chỉ trước khi lưu đơn.';
+  }
   return RULES.find(([pattern]) => pattern.test(path))?.[1] ?? 'Giá trị không hợp lệ.';
 }

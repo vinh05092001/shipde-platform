@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import {
   allowHttp,
+  ambiguousAddress,
   created,
   fillOrder,
   MASKED,
@@ -69,6 +70,9 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
     'Mã đơn nguồn',
     'Kho gửi',
     'Tên người nhận',
+    'Phường/Xã',
+    'Quận/Huyện',
+    'Tỉnh/Thành phố',
     'Tên hàng 1',
     'Khối lượng (gram)',
     'Tiền thu hộ COD (VND)',
@@ -79,6 +83,98 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
   await expect(page.getByTestId('order-submit-feedback')).toContainText('Đơn chưa được gửi');
   await expect(page.getByLabel('Tiền thu hộ COD (VND)')).toHaveValue('12,5');
   expect(posts).toHaveLength(0);
+});
+
+test('a rejected manual address can be confirmed and rechecked after a reference change', async ({
+  page,
+}) => {
+  allowHttp(page, 400);
+  await mount(page);
+  const refusal = (field: string, code: string) => ({
+    status: 400,
+    json: { error: { code: 'VALIDATION_ERROR', fields: [{ field, code }] } },
+  });
+  const posts = await stubCreate(
+    page,
+    refusal('address.canonical', 'CONFIRMATION_REQUIRED'),
+    refusal('address.canonical.reference_version', 'REFERENCE_CHANGED'),
+    created
+  );
+  let version = 'ref-1';
+  const previews: unknown[] = [];
+  let releasePreview!: () => void;
+  const firstPreview = new Promise<void>((resolve) => {
+    releasePreview = resolve;
+  });
+  await page.route('**/api/v1/addresses/normalize/preview', async (route) => {
+    const input = route.request().postDataJSON();
+    previews.push(input);
+    if (previews.length === 1) await firstPreview;
+    const data = ambiguousAddress(version);
+    return route.fulfill({
+      json: {
+        data: input.district
+          ? {
+              ...data,
+              status: 'NOT_FOUND',
+              unmatched_level: 'DISTRICT',
+              requires_confirmation: false,
+              candidates: [],
+            }
+          : data,
+      },
+    });
+  });
+  const form = await fillOrder(page);
+  const save = form.getByRole('button', { name: 'Lưu đơn' });
+  await save.click();
+  await expect(form).toContainText('Kiểm tra địa chỉ và xác nhận một kết quả');
+  expect(posts[0].body.address).not.toHaveProperty('canonical');
+  for (const current of ['ref-1', 'ref-2']) {
+    version = current;
+    await form.getByRole('button', { name: 'Kiểm tra địa chỉ' }).click();
+    if (current === 'ref-1') {
+      await expect(save).toBeDisabled();
+      releasePreview();
+    }
+    const option = form.getByRole('radio', { name: /Xã Bến Nghé/ });
+    await expect(option).not.toBeChecked();
+    await option.check();
+    await save.click();
+    expect(posts).toHaveLength(current === 'ref-1' ? 1 : 2);
+    await form.getByRole('button', { name: 'Xác nhận địa chỉ' }).click();
+    await expect(form.getByTestId('recipient-confirmed')).toContainText(current);
+    await save.click();
+    if (current === 'ref-1') {
+      await expect(form).toContainText('Danh mục địa chỉ đã thay đổi');
+      await expect(form.getByTestId('recipient-confirmed')).toHaveCount(0);
+      await expect(form.getByLabel('Quận/Huyện')).toHaveValue('Quận 1');
+      await expect(form.getByLabel('Tên hàng 2')).toHaveValue('Quần jean');
+    }
+  }
+  await expect(page.getByTestId('source-order-detail')).toBeVisible();
+  const units = { province: 'TP. Hồ Chí Minh', ward: 'Bến Nghé' };
+  expect(previews).toEqual([
+    { ...units, district: 'Quận 1' },
+    units,
+    { ...units, district: 'Quận 1' },
+    units,
+  ]);
+  for (const [index, post] of posts.slice(1).entries()) {
+    expect(post.body).toEqual({
+      ...posts[0].body,
+      address: {
+        ...ORDER.address,
+        canonical: {
+          reference_version: `ref-${index + 1}`,
+          province_code: '79',
+          district_code: null,
+          ward_code: '26735',
+        },
+      },
+    });
+    expect(post.key).not.toBe(posts[index].key);
+  }
 });
 
 test('AC-SRC-01-12: API field errors mark their inputs and every value stays', async ({ page }) => {

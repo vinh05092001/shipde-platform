@@ -4,7 +4,7 @@ import type { FieldErrors } from './form-model';
 
 /** Paths the form renders next to an input; anything else is listed in the summary. */
 const BOUND =
-  /^(?:source_order_code|warehouse_id|recipient\.(?:name|phone)|address\.(?:line1|ward|district|province)|items|items\[\d+\]\.(?:name|sku|quantity)|parcels\[0\](?:\.(?:weight_gram|length_cm|width_cm|height_cm|declared_value_vnd))?|expected_cod_vnd|fee_payer|prohibited_goods_acknowledged|note)$/;
+  /^(?:source_order_code|warehouse_id|recipient\.(?:name|phone)|address\.(?:line1|ward|district|province|canonical)|items|items\[\d+\]\.(?:name|sku|quantity)|parcels\[0\](?:\.(?:weight_gram|length_cm|width_cm|height_cm|declared_value_vnd))?|expected_cod_vnd|fee_payer|prohibited_goods_acknowledged|note)$/;
 
 function headline(failure: OrderRequestError | null, count: number): string {
   if (!failure) return `Kiểm tra ${count} trường được đánh dấu. Đơn chưa được gửi.`;

@@ -1,4 +1,5 @@
 import type { SourceOrderCreateInput, SourceOrderInput } from '@shipde/contracts';
+import type { AddressDraft, AddressResolution } from '../../addresses/address-state';
 
 export const FEE_PAYER_LABELS = {
   SHOP: 'Shop trả phí',
@@ -46,9 +47,6 @@ export const RECIPIENT: TextSpec[] = [
     hint: 'Địa chỉ được lưu đúng như nhập.',
     wide: true,
   },
-  { path: 'address.ward', label: 'Phường/xã' },
-  { path: 'address.district', label: 'Quận/huyện' },
-  { path: 'address.province', label: 'Tỉnh/thành phố' },
 ];
 export const PARCEL: TextSpec[] = [
   numeric('parcels[0].weight_gram', 'Khối lượng (gram)'),
@@ -76,7 +74,11 @@ export function whole(value: string): number | null {
  * Builds the API body. Only blanks and non-numbers are caught here; every other rule (phone format,
  * ranges, partial dimensions, scope, duplicate code) is the API's and comes back as field errors.
  */
-export function buildInput(values: DraftValues, items: ItemDraft[]) {
+export function buildInput(
+  values: DraftValues,
+  items: ItemDraft[],
+  { draft, resolution }: { draft: AddressDraft; resolution: AddressResolution }
+) {
   const errors: FieldErrors = Object.create(null);
   const raw = (path: string) => (Object.hasOwn(values, path) ? values[path] : '');
   const need = (path: string, value = raw(path)) => {
@@ -102,15 +104,25 @@ export function buildInput(values: DraftValues, items: ItemDraft[]) {
   const acknowledged = raw('prohibited_goods_acknowledged') === 'true';
   if (!acknowledged)
     errors.prohibited_goods_acknowledged = 'Cần xác nhận hàng gửi trước khi lưu đơn.';
+  if (resolution.status === 'NEEDS_CHOICE')
+    errors['address.canonical'] = 'Chọn và xác nhận một địa chỉ trong danh sách trước khi lưu đơn.';
   const input: SourceOrderInput = {
     source_order_code: need('source_order_code'),
     warehouse_id: need('warehouse_id'),
     recipient: { name: need('recipient.name'), phone: need('recipient.phone') },
     address: {
       line1: need('address.line1'),
-      ward: need('address.ward'),
-      district: need('address.district'),
-      province: need('address.province'),
+      ward: need('address.ward', draft.ward),
+      district: need('address.district', draft.district),
+      province: need('address.province', draft.province),
+      ...(resolution.status === 'CONFIRMED' && {
+        canonical: {
+          reference_version: resolution.reference_version,
+          province_code: resolution.candidate.province.code,
+          district_code: resolution.candidate.district?.code ?? null,
+          ward_code: resolution.candidate.ward?.code ?? null,
+        },
+      }),
     },
     items: items.map((item, i) => ({
       name: need(`items[${i}].name`, item.name),

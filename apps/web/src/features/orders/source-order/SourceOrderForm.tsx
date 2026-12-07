@@ -10,6 +10,12 @@ import {
   type WarehouseOption,
 } from './api';
 import { Sheet } from '@/components/ui/sheet';
+import {
+  AddressNormalizeField,
+  EMPTY_DRAFT,
+  type AddressDraft,
+  type AddressResolution,
+} from '../../addresses';
 import { Field, Section, TextField } from './fields';
 import {
   buildInput,
@@ -27,6 +33,7 @@ import {
 import { ItemsFieldset } from './ItemsFieldset';
 import { useLeaveGuard } from './leave-guard';
 import { SubmitFeedback } from './SubmitFeedback';
+import { previewOrderAddress } from './preview-order-address';
 
 interface Props {
   warehouses: WarehouseOption[];
@@ -51,11 +58,19 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
   const fallback = warehouses.find((w) => w.is_default) ?? warehouses[0];
   const [values, setValues] = useState<DraftValues>(() => initialValues(fallback?.id ?? ''));
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()]);
+  const [address, setAddress] = useState<{ draft: AddressDraft; resolution: AddressResolution }>({
+    draft: EMPTY_DRAFT,
+    resolution: { status: 'UNCHECKED' },
+  });
+  const [pickerKey, setPickerKey] = useState(0);
+  const [checkingAddress, setCheckingAddress] = useState(false);
+  const [recheck, setRecheck] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saving, setSaving] = useState(false);
-  const [pristine] = useState(() => JSON.stringify([values, items]));
-  const leave = useLeaveGuard(JSON.stringify([values, items]) !== pristine);
+  const draftSnapshot = JSON.stringify([values, items, address.draft]);
+  const [pristine] = useState(draftSnapshot);
+  const leave = useLeaveGuard(draftSnapshot !== pristine);
   // One key per distinct body: an unchanged resubmit after an unknown outcome cannot double-create.
   const attempt = useRef<{ body: string; key: string } | null>(null);
 
@@ -97,13 +112,30 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
     </Field>
   );
 
+  const addressChanged = (resolution: AddressResolution, draft: AddressDraft) => {
+    setAddress({ resolution, draft });
+    if (
+      draft === address.draft &&
+      resolution.status !== 'CONFIRMED' &&
+      resolution.status !== 'NOT_FOUND'
+    )
+      return;
+    setRecheck(null);
+    setErrors((current) => {
+      if (!current['address.canonical']) return current;
+      const next = { ...current };
+      delete next['address.canonical'];
+      return next;
+    });
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving) return;
-    const built = buildInput(values, items);
-    setErrors(built.errors);
+    if (saving || checkingAddress) return;
+    const built = buildInput(values, items, address);
+    setErrors(recheck ? { ...built.errors, 'address.canonical': recheck } : built.errors);
     setFailure(null);
-    if (!built.input) return;
+    if (!built.input || recheck) return;
     const body = JSON.stringify(built.input);
     if (attempt.current?.body !== body) attempt.current = { body, key: newRequestId() };
     setSaving(true);
@@ -113,6 +145,11 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
       const error = requestError(caught);
       // The key named another body: the next save must send a fresh one.
       if (error.code === 'IDEMPOTENCY_CONFLICT') attempt.current = null;
+      if (error.fields['address.canonical']) {
+        setRecheck(error.fields['address.canonical']);
+        // Discard a rejected reference version and its candidates, keeping the typed address.
+        if (address.resolution.status === 'CONFIRMED') setPickerKey((key) => key + 1);
+      }
       setErrors(fieldErrorsFor(error));
       setFailure(error);
     } finally {
@@ -137,7 +174,31 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
             'Chọn kho gửi'
           )}
         </Section>
-        <Section title="Người nhận và địa chỉ">{RECIPIENT.map(text)}</Section>
+        <Section title="Người nhận và địa chỉ">
+          {RECIPIENT.map(text)}
+          <div className="min-w-0 sm:col-span-2">
+            <AddressNormalizeField
+              key={pickerKey}
+              idPrefix="recipient"
+              legend="Địa chỉ hành chính người nhận"
+              initialDraft={address.draft}
+              requireAllLevels
+              preview={previewOrderAddress}
+              onCheckingChange={setCheckingAddress}
+              saveErrors={{
+                province: errors['address.province'],
+                district: errors['address.district'],
+                ward: errors['address.ward'],
+              }}
+              onResolutionChange={addressChanged}
+            />
+            {errors['address.canonical'] && (
+              <p role="alert" className="mt-2 text-sm text-[var(--status-risk-text)]">
+                {errors['address.canonical']}
+              </p>
+            )}
+          </div>
+        </Section>
         <ItemsFieldset
           items={items}
           errors={errors}
@@ -207,7 +268,7 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
         <button
           type="submit"
           className="btn-primary self-start"
-          disabled={saving}
+          disabled={saving || checkingAddress}
           aria-busy={saving}
         >
           {saving ? 'Đang lưu…' : 'Lưu đơn'}
