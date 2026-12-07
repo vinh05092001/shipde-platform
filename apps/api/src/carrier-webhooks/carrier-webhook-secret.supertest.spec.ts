@@ -198,10 +198,14 @@ function createTransactionalHarness() {
           cur.accounts.get(where.id) ?? null,
         findMany: async ({ where }: { where: { AND?: Array<{ merchant_id?: string }> } }) => {
           const merchantId = where?.AND?.[0]?.merchant_id;
-          return [...cur.accounts.values()]
-            .filter((a) => (!merchantId || a.merchant_id === merchantId) && a.environment !== null)
-            // This fixture provisions webhook secrets, not carrier API credentials.
-            .map((a) => ({ ...a, credential_versions: [] }));
+          return (
+            [...cur.accounts.values()]
+              .filter(
+                (a) => (!merchantId || a.merchant_id === merchantId) && a.environment !== null
+              )
+              // This fixture provisions webhook secrets, not carrier API credentials.
+              .map((a) => ({ ...a, credential_versions: [] }))
+          );
         },
         update: async ({
           where,
