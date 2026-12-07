@@ -82,10 +82,19 @@
     },
     {
       "id": "SMOKE-RET-01",
-      "component": "ReturnScanTab",
-      "filePath": "apps/web/src/components/ReturnScanTab.tsx",
+      "component": "ReturnScanPanel",
+      "filePath": "apps/web/src/features/return-scans/ReturnScanPanel.tsx",
       "viewport": { "width": 1024, "height": 768 },
-      "requiredVisualTokens": ["isOfflineMode", "barcodeInput", "conditionInput", "offlineQueue"],
+      "requiredVisualTokens": [
+        "return-scan-waybill",
+        "onSubmit={handleScan}",
+        "aria-busy={submitting}",
+        "keyRef.current",
+        "device_scanned_at",
+        "setReceipts",
+        "/condition",
+        "/custody"
+      ],
       "layoutType": "barcode-scanner-station"
     },
     {
