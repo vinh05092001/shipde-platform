@@ -14,6 +14,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
 import { APP_CONFIG } from '../config.token';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
 import { AppConfig } from '@shipde/config';
@@ -87,6 +88,7 @@ async function runInvitationsSupertestSuite() {
     CARRIER_MODE: 'disabled',
     LOG_LEVEL: 'info',
     TRUST_PROXY_HOPS: 1,
+    AUTH_TOKEN_SECRET: process.env.AUTH_TOKEN_SECRET,
     AUTH_TOKEN_TTL_SECONDS: 43200,
     AUTH_LOGIN_OTP_ENABLED: false,
     PASSWORD_RESET_TTL_SECONDS: 3600,
@@ -113,6 +115,7 @@ async function runInvitationsSupertestSuite() {
   const app = moduleFixture.createNestApplication<NestExpressApplication>();
   app.set('trust proxy', 1);
   await app.init();
+  await app.get(RbacService).seedPromise;
 
   const prisma = app.get(PrismaService);
 
