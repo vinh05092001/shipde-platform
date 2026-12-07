@@ -6,7 +6,7 @@
  */
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
@@ -22,6 +22,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { revokeCurrentSession } from '../sessions/session-api';
 import {
   Sidebar,
   SidebarContent,
@@ -357,8 +358,18 @@ export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
     </nav>
   );
 }
-function ShellChrome({ targets, children }: { targets: NavTarget[]; children: React.ReactNode }) {
-  const { user, logout } = useAuth();
+function ShellChrome({
+  targets,
+  children,
+  onLogout,
+  logoutPending,
+}: {
+  targets: NavTarget[];
+  children: React.ReactNode;
+  onLogout: () => void;
+  logoutPending: boolean;
+}) {
+  const { user } = useAuth();
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -452,10 +463,11 @@ function ShellChrome({ targets, children }: { targets: NavTarget[]; children: Re
                 <button
                   type="button"
                   className="shell-nav-link w-full text-(--status-risk-text)"
-                  onClick={logout}
+                  onClick={onLogout}
+                  disabled={logoutPending}
                 >
                   <LogOut size={16} aria-hidden="true" />
-                  Đăng xuất
+                  {logoutPending ? 'Đang đăng xuất' : 'Đăng xuất'}
                 </button>
               </div>
             </details>
@@ -478,7 +490,34 @@ export function AppShell({
   defaultOpen: boolean;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, isHydrating, token } = useAuth();
+  const { isAuthenticated, isHydrating, token, logout } = useAuth();
+  const logoutInFlight = useRef(false);
+  const [logoutPending, setLogoutPending] = useState(false);
+  const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
+  // The result belongs to the previous sign-out. Clear it when a new session starts.
+  if (token && logoutUnconfirmed) setLogoutUnconfirmed(false);
+
+  const handleLogout = async () => {
+    const isSameSession = () => localStorage.getItem('shipde_token') === token;
+    if (!token || logoutInFlight.current || !isSameSession()) return;
+    logoutInFlight.current = true;
+    setLogoutPending(true);
+
+    try {
+      const revoked = await revokeCurrentSession(
+        token,
+        isSameSession,
+        AbortSignal.timeout(4_000)
+      ).catch(() => false);
+      if (isSameSession()) {
+        setLogoutUnconfirmed(!revoked);
+        logout();
+      }
+    } finally {
+      logoutInFlight.current = false;
+      setLogoutPending(false);
+    }
+  };
   const pathname = usePathname();
   const [navigation, setNavigation] = useState<{
     token: string;
@@ -555,13 +594,38 @@ export function AppShell({
   // The console route itself stays unframed until a full session exists so the
   // login/enrollment views keep their chromeless presentation and local state.
   const sessionScoped = pathname === '/' ? isAuthenticated : !!token;
-  if (publicRoute || (!isHydrating && !sessionScoped)) return <>{children}</>;
+  if (publicRoute || (!isHydrating && !sessionScoped)) {
+    return (
+      <>
+        {logoutUnconfirmed && !token && (
+          <section className="modern-card m-4 flex flex-wrap items-center justify-between gap-2 p-4">
+            <p role="alert" className="text-sm text-(--status-risk-text)">
+              Bạn đã đăng xuất trên trình duyệt này. Chưa xác nhận máy chủ đã thu hồi phiên này.
+              Đăng nhập lại và kiểm tra Phiên đăng nhập để thu hồi nếu phiên vẫn còn hoạt động.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setLogoutUnconfirmed(false)}
+            >
+              Đóng thông báo
+            </button>
+          </section>
+        )}
+        {children}
+      </>
+    );
+  }
   // While navigation (re)loads the last known navigation stays rendered so the
   // current page and its unsaved state remain mounted.
   if (isHydrating || !navigation) return <ShellSkeleton />;
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
-      <ShellChrome targets={navigation.targets}>
+      <ShellChrome
+        targets={navigation.targets}
+        onLogout={() => void handleLogout()}
+        logoutPending={logoutPending}
+      >
         {navigation.error && (
           <section role="alert" className="m-4 modern-card p-4">
             <h1 className="font-semibold">
