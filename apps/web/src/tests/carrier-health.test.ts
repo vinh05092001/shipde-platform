@@ -7,6 +7,7 @@ import {
   cellOf,
   healthFailureOf,
   listHealth,
+  metricsOf,
 } from '@/features/carriers/accounts/health';
 
 /** FEAT-CAR-07 Slice B (AC-CAR-07-09/10): the SCR-CAR-01 health column and its read states. */
@@ -24,7 +25,11 @@ const account = (id: string, health: CarrierAccountSummary['health']): CarrierAc
   health,
   created_at: '2026-12-02T00:00:00.000Z',
 });
-const row = (id: string, status: string, last_success_at: string | null) => ({
+const row = <Status extends string>(
+  id: string,
+  status: Status,
+  last_success_at: string | null
+) => ({
   carrier_account_id: id,
   carrier_code: 'GHN',
   alias: 'GHN Kho Hà Nội',
@@ -37,7 +42,7 @@ const row = (id: string, status: string, last_success_at: string | null) => ({
   latency_p95_ms: 1000,
   last_success_at,
   last_failure_at: null,
-  data_freshness_seconds: 60,
+  data_freshness_seconds: last_success_at === null ? null : 60,
 });
 
 // AC-CAR-07-09: every status has its own Vietnamese text (D12); UNKNOWN reads "Chưa có dữ liệu".
@@ -53,9 +58,7 @@ assert.strictEqual(new Set(Object.values(HEALTH_LABEL)).size, 5);
 // D11: the health row decides status and last success together, in business time (UTC+7).
 const ready: HealthState = {
   phase: 'ready',
-  rows: new Map([
-    [A, { carrier_account_id: A, status: 'DOWN', last_success_at: '2026-12-04T01:30:00.000Z' }],
-  ]),
+  rows: new Map([[A, row(A, 'DOWN', '2026-12-04T01:30:00.000Z')]]),
 };
 const down = cellOf(account(A, 'HEALTHY'), ready);
 assert.strictEqual(down.status, 'DOWN');
@@ -73,12 +76,40 @@ assert.deepStrictEqual(cellOf(account(B, 'STALE'), ready), {
 });
 const never: HealthState = {
   phase: 'ready',
-  rows: new Map([[B, { carrier_account_id: B, status: 'UNKNOWN', last_success_at: null }]]),
+  rows: new Map([
+    [
+      B,
+      {
+        ...row(B, 'UNKNOWN', null),
+        calls: 0,
+        error_rate: null,
+        latency_p50_ms: null,
+        latency_p95_ms: null,
+        data_freshness_seconds: null,
+      },
+    ],
+  ]),
 };
 assert.strictEqual(
   cellOf(account(B, 'UNKNOWN'), never).lastSuccess,
   'Chưa có lần gọi thành công trong 7 ngày qua.'
 );
+assert.deepStrictEqual(metricsOf(A, ready), {
+  errorRate: '0% (0/6 lỗi)',
+  latencyP50: '500 ms',
+  latencyP95: '1.000 ms',
+  freshness: '1 phút trước',
+  lastFailure: 'Không ghi nhận lỗi trong 7 ngày qua',
+});
+assert.deepStrictEqual(metricsOf(B, never), {
+  errorRate: 'Chưa có cuộc gọi trong kỳ đo',
+  latencyP50: 'Chưa có mẫu độ trễ',
+  latencyP95: 'Chưa có mẫu độ trễ',
+  freshness: 'Chưa có dữ liệu thành công',
+  lastFailure: 'Không ghi nhận lỗi trong 7 ngày qua',
+});
+assert.strictEqual(metricsOf(A, never), null);
+assert.strictEqual(metricsOf(A, { phase: 'loading' }), null);
 
 // AC-CAR-07-10: loading and failed reads are explicit per row and never invent a time.
 assert.strictEqual(
@@ -121,6 +152,13 @@ async function main() {
     carrier_account_id: A,
     status: 'DOWN',
     last_success_at: '2026-12-04T01:30:00.000Z',
+    calls: 6,
+    failures: 0,
+    error_rate: 0,
+    latency_p50_ms: 500,
+    latency_p95_ms: 1000,
+    last_failure_at: null,
+    data_freshness_seconds: 60,
   });
   assert.match(urls[0], /\/api\/v1\/carrier-health\?page=1&page_size=200$/);
   assert.match(urls[1], /\/api\/v1\/carrier-health\?page=2&page_size=200$/);
@@ -132,6 +170,19 @@ async function main() {
     [503, { error: { code: 'SERVICE_UNAVAILABLE' }, meta }, 'unknown', 'corr-1'],
     [200, { data: [row(A, 'BROKEN', null)], meta }, 'unknown', 'corr-1'],
     [200, { data: [row(A, 'HEALTHY', 'yesterday')], meta }, 'unknown', 'corr-1'],
+    [200, { data: [{ ...row(A, 'HEALTHY', null), error_rate: 2 }], meta }, 'unknown', 'corr-1'],
+    [
+      200,
+      { data: [{ ...row(A, 'HEALTHY', null), latency_p95_ms: -1 }], meta },
+      'unknown',
+      'corr-1',
+    ],
+    [
+      200,
+      { data: [{ ...row(A, 'HEALTHY', null), data_freshness_seconds: 30 }], meta },
+      'unknown',
+      'corr-1',
+    ],
     [200, { data: [] }, 'unknown', null],
     [200, '<html>', 'unknown', null],
   ];
