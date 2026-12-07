@@ -280,7 +280,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                if (!shipments.length) {
+                if (!filtered.length) {
                   setToast('Không có vận đơn nào phù hợp để xuất.');
                   setTimeout(() => setToast(null), 4000);
                   return;
@@ -297,7 +297,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                   'Trạng thái',
                   'Tiền COD (VND)',
                 ];
-                const rows = shipments.map((s) =>
+                const rows = filtered.map((s) =>
                   [
                     s.tracking_code,
                     s.order_code,
@@ -319,7 +319,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 a.click();
                 a.remove();
                 URL.revokeObjectURL(url);
-                setToast(`Đã tải xuống file CSV (${shipments.length} vận đơn đang hiển thị).`);
+                setToast(`Đã tải CSV gồm ${filtered.length} vận đơn theo bộ lọc.`);
                 setTimeout(() => setToast(null), 4000);
               }}
               className="btn-secondary text-xs"

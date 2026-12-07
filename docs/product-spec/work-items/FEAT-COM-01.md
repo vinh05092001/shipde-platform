@@ -197,3 +197,10 @@ bash "$heavy" bun run build &&
   bash "$heavy" bun src/tests/global-search-states.test.ts &&
   bash "$heavy" bun run test:a11y e2e/search.spec.ts --project=chromium --workers=1
 ```
+
+## UI follow-up — Export shipments within the applied filters (2026-12-08)
+
+- Scope. ShipmentListTab export action in the existing console list.
+- Acceptance. Export the current filtered set before pagination, report the same total and skip a download for an empty result. Preserve columns and serialization.
+- Evidence. Chromium with synthetic data reproduced the out-of-scope row on the base and verified one matching row, no download when empty, and two when filters are cleared at 1440 and 390 px.
+- Verification limits. Legacy list data source and CSV serialization are outside this slice. Browser fixture contained two rows.
