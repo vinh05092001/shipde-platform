@@ -373,13 +373,13 @@ export default function ShipDeConsoleApp() {
               {/* Existing entity search: Ctrl/Cmd+Shift+K */}
               <button
                 type="button"
-                aria-label="Tìm mã đơn hàng"
+                aria-label="Tìm vận đơn và đơn hàng"
                 aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
-                title="Tìm mã đơn hàng (Ctrl hoặc Command Shift K)"
+                title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
                 onClick={() => setGlobalSearchOpen(true)}
                 className="h-9 flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 rounded-lg transition cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-slate-400" />
+                <Search className="w-3.5 h-3.5 text-slate-500" />
                 <span>Tìm vận đơn</span>
               </button>
 

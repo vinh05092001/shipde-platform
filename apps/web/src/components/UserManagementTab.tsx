@@ -1394,7 +1394,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Toàn Hệ Thống (*)</span>
                                 </span>
                               ) : !userStores.length ? (
-                                <span className="text-xs text-slate-400 italic whitespace-nowrap">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1420,7 +1420,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Tất Cả Kho (*)</span>
                                 </span>
                               ) : !userWarehouses.length ? (
-                                <span className="text-xs text-slate-400 italic whitespace-nowrap">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1448,7 +1448,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   <span>Tất Cả TK Vận Chuyển (*)</span>
                                 </span>
                               ) : !userCarriers.length ? (
-                                <span className="text-xs text-slate-400 italic whitespace-nowrap">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
@@ -1472,7 +1472,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                             {u.last_active_at ? (
                               new Date(u.last_active_at).toLocaleString('vi-VN')
                             ) : (
-                              <span className="font-sans text-slate-400 italic">
+                              <span className="font-sans text-slate-500 italic">
                                 Chưa hoạt động
                               </span>
                             )}
