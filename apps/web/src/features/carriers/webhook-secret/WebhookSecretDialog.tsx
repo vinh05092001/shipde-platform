@@ -65,6 +65,8 @@ const WARN_CLASS =
   'rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm space-y-2';
 const OK_CLASS =
   'rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-sm space-y-1';
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
 
 /**
  * FEAT-TRK-01 Slice B (AC-TRK-01-07): owner dialog for revealing the current derived webhook
@@ -101,11 +103,18 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   const [showRotate, setShowRotate] = useState(false);
   const [overlapText, setOverlapText] = useState(String(DEFAULT_OVERLAP_SECONDS));
   const [overlapError, setOverlapError] = useState<string | null>(null);
+  const [ackWarning, setAckWarning] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busyOp, setBusyOp] = useState<{ scopeKey: string; op: WebhookSecretOperation } | null>(
     null
   );
   const [failureRaw, setFailureRaw] = useState<DialogFailure | null>(null);
+  const openRotateBtnRef = useRef<HTMLButtonElement>(null);
+  const wasRotating = useRef(false);
+  const rotateHeadingRef = useRef<HTMLHeadingElement>(null);
+  const ackInputRef = useRef<HTMLInputElement>(null);
+  const signInLinkRef = useRef<HTMLAnchorElement>(null);
+  const alertBoxRef = useRef<HTMLDivElement>(null);
 
   const live = useRef({
     mounted: true,
@@ -157,6 +166,11 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   };
 
   const dialogRef = useDialogFocus(true, dismiss);
+  useLayoutEffect(() => {
+    if (showRotate) rotateHeadingRef.current?.focus();
+    else if (wasRotating.current) openRotateBtnRef.current?.focus();
+    wasRotating.current = showRotate;
+  }, [showRotate]);
 
   const isStale = (generation: number, expectedScope: string) => {
     const ref = live.current;
@@ -245,10 +259,15 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
       const parsed = parseOverlapInput(overlapText);
       if (!parsed.ok) {
         setOverlapError(parsed.message);
+        setAckWarning(false);
         document.getElementById('webhook-overlap-seconds')?.focus();
         return;
       }
-      if (!acknowledged) return;
+      if (!acknowledged) {
+        setAckWarning(true);
+        ackInputRef.current?.focus();
+        return;
+      }
       command = {
         accountId: account.id,
         overlapSeconds: parsed.seconds,
@@ -271,6 +290,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     ref.abort = abort;
     ref.busy = true;
     setOverlapError(null);
+    setAckWarning(false);
     setFailureRaw(null);
     setCopyStatus('idle');
     setEphemeralRaw(null);
@@ -301,6 +321,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
     if (result.ok) {
       forgetRotation(owner, epoch, command);
       setAcknowledged(false);
+      setAckWarning(false);
       setShowRotate(false);
       setFailureRaw(null);
       // Keep the newly rotated value masked until deliberate reveal so post-rotate success is safe.
@@ -374,9 +395,21 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
   };
 
   const parsedOverlap = parseOverlapInput(frozen ? String(frozen.overlapSeconds) : overlapText);
+  const showZeroOverlapWarning =
+    !frozen && !overlapError && parsedOverlap.ok && parsedOverlap.seconds === 0;
+  const overlapDescribedBy = overlapError
+    ? 'webhook-overlap-error'
+    : showZeroOverlapWarning
+      ? 'webhook-overlap-preview webhook-overlap-zero-warning'
+      : 'webhook-overlap-preview';
   const forbidden = failure?.kind === 'forbidden';
   const needsMfaStepUp = failure?.kind === 'fresh_mfa';
   const needsSignIn = failure?.kind === 'expired' || needsMfaStepUp;
+  useLayoutEffect(() => {
+    if (needsSignIn) signInLinkRef.current?.focus();
+    else if (forbidden) alertBoxRef.current?.focus();
+  }, [needsSignIn, forbidden]);
+
   const authorizationBlocked = forbidden || needsSignIn;
   const rotateLocked = busy !== null || frozen !== null || authorizationBlocked;
   const titleName =
@@ -392,10 +425,10 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
       aria-modal="true"
       aria-labelledby="webhook-secret-dialog-title"
       aria-describedby="webhook-secret-dialog-desc"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-(--text-primary)/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-(--text-primary)/50 p-2 sm:p-4"
       data-testid="webhook-secret-dialog"
     >
-      <div className="max-h-full w-full max-w-xl overflow-y-auto rounded-xl border border-(--border-subtle) bg-(--bg-card) p-5 text-(--text-primary) space-y-4">
+      <div className="max-h-full min-w-0 w-full max-w-xl overflow-y-auto overscroll-contain rounded-xl border border-(--border-subtle) bg-(--bg-card) p-3 text-(--text-primary) space-y-3 sm:space-y-4 sm:p-5">
         <div className="flex items-start justify-between gap-3 border-b border-(--border-subtle) pb-3">
           <div className="min-w-0 space-y-1">
             <h2
@@ -403,14 +436,18 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               className="flex items-start gap-2 text-base font-bold break-words"
             >
               <KeyRound className="mt-1 h-4 w-4 shrink-0 text-(--primary)" aria-hidden="true" />
-              <span>Bí mật webhook · {titleName}</span>
+              <span className="min-w-0 wrap-anywhere">Bí mật webhook · {titleName}</span>
             </h2>
             <p id="webhook-secret-dialog-desc" className="text-sm text-(--text-secondary)">
               Khóa HMAC-SHA256 xác thực webhook của hãng. Chủ cửa hàng cần xác thực hai yếu tố gần
               đây để xem hoặc xoay khóa.
             </p>
           </div>
-          <button type="button" className="btn-secondary shrink-0" onClick={dismiss}>
+          <button
+            type="button"
+            className={`btn-secondary shrink-0 ${FOCUS_RING}`}
+            onClick={dismiss}
+          >
             Đóng
           </button>
         </div>
@@ -519,7 +556,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               {!ephemeral ? (
                 <button
                   type="button"
-                  className="btn-primary"
+                  className={`btn-primary ${FOCUS_RING}`}
                   disabled={busy !== null || authorizationBlocked}
                   aria-busy={busy === 'reveal'}
                   data-testid="webhook-secret-reveal-btn"
@@ -532,7 +569,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                 <>
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className={`btn-secondary ${FOCUS_RING}`}
                     disabled={busy !== null}
                     data-testid="webhook-secret-toggle-visibility-btn"
                     onClick={toggleVisible}
@@ -551,7 +588,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   </button>
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className={`btn-secondary ${FOCUS_RING}`}
                     disabled={busy !== null}
                     data-testid="webhook-secret-copy-btn"
                     onClick={() => void handleCopy()}
@@ -561,7 +598,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   </button>
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className={`btn-secondary ${FOCUS_RING}`}
                     disabled={busy !== null}
                     data-testid="webhook-secret-clear-btn"
                     onClick={clearEphemeral}
@@ -572,14 +609,16 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               )}
               {!showRotate && (
                 <button
+                  ref={openRotateBtnRef}
                   type="button"
-                  className="btn-secondary"
+                  className={`btn-secondary ${FOCUS_RING}`}
                   disabled={
                     busy !== null || authorizationBlocked || rotationSession?.status !== 'ready'
                   }
                   data-testid="webhook-secret-open-rotate-btn"
                   onClick={() => {
                     setShowRotate(true);
+                    setAckWarning(false);
                     clearEphemeral();
                     setFailureRaw(null);
                   }}
@@ -616,17 +655,24 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
         {showRotate && (
           <form
             noValidate
+            aria-labelledby="webhook-secret-rotate-title"
             onSubmit={handleRotateSubmit}
             className="rounded-lg border border-(--border-strong) bg-(--bg-card) p-4 space-y-4"
             data-testid="webhook-secret-rotate-form"
           >
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-(--text-primary)">
+              <h3
+                id="webhook-secret-rotate-title"
+                ref={rotateHeadingRef}
+                tabIndex={-1}
+                className="text-sm font-bold text-(--text-primary) outline-none"
+              >
                 Xác nhận xoay bí mật webhook
               </h3>
               <p className="text-sm text-(--text-secondary)">
-                Khóa mới có hiệu lực ngay cho <strong className="break-words">{titleName}</strong>.{' '}
-                Chọn thời gian giữ khóa cũ từ <span className="font-mono tabular-nums">0</span> đến{' '}
+                Khóa mới có hiệu lực ngay cho <strong className="wrap-anywhere">{titleName}</strong>
+                . Chọn thời gian giữ khóa cũ từ <span className="font-mono tabular-nums">0</span>{' '}
+                đến{' '}
                 <span className="font-mono tabular-nums">
                   {MAX_OVERLAP_SECONDS.toLocaleString('vi-VN')}
                 </span>{' '}
@@ -635,10 +681,17 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
             </div>
 
             <div className="space-y-2">
-              <span className="block text-sm font-semibold text-(--text-primary)">
+              <span
+                id="webhook-overlap-presets-label"
+                className="block text-sm font-semibold text-(--text-primary)"
+              >
                 Chọn nhanh thời gian chuyển tiếp
               </span>
-              <div className="flex flex-wrap gap-2">
+              <div
+                role="group"
+                aria-labelledby="webhook-overlap-presets-label"
+                className="flex flex-wrap gap-2"
+              >
                 {OVERLAP_PRESETS.map((preset) => {
                   const selected =
                     parsedOverlap.ok && parsedOverlap.seconds === preset.seconds && !overlapError;
@@ -648,7 +701,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                       type="button"
                       disabled={rotateLocked}
                       aria-pressed={selected}
-                      className={selected ? 'btn-primary' : 'btn-secondary'}
+                      className={`${selected ? 'btn-primary' : 'btn-secondary'} ${FOCUS_RING}`}
                       onClick={() => {
                         setOverlapText(String(preset.seconds));
                         setOverlapError(null);
@@ -670,20 +723,32 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               </label>
               <input
                 id="webhook-overlap-seconds"
+                name="overlap_seconds"
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
+                spellCheck={false}
                 className="modern-input font-mono tabular-nums"
                 value={frozen ? String(frozen.overlapSeconds) : overlapText}
                 readOnly={rotateLocked}
                 aria-invalid={Boolean(overlapError)}
-                aria-describedby={
-                  overlapError ? 'webhook-overlap-error' : 'webhook-overlap-preview'
-                }
+                aria-describedby={overlapDescribedBy}
                 onChange={(event) => {
                   if (rotateLocked) return;
                   setOverlapText(event.target.value);
                   setOverlapError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  if (rotateLocked) {
+                    event.preventDefault();
+                    return;
+                  }
+                  // A disabled submit button suppresses implicit submission and its validation.
+                  if (!acknowledged) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
                 }}
               />
               {overlapError ? (
@@ -703,28 +768,63 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                       : `Nhập số nguyên giây từ 0 đến ${MAX_OVERLAP_SECONDS.toLocaleString('vi-VN')}.`}
                 </p>
               )}
+              {showZeroOverlapWarning && (
+                <p
+                  id="webhook-overlap-zero-warning"
+                  role="status"
+                  className={`${WARN_CLASS} flex items-start gap-2`}
+                  data-testid="webhook-secret-zero-overlap-warning"
+                >
+                  <ShieldAlert
+                    className="mt-0.5 h-4 w-4 shrink-0 text-(--status-warn-text)"
+                    aria-hidden="true"
+                  />
+                  <span className="text-(--text-primary)">
+                    Khóa cũ sẽ hết hiệu lực ngay khi xoay. Webhook dùng khóa cũ sẽ bị từ chối.
+                  </span>
+                </p>
+              )}
             </div>
 
-            <label className="flex min-h-10 items-start gap-2.5 text-sm text-(--text-primary)">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 shrink-0"
-                checked={frozen !== null || acknowledged}
-                disabled={rotateLocked}
-                data-testid="webhook-secret-rotate-ack"
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              <span>Tôi hiểu khóa cũ sẽ hết hiệu lực sau thời gian đã chọn.</span>
-            </label>
+            <div className="space-y-1">
+              <label className="flex min-h-10 items-start gap-2.5 text-sm text-(--text-primary)">
+                <input
+                  ref={ackInputRef}
+                  type="checkbox"
+                  className={`mt-1 h-4 w-4 shrink-0 ${FOCUS_RING}`}
+                  checked={frozen !== null || acknowledged}
+                  disabled={rotateLocked}
+                  aria-invalid={ackWarning}
+                  aria-describedby={ackWarning ? 'webhook-rotate-ack-warning' : undefined}
+                  data-testid="webhook-secret-rotate-ack"
+                  onChange={(event) => {
+                    setAcknowledged(event.target.checked);
+                    if (event.target.checked) setAckWarning(false);
+                  }}
+                />
+                <span>Tôi hiểu khóa cũ sẽ hết hiệu lực sau thời gian đã chọn.</span>
+              </label>
+              {ackWarning && (
+                <p
+                  id="webhook-rotate-ack-warning"
+                  role="alert"
+                  className="text-sm text-(--status-risk-text)"
+                  data-testid="webhook-secret-ack-warning"
+                >
+                  Hãy xác nhận thời điểm khóa cũ hết hiệu lực trước khi xoay bí mật.
+                </p>
+              )}
+            </div>
 
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                className="btn-secondary"
+                className={`btn-secondary ${FOCUS_RING}`}
                 disabled={rotateLocked}
                 onClick={() => {
                   setShowRotate(false);
                   setOverlapError(null);
+                  setAckWarning(false);
                   setAcknowledged(false);
                   if (failure?.operation === 'rotate') setFailureRaw(null);
                 }}
@@ -733,7 +833,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               </button>
               <button
                 type="submit"
-                className="btn-primary"
+                className={`btn-primary ${FOCUS_RING}`}
                 disabled={
                   busy !== null ||
                   authorizationBlocked ||
@@ -757,13 +857,19 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
         {/* Canonical failure / MFA step-up / uncertain retry alert */}
         {failure && (
           <div
+            ref={alertBoxRef}
+            tabIndex={-1}
             role="alert"
-            className={failure.kind === 'unknown' ? WARN_CLASS : ALERT_CLASS}
+            className={`${failure.kind === 'unknown' ? WARN_CLASS : ALERT_CLASS} outline-none`}
             data-testid={`webhook-secret-error-${failure.kind}`}
           >
             <p className="flex items-start gap-2 font-medium text-(--text-primary)">
               <ShieldAlert
-                className="mt-0.5 h-4 w-4 shrink-0 text-(--status-risk-text)"
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  failure.kind === 'unknown'
+                    ? 'text-(--status-warn-text)'
+                    : 'text-(--status-risk-text)'
+                }`}
                 aria-hidden="true"
               />
               <span>{failureText(failure.operation, failure.kind, failure.afterUnknown)}</span>
@@ -774,8 +880,9 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
             {needsSignIn && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <Link
+                  ref={signInLinkRef}
                   href="/"
-                  className="btn-secondary"
+                  className={`btn-secondary ${FOCUS_RING}`}
                   onClick={() => {
                     clearEphemeral();
                     if (currentSession()) onSignIn();
@@ -784,7 +891,11 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   {needsMfaStepUp ? 'Đăng nhập lại với xác thực hai yếu tố' : 'Đăng nhập lại'}
                 </Link>
                 {needsMfaStepUp && (
-                  <Link href="/settings/security" className="btn-secondary" onClick={dismiss}>
+                  <Link
+                    href="/settings/security"
+                    className={`btn-secondary ${FOCUS_RING}`}
+                    onClick={dismiss}
+                  >
                     Cài đặt bảo mật MFA
                   </Link>
                 )}

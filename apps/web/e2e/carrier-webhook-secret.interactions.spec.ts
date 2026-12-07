@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { contractErrors } from './openapi-response';
@@ -22,10 +24,19 @@ const ACC_SECOND = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
 const ACC_REVOKED = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
 const ACC_DRAFT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
 
-// Visibly synthetic 64-char lowercase hex values (never real credentials).
-const SYNTHETIC_V1 = '0000000011111111222222223333333344444444555555556666666677777777';
-const SYNTHETIC_V2 = 'aaaaaaaaaaaaaaaa0000000000000000bbbbbbbbbbbbbbbb1111111111111111';
-const SYNTHETIC_V3 = 'cccccccccccccccc2222222222222222dddddddddddddddd3333333333333333';
+// Use disposable signing values and keep browser recordings off, including failure snapshots.
+test.use({ trace: 'off', video: 'off', screenshot: 'off', serviceWorkers: 'block' });
+const copyPrompt = process.env.PLAYWRIGHT_NO_COPY_PROMPT;
+test.beforeAll(() => {
+  process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+});
+test.afterAll(() => {
+  if (copyPrompt === undefined) delete process.env.PLAYWRIGHT_NO_COPY_PROMPT;
+  else process.env.PLAYWRIGHT_NO_COPY_PROMPT = copyPrompt;
+});
+const SYNTHETIC_V1 = randomBytes(32).toString('hex');
+const SYNTHETIC_V2 = randomBytes(32).toString('hex');
+const SYNTHETIC_V3 = randomBytes(32).toString('hex');
 const BACKEND_DIAGNOSTIC = 'INTERNAL-BACKEND-DIAGNOSTIC-NEVER-RENDER';
 
 interface SentCall {
@@ -131,7 +142,7 @@ function SwitchHarness() {
           Remount webhook action
         </button>
       </div>
-      <p data-testid="active-scope">{shopId}:{token}:{accounts[idx].id}</p>
+      <p data-testid="active-scope">{shopId}:{accounts[idx].id}</p>
       <WebhookSecretAction
         key={mount}
         account={accounts[idx]}
@@ -293,7 +304,7 @@ async function setupRoutes(page: Page, initialMe = makeMeReply()) {
   };
   harnessByPage.set(page, h);
 
-  page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
+  page.on('pageerror', () => h.problems.push('page error'));
   page.on('console', (m) => {
     const text = m.text();
     if (m.type() === 'error' && !text.startsWith('Failed to load resource')) {
@@ -322,10 +333,17 @@ async function setupRoutes(page: Page, initialMe = makeMeReply()) {
   });
   page.on('response', (r) => {
     if (r.status() >= 400 && !h.allowedStatuses.includes(r.status())) {
-      h.problems.push(`unexpected HTTP ${r.status()}: ${r.url()}`);
+      h.problems.push(`unexpected HTTP ${r.status()}`);
     }
   });
 
+  await page.route('**/*', (route) => {
+    const request = route.request();
+    if (preview && new URL(request.url()).origin === ORIGIN && request.method() === 'GET')
+      return route.continue();
+    h.problems.push('unmocked network request');
+    return route.abort();
+  });
   if (preview) {
     await page.route('https://fonts.googleapis.com/**', (route) =>
       route.fulfill({ contentType: 'text/css', body: '' })
@@ -397,7 +415,7 @@ async function setupRoutes(page: Page, initialMe = makeMeReply()) {
 async function mountSettingsPage(page: Page, token = 'tok-owner-1') {
   await page.goto(`${ORIGIN}/settings/carriers`);
   await page.evaluate(
-    ({ shopId, tok, userId }) => {
+    ({ shopId, tok, userId, expectedCopy }) => {
       localStorage.setItem(
         'shipde_user',
         JSON.stringify({ id: userId, role: 'OWNER', full_name: 'Chủ Cửa Hàng Tổng Hợp' })
@@ -408,17 +426,18 @@ async function mountSettingsPage(page: Page, token = 'tok-owner-1') {
       );
       localStorage.setItem('shipde_token', tok);
       // Synthetic clipboard capture so Copy tests work deterministically in headless Chromium.
-      (window as unknown as { __copied?: string[] }).__copied = [];
+      const copyChecks: boolean[] = [];
+      (window as unknown as { __copyChecks: boolean[] }).__copyChecks = copyChecks;
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true,
         value: {
           writeText: async (text: string) => {
-            (window as unknown as { __copied: string[] }).__copied.push(text);
+            copyChecks.push(text === expectedCopy);
           },
         },
       });
     },
-    { shopId: SHOP_A, tok: token, userId: USER_OWNER }
+    { shopId: SHOP_A, tok: token, userId: USER_OWNER, expectedCopy: SYNTHETIC_V1 }
   );
   await renderSettingsPage(page);
   await expect(page.getByTestId(`carrier-account-${ACC_ACTIVE}`)).toBeVisible();
@@ -448,11 +467,14 @@ async function mountSwitchHarness(page: Page) {
 
 async function assertNoSecretPersisted(page: Page) {
   if (!page.url().startsWith(ORIGIN)) return;
-  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  for (const s of [SYNTHETIC_V1, SYNTHETIC_V2, SYNTHETIC_V3]) {
-    expect(stored).not.toContain(s);
-    expect(page.url()).not.toContain(s);
-  }
+  const leaked = await page.evaluate(
+    (values) => {
+      const stored = JSON.stringify({ ...localStorage, ...sessionStorage });
+      return values.some((s) => stored.includes(s) || location.href.includes(s));
+    },
+    [SYNTHETIC_V1, SYNTHETIC_V2, SYNTHETIC_V3]
+  );
+  expect(leaked).toBe(false);
 }
 
 test.afterEach(async ({ page }) => {
@@ -488,26 +510,78 @@ if (preview && process.env.TRK01_SHOTS) {
         },
         { user: USER_OWNER, shop: SHOP_A }
       );
-      await page.goto(`${ORIGIN}/settings/carriers`);
-      await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
+      const response = await page.goto(`${ORIGIN}/settings/carriers`);
+      expect(response?.status()).toBe(200);
+      expect(await page.locator('script[src*="/_next/static/"]').count()).toBeGreaterThan(0);
+      const opener = page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`);
+      await opener.focus();
+      await page.keyboard.press('Enter');
       const dialog = page.getByRole('dialog');
       const capture = async (state: string) => {
         await expect(dialog.getByRole('heading', { name: /DEMO/ })).toBeVisible();
         expect(await page.getByTestId('webhook-secret-revealed-value').count()).toBe(0);
-        expect(await page.evaluate(() => /[a-f\d]{64}/i.test(document.body.innerText))).toBe(false);
+        expect(
+          await page.evaluate(() =>
+            /[a-f\d]{64}|synthetic-preview-session|trk01-wh-rot-|Bearer\s/i.test(
+              document.body.innerText
+            )
+          )
+        ).toBe(false);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(
           0
         );
+        expect(
+          await dialog.evaluate((el) => {
+            const panel = el.firstElementChild!;
+            return panel.scrollWidth <= panel.clientWidth;
+          })
+        ).toBe(true);
         mkdirSync(output, { recursive: true });
-        await page.screenshot({ path: resolve(output, `${width}x${height}-${state}.png`) });
+        await page.screenshot({
+          path: resolve(output, `${width}x${height}-${state}.png`),
+          mask: [
+            page.getByTestId('webhook-secret-revealed-value'),
+            page.locator('input[type=password]'),
+          ],
+          animations: 'disabled',
+        });
       };
       await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
       await capture('masked');
-      await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
-      await dialog.getByTestId('webhook-secret-rotate-ack').check();
-      await expect(dialog.getByTestId('webhook-secret-rotate-submit')).toBeInViewport({ ratio: 1 });
+      const rotate = dialog.getByTestId('webhook-secret-open-rotate-btn');
+      await rotate.press('Enter');
+      await expect(
+        dialog.getByRole('heading', { name: 'Xác nhận xoay bí mật webhook' })
+      ).toBeFocused();
+      await dialog.getByRole('button', { name: 'Huỷ xoay' }).press('Enter');
+      await expect(rotate).toBeFocused();
+      await rotate.press('Enter');
+      await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('button', { name: '0 giây (ngắt ngay)' })).toBeFocused();
+      const overlap = dialog.getByLabel('Thời gian chuyển tiếp khóa cũ (giây)');
+      await overlap.fill('90000');
+      await overlap.press('Enter');
+      await expect(overlap).toBeFocused();
+      await expect(overlap).toHaveAttribute('aria-invalid', 'true');
+      await dialog.getByRole('button', { name: '0 giây (ngắt ngay)' }).press('Enter');
+      await expect(overlap).toHaveAccessibleDescription(/Khóa cũ sẽ hết hiệu lực ngay/);
+      await capture('cutoff');
+      await dialog.getByRole('button', { name: '1 giờ', exact: true }).press('Enter');
+      await overlap.press('Enter');
+      const ack = dialog.getByRole('checkbox');
+      await expect(ack).toBeFocused();
+      await expect(ack).toHaveAccessibleDescription(/Hãy xác nhận/);
+      expect(h.sent.length).toBe(0);
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('button', { name: 'Huỷ xoay' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      const submit = dialog.getByTestId('webhook-secret-rotate-submit');
+      await expect(submit).toBeFocused();
+      await expect(submit).toHaveCSS('outline-style', 'solid');
+      await expect(submit).toBeInViewport({ ratio: 1 });
       await capture('confirm');
-      await dialog.getByTestId('webhook-secret-rotate-submit').click();
+      await page.keyboard.press('Enter');
       await expect(dialog.getByTestId('webhook-secret-rotate-success')).toContainText(
         'demo-rotation'
       );
@@ -516,6 +590,8 @@ if (preview && process.env.TRK01_SHOTS) {
       await dialog.getByTestId('webhook-secret-clear-btn').click();
       await dialog.getByTestId('webhook-secret-reveal-btn').click();
       await expect(dialog.getByTestId('webhook-secret-error-fresh_mfa')).toContainText('demo-mfa');
+      const recovery = dialog.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' });
+      await expect(recovery).toBeFocused();
       await capture('mfa');
       await page.route(`${ORIGIN}/auth/login`, (route) =>
         route.fulfill({
@@ -524,7 +600,7 @@ if (preview && process.env.TRK01_SHOTS) {
           },
         })
       );
-      await dialog.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' }).click();
+      await page.keyboard.press('Enter');
       await page.locator('input[autocomplete="username"]').fill('owner@example.invalid');
       await page.locator('input[autocomplete="current-password"]').fill('synthetic-demo-only');
       await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
@@ -559,7 +635,7 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
   const dialog = page.getByTestId('webhook-secret-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
-  expect(h.sent).toHaveLength(0);
+  expect(h.sent.length).toBe(0);
 
   // Accessibility + 0px horizontal overflow on masked dialog.
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual(
@@ -578,13 +654,18 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
 
   // Deliberate reveal sends body-free POST /reveal and renders synthetic hex value.
   await dialog.getByTestId('webhook-secret-reveal-btn').click();
-  await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveText(SYNTHETIC_V1);
-  await expect(dialog).toContainText('corr-rev-1');
-  expect(h.sent).toEqual([
+  await expect
+    .poll(
+      async () =>
+        (await dialog.getByTestId('webhook-secret-revealed-value').textContent()) === SYNTHETIC_V1
+    )
+    .toBe(true);
+  expect((await dialog.innerText()).includes('corr-rev-1')).toBe(true);
+  expect(h.sent[0]?.auth === 'Bearer tok-owner-1').toBe(true);
+  expect(h.sent.map(({ auth: _auth, ...call }) => call)).toEqual([
     {
       accountId: ACC_ACTIVE,
       op: 'reveal',
-      auth: 'Bearer tok-owner-1',
       contentType: undefined,
       idempotencyKey: undefined,
       body: null,
@@ -594,15 +675,22 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
   // Explicit Copy writes secret to clipboard but status NEVER reports the copied value.
   await dialog.getByTestId('webhook-secret-copy-btn').click();
   const copyStatus = dialog.getByTestId('webhook-secret-copy-status');
-  await expect(copyStatus).toHaveText('Đã sao chép bí mật webhook vào khay nhớ tạm.');
-  await expect(copyStatus).not.toContainText(SYNTHETIC_V1.slice(0, 8));
-  const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
-  expect(copied).toEqual([SYNTHETIC_V1]);
+  await expect
+    .poll(
+      async () =>
+        (await copyStatus.textContent()) === 'Đã sao chép bí mật webhook vào khay nhớ tạm.'
+    )
+    .toBe(true);
+  expect((await copyStatus.textContent())?.includes(SYNTHETIC_V1.slice(0, 8))).toBe(false);
+  const checks = await page.evaluate(
+    () => (window as unknown as { __copyChecks: boolean[] }).__copyChecks
+  );
+  expect(checks).toEqual([true]);
 
   // Hide removes secret from DOM immediately; Escape closes and returns focus to opener.
   await dialog.getByTestId('webhook-secret-toggle-visibility-btn').click();
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V1);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V1)).toBe(false);
 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -611,7 +699,7 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
   // Reopening proves secret was ephemeral in memory (back to pre-reveal masked state).
   await openBtn.click();
   await expect(dialog.getByTestId('webhook-secret-reveal-btn')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V1);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V1)).toBe(false);
 });
 
 test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap and keeps post-rotate secret masked on 390px mobile', async ({
@@ -665,7 +753,7 @@ test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap
   await submitBtn.click();
   await expect(overlapInput).toBeFocused();
   await expect(dialog.locator('#webhook-overlap-error')).toContainText('0 đến 86.400');
-  expect(h.sent).toHaveLength(0);
+  expect(h.sent.length).toBe(0);
 
   // Axe-core + mobile 390px overflow check on rotation confirmation form.
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual(
@@ -687,7 +775,7 @@ test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap
   await expect(success).toContainText('corr-rot-2');
   // Post-rotate secret stays MASKED until deliberate reveal!
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V2);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V2)).toBe(false);
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual(
     []
   );
@@ -706,13 +794,13 @@ test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap
   await expect(dialog.getByTestId('webhook-secret-rotate-success')).toContainText(
     'Không còn khóa cũ trong thời gian chuyển tiếp'
   );
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V3);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V3)).toBe(false);
 
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
   expect(h.sent[0].body).toBe(JSON.stringify({ overlap_seconds: 3600 }));
   expect(h.sent[1].body).toBe(JSON.stringify({ overlap_seconds: 0 }));
-  expect(h.sent[0].idempotencyKey).toMatch(/^[\x21-\x7e]{16,128}$/);
-  expect(h.sent[1].idempotencyKey).not.toBe(h.sent[0].idempotencyKey);
+  expect(/^[\x21-\x7e]{16,128}$/.test(h.sent[0].idempotencyKey ?? '')).toBe(true);
+  expect(h.sent[1].idempotencyKey !== h.sent[0].idempotencyKey).toBe(true);
 });
 
 function stubLostRotation(h: HarnessState) {
@@ -805,7 +893,7 @@ test('AC-TRK-01-07 reconciles committed rotation after close, account switch and
 
   await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
   const ack = dialog.getByTestId('webhook-secret-rotate-ack');
   // On the original implementation this confirms a new mutation and replaces v1 before expiry.
@@ -813,14 +901,14 @@ test('AC-TRK-01-07 reconciles committed rotation after close, account switch and
   await dialog.getByTestId('webhook-secret-rotate-submit').click();
   await expect(dialog.getByTestId('webhook-secret-rotate-success')).toBeVisible();
   expect(rotationState()).toEqual(ORIGINAL_ROTATION);
-  expect(h.sent).toHaveLength(2);
-  expect(h.sent[1]).toEqual(h.sent[0]);
+  expect(h.sent.length).toBe(2);
+  expect(isDeepStrictEqual(h.sent[1], h.sent[0])).toBe(true);
   await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
   await expect(ack).not.toBeChecked();
   await expect(ack).toBeEnabled();
   await expect(dialog.getByTestId('webhook-secret-rotate-submit')).toBeDisabled();
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
 });
 
 test('AC-TRK-01-07 full reload reconciles the committed rotation without shortening overlap', async ({
@@ -853,7 +941,7 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
   await submit.click();
   await expect(dialog.getByTestId('webhook-secret-error-unknown')).toBeVisible();
   expect(rotationState()).toEqual(ORIGINAL_ROTATION);
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
 
   await page.evaluate(() => Object.assign(window, { beforeWebhookReload: true }));
   await page.reload();
@@ -866,14 +954,14 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
   await openAccount.click();
   await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
   await openRotate.click();
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
   // Before the fix a fresh confirmation sends a second mutation instead of replaying v2.
   if (await ack.isEnabled()) await ack.check();
   await submit.click();
   await expect(dialog.getByTestId('webhook-secret-rotate-success')).toBeVisible();
   expect(rotationState()).toEqual(ORIGINAL_ROTATION);
-  expect(h.sent).toHaveLength(2);
-  expect(h.sent[1]).toEqual(h.sent[0]);
+  expect(h.sent.length).toBe(2);
+  expect(isDeepStrictEqual(h.sent[1], h.sent[0])).toBe(true);
   await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
 
   await page.reload();
@@ -883,7 +971,7 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
   await expect(ack).toBeEnabled();
   await expect(ack).not.toBeChecked();
   await expect(submit).toBeDisabled();
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
 });
 
 test('AC-TRK-01-07 a pending replay requires fresh MFA and sign-out ends its session scope', async ({
@@ -903,7 +991,7 @@ test('AC-TRK-01-07 a pending replay requires fresh MFA and sign-out ends its ses
   await dialog.getByTestId('webhook-secret-rotate-ack').check();
   await submit.click();
   await expect(dialog.getByTestId('webhook-secret-error-unknown')).toBeVisible();
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
   const persistedFields = await page.evaluate(() => {
     const raw = sessionStorage.getItem('shipde.webhook-rotation.v1');
     const record = raw ? JSON.parse(raw) : null;
@@ -923,8 +1011,8 @@ test('AC-TRK-01-07 a pending replay requires fresh MFA and sign-out ends its ses
   const mfaAlert = dialog.getByTestId('webhook-secret-error-fresh_mfa');
   await expect(mfaAlert).toBeVisible();
   await expect(submit).toBeDisabled();
-  expect(h.sent).toHaveLength(2);
-  expect(h.sent[1]).toEqual(h.sent[0]);
+  expect(h.sent.length).toBe(2);
+  expect(isDeepStrictEqual(h.sent[1], h.sent[0])).toBe(true);
   expect(rotationState()).toEqual(ORIGINAL_ROTATION);
 
   await mfaAlert.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' }).click();
@@ -937,7 +1025,7 @@ test('AC-TRK-01-07 a pending replay requires fresh MFA and sign-out ends its ses
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
   await expect(submit).toHaveText('Xác nhận xoay bí mật');
   await expect(submit).toBeDisabled();
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
 });
 
 test('AC-TRK-01-07 MFA denial routes into existing MFA flow without auto-replay; 403 FORBIDDEN locks all rows; custom-role OWNER denied live', async ({
@@ -964,12 +1052,12 @@ test('AC-TRK-01-07 MFA denial routes into existing MFA flow without auto-replay;
   );
   await mfaAlert.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);
-  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token') === null)).toBe(true);
 
   // Returning with a new session token MUST NOT auto-replay reveal or rotate.
   const sentBeforeRemount = h.sent.length;
   await mountSettingsPage(page, 'tok-owner-2');
-  expect(h.sent).toHaveLength(sentBeforeRemount);
+  expect(h.sent.length).toBe(sentBeforeRemount);
 
   // Backend 403 FORBIDDEN keeps alert visible until close, then locks all rows for this token.
   h.reveals.push(makeErrorReply(403, 'FORBIDDEN', 'corr-forbid-403'));
@@ -1012,16 +1100,16 @@ test('AC-TRK-01-07 concurrency, abort on close/session/account switch, and stale
   await revealBtn.click();
   await expect(revealBtn).toBeDisabled();
   await revealBtn.click({ force: true });
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
 
   // Switch session while reveal is still in flight -> dialog closes, request aborts, stale answer dropped.
   await page.getByTestId('switch-session').evaluate((el: HTMLButtonElement) => el.click());
   await expect(dialog).toHaveCount(0);
   releaseFirst();
   await page.waitForTimeout(100);
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V1);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V1)).toBe(false);
   // No automatic replay on the new session.
-  expect(h.sent).toHaveLength(1);
+  expect(h.sent.length).toBe(1);
 
   // Switch accounts with a rotation in flight, before the browser can establish its outcome.
   let releaseRot = () => {};
@@ -1036,15 +1124,15 @@ test('AC-TRK-01-07 concurrency, abort on close/session/account switch, and stale
   await dialog.getByTestId('webhook-secret-open-rotate-btn').click();
   await dialog.getByTestId('webhook-secret-rotate-ack').check();
   await dialog.getByTestId('webhook-secret-rotate-submit').click();
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
 
   await page.getByTestId('switch-account').evaluate((el: HTMLButtonElement) => el.click());
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId(`webhook-secret-open-${ACC_SECOND}`)).toBeVisible();
   releaseRot();
   await page.waitForTimeout(100);
-  await expect(page.locator('body')).not.toContainText(SYNTHETIC_V2);
-  expect(h.sent).toHaveLength(2);
+  expect((await page.locator('body').innerText()).includes(SYNTHETIC_V2)).toBe(false);
+  expect(h.sent.length).toBe(2);
 
   await page.getByTestId('switch-account').click();
   await page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`).click();
@@ -1053,7 +1141,7 @@ test('AC-TRK-01-07 concurrency, abort on close/session/account switch, and stale
     'Gửi lại yêu cầu xoay'
   );
   await expect(dialog.getByTestId('webhook-secret-rotate-ack')).toBeDisabled();
-  expect(h.sent).toHaveLength(2);
+  expect(h.sent.length).toBe(2);
   await dialog.getByRole('button', { name: 'Đóng' }).click();
   await page.getByTestId('switch-account').click();
 
@@ -1131,8 +1219,9 @@ test('a session replaced in another tab drops the open dialog and late authoriza
   await expect(page.getByRole('dialog')).toHaveCount(0);
   release();
   await expect(page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`)).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(
-    'synthetic-replacement-session'
-  );
-  expect(h.sent).toHaveLength(1);
+  expect(
+    (await page.evaluate(() => localStorage.getItem('shipde_token'))) ===
+      'synthetic-replacement-session'
+  ).toBe(true);
+  expect(h.sent.length).toBe(1);
 });

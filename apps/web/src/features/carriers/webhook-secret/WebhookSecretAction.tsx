@@ -48,6 +48,9 @@ export function WebhookSecretAction(props: WebhookSecretActionProps) {
   );
 }
 
+const FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
+
 function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
   const {
     account,
@@ -98,7 +101,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
           </p>
           <Link
             href="/"
-            className="btn-secondary"
+            className={`btn-secondary ${FOCUS_RING}`}
             onClick={() => {
               if (token && shopId && isStoredOwner({ token, merchantId: shopId })) signInAgain();
             }}
@@ -118,7 +121,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
           {onRecheckOwner && (
             <button
               type="button"
-              className="btn-secondary"
+              className={`btn-secondary ${FOCUS_RING}`}
               aria-label={`Kiểm tra lại quyền webhook — ${carrier} ${alias}`.trim()}
               onClick={onRecheckOwner}
             >
@@ -134,7 +137,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="btn-secondary"
+            className={`btn-secondary ${FOCUS_RING}`}
             aria-haspopup="dialog"
             aria-label={`Quản lý bí mật webhook — ${carrier} ${alias}`.trim()}
             data-testid={`webhook-secret-open-${account.id}`}

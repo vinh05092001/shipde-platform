@@ -141,6 +141,10 @@ None in A1, A2a or A2b API. Web Slice B adds the secret reveal and rotate contro
 - `prisma/schema.prisma` & `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql` — metadata-only columns/CHECKs on `carrier_accounts`, `carrier_webhook_secret_rotations` receipts, and `sender_signature` widening (`VARCHAR(76)`).
 - `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/openapi.ts` — versioned webhook signature header, `revealCarrierWebhookSecret`, `rotateCarrierWebhookSecret`, and generated schemas.
 
+### Carrier settings dialog follow-up
+
+The production Next.js route at `/settings/carriers` passed 2/2 Chromium cases at 1440x900 and 390x844. Ten masked screenshots cover the opening dialog, immediate cutoff, confirmation, masked success and MFA recovery. Local UI audit passed with zero violations, and all nine focused Chromium interaction cases passed, including Axe. The preview uses a matching loopback URL for `NEXT_PUBLIC_API_URL` at build time and `TRK01_PREVIEW_ORIGIN` at test time. Set `TRK01_SHOTS` to a dedicated output directory and run the carrier webhook-secret Playwright spec with `--grep 'production masked states' --workers=1`. Only synthetic fixtures are used in the local proofs.
+
 ## Verify & RED
 
 ### Slice B owner UI, AC-TRK-01-07
