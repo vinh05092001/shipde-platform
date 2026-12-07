@@ -10,10 +10,18 @@ import {
 import { CanonicalApiException } from '../auth/auth.service';
 import { Prisma, RoleEnum } from '@prisma/client';
 import { isActiveStatus, type MfaAdminResetResponse } from '@shipde/contracts';
-import { UpdateUserDto, SuspendUserDto, ActivateUserDto, DeactivateUserDto } from './users.dto';
+import { isUuid } from '../orders/order-input';
+import {
+  MERCHANT_USER_ROLES,
+  UpdateUserDto,
+  SuspendUserDto,
+  ActivateUserDto,
+  DeactivateUserDto,
+} from './users.dto';
 import {
   assertAnotherActiveOwner,
   assertRoleCeiling,
+  authorizeRoleGrant,
   lockGrantChange,
   lockOwnerChange,
 } from './owner-lock';
@@ -582,39 +590,7 @@ export class UsersService {
     clientIp: string,
     correlationId: string
   ) {
-    await this.checkActorManageUsersPermission(actor);
-
-    const targetUser = await this.prisma.user.findFirst({
-      where: {
-        id: targetUserId,
-        merchant_id: actor.merchantId,
-      },
-    });
-
-    if (!targetUser) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Người dùng không tồn tại hoặc không thuộc cửa hàng này',
-        false
-      );
-    }
-
-    const actorUser = await this.prisma.user.findFirst({
-      where: { id: actor.userId, merchant_id: actor.merchantId },
-    });
-    const isActorOwner = String(actorUser?.role) === 'OWNER';
-
-    if (String(targetUser.role) === 'OWNER' && !isActorOwner) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Vượt quá hạn mức phân quyền: Bạn không có quyền sửa đổi thông tin của Chủ cửa hàng',
-        false
-      );
-    }
-
-    const dataToUpdate: any = {};
+    const dataToUpdate: Prisma.UserUncheckedUpdateInput = {};
 
     if (dto.full_name !== undefined) {
       if (
@@ -635,22 +611,32 @@ export class UsersService {
     }
 
     if (dto.role !== undefined) {
-      const validRoles = Object.values(RoleEnum);
-      if (!validRoles.includes(dto.role as RoleEnum)) {
+      if (!MERCHANT_USER_ROLES.some((role) => role === dto.role)) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'VALIDATION_ERROR',
           'Vai trò không hợp lệ',
           false,
-          `Vai trò phải thuộc danh sách: ${validRoles.join(', ')}`,
+          `Vai trò phải thuộc danh sách: ${MERCHANT_USER_ROLES.join(', ')}`,
           [{ field: 'role', code: 'INVALID', message: 'Vai trò người dùng không hợp lệ' }]
         );
       }
 
-      // Privilege ceiling (BR-USR-05, AC-USR-02-14). Checked again under the lock below.
-      assertRoleCeiling(String(dto.role), actorUser?.role);
-
       dataToUpdate.role = dto.role as RoleEnum;
+    }
+
+    if (dto.custom_role_id !== undefined) {
+      if (dto.custom_role_id !== null && !isUuid(dto.custom_role_id)) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'VALIDATION_ERROR',
+          'Vai trò tùy chỉnh không hợp lệ',
+          false,
+          undefined,
+          [{ field: 'custom_role_id', code: 'INVALID', message: 'Mã vai trò phải là UUID' }]
+        );
+      }
+      dataToUpdate.custom_role_id = dto.custom_role_id;
     }
 
     // Shared scope validation, ceiling, and carrier account ownership (BR-SCOPE-03, BR-SCOPE-06, BR-SCOPE-07)
@@ -669,12 +655,6 @@ export class UsersService {
       validateScopeArray(dto.warehouse_scopes, 'warehouse_scopes');
       validateScopeArray(dto.carrier_account_scopes, 'carrier_account_scopes');
 
-      enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(actorUser));
-
-      if (dto.carrier_account_scopes !== undefined) {
-        await this.validateCarrierAccountScopes(dto.carrier_account_scopes, actor.merchantId);
-      }
-
       if (dto.store_scopes !== undefined) {
         dataToUpdate.store_scopes = Array.from(new Set(dto.store_scopes.map((s) => s.trim())));
       }
@@ -690,25 +670,31 @@ export class UsersService {
       }
     }
 
-    let updatedUser: any;
+    let updatedUser;
     try {
       updatedUser = await this.prisma.$transaction(async (tx) => {
-        // Last Owner Invariant (BR-USR-01): a role change can demote an OWNER, so it takes the
-        // merchant lock shared with suspension and bulk actions and checks current rows under it.
-        if (dto.role !== undefined || hasScopeUpdate) {
-          const { target: locked, grantor } = await lockGrantChange(
-            tx,
-            this.rbacService,
-            actor,
-            targetUserId
-          );
-          if (dto.role !== undefined) assertRoleCeiling(String(dto.role), grantor.role);
-          if (hasScopeUpdate) enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(grantor));
+        const {
+          target: lockedTargetUser,
+          grantor,
+          authority,
+        } = await lockGrantChange(tx, this.rbacService, actor, targetUserId);
+        const hasRoleGrant = dto.role !== undefined || dto.custom_role_id !== undefined;
+        if (hasRoleGrant) {
+          const role = (dto.role ?? lockedTargetUser.role) as RoleEnum;
+          const customId =
+            dto.custom_role_id === undefined ? lockedTargetUser.custom_role_id : dto.custom_role_id;
+          if (!MERCHANT_USER_ROLES.some((merchantRole) => merchantRole === role)) {
+            throw new CanonicalApiException(
+              HttpStatus.FORBIDDEN,
+              'FORBIDDEN',
+              'Không thể cấp vai trò này'
+            );
+          }
+          if (dto.role !== undefined || customId === null) assertRoleCeiling(role, grantor.role);
           if (
-            dto.role !== undefined &&
-            String(locked.role) === 'OWNER' &&
-            dto.role !== RoleEnum.OWNER &&
-            isActiveStatus(locked.status)
+            lockedTargetUser.role === 'OWNER' &&
+            role !== 'OWNER' &&
+            isActiveStatus(lockedTargetUser.status)
           ) {
             await assertAnotherActiveOwner(
               tx,
@@ -717,42 +703,30 @@ export class UsersService {
               'Không thể hạ quyền chủ sở hữu duy nhất còn hoạt động của cửa hàng'
             );
           }
-        }
-        let lockedTargetUser: any;
-        try {
-          if (typeof tx.$queryRaw === 'function') {
-            const lockedRows = await tx.$queryRaw<any[]>`
-              SELECT id, merchant_id, full_name, email, phone, role, status, custom_role_id, store_scopes, warehouse_scopes, carrier_account_scopes
-              FROM users
-              WHERE id = ${targetUserId}::uuid AND merchant_id = ${actor.merchantId}::uuid
-              FOR UPDATE
-            `;
-            if (lockedRows && lockedRows.length > 0) {
-              lockedTargetUser = lockedRows[0];
-            }
-          } else {
-            lockedTargetUser = await tx.user.findFirst({
-              where: { id: targetUserId, merchant_id: actor.merchantId },
-            });
-          }
-        } catch (err: any) {
-          if (isDeadlockOrSerializationError(err)) {
-            throw createConcurrencyConflictException();
-          }
-          throw err;
-        }
-
-        if (!lockedTargetUser) {
-          throw new CanonicalApiException(
-            HttpStatus.NOT_FOUND,
-            'USER_NOT_FOUND',
-            'Không tìm thấy người dùng được chỉ định',
-            false
+          // Check the scopes where the recipient will exercise the granted permissions.
+          enforceScopePrivilegeCeiling(
+            {
+              store_scopes: dto.store_scopes ?? lockedTargetUser.store_scopes,
+              warehouse_scopes: dto.warehouse_scopes ?? lockedTargetUser.warehouse_scopes,
+              carrier_account_scopes:
+                dto.carrier_account_scopes ?? lockedTargetUser.carrier_account_scopes,
+            },
+            ceilingOf(grantor)
           );
+          if (customId && role !== lockedTargetUser.role) {
+            // Some operations also use the membership role directly.
+            await authorizeRoleGrant(tx, authority, role, null);
+          }
+          await authorizeRoleGrant(tx, authority, role, customId);
+        } else if (hasScopeUpdate) {
+          enforceScopePrivilegeCeiling(scopeGrant, ceilingOf(grantor));
+        }
+        if (dto.carrier_account_scopes !== undefined) {
+          await this.validateCarrierAccountScopes(dto.carrier_account_scopes, actor.merchantId, tx);
         }
 
         const updated = await tx.user.update({
-          where: { id: targetUserId },
+          where: { id: targetUserId, merchant_id: actor.merchantId },
           data: dataToUpdate,
         });
 
@@ -792,6 +766,7 @@ export class UsersService {
             old_value: {
               full_name: lockedTargetUser.full_name,
               role: lockedTargetUser.role,
+              custom_role_id: lockedTargetUser.custom_role_id,
               store_scopes: lockedTargetUser.store_scopes,
               warehouse_scopes: lockedTargetUser.warehouse_scopes,
               carrier_account_scopes: lockedTargetUser.carrier_account_scopes,
@@ -799,6 +774,7 @@ export class UsersService {
             new_value: {
               full_name: updated.full_name,
               role: updated.role,
+              custom_role_id: updated.custom_role_id,
               store_scopes: updated.store_scopes,
               warehouse_scopes: updated.warehouse_scopes,
               carrier_account_scopes: updated.carrier_account_scopes,
@@ -828,6 +804,7 @@ export class UsersService {
         email: updatedUser.email,
         phone: updatedUser.phone,
         role: updatedUser.role,
+        custom_role_id: updatedUser.custom_role_id,
         status: (updatedUser.status || 'ACTIVE').toUpperCase(),
         store_scopes: updatedUser.store_scopes || [],
         warehouse_scopes: updatedUser.warehouse_scopes || [],
@@ -1115,7 +1092,7 @@ export class UsersService {
       result = await this.prisma.$transaction(async (tx) => {
         // 7. Under the merchant lock shared with POST /bulk-actions: re-check the actor, lock and
         // re-read the target, then apply status and Sole Owner rules (BR-USR-01, BR-USR-04).
-        const locked = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
+        const { target: locked } = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
         if (!isActiveStatus(locked.status)) {
           throw new CanonicalApiException(
             HttpStatus.CONFLICT,
@@ -1371,7 +1348,7 @@ export class UsersService {
       result = await this.prisma.$transaction(async (tx) => {
         // Under the merchant lock shared with POST /bulk-actions: re-check the actor, lock and
         // re-read the target, then apply status and Sole Owner rules (BR-USR-01, BR-USR-04).
-        const locked = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
+        const { target: locked } = await lockOwnerChange(tx, this.rbacService, actor, targetUserId);
         const lockedStatus = (locked.status || '').toLowerCase();
         if (lockedStatus !== 'active' && lockedStatus !== 'suspended') {
           throw new CanonicalApiException(

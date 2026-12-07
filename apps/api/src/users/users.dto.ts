@@ -1,13 +1,8 @@
-import { RoleEnum } from '@prisma/client';
+import type { UpdateUserRequest } from '@shipde/contracts';
 
-export interface UpdateUserDto {
-  full_name?: string;
-  role?: RoleEnum | string;
-  custom_role_id?: string;
-  store_scopes?: string[];
-  warehouse_scopes?: string[];
-  carrier_account_scopes?: string[];
-}
+export const MERCHANT_USER_ROLES = ['OWNER', 'OPS_CSKH', 'WAREHOUSE', 'ACCOUNTANT'] as const;
+
+export type UpdateUserDto = UpdateUserRequest;
 
 export interface SuspendUserDto {
   reason: string;

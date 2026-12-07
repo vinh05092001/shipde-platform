@@ -643,7 +643,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         },
         body: JSON.stringify({
           full_name: editFullName.trim(),
-          role: editRole,
+          ...(editRole !== editingUser.role && { role: editRole }),
           store_scopes: editStoreScopes,
           warehouse_scopes: editWarehouseScopes,
           carrier_account_scopes: editCarrierScopes,
