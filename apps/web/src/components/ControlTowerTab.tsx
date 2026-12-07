@@ -37,23 +37,30 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
 
   return (
     <div className="w-full space-y-6">
-      {/* Operational Header Bar */}
-      <div className="modern-card p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-orange-50 border-l-4 border-l-orange-700">
-        <div>
-          <h1 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <span>Bàn Điều Khiển Vận Hành & Đối Soát Ba Sổ</span>
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Giám sát bưu kiện thời gian thực, xử lý sự cố cứu đơn và đối soát chênh lệch tài chính
-            tự động.
+      {/* Executive Operational Hero Banner */}
+      <div className="rounded-xl bg-slate-900 text-white border border-slate-800 shadow-sm p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-orange-300">
+            <span className="w-2 h-2 rounded-full bg-orange-400" />
+            <span>Điều hành thời gian thực</span>
+          </div>
+          <h1 className="text-lg font-bold text-white">Tổng quan vận hành &amp; đối soát COD</h1>
+          <p className="text-xs text-slate-300">
+            Theo dõi bưu kiện đang giao, xử lý đơn gặp sự cố và kiểm soát chênh lệch cước phí, tiền
+            COD tự động.
           </p>
         </div>
 
-        {onCreateOrder && (
-          <button type="button" onClick={onCreateOrder} className="btn-primary text-xs shrink-0">
-            <span>+ Tạo Vận Đơn Mới</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 border border-white/15 text-xs font-semibold text-white">
+            <Package className="w-3.5 h-3.5 text-sky-300" />
+            <span>{metrics.activeShipments} đơn đang giao</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-xs font-semibold text-amber-200">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
+            <span>{metrics.openExceptionsCount} sự cố cần xử lý</span>
+          </span>
+        </div>
       </div>
 
       {/* 4 Unified Operational KPI Cards */}
@@ -61,138 +68,147 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
         {/* Metric 1: Active Shipments */}
         <div
           onClick={() => onNavigate('shipments')}
-          className="modern-card p-5 cursor-pointer flex flex-col justify-between group hover:border-[#c23807] transition-colors"
+          className="modern-card overflow-hidden cursor-pointer flex flex-col justify-between group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Tổng Bưu Kiện Đang Chạy
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-[#FFF5F0] text-[#c23807] flex items-center justify-center">
-              <Package className="w-4.5 h-4.5" />
+          <div className="h-1.5 w-full bg-blue-500" />
+          <div className="p-5 flex-1 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">Bưu kiện đang vận chuyển</span>
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center shrink-0">
+                <Package className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="my-2">
-            <div className="text-3xl font-black font-mono text-slate-900">
-              {metrics.activeShipments}
+            <div className="my-3">
+              <div className="text-3xl font-extrabold font-mono text-slate-900">
+                {metrics.activeShipments}
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                Trên tổng số {metrics.totalShipments} bưu kiện trong hệ thống
+              </div>
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              Trên tổng số {metrics.totalShipments} bưu kiện trong hệ thống
+            <div className="flex items-center gap-1 text-xs font-semibold text-blue-700 group-hover:underline pt-2.5 border-t border-slate-100">
+              <span>Mở danh sách vận đơn</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
-          </div>
-          <div className="flex items-center gap-1 text-xs font-semibold text-[#c23807] group-hover:underline pt-2 border-t border-slate-100">
-            <span>Mở danh sách vận đơn</span>
-            <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
 
         {/* Metric 2: Open Exceptions Needing Rescue */}
         <div
           onClick={() => onNavigate('exceptions')}
-          className="modern-card p-5 cursor-pointer flex flex-col justify-between group hover:border-amber-400 transition-colors"
+          className="modern-card overflow-hidden cursor-pointer flex flex-col justify-between group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Sự Cố Cần Cứu Đơn Gấp
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-              <AlertTriangle className="w-4.5 h-4.5" />
+          <div className="h-1.5 w-full bg-amber-500" />
+          <div className="p-5 flex-1 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">Sự cố cần xử lý gấp</span>
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="my-2">
-            <div className="text-3xl font-black font-mono text-amber-700">
-              {metrics.openExceptionsCount}
+            <div className="my-3">
+              <div className="text-3xl font-extrabold font-mono text-amber-600">
+                {metrics.openExceptionsCount}
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                Giao thất bại, trễ lấy hàng, đọng trung chuyển
+              </div>
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              Giao thất bại, trễ lấy hàng, đọng trung chuyển
+            <div className="flex items-center gap-1 text-xs font-semibold text-amber-700 group-hover:underline pt-2.5 border-t border-slate-100">
+              <span>Vào hộp việc CSKH</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
-          </div>
-          <div className="flex items-center gap-1 text-xs font-semibold text-amber-700 group-hover:underline pt-2 border-t border-slate-100">
-            <span>Vào hộp việc CSKH</span>
-            <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
 
         {/* Metric 3: Financial Discrepancies */}
         <div
           onClick={() => onNavigate('reconciliation')}
-          className="modern-card p-5 cursor-pointer flex flex-col justify-between group hover:border-rose-400 transition-colors"
+          className="modern-card overflow-hidden cursor-pointer flex flex-col justify-between group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Khoản Lệch Cước & COD
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center">
-              <DollarSign className="w-4.5 h-4.5" />
+          <div className="h-1.5 w-full bg-rose-500" />
+          <div className="p-5 flex-1 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Khoản lệch cước &amp; COD
+              </span>
+              <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center shrink-0">
+                <DollarSign className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="my-2">
-            <div className="text-3xl font-black font-mono text-rose-700">
-              <Money amount={metrics.totalDiscrepancyAmount} state="confirmed" />
+            <div className="my-3">
+              <div className="text-3xl font-extrabold font-mono text-rose-600">
+                <Money amount={metrics.totalDiscrepancyAmount} state="confirmed" />
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                {metrics.openDiscrepanciesCount} khoản lệch đang chờ duyệt
+              </div>
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {metrics.openDiscrepanciesCount} khoản lệch đang chờ duyệt
+            <div className="flex items-center gap-1 text-xs font-semibold text-rose-700 group-hover:underline pt-2.5 border-t border-slate-100">
+              <span>Duyệt đối soát chênh lệch</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
-          </div>
-          <div className="flex items-center gap-1 text-xs font-semibold text-rose-700 group-hover:underline pt-2 border-t border-slate-100">
-            <span>Duyệt đối soát chênh lệch</span>
-            <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
 
         {/* Metric 4: Rescued & Recovered Value */}
         <div
           onClick={() => onNavigate('three_ledgers')}
-          className="modern-card p-5 cursor-pointer flex flex-col justify-between group hover:border-emerald-400 transition-colors"
+          className="modern-card overflow-hidden cursor-pointer flex flex-col justify-between group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Bồi Thường Đã Thu Hồi
-            </span>
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <TrendingUp className="w-4.5 h-4.5" />
+          <div className="h-1.5 w-full bg-emerald-500" />
+          <div className="p-5 flex-1 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">Bồi thường đã thu hồi</span>
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-4 h-4" />
+              </div>
             </div>
-          </div>
-          <div className="my-2">
-            <div className="text-3xl font-black font-mono text-emerald-700">
-              <Money amount={1500000} state="confirmed" />
+            <div className="my-3">
+              <div className="text-3xl font-extrabold font-mono text-emerald-700">
+                <Money amount={1500000} state="confirmed" />
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                Tiền bồi thường thực nhận đã về tài khoản
+              </div>
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              Tiền bồi thường thực nhận đã về tài khoản
+            <div className="flex items-center gap-1 text-xs font-semibold text-emerald-700 group-hover:underline pt-2.5 border-t border-slate-100">
+              <span>Xem báo cáo đối soát</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </div>
-          </div>
-          <div className="flex items-center gap-1 text-xs font-semibold text-emerald-700 group-hover:underline pt-2 border-t border-slate-100">
-            <span>Xem Báo Cáo Ba Sổ</span>
-            <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </div>
       </div>
 
-      {/* Priority Work Queue (Trả Lời 3 Câu Hỏi Vận Hành) */}
+      {/* Priority Work Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Panel 1: Urgent Exceptions Requiring Action */}
-        <div className="modern-card p-6 space-y-4">
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+        <div className="modern-card overflow-hidden">
+          <div className="flex justify-between items-center gap-3 px-6 py-4 bg-amber-50/75 border-b border-amber-200/70">
             <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <AlertTriangle className="w-4.5 h-4.5 text-amber-600" />
-                <span>Hàng Đợi Cứu Đơn Cần Can Thiệp Hôm Nay</span>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Đơn gặp sự cố cần xử lý hôm nay</span>
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Các đơn giao không thành công sắp chạm hạn chót hãng chuyển hoàn.
+              <p className="text-xs text-slate-600 mt-0.5">
+                Các đơn giao chưa thành công sắp đến hạn hãng tự động chuyển hoàn.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('exceptions')}
-              className="btn-secondary text-xs"
+              className="btn-secondary h-8 min-h-0 px-3 py-0 text-xs shrink-0"
             >
-              Xem Tất Cả ({metrics.openExceptionsCount})
+              Xem tất cả ({metrics.openExceptionsCount})
             </button>
           </div>
 
           <div className="divide-y divide-slate-100">
             {urgentExceptions.map((exc) => (
-              <div key={exc.id} className="py-3 flex items-center justify-between gap-3">
+              <div
+                key={exc.id}
+                className="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-amber-50/40 transition-colors"
+              >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <TrackingCode
@@ -202,7 +218,7 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
                     <span className="font-bold text-xs text-slate-700">{exc.carrier_code}</span>
                     <span className="badge-warn text-xs">Còn {exc.hours_remaining}h</span>
                   </div>
-                  <div className="text-xs text-slate-600 font-medium">
+                  <div className="text-xs text-slate-700 font-medium">
                     {exc.carrier_reason || 'Khách không nghe máy (Lần 1)'}
                   </div>
                   <div className="text-xs text-(--text-secondary)">
@@ -214,39 +230,42 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
                 <button
                   type="button"
                   onClick={() => onNavigate('exceptions')}
-                  className="btn-primary text-xs shrink-0 py-1.5 px-3"
+                  className="btn-primary h-8 min-h-0 text-xs shrink-0 py-0 px-3"
                 >
-                  Xử Lý Ngay
+                  Xử lý ngay
                 </button>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Panel 2: Urgent Discrepancies Requiring Maker-Checker Approval */}
-        <div className="modern-card p-6 space-y-4">
-          <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+        {/* Panel 2: Urgent Discrepancies Requiring Approval */}
+        <div className="modern-card overflow-hidden">
+          <div className="flex justify-between items-center gap-3 px-6 py-4 bg-rose-50/75 border-b border-rose-200/70">
             <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <DollarSign className="w-4.5 h-4.5 text-rose-600" />
-                <span>Khoản Lệch Tài Chính Chờ Kế Toán Duyệt</span>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>Khoản lệch cước &amp; COD chờ duyệt</span>
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Phát hiện qua 6 phép dò đối soát tự động so với biểu giá hợp đồng.
+              <p className="text-xs text-slate-600 mt-0.5">
+                Tự động đối chiếu sai lệch cân nặng, cước hợp đồng và trừ cước trùng.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('reconciliation')}
-              className="btn-secondary text-xs"
+              className="btn-secondary h-8 min-h-0 px-3 py-0 text-xs shrink-0"
             >
-              Đối Soát Kỳ Này
+              Đối soát kỳ này
             </button>
           </div>
 
           <div className="divide-y divide-slate-100">
             {urgentDiscrepancies.map((disc) => (
-              <div key={disc.id} className="py-3 flex items-center justify-between gap-3">
+              <div
+                key={disc.id}
+                className="px-6 py-3.5 flex items-center justify-between gap-3 hover:bg-rose-50/40 transition-colors"
+              >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <TrackingCode
@@ -255,7 +274,7 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
                     />
                     <StatusBadge status={disc.type} />
                   </div>
-                  <div className="text-xs text-slate-600">{disc.reason}</div>
+                  <div className="text-xs text-slate-700">{disc.reason}</div>
                   <div className="text-xs text-rose-700 font-bold font-mono">
                     Chênh lệch:{' '}
                     <Money amount={disc.discrepancy_amount} state="confirmed" className="inline" />
@@ -265,9 +284,9 @@ export const ControlTowerTab: React.FC<Props> = ({ role, onNavigate, onCreateOrd
                 <button
                   type="button"
                   onClick={() => onNavigate('reconciliation')}
-                  className="btn-secondary text-xs shrink-0 py-1.5 px-3 font-semibold"
+                  className="btn-secondary h-8 min-h-0 text-xs shrink-0 py-0 px-3 font-semibold"
                 >
-                  Kiểm Tra
+                  Kiểm tra
                 </button>
               </div>
             ))}

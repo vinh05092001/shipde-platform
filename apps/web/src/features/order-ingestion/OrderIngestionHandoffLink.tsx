@@ -17,7 +17,7 @@ export function OrderIngestionHandoffLink() {
   return (
     <Link
       href={target.href}
-      className="btn-secondary inline-flex items-center gap-1.5 text-xs shrink-0 py-1.5 px-3"
+      className="btn-secondary h-9 min-h-0 inline-flex items-center gap-1.5 text-xs shrink-0 py-0 px-3"
       title="Mở màn hình nhận lô đơn từ OMS/POS"
     >
       <PackagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

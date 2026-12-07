@@ -332,9 +332,9 @@ export default function ShipDeConsoleApp() {
                 <button
                   type="button"
                   onClick={() => setStoreMenuOpen(!storeMenuOpen)}
-                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-[#F6F5F3] hover:bg-[#EAE7E4] px-3 py-1.5 rounded-lg border border-[#EAE7E4] transition cursor-pointer"
+                  className="h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 px-3 rounded-lg border border-slate-200 transition cursor-pointer"
                 >
-                  <Store className="w-3.5 h-3.5 text-[#c23807]" />
+                  <Store className="w-3.5 h-3.5 text-(--primary)" />
                   <span className="truncate max-w-52">{currentStoreObj.name}</span>
                   <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
                 </button>
@@ -369,7 +369,7 @@ export default function ShipDeConsoleApp() {
             </div>
 
             {/* Top Operational Status & Actions */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Existing entity search: Ctrl/Cmd+Shift+K */}
               <button
                 type="button"
@@ -377,10 +377,10 @@ export default function ShipDeConsoleApp() {
                 aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
                 title="Tìm mã đơn hàng (Ctrl hoặc Command Shift K)"
                 onClick={() => setGlobalSearchOpen(true)}
-                className="flex items-center gap-2 text-xs font-medium text-slate-600 bg-[#F6F5F3] hover:bg-[#EAE7E4] border border-[#EAE7E4] px-3 py-1.5 rounded-lg transition"
+                className="h-9 flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 rounded-lg transition cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5 text-slate-400" />
-                <span>Tìm mã</span>
+                <span>Tìm vận đơn</span>
               </button>
 
               {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
@@ -392,7 +392,7 @@ export default function ShipDeConsoleApp() {
                   <button
                     type="button"
                     onClick={() => setCreateOrderOpen(true)}
-                    className="btn-primary text-xs shrink-0 py-1.5 px-3"
+                    className="btn-primary h-9 min-h-0 text-xs shrink-0 py-0 px-3.5"
                     title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
                   >
                     <span>+ Tạo đơn hàng</span>
@@ -404,7 +404,7 @@ export default function ShipDeConsoleApp() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('settings')}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer bg-[#F6F5F3] text-slate-700 hover:bg-[#EAE7E4] border-[#EAE7E4]"
+                  className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border transition cursor-pointer bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200"
                   title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
                 >
                   <Settings className="w-3.5 h-3.5" />
@@ -419,7 +419,7 @@ export default function ShipDeConsoleApp() {
                   aria-label="Chuyển Vai Trò Vận Hành"
                   value={currentRole}
                   onChange={(event) => handleRoleChange(event.target.value)}
-                  className="modern-input w-auto min-w-48"
+                  className="modern-input h-9 py-0 px-3 w-auto min-w-44 text-xs font-medium"
                 >
                   <option value="OWNER">Chủ Shop (Owner)</option>
                   <option value="OPS_CSKH">CSKH / Vận hành</option>

@@ -34,6 +34,30 @@ interface Metric {
   alert?: { text: string; className: string };
 }
 
+interface SectionTone {
+  bar: string;
+  iconBox: string;
+  valueText: string;
+}
+
+const SECTION_TONES: Record<string, SectionTone> = {
+  orders: {
+    bar: 'bg-blue-500',
+    iconBox: 'bg-blue-50 text-blue-600 border-blue-100',
+    valueText: 'text-slate-900',
+  },
+  exceptions: {
+    bar: 'bg-amber-500',
+    iconBox: 'bg-amber-50 text-amber-600 border-amber-100',
+    valueText: 'text-amber-700',
+  },
+  returns: {
+    bar: 'bg-emerald-500',
+    iconBox: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+    valueText: 'text-emerald-700',
+  },
+};
+
 function MetricSection({
   id,
   icon: Icon,
@@ -50,53 +74,73 @@ function MetricSection({
   drillDown?: { href: string; label: string; note: string };
 }) {
   const headingId = useId();
+  const tone = SECTION_TONES[id] ?? SECTION_TONES.orders;
   return (
     <section
       aria-labelledby={headingId}
-      className="modern-card flex flex-col gap-4 p-5"
+      className="modern-card overflow-hidden flex flex-col"
       data-testid={`role-dashboard-section-${id}`}
     >
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-(--primary)" />
-          <h2 id={headingId} className="text-base font-semibold text-(--text-primary)">
-            {title}
-          </h2>
-        </div>
-        <p className="text-sm text-(--text-secondary)">{description}</p>
-      </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-        {metrics.map((metric) => (
-          <div key={metric.key} className="border-t border-(--border-subtle) pt-3">
-            <dt className="text-xs font-semibold text-(--text-secondary)">{metric.label}</dt>
-            <dd className="mt-1 space-y-1">
-              <div
-                className="text-2xl font-bold text-(--text-primary) tabular-nums"
-                data-testid={`role-dashboard-${id}-${metric.key}`}
-              >
-                {formatCount(metric.value)}
-              </div>
-              {metric.hint && <p className="text-xs text-(--text-muted)">{metric.hint}</p>}
-              {metric.alert && metric.value > 0 && (
-                <span className={metric.alert.className}>{metric.alert.text}</span>
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {drillDown && (
-        <div className="mt-auto space-y-2 border-t border-(--border-subtle) pt-3">
-          <p className="text-xs text-(--text-secondary)">{drillDown.note}</p>
-          <Link
-            href={drillDown.href}
-            className="btn-secondary min-h-10"
-            data-testid={`role-dashboard-${id}-drill-down`}
+      <div className={`h-1.5 w-full ${tone.bar}`} />
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${tone.iconBox}`}
           >
-            <span>{drillDown.label}</span>
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
+            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+          </div>
+          <div className="space-y-0.5">
+            <h2 id={headingId} className="text-base font-bold text-(--text-primary)">
+              {title}
+            </h2>
+            <p className="text-xs text-(--text-secondary)">{description}</p>
+          </div>
         </div>
-      )}
+        <dl className="grid grid-cols-2 gap-3">
+          {metrics.map((metric) => {
+            const hasAlert = Boolean(metric.alert && metric.value > 0);
+            return (
+              <div
+                key={metric.key}
+                className={`rounded-lg border p-3 ${
+                  hasAlert
+                    ? 'bg-amber-50/60 border-amber-200/80'
+                    : 'bg-slate-50/80 border-slate-200/70'
+                }`}
+              >
+                <dt className="text-xs font-semibold text-(--text-secondary)">{metric.label}</dt>
+                <dd className="mt-1 space-y-1">
+                  <div
+                    className={`text-2xl font-extrabold tabular-nums ${
+                      metric.value > 0 ? tone.valueText : 'text-slate-900'
+                    }`}
+                    data-testid={`role-dashboard-${id}-${metric.key}`}
+                  >
+                    {formatCount(metric.value)}
+                  </div>
+                  {metric.hint && <p className="text-xs text-(--text-muted)">{metric.hint}</p>}
+                  {metric.alert && metric.value > 0 && (
+                    <span className={metric.alert.className}>{metric.alert.text}</span>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+        {drillDown && (
+          <div className="mt-auto space-y-2 border-t border-(--border-subtle) pt-3">
+            <p className="text-xs text-(--text-secondary)">{drillDown.note}</p>
+            <Link
+              href={drillDown.href}
+              className="btn-secondary h-9 min-h-0 py-0 px-3 text-xs"
+              data-testid={`role-dashboard-${id}-drill-down`}
+            >
+              <span>{drillDown.label}</span>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -157,24 +201,27 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
 
   return (
     <section aria-label="Số liệu hôm nay" className="space-y-4" data-testid="role-dashboard-ready">
-      <div className="modern-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+      <div className="rounded-xl bg-slate-900 text-white border border-slate-800 shadow-sm flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
         <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span
-              className="font-semibold text-(--text-primary) tabular-nums"
+              className="font-bold text-white tabular-nums"
               data-testid="role-dashboard-business-date"
             >
               Ngày làm việc: {formatDate(data.business_date)}
             </span>
-            <span className={scope.badgeClass} data-testid="role-dashboard-scope">
+            <span
+              className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-orange-500/20 text-orange-200 border border-orange-400/30"
+              data-testid="role-dashboard-scope"
+            >
               {scope.label}
             </span>
           </div>
-          <p className="text-xs text-(--text-secondary)">{scope.description}</p>
+          <p className="text-xs text-slate-300">{scope.description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span
-            className="text-xs text-(--text-secondary) tabular-nums"
+            className="text-xs text-slate-300 tabular-nums"
             data-testid="role-dashboard-evaluated-at"
           >
             Cập nhật lúc: {formatDateTime(evaluatedAt) ?? evaluatedAt} (
@@ -182,26 +229,30 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
           </span>
           <button
             type="button"
-            className="btn-secondary min-h-10"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-white text-slate-900 hover:bg-slate-100 text-xs font-semibold transition cursor-pointer"
             onClick={onReload}
             data-testid="role-dashboard-reload"
           >
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
             <span>Tải lại</span>
           </button>
         </div>
       </div>
 
       {isQuietDay(data) && (
-        <div role="status" className="modern-card space-y-1 p-4" data-testid="role-dashboard-empty">
-          <p className="font-semibold text-(--text-primary)">
+        <div
+          role="status"
+          className="rounded-xl bg-sky-50 border border-sky-200 space-y-1 px-5 py-4"
+          data-testid="role-dashboard-empty"
+        >
+          <p className="text-sm font-semibold text-sky-900">
             Chưa có việc mới trong phạm vi của bạn
           </p>
-          <p className="text-sm text-(--text-secondary)">
-            Không có đơn nguồn nào được tạo trong 7 ngày gần nhất
+          <p className="text-xs text-sky-800">
+            Chưa có đơn hàng mới trong 7 ngày gần nhất
             {data.exceptions ? ', không có ngoại lệ đang mở' : ''}
-            {data.returns ? ', không có hàng hoàn đang chờ' : ''}. Số liệu sẽ tăng khi đơn được tạo
-            hoặc đồng bộ; bấm &ldquo;Tải lại&rdquo; để cập nhật.
+            {data.returns ? ', không có hàng hoàn đang chờ' : ''}. Số liệu sẽ tự cập nhật khi có đơn
+            phát sinh hoặc bấm &ldquo;Tải lại&rdquo;.
           </p>
         </div>
       )}
@@ -210,8 +261,8 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
         <MetricSection
           id="orders"
           icon={Package}
-          title="Đơn nguồn mới"
-          description="Đơn tạo mới, tính từ 00:00 giờ Việt Nam đến lúc cập nhật."
+          title="Đơn hàng mới"
+          description="Số đơn mới ghi nhận từ 00:00 hôm nay."
           metrics={[
             { key: 'created_today', label: 'Tạo hôm nay', value: data.orders.created_today },
             {
@@ -227,7 +278,7 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
             id="exceptions"
             icon={AlertTriangle}
             title="Ngoại lệ giao hàng"
-            description="Ca ngoại lệ chưa kết thúc, như hộp việc ngoại lệ liệt kê."
+            description="Các đơn chậm lấy, giao thất bại hoặc kẹt tuyến đang chờ xử lý."
             metrics={[
               { key: 'open', label: 'Đang mở', value: data.exceptions.open },
               {
@@ -251,7 +302,7 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
             drillDown={{
               href: '/exceptions',
               label: 'Mở hộp việc ngoại lệ',
-              note: 'Hộp việc liệt kê các ca đang mở, hạn xử lý gần nhất ở trên cùng.',
+              note: 'Ưu tiên hiển thị các ca sắp đến hạn xử lý trước.',
             }}
           />
         )}
@@ -260,13 +311,13 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
             id="returns"
             icon={RotateCcw}
             title="Hàng hoàn"
-            description="Vận đơn đang hoàn hoặc đã hoàn về kho."
+            description="Vận đơn đang chuyển hoàn hoặc đã nhập lại kho."
             metrics={[
               {
                 key: 'expected',
                 label: 'Đang chờ nhận',
                 value: data.returns.expected,
-                hint: 'Chưa ghi nhận nhận hàng',
+                hint: 'Chưa ghi nhận nhập kho',
               },
               {
                 key: 'received_today',
