@@ -21,6 +21,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import windows
+import pool
 
 
 HERE = Path(__file__).resolve().parent
@@ -164,8 +165,8 @@ def validate_manifest(filename):
     manifest = plain_path(valid_paths(filename, "Manifest"), "Manifest")
     cfg = json.loads(bounded_file(manifest, 16 * 1024), object_pairs_hook=unique_keys)
     fields = {"run_id", "scratch_parent", "asset_root", "asset_commit", "caddyfile",
-              "ports", "tools", "profile", "p95_ms", "borrow_pg"}
-    demand(isinstance(cfg, dict) and fields - {"borrow_pg"} <= cfg.keys() <= fields,
+              "ports", "tools", "profile", "p95_ms", "borrow_pg", "pool_proof"}
+    demand(isinstance(cfg, dict) and fields - {"borrow_pg", "pool_proof"} <= cfg.keys() <= fields,
            "Unexpected or missing manifest fields")
     demand(isinstance(cfg["run_id"], str) and re.fullmatch(r"[a-z][a-z0-9]{7,23}", cfg["run_id"]),
            "Run ID must be 8 to 24 lowercase alphanumeric characters starting with a letter")
@@ -175,11 +176,15 @@ def validate_manifest(filename):
     demand(type(cfg["p95_ms"]) is int and 1 <= cfg["p95_ms"] <= 2000,
            "p95_ms must be an integer from 1 through 2000")
 
+    enabled = cfg.get("pool_proof", False)
+    demand(type(enabled) is bool and (not enabled or "borrow_pg" not in cfg),
+           "Pool proof requires an owned scratch PostgreSQL cluster")
     ports = cfg["ports"]
-    demand(isinstance(ports, dict) and ports.keys() == set(PORT_NAMES)
+    names = set(PORT_NAMES) | ({"worker"} if enabled else set())
+    demand(isinstance(ports, dict) and ports.keys() == names
            and all(type(port) is int and 1024 <= port <= 65535 for port in ports.values())
-           and len(set(ports.values())) == len(PORT_NAMES),
-           "Supply nine distinct TCP ports from 1024 through 65535")
+           and len(set(ports.values())) == len(names),
+           "Supply distinct named TCP ports from 1024 through 65535")
     borrow = cfg.get("borrow_pg")
     demand((borrow is not None) == (ports["pg"] == 56453) and
            all(port != 56453 for name, port in ports.items() if name != "pg"),
@@ -223,6 +228,12 @@ def validate_manifest(filename):
     for relative in ENV_FILES:
         demand(not entry_exists(assets / relative), "Remove dotenv files from the built workspace")
     cfg["api_entry"] = produced_path(assets, "apps/api/dist/main.js")
+    if enabled:
+        cfg["worker_entry"] = produced_path(assets, "apps/worker/dist/main.js")
+        for app in ("api", "worker"):
+            produced_path(assets, f"apps/{app}/dist/prisma/prisma.service.js")
+        for relative in ("apps/worker/.env", "apps/worker/dist/.env"):
+            demand(not entry_exists(assets / relative), "Remove dotenv files from the built workspace")
     cfg["web_root"] = plain_path(assets / "apps/web", "Web workspace", directory=True)
     next_cli = "node_modules/next/dist/bin/next"
     cfg["next_entry"] = installed_file(assets, f"apps/web/{next_cli}", next_cli)
@@ -342,15 +353,15 @@ def object_body(body):
     return value if isinstance(value, dict) else {}
 
 
-def readiness(status, body):
+def readiness(status, body, service="api"):
     payload = object_body(body)
     checks = payload.get("checks")
     checks = checks if isinstance(checks, dict) else {}
     dependencies = {
         name: checks[name] if checks.get(name) in ("up", "down") else "unknown"
-        for name in HEALTH_CHECKS
+        for name in (HEALTH_CHECKS if service == "api" else ("database", "redis", "storage"))
     }
-    healthy = status == 200 and payload.get("service") == "api" and payload.get("status") == "ok"
+    healthy = status == 200 and payload.get("service") == service and payload.get("status") == "ok"
     return healthy and all(value == "up" for value in dependencies.values()), dependencies
 
 
@@ -399,6 +410,7 @@ class Proof:
         self.order_id = str(uuid4())
         self.order_code = f"LB-{cfg['run_id']}"
         self.created = False
+        self.pool = None
         self.marker = secrets.token_hex(24)
 
     def environment(self, exe, additions):
@@ -412,11 +424,11 @@ class Proof:
             "NO_PROXY": "*", **additions,
         }
 
-    def start(self, name, tool, args, env=None, cwd=None):
+    def start(self, name, tool, args, env=None, cwd=None, stdin=None):
         self.stage = name
         exe = self.cfg["tools"][tool]
         demand(name not in self.children, "Process label is already owned")
-        child = windows.Child(exe, args, cwd or self.root, self.environment(exe, env or {}))
+        child = windows.Child(exe, args, cwd or self.root, self.environment(exe, env or {}), stdin)
         self.children[name] = child
         emit("spawned", component=name, pid=child.pid)
         return child
@@ -424,14 +436,29 @@ class Proof:
     def stop(self, name):
         child = self.children.pop(name)
         code = child.stop()
+        diagnostic = {}
+        if name == "worker" and child.stderr.count:
+            markers = (
+                (b"App requested an unapproved listener", "listener_guard"),
+                (b"EADDRINUSE", "address_in_use"),
+                (b"Pool probe requires the owned synthetic fixture", "pool_guard"),
+                (b"Cannot find module", "missing_module"),
+                (b"Cannot find package", "missing_package"),
+                (b"Fatal configuration error on startup", "invalid_config"),
+                (b"Unhandled exception during Worker bootstrap", "worker_bootstrap"),
+            )
+            diagnostic["stderr_marker"] = next(
+                (label for marker, label in markers if marker in child.stderr.prefix), "unclassified")
         emit("stopped", component=name, pid=child.pid, exit_code=code,
-             stdout_bytes=child.stdout.count, stderr_bytes=child.stderr.count)
+             stdout_bytes=child.stdout.count, stderr_bytes=child.stderr.count, **diagnostic)
 
     def command(self, name, tool, args, env=None, cwd=None, timeout=30, allowed=(0,)):
         child = self.start(name, tool, args, env, cwd)
-        code = child.wait(timeout)
-        stdout = bytes(child.stdout.prefix)
-        self.stop(name)
+        try:
+            code = child.wait(timeout)
+            stdout = bytes(child.stdout.prefix)
+        finally:
+            self.stop(name)
         demand(code in allowed, f"{name} exited unsuccessfully")
         demand(len(stdout) == child.stdout.count, f"{name} output exceeded the capture limit")
         return stdout, code
@@ -476,7 +503,7 @@ class Proof:
 
     def preflight(self):
         borrowed = self.cfg.get("borrow_pg") is not None
-        keys = [name for name in PORT_NAMES if name != "pg" or not borrowed]
+        keys = [name for name in self.p if name != "pg" or not borrowed]
         demand(self.absent(*keys), "At least one owned port already has a listener")
         for key in keys:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -507,15 +534,19 @@ class Proof:
         with self.cfg["api_entry"].open("rb") as stream:
             emit("asset_verified", asset_commit=self.cfg["asset_commit"], build_id=self.cfg["build_id"],
                  api_entry_sha256=hashlib.file_digest(stream, "sha256").hexdigest())
+        if self.cfg.get("pool_proof"):
+            with self.cfg["worker_entry"].open("rb") as stream:
+                emit("worker_asset", sha256=hashlib.file_digest(stream, "sha256").hexdigest())
 
-    def sql(self, name, database, statement=None, file=None):
+    def sql(self, name, database, statement=None, file=None, timeout=30):
         if self.cfg.get("borrow_pg"):
             self.borrowed_pg()
         else:
             demand(self.owns("postgres", "pg"), "PostgreSQL ownership check failed")
         args = ["-X", "-w", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1"]
         args.extend(["-f", file] if file else ["-c", statement])
-        return self.command(name, "psql", args, {**self.pg_env, "PGDATABASE": database})[0].strip()
+        return self.command(name, "psql", args, {**self.pg_env, "PGDATABASE": database},
+                            timeout=timeout)[0].strip()
 
     def prepare_pg(self):
         self.stage = "postgres-preparation"
@@ -657,26 +688,33 @@ appendonly no
             "AWS_EC2_METADATA_DISABLED": "true",
         }
 
-    def ready_api(self, name):
+    def ready_app(self, name, pool_env=None):
         started = time.monotonic()
-        self.start(name, "bun", self.bun() + ["--preload", self.api_wrapper, self.cfg["api_entry"]],
-                   {**self.api_env, "PORT": str(self.p[name]), "SHIPDE_LB_PORT": str(self.p[name]),
-                    "SHIPDE_LB_API_ENTRY": str(self.cfg["api_entry"])},
-                   self.cfg["asset_root"] / "apps/api")
+        service = "worker" if name == "worker" else "api"
+        entry = self.cfg[f"{service}_entry"]
+        port_key = "WORKER_HEALTH_PORT" if service == "worker" else "PORT"
+        self.start(name, "bun", self.bun() + ["--preload", self.api_wrapper, entry],
+                   {**self.api_env, **(pool_env or {}), port_key: str(self.p[name]),
+                    "SHIPDE_LB_PORT": str(self.p[name]), "SHIPDE_LB_APP_ENTRY": str(entry)},
+                   self.cfg["asset_root"] / "apps" / service)
         self.listener(name, name)
+        self.check_app(name, started)
+
+    def check_app(self, name, started):
+        service = "worker" if name == "worker" else "api"
         status, checks = 0, {}
 
         def probe():
             nonlocal status, checks
-            demand(self.owns(name, name), "API listener disappeared during readiness")
+            demand(self.owns(name, name), f"{name} listener disappeared during readiness")
             status, _, body, _ = get(self.p[name], "/health/ready")
-            ready, checks = readiness(status, body)
+            ready, checks = readiness(status, body, service)
             return ready
 
         ready = wait_until(probe, 45)
         self.report_startup(name, status, started, checks=checks)
         demand(ready, f"{name} did not pass dependency readiness")
-        demand(probe() and self.owns(name, name), "API readiness or ownership changed")
+        demand(probe() and self.owns(name, name), f"{name} readiness or ownership changed")
 
     def ready_web(self, name, api, key):
         started = time.monotonic()
@@ -778,7 +816,10 @@ appendonly no
 
     def k6(self):
         self.stage = "native-k6"
-        self.assert_app_owners(("edge", "api_a", "api_b", "web_a", "web_b"))
+        owners = ("edge", "api_a", "api_b", "web_a", "web_b")
+        if self.pool:
+            owners += ("worker",)
+        self.assert_app_owners(owners)
         empty = self.write("k6.json", "{}")
         env = {
             "PROOF_PORT": str(self.p["edge"]), "PROFILE": self.cfg["profile"],
@@ -803,7 +844,7 @@ appendonly no
         demand(code == 0 and (result["requests"], result["iterations"]) == counts
                and result["http_error_rate"] == 0 and result["check_pass_rate"] == 1
                and result["p95_ms"] < self.cfg["p95_ms"], "Bounded native k6 load failed")
-        self.assert_app_owners(("edge", "api_a", "api_b", "web_a", "web_b"))
+        self.assert_app_owners(owners)
 
     def execute(self):
         self.preflight()
@@ -824,11 +865,19 @@ appendonly no
             "AUTH_TOKEN_SECRET": signing_key, "MFA_ENCRYPTION_KEY": secrets.token_hex(32),
             "AUDIT_IDENTIFIER_HMAC_KEY": secrets.token_hex(32), "LOG_LEVEL": "warn",
         }
-        self.ready_api("api_a")
-        self.ready_api("api_b")
+        if self.cfg.get("pool_proof"):
+            self.write("pool-probe.cjs", bounded_file(HERE / "pool-probe.cjs", 16 * 1024))
+            self.pool = pool.Experiment(self, emit)
+            self.pool.run()
+        else:
+            self.ready_app("api_a")
+            self.ready_app("api_b")
         self.ready_web("web_a", "api_a", signing_key)
         self.ready_web("web_b", "api_b", signing_key)
         self.edge()
+        if self.pool:
+            self.k6()
+            return
         self.distribution("all-replicas", ("api_a", "api_b"), ("web_a", "web_b"))
         self.stage = "api-a-failover"
         started = time.monotonic()
@@ -839,7 +888,7 @@ appendonly no
         self.distribution("api-a-stopped", ("api_b",))
         emit("failover", elapsed_ms=round((time.monotonic() - started) * 1000))
         started = time.monotonic()
-        self.ready_api("api_a")
+        self.ready_app("api_a")
         time.sleep(3.25)
         self.distribution("api-a-recovered", ("api_a", "api_b"))
         emit("recovery", elapsed_ms=round((time.monotonic() - started) * 1000))
@@ -848,9 +897,15 @@ appendonly no
     def cleanup(self):
         failed = False
         # Caddy before apps, then MinIO, Redis and owned PG. A restarted API joins the app group.
-        order = ["edge", "web_b", "web_a", "api_b", "api_a", "minio", "redis", "postgres"]
+        order = ["edge", "web_b", "web_a", "worker", "api_b", "api_a", "minio", "redis", "postgres"]
         transient = [name for name in reversed(self.children) if name not in order]
         for name in transient + [name for name in order if name in self.children]:
+            if name == "postgres" and self.pool:
+                try:
+                    self.pool.drained()
+                except Exception:
+                    emit("cleanup_error", component="pool_backends")
+                    failed = True
             try:
                 self.stop(name)
             except Exception:
@@ -858,7 +913,7 @@ appendonly no
                 failed = True
         if self.created:
             try:
-                own_ports = [name for name in PORT_NAMES if name != "pg" or not self.cfg.get("borrow_pg")]
+                own_ports = [name for name in self.p if name != "pg" or not self.cfg.get("borrow_pg")]
                 demand(wait_until(lambda: self.absent(*own_ports), 8), "Owned ports have not cleared")
                 if self.cfg.get("borrow_pg"):
                     self.borrowed_pg()
@@ -898,13 +953,13 @@ def main():
              scope="unverified local loopback topology", asset_commit=cfg["asset_commit"],
              build_id=cfg["build_id"], caddy_pr=1224, caddy_commit=CADDY_COMMIT, caddy_blob=CADDY_BLOB,
              fixture_pr=1229, fixture_merge=FIXTURE_MERGE, profile=cfg["profile"], ports=cfg["ports"],
-             borrowed_pg=bool(cfg.get("borrow_pg")))
+             borrowed_pg=bool(cfg.get("borrow_pg")), pool_proof=cfg.get("pool_proof", False))
         if not args.execute:
             return 0
         proof = Proof(cfg)
         proof.execute()
         passed = True
-    except Refusal as error:
+    except (Refusal, pool.PoolError) as error:
         emit("failed", stage=proof.stage if proof else "manifest", reason=str(error))
     except KeyboardInterrupt:
         emit("failed", stage=proof.stage if proof else "manifest", reason="Interrupted")
@@ -921,7 +976,7 @@ def main():
     if proof:
         emit("result", run_id=proof.cfg["run_id"], passed=passed,
              evidence="actual-app loopback only" if passed else "actual-app loopback incomplete",
-             seeded_order_id=proof.order_id)
+             **({} if proof.cfg.get("pool_proof") else {"seeded_order_id": proof.order_id}))
     return 0 if passed else 1
 
 

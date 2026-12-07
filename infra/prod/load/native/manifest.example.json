@@ -5,6 +5,7 @@
   "asset_commit": "112c28544091665e94bfaadf7e0d4633519a39c7",
   "caddyfile": "C:/ShipDeScratch/built-checkout/infra/prod/Caddyfile",
   "profile": "smoke",
+  "pool_proof": false,
   "p95_ms": 1000,
   "ports": {
     "edge": 48100,

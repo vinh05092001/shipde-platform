@@ -48,3 +48,21 @@ Provision a new empty database named `shipde_lb_<run_id>` and give its dedicated
 5. Cleanup stops only process trees launched by this run. Each process is assigned to its kill-on-close Windows Job Object before it can execute. The runner checks the owned listeners have closed and validates the scratch ownership marker and tree before removing the run directory. Failure or an incomplete cleanup yields exit 1. A successful dry-run yields exit 0 with a plan record and no live proof result.
 
 The standalone offline checks use `python -B infra/prod/load/native/test_offline.py`. They exercise refusals and evidence predicates without starting a topology.
+
+## Prisma runtime pool proof
+
+In a copy of the manifest, set `pool_proof` to `true` and add a tenth distinct port, for example `"worker": 48103` inside `ports`. Use the owned `initdb` configuration. The coordinator's built checkout also needs `apps/worker/dist/main.js` and the compiled API and worker Prisma providers. Use the same dry-run and execute commands above. Root owns the build and the runtime receipt.
+
+The coordinator starts both real API entry points and the real worker against its fresh migrated database with carriers disabled. Each runtime gets its own labelled DSN. A scratch preload resolves that process's Nest-provided `PrismaService`. Empty, one-shot files in the private scratch directory trigger fixed queries. The worker's dispatcher continues to run. The pool rounds finish before Caddy starts polling the APIs.
+
+Each round starts with dependency readiness from all three processes. Five ordinary queries take shared transaction advisory locks behind one coordinator-held exclusive lock. A separate observer counts **every** client backend in the scratch database by label and matches waiters to that lock in a single statement. Unknown clients, excess connections, or loss of a waiter during overflow fail the round. Once the observer sees five simultaneous waiters, each client submits one more ordinary `SELECT 1`. This gives eight deliberate queries in flight at most.
+
+| Round | Limits for API A / API B / worker | Pool wait | Required observation |
+| --- | --- | --- | --- |
+| Longer wait | 2 / 2 / 1 | 4 s | All three overflow queries stay queued through a two-second hold after all three start. Each succeeds after release, 1500–3999 ms from query submission. |
+| Extra API A slot | 3 / 2 / 1 | 1 s | A succeeds in under 1000 ms before release. B and the worker return `P2024` in 800–2500 ms. A simultaneous sample shows six open connections and five waiters. |
+| Baseline | 2 / 2 / 1 | 1 s | One sample shows open and waiting counts of 2 / 2 / 1. Each overflow returns `P2024` in 800–2500 ms while the lock is held. Every sample stays within its per-process limits. |
+
+The coordinator closes the lock holder's stdin to release its transaction. The round has a 12-second deadline. PostgreSQL independently enforces a two-second statement timeout and a 15-second idle transaction timeout on the lock holder. Success requires all five held queries to finish, a fresh query and full readiness from each process, and zero application and gate backends after stopping the processes. Failure also runs job and scratch cleanup. The selected k6 profile runs through Caddy against the recovered baseline replicas.
+
+The `pool_sample` receipt lists counts and overflow outcomes in API A, API B, worker order. Elapsed times are milliseconds at the Prisma client boundary. Each round also emits readiness and backend-drain summaries. These fixture limits measure local pool behavior. Production sizing requires its own replica budget and measurements.
