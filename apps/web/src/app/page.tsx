@@ -429,8 +429,9 @@ export default function ShipDeConsoleApp() {
               {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
               <OrderIngestionHandoffLink />
 
-              {/* Create Shipment / Order CTA (avoid stacking a second orange CTA on shipments view) */}
+              {/* Legacy order modal action for views without their own creation entry. */}
               {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
+                activeTab !== 'dashboard' &&
                 activeTab !== 'shipments' && (
                   <button
                     type="button"
@@ -490,7 +491,6 @@ export default function ShipDeConsoleApp() {
                 <ControlTowerTab
                   role={user?.role || 'OWNER'}
                   onNavigate={(tab) => setActiveTab(tab)}
-                  onCreateOrder={() => setCreateOrderOpen(true)}
                 />
               )}
 
