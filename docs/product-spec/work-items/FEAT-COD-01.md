@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 114, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged `shipments`, `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule (`apps/api/src/orders/order-scope.ts`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-06; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-02; Slice B, 2026-12-03; Slice A2, 2026-12-04; Slice B2, 2026-12-06; under the Operator's standing authorization); `CODEX` (Phase 2 responsive keyboard follow-up, 2026-12-07, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong ledger line hides missing cash or invents a shortfall; a leaked line exposes another shop's COD amounts. |
 | Allowed paths | `apps/api/src/cod-ledger/**`, one import and one module line in `apps/api/src/app.module.ts`, one import and one call in `apps/api/src/body-parsers.ts`, the `isSessionExpired` helper in `apps/api/src/session/session.service.ts` (byte-identical to the FEAT-ADR-02 hunk), `apps/api/test-manifest/610-cod-ledger.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice B adds `apps/web/src/features/cod-ledger/**`, `apps/web/src/app/reconciliation/cod-ledger/page.tsx`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/cod-ledger*.ts` and their `testMatch` entry in `apps/web/playwright.interactions.config.ts`, `apps/web/src/tests/cod-ledger-session-decode.test.ts` and its entry in the `apps/web/package.json` `test` script (review round 1), and `apps/web/src/context/auth-events.ts` with one import and one token-change effect in `apps/web/src/context/AuthContext.tsx` (review round 2). Slice A2 adds `apps/api/test-manifest/611-cod-ledger-a2.txt` and one compatibility case in `apps/web/src/tests/cod-ledger-session-decode.test.ts`; no migration, no change to `CodLedgerEntry` or its consumers. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-cod-01-b2-bank-leg-summary-ui` |
+| Branch | `fix/feat-cod-01-mobile-ledger-scroll` |
 | Implementation checkout | A2: `.worktrees/cod01a2` from main `4a198983`. B: `.worktrees/cod01b` from main `3a5a3a11`. A1 was `.worktrees/cod01-a1` from main `ab248e6e`. B2: `.worktrees/20261206-mimi-delivery` from main `1f2c929db`. |
 | Pull Request | A1: #753 (merged from `feat/feat-cod-01-a1`). B: #870 (merged). A2: merged. B2: pending, proposed title `[FEAT-COD-01] Slice B2: bank-received column, delivery period filter, and period summary on /reconciliation/cod-ledger`. |
 
@@ -200,6 +200,15 @@ pnpm --filter @shipde/web test:interactions --workers=1
 - Codex review round 2 at `a81802e5`: CHANGES_REQUIRED. P1 a new sign-in on another screen left A's 401 code visible on Back to the ledger (the store was cleared only when the ledger page saw a new token): fixed at the source, `AuthProvider` announces every token change through `auth-events.ts`, the store subscribes at module load, each sign-in starts a new generation and discards the record, and a record is shown only in its own generation.
 - Codex review round 3 at `d041d76c`: CHANGES_REQUIRED. P1 a delayed 401 body from before a same-token re-sign-in passed the token check, wrote a record in the new generation and called `logout()` again: fixed with generation-checked writes, each request captures its `LedgerSession` (token and generation) at start, every hook callback and every store report is dropped unless that is the current sign-in, and `logout()` runs only for the current generation.
 - Codex review round 4: pending.
+
+### Phase 2 responsive keyboard receipt (2026-12-07)
+
+Scope and acceptance follow AC-COD-01-07. Give the table wrapper a Vietnamese accessible name, visible keyboard focus and a positioned containing block for the existing visually hidden labels. The existing API requests, permissions and data stay in place.
+
+- RED at `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff` with synthetic Chromium fixtures. At 390px, the document reaches 620px while the table wrapper has its own scroll range. Setting only the existing wrapper's position to relative restores document width to 390px before and after expanding the row.
+- GREEN on a compiled Next build with this UI patch. Tab from the final state filter focuses the ledger region. ArrowRight scrolls within it. Enter expands and closes the selected row. The matched versus received notice and separate amounts for multiple statements remain visible. At 1440 × 900 and 390 × 844, document overflow, WCAG 2.1 A/AA Axe violations and console/page errors were zero.
+- UI audit, scoped oxlint, Biome and web TypeScript passed. Focused serial Playwright passed 4 of 7 combined interaction cases and `bun test apps/web/src/tests/cod-ledger-session-decode.test.ts apps/web/src/tests/cod-ledger-b2-bank-summary.test.ts` (12 of the 14 combined cases) passed. Two production route cases for this Work Item passed with one Chromium worker and loopback responses.
+- Inspected `cod-ledger-detail-{1440,390}.png` under `shipde-ops/shots/20261207-phase2-reconciliation-fixed`. Exact reproduction and the local build and browser logs are indexed in `shipde-ops/PHASE-2-ROUTE-EVIDENCE-20261207.md`. Hosted CI and exact-head review are separate.
 
 ## Residual limitations
 
