@@ -35,8 +35,8 @@ test('AC-CLM-02-10: incomplete names the missing code; complete names the policy
     'Phiếu nhận hàng hoàn có ảnh · 66666666 · 16:30 01/12/2026',
   ]);
   assert.equal(itemNote(receipt), null);
-  // Unstored codes say ShipDe does not store them; a missing stored code says none yet.
-  assert.equal(itemNote(partial.items[0]), 'ShipDe chưa lưu loại bằng chứng này.');
+  // Unstored codes say Ship Dễ does not store them; a missing stored code says none yet.
+  assert.equal(itemNote(partial.items[0]), 'Ship Dễ chưa lưu loại bằng chứng này.');
   assert.equal(itemNote(partial.items[5]), 'Chưa có bản ghi nào.');
   const truncated = { ...partial.items[3], truncated: true };
   assert.equal(itemNote(truncated), 'Chỉ hiện 20 bản ghi mới nhất; còn bản ghi khác.');
