@@ -266,7 +266,12 @@ function CodDrillDownContent({
                 Chưa có dòng bảng kê nào của cửa hàng được liên kết với vận đơn này.
               </p>
             ) : (
-              <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+              <div
+                role="region"
+                aria-label="Bảng đối chiếu dòng nguồn COD"
+                tabIndex={0}
+                className="mt-4 overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+              >
                 <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
                   <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
                     <tr>
