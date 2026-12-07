@@ -535,7 +535,9 @@ export function ShopProfileForm({
                 <span className="text-slate-600 block font-medium">Múi giờ vận hành:</span>
                 <span className="font-medium text-slate-800 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  {profile?.timezone || 'Asia/Ho_Chi_Minh'}
+                  {!profile?.timezone || profile.timezone === 'Asia/Ho_Chi_Minh'
+                    ? 'Giờ Việt Nam (GMT+7)'
+                    : profile.timezone}
                 </span>
               </div>
               <div>

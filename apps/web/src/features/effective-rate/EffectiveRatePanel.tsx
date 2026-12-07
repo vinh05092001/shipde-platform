@@ -340,7 +340,7 @@ export function EffectiveRatePanel() {
   return (
     <SessionScreen
       title="Tra cứu phiên bản bảng giá hiệu lực"
-      intro="Xác định chính xác một phiên bản bảng giá APPROVED không chồng lấn theo ngày nghiệp vụ hoặc thời điểm Việt Nam (SCR-RATE-01)."
+      intro="Xác định chính xác một phiên bản bảng giá APPROVED không chồng lấn theo ngày nghiệp vụ hoặc thời điểm Việt Nam."
       navigation={<RatesTabs current="effective" />}
     >
       {(token, onSessionInvalid) => (
