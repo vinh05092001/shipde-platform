@@ -135,6 +135,8 @@ A2 key files: `apps/api/src/return-evidence/return-evidence-read.service.ts` (ch
 
 ## Verify & RED
 
+AC-RET-04-13 mobile keyboard regression. At 390px, Axe flagged the recorded evidence table because Tab skipped its horizontal scroll region. Chromium now focuses the named table region from the refresh button, and ArrowRight scrolls it in the production build. Axe reported zero violations in the 1440px and 390px production views.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/return-evidence/return-evidence.unit.spec.ts src/return-evidence/return-evidence-http.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |
