@@ -17,7 +17,7 @@
 | Reviewer | Self-review P0/P1 at exact pushed SHA (Operator standing waiver, 2026-12-05) |
 | Branch | `feat/feat-sel-03-b2-routing-decision-ui` |
 | Implementation checkout | B1: `.worktrees/20261205-sel03b-delivery` from `origin/main` `c8354700d`; B2: `.worktrees/20261206-mimi-delivery` from `origin/main` `6e165132d`. |
-| Pull Request | A1: #893 (merged). A2: merged on main. B1: #1052 (merged). B2: pending, proposed title `[FEAT-SEL-03] Slice B2: auto-routing decision, fallback chain and inline override UI (/shipping-options/routing-decision)`. |
+| Pull Request | A1: #893 (merged). A2: merged on main. B1: #1052 (merged). B2: #1133 merged at `97aa86039463af0c488eabef4b6d146b3973fa3c`. |
 
 ## Business outcome
 
@@ -113,7 +113,7 @@ AC IDs are local to this plan. Each ID names one executable test.
 
 ## UI states
 
-Slice B1 ships `/settings/routing-policy` with loading, ready (DEFAULT v0 / SHOP vN), dirty, saving (in-flight lock), success, 409 conflict + reload recovery, 403 inline edit notice / full `ForbiddenPanel`, 401 signed-out recovery, and retryable error states. Slice B2 will show the routed option on SCR-QUOTE-01 with its policy, fallback order, and inline override control.
+Slice B1 ships `/settings/routing-policy` with loading, ready (DEFAULT v0 / SHOP vN), dirty, saving (in-flight lock), success, 409 conflict + reload recovery, 403 inline edit notice / full `ForbiddenPanel`, 401 signed-out recovery, and retryable error states. Slice B2 shows the routed option at `/shipping-options/routing-decision` with its policy, fallback order, and inline override control.
 
 ## Slice plan and task breakdown
 
@@ -122,7 +122,7 @@ Slice B1 ships `/settings/routing-policy` with loading, ready (DEFAULT v0 / SHOP
 | A1 — Routing decision API (merged, #893) | Route, pure decision, contract. AC-01 through AC-10. |
 | A2 — Shop policy API (merged) | Stored, versioned policy enabled by Owner/ops managers (D7, D8); routing without `strategy` uses it (D9); BALANCED with SEL-02 weights (D10). AC-11 through AC-15. |
 | B1 — Shop policy settings UI (this branch) | `/settings/routing-policy` screen, closed-schema API client, navigation target, unit decode tests and 7 Chromium interaction specs. AC-16 through AC-18. |
-| B2 — SCR-QUOTE-01 | Quote decision, fallback chain and inline override UI at `/shipping-options/routing-decision`. AC-19. |
+| B2 — SCR-QUOTE-01 (merged, #1133) | Quote decision, fallback chain and inline override UI at `/shipping-options/routing-decision`. AC-19. |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED.
@@ -161,6 +161,8 @@ pnpm --filter @shipde/api exec tsx --tsconfig tsconfig.json --test src/quotes/ro
 | AC-SEL-03-15 | `apps/api/src/quotes/routing-policy.supertest.spec.ts` | Written and type-checked, not run locally: runs in CI (test manifest 1451). |
 | AC-SEL-03-16 | `apps/web/src/tests/routing-policy.test.ts` | B1 GREEN (2026-12-05): `bun src/tests/routing-policy.test.ts` passed all DEFAULT/SHOP and negative schema assertions. |
 | AC-SEL-03-17–18 | `apps/web/e2e/routing-policy.interactions.spec.ts` | B1 GREEN (2026-12-05): 7/7 serial Chromium cases passed (0 axe violations, optimistic v0->v1 save, in-flight lock, 409 conflict reload, 403 load/save, 401 load/save, malformed payload retry). |
+| AC-SEL-03-19 | `bun test apps/web/src/tests/routing-decision.test.ts` | 3 passed at tracked main `3d254d8e3540f3cd2631c02f8ab2d7fd06edaf08` (shop-policy request, response decoding, disabled-policy error). |
+| AC-SEL-03-19 | From `apps/web`, run `bun run test:interactions routing-decision.interactions.spec.ts`. | #1133 added `src/app/shipping-options/routing-decision/page.tsx` and three Chromium cases mounting its production panel with stubbed HTTP responses. They cover fallback selection and inline override with axe, the 409 alert, and 401 sign-out. Browser execution was not repeated for this receipt. |
 
 ## Verification commands
 
@@ -183,4 +185,6 @@ git diff --check
 
 ## Residual limitations
 
-A2: the reliability weight is stored but not applied until a carrier performance source exists (BR-SEL-03); the comparison route still scores BALANCED 50/50 until FEAT-SEL-02 A2; there is no UI to edit the policy (Slice B). No carrier is reachable until adapters bind, so production decisions are `NONE`. The decision is advisory: booking does not yet consume it.
+The feature remains `IN_PROGRESS`. The production quote module still binds `UnconfiguredCarrierQuoteClient`, and the author checklist above still has open verification and review receipts.
+
+At the time of A2, the reliability weight is stored but not applied until a carrier performance source exists (BR-SEL-03); the comparison route still scores BALANCED 50/50 until FEAT-SEL-02 A2; B1 provides the policy editor at `/settings/routing-policy`. No carrier is reachable until adapters bind, so production decisions are `NONE`. The decision is advisory: booking does not yet consume it.
