@@ -1,8 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma, RoleEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { RbacService } from '../rbac/rbac.service';
-import type { ActorContext } from '../rbac/rbac.dto';
+import {
+  type RbacService,
+  isMfaAssuranceFresh,
+  SENSITIVE_CAPABILITY_PERMISSIONS,
+} from '../rbac/rbac.service';
 
 export type OwnerChangeActor = {
   userId: string;
@@ -10,7 +13,17 @@ export type OwnerChangeActor = {
   role?: string;
   sessionId?: string;
 };
-export type LockedTarget = { id: string; role: string; status: string };
+export type LockedTarget = {
+  id: string;
+  role: RoleEnum;
+  status: string;
+  custom_role_id: string | null;
+  full_name: string;
+  store_scopes: string[];
+  warehouse_scopes: string[];
+  carrier_account_scopes: string[];
+};
+type LockedAuthority = Awaited<ReturnType<RbacService['lockAndAuthorizeActor']>>;
 
 /**
  * BR-USR-01 across entry points. Every change that can remove an active OWNER (single suspend,
@@ -31,7 +44,7 @@ export async function lockOwnerChange(
       'Người dùng không tồn tại hoặc không thuộc cửa hàng này',
       false
     )
-): Promise<LockedTarget> {
+) {
   await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${actor.merchantId}::uuid FOR NO KEY UPDATE`;
   if (!rbac) {
     throw new CanonicalApiException(
@@ -40,16 +53,15 @@ export async function lockOwnerChange(
       'Không thể xác minh quyền của người thực hiện'
     );
   }
-  const { actorSnapshot } = await rbac.lockAndAuthorizeActor(tx, actor as ActorContext, [
-    'iam:manage_users',
-  ]);
+  const authority = await rbac.lockAndAuthorizeActor(tx, actor, ['iam:manage_users']);
   const rows = await tx.$queryRaw<LockedTarget[]>`
-    SELECT id, role::text AS role, status FROM users
+    SELECT id, role::text AS role, status, custom_role_id, full_name,
+           store_scopes, warehouse_scopes, carrier_account_scopes FROM users
     WHERE id = ${targetUserId}::uuid AND merchant_id = ${actor.merchantId}::uuid
     FOR UPDATE`;
   const target = rows?.[0];
   if (!target) throw missingTarget();
-  if (String(target.role) === 'OWNER' && String(actorSnapshot.role) !== 'OWNER') {
+  if (String(target.role) === 'OWNER' && String(authority.actorSnapshot.role) !== 'OWNER') {
     throw new CanonicalApiException(
       HttpStatus.FORBIDDEN,
       'FORBIDDEN',
@@ -57,7 +69,7 @@ export async function lockOwnerChange(
       false
     );
   }
-  return target;
+  return { target, authority };
 }
 
 export type LockedGrantor = {
@@ -78,8 +90,8 @@ export async function lockGrantChange(
   actor: OwnerChangeActor,
   targetUserId: string,
   missingTarget?: () => Error
-): Promise<{ target: LockedTarget; grantor: LockedGrantor }> {
-  const target = await lockOwnerChange(tx, rbac, actor, targetUserId, missingTarget);
+) {
+  const locked = await lockOwnerChange(tx, rbac, actor, targetUserId, missingTarget);
   const rows = await tx.$queryRaw<LockedGrantor[]>`
     SELECT role::text AS role, store_scopes, warehouse_scopes, carrier_account_scopes FROM users
     WHERE id = ${actor.userId}::uuid AND merchant_id = ${actor.merchantId}::uuid`;
@@ -91,7 +103,49 @@ export async function lockGrantChange(
       'Không thể xác minh quyền của người thực hiện'
     );
   }
-  return { target, grantor };
+  return { ...locked, grantor };
+}
+
+/** Role edits, deletes and seed reconciliation lock the parent before changing its mappings. */
+export async function authorizeRoleGrant(
+  tx: Prisma.TransactionClient,
+  authority: LockedAuthority,
+  role: RoleEnum,
+  customRoleId: string | null
+) {
+  const { actorSnapshot, permSet } = authority;
+  const rows =
+    customRoleId === null
+      ? await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM roles WHERE code = ${role} AND is_system AND merchant_id IS NULL FOR SHARE`
+      : await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM roles WHERE id = ${customRoleId}::uuid
+        AND merchant_id = ${actorSnapshot.merchantId}::uuid AND NOT is_system FOR SHARE`;
+  if (!rows[0]) {
+    throw new CanonicalApiException(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Không thể cấp vai trò này');
+  }
+  const grants = await tx.rolePermission.findMany({
+    where: { role_id: rows[0].id },
+    select: { permission: { select: { code: true } } },
+  });
+  if (grants.some(({ permission }) => !permSet.has(permission.code))) {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'PRIVILEGE_ESCALATION_DENIED',
+      'Không thể cấp quyền vượt quá thẩm quyền của bạn'
+    );
+  }
+  if (
+    grants.some(({ permission }) => SENSITIVE_CAPABILITY_PERMISSIONS.has(permission.code)) &&
+    (!actorSnapshot.sessionId ||
+      !isMfaAssuranceFresh(actorSnapshot.authAssurance, actorSnapshot.mfaVerifiedAt))
+  ) {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'MFA_FRESH_AUTH_REQUIRED',
+      'Thao tác gán quyền hạn nhạy cảm yêu cầu phiên làm việc đã xác thực MFA'
+    );
+  }
 }
 
 /** BR-USR-05: only an OWNER grants OWNER, and a non-owner grants only its own role. */

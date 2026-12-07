@@ -698,10 +698,12 @@ export async function runUsersSupertestSuite() {
       },
     });
 
-    await prisma.user.update({
-      where: { id: DELEGATED_ADMIN_ID },
-      data: { custom_role_id: customRole.id },
-    });
+    const assignment = await request(server)
+      .patch(`/api/v1/users/${DELEGATED_ADMIN_ID}`)
+      .set('Authorization', `Bearer ${ownerSession.token}`)
+      .send({ custom_role_id: customRole.id })
+      .expect(200);
+    assert.strictEqual(assignment.body.data.custom_role_id, customRole.id);
 
     const delegatedSession = await createSession(
       DELEGATED_ADMIN_ID,
@@ -718,6 +720,18 @@ export async function runUsersSupertestSuite() {
     responsesToInspect.push(resPrivEsc.body);
     assert.strictEqual(resPrivEsc.body.error?.code, 'FORBIDDEN');
     console.log('  PASS: AC-USR-02-14 Non-owner promoting to OWNER blocked with 403 FORBIDDEN');
+
+    const listAsDelegate = () =>
+      request(server).get('/api/v1/users').set('Authorization', `Bearer ${delegatedSession.token}`);
+    await listAsDelegate().expect(200);
+    const removal = await request(server)
+      .patch(`/api/v1/users/${DELEGATED_ADMIN_ID}`)
+      .set('Authorization', `Bearer ${ownerSession.token}`)
+      .send({ role: RoleEnum.WAREHOUSE, custom_role_id: null })
+      .expect(200);
+    assert.strictEqual(removal.body.data.custom_role_id, null);
+    await listAsDelegate().expect(403);
+    responsesToInspect.push(assignment.body, removal.body);
 
     // -------------------------------------------------------------------------
     // AC-USR-02-15: Cross-tenant actor attempts to view/mutate user -> 403 FORBIDDEN

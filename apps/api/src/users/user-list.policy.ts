@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import type { Prisma, RoleEnum } from '@prisma/client';
+import { MERCHANT_USER_ROLES } from './users.dto';
 import { CanonicalApiException, type CanonicalFieldError } from '../auth/auth.service';
 import {
   parseListQuery,
@@ -19,7 +20,7 @@ export const USER_LIST_POLICY = {
   maxLimit: 100,
   sortFields: ['full_name', 'email', 'created_at'],
   filters: {
-    role: ['OWNER', 'OPS_CSKH', 'WAREHOUSE', 'ACCOUNTANT'],
+    role: MERCHANT_USER_ROLES,
     status: ['ACTIVE', 'SUSPENDED', 'DISABLED', 'PENDING_VERIFICATION', 'INVITED'],
   },
 } as const satisfies ListPolicy<'full_name' | 'email' | 'created_at', 'role' | 'status'>;

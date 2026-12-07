@@ -42,6 +42,29 @@ Local evidence from Bun 1.4.5 with `--no-env-file --no-install` and existing web
 
 Strict Work Item validation, `git diff --check`, formatting of the two TypeScript files and redacted Gitleaks scans of the three changed files passed. The controller hardcode guard could not start because Node could not resolve `@typescript-eslint/typescript-estree` in this checkout. This phase touched no controller files.
 
+## Phase 3 follow-up for PATCH user grants (2026-12-07)
+
+The operator assigned this local repair to Codex in `20261207-usr02-effective-role-ceiling` at `8be23552a57433bec4d165ec91d8f1d3aacd0030`. The later cached main at `3d254d8e3540f3cd2631c02f8ab2d7fd06edaf08` has the same users, RBAC, schema, editor and PATCH contract paths. Network access blocked remote ref verification.
+
+`UC-USR-01`, `BR-USR-05`, the RBAC approval matrix and the published `UpdateUserRequest` govern this repair. The locked actor needs `iam:manage_users` and every permission being granted. The assignment uses the target's resulting resource scopes. A sensitive grant requires fresh MFA from the locked session. Merchant memberships accept OWNER, OPS_CSKH, WAREHOUSE and ACCOUNTANT.
+
+| PATCH input | Result on commit |
+| --- | --- |
+| Omit `custom_role_id` | Preserve the locked target's custom role. The profile editor submits the base role only when the operator changes it. |
+| Supply a UUID | Assign the existing non-system role owned by the session merchant after checking its live permissions. |
+| Supply `null` | Clear the custom role after authorizing the resulting built-in role, including its sensitive permissions. A combined PATCH uses the requested new base role. |
+
+The response returns the committed `custom_role_id`. The same transaction records the old and new IDs in `USER_UPDATED`. The HTTP acceptance case assigns a role through PATCH, clears it and checks the delegate's next list request with the same session.
+
+| Local verification | Receipt |
+| --- | --- |
+| Original handler, new synthetic regressions in `users.suspend-lock.unit.spec.ts` | 9 passed, 4 failed on assignment persistence, effective ceiling, membership-role validation and sensitive grants. |
+| From `apps/api`, `bun test --no-env-file --no-install ./src/users/users.suspend-lock.unit.spec.ts ./src/users/users.unit.spec.ts ./src/users/users.scopes.unit.spec.ts` | 57 passed. Includes additional coverage for locked target scope, fallback, tenant and live management authority. |
+| From `apps/web`, `bun --no-env-file --no-install ./src/app/settings/users/users-page-states.test.ts` | Settings UI states and contract assertions passed. |
+| Published OpenAPI and generated consumer types | PATCH accepts an optional nullable UUID and returns `UserDetailResponse`. Checked the request and response schemas and the generated fields. |
+| Handoff checks | Strict Work Item validation, `git diff --check`, Biome on all seven changed TypeScript files and redacted Gitleaks scans of all eight stage paths passed. |
+| Database-backed Supertest and wider gates | The global `heavy.sh` launcher with `HEAVY_SLOTS=3` could not start under sandboxed Git Bash (Win32 error 5). An earlier Bun argument-order mistake selected the root test script and stopped at Prisma generation. The controller hardcode guard also stopped at its Git subprocess with `EPERM`. |
+
 ## Business outcome
 
 A shop owner or authorized administrator can manage the full lifecycle of merchant team members: view user profiles, edit display names, adjust roles and branch/warehouse scopes, suspend rogue or inactive users (atomically revoking all active sessions), reinstate suspended accounts, and permanently deactivate accounts, with rigorous server-side enforcement preventing self-suspension or removal of the shop's last remaining owner.
@@ -227,3 +250,5 @@ Every acceptance requirement is proven by automated integration and unit test su
 
 1. **Hard Deletion / Right to be Forgotten:** Current specification defines lifecycle deactivation (`DISABLED` status) with full audit preservation. Whether an explicit hard-deletion / GDPR anonymization endpoint is required is deferred to `FEAT-SEC-01` (Privacy controls).
 2. **Two-Person Approval on Last Owner Transfer:** When transferring ownership or demoting an owner in a multi-owner shop, does the operation require two-person rule / maker-checker confirmation? Currently enforced via sole-owner check only; formal multi-owner transfer workflow is pending product specification.
+
+Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria passed against a dedicated loopback PostgreSQL database with 146 migrations. API build and source/spec typechecks passed. Sixteen focused locking and grant unit tests passed.
