@@ -125,6 +125,7 @@ A2: new operation `listStatementWaybillProcessingStatuses` with schemas `Stateme
 | AC-MAT-04-11 | B1. An off-contract answer: another import, a DATA_INCOMPLETE item on a STAGED page, a shipment on a non-MATCHED item, an id with in_scope false, rows out of order, a repeated waybill, extra keys. | Rejected as `unknown`; nothing rendered from it. | unit (web) |
 | AC-MAT-04-12 | B1. A next page: same import status and account with rows after the last loaded row; a page going back or switching status. | Appended once; the bad page is `unknown` and the loaded rows stay. The request carries `limit=50` and the cursor, no body. | unit (web) |
 | AC-MAT-04-13 | B1. 409 WAYBILL_MATCH_NOT_RUN, 403, 404, 401, 5xx, no answer. | Not matched yet with a link to run the match; forbidden; not found; signed out only when the stored session got the 401, else the fixed expired text; unknown with retry; fixed text and the lookup code, never the server message. | unit (web) |
+| AC-MAT-04-14 | B2a. Select a processing status, then load another page or change the selection. | The server filters grouped waybills before pagination, the cursor is bound to the filter, and changing status restarts at page one with the filter still focused. An empty selection result has its own message. | API unit, database query, Chromium interactions and screenshots |
 
 ## UI states
 
@@ -138,7 +139,8 @@ No UI in A1 or A2. B1 (SCR-IMPORT-01, `/reconciliation/imports/{id}/processing-s
 | A2 — Per-statement statuses (this branch) | One status per waybill of a carrier statement from its stored match snapshot and manual links (D7–D11), AC-06…09. |
 | A3 — Period statuses | List per audit period with SOURCE_ONLY over the period's shipments; persist per audit run once period runs exist (`FEAT-AUD-08`). |
 | B1 — Statement status screen (this branch) | One status per waybill of a carrier statement on screen, paged, with every failure state (D12–D16), AC-10…13. |
-| B2 — Filters and columns | A `status` filter on the A2 list (API + screen) and the status column on the `waybill-matches` screen once `FEAT-MAT-01` C lands. |
+| B2a — Statement status filter | A `status` filter on the A2 list (API + screen), AC-14. |
+| B2b — Waybill matches status column | The status column on the `waybill-matches` screen once `FEAT-MAT-01` C lands. |
 
 - [x] T01 — Record D1–D6 and the A1 matrix.
 - [x] T02 — Write the A1 tests and observe RED on unit rows.
@@ -218,3 +220,20 @@ Five focused Bun tests and two serial Chromium interaction tests passed. In the
 production build, Chromium exercised pagination with Enter and verified the
 409 recovery link. The status list and 409 state were inspected at 1440 and 390
 px. Axe reported zero violations and neither viewport had horizontal overflow.
+
+### Slice B2a statement status filter
+
+Finance can select MATCHED, CARRIER_ONLY, AMBIGUOUS or DATA_INCOMPLETE.
+The statement read applies its existing waybill classification before the limit
+and binds its pagination cursor to the selected status. Omitting the filter
+keeps the existing list and accepts its existing unfiltered cursors. The reader
+preserves merchant, statement and shipment visibility checks. The UI resets to
+the first page when a user changes the selection and checks the status of each
+row before rendering it.
+
+AC-MAT-04-14 reproduced HTTP 400 before the API accepted the parameter.
+PostgreSQL exercised the actual grouped queries with synthetic rows, including
+pagination, manual links, ambiguous groups, and tenant and import boundaries.
+The Chromium interaction suite and a production build exercised the filter.
+At 1440 and 390 px, keyboard selection retained focus, updated the visible
+rows, and showed zero Axe violations and no page overflow.

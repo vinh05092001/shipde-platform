@@ -24024,8 +24024,10 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number;
-        /** @description next_cursor of the previous page of the same import; any other value is 400 INVALID_CURSOR. */
+        /** @description next_cursor of the previous page of the same import and status filter; any other value is 400 INVALID_CURSOR. */
         cursor?: string;
+        /** @description Include only complete waybill groups with this status, before pagination. */
+        status?: 'MATCHED' | 'CARRIER_ONLY' | 'AMBIGUOUS' | 'DATA_INCOMPLETE';
       };
       header?: never;
       path: {
