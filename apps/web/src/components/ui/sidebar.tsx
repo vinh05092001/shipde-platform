@@ -7,7 +7,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { PanelLeft } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelLeft } from 'lucide-react';
 import { Sheet } from './sheet';
 
 const SidebarContext = createContext<{
@@ -97,11 +97,47 @@ export function SidebarContent({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-export function SidebarGroup({ label, children }: { label: string; children: React.ReactNode }) {
+export function SidebarGroup({
+  label,
+  children,
+  collapsible = false,
+  defaultOpen = true,
+  count,
+}: {
+  label: string;
+  children: React.ReactNode;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  count?: number;
+}) {
+  const [expanded, setExpanded] = useState(defaultOpen);
+  if (!collapsible) {
+    return (
+      <section data-sidebar="group" aria-label={label}>
+        <h2 className="shell-group-label">{label}</h2>
+        {children}
+      </section>
+    );
+  }
   return (
     <section data-sidebar="group" aria-label={label}>
-      <h2 className="shell-group-label">{label}</h2>
-      {children}
+      <button
+        type="button"
+        className="shell-group-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+      >
+        <span>{label}</span>
+        <span className="shell-group-meta">
+          {typeof count === 'number' && <span className="shell-group-count">{count}</span>}
+          {expanded ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ChevronRight size={14} aria-hidden="true" />
+          )}
+        </span>
+      </button>
+      {expanded && children}
     </section>
   );
 }

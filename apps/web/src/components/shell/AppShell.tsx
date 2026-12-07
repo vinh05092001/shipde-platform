@@ -53,6 +53,8 @@ export function ShellSkeleton() {
     </div>
   );
 }
+const ALWAYS_OPEN_GROUPS = new Set(['Tổng quan', 'Nhân sự & Phân quyền']);
+
 export function ShellNavigation({
   targets,
   activeHref,
@@ -63,15 +65,24 @@ export function ShellNavigation({
   onNavigate?: () => void;
 }) {
   const groups = Array.from(new Set(targets.map((t) => t.group)));
+  const compactList = targets.length <= 10;
   return (
     <nav aria-label="Điều hướng chính">
       <SidebarContent>
-        {groups.map((group) => (
-          <SidebarGroup key={group} label={group}>
-            <SidebarMenu>
-              {targets
-                .filter((t) => t.group === group)
-                .map((target) => (
+        {groups.map((group) => {
+          const groupTargets = targets.filter((t) => t.group === group);
+          const hasActive = groupTargets.some((t) => t.href === activeHref);
+          const isAlwaysOpen = compactList || ALWAYS_OPEN_GROUPS.has(group);
+          return (
+            <SidebarGroup
+              key={group}
+              label={group}
+              collapsible={!compactList}
+              defaultOpen={isAlwaysOpen || hasActive}
+              count={groupTargets.length}
+            >
+              <SidebarMenu>
+                {groupTargets.map((target) => (
                   <li key={target.id}>
                     <Link
                       href={target.href}
@@ -86,11 +97,12 @@ export function ShellNavigation({
                     </Link>
                   </li>
                 ))}
-            </SidebarMenu>
-          </SidebarGroup>
-        ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          );
+        })}
         {!targets.length && (
-          <p role="status" className="p-3 text-(--text-secondary)">
+          <p role="status" className="shell-empty-nav">
             Chưa có mục điều hướng. Liên hệ quản trị viên để được cấp quyền.
           </p>
         )}

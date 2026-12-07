@@ -200,7 +200,7 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
             Không có đơn nguồn nào được tạo trong 7 ngày gần nhất
             {data.exceptions ? ', không có ngoại lệ đang mở' : ''}
             {data.returns ? ', không có hàng hoàn đang chờ' : ''}. Số liệu sẽ tăng khi đơn được tạo
-            hoặc đồng bộ; bấm «Tải lại» để cập nhật.
+            hoặc đồng bộ; bấm &ldquo;Tải lại&rdquo; để cập nhật.
           </p>
         </div>
       )}

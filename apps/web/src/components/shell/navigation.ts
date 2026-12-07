@@ -40,7 +40,7 @@ export interface NavTarget {
 const targets: NavTarget[] = [
   {
     id: 'dashboard',
-    label: 'Bàn Điều Khiển & 3 Sổ',
+    label: 'Bảng điều khiển tổng hợp',
     href: '/?view=dashboard',
     group: 'Tổng quan',
     icon: LayoutDashboard,
@@ -60,8 +60,32 @@ const targets: NavTarget[] = [
     permissions: ['order:view'],
   },
   {
+    id: 'users',
+    label: 'Nhân viên & tài khoản',
+    href: '/settings/users',
+    group: 'Nhân sự & Phân quyền',
+    icon: Users,
+    permissions: ['iam:manage_users'],
+  },
+  {
+    id: 'roles',
+    label: 'Vai trò và quyền',
+    href: '/settings/roles',
+    group: 'Nhân sự & Phân quyền',
+    icon: Shield,
+    permissions: ['iam:manage_users'],
+  },
+  {
+    id: 'check-scope',
+    label: 'Kiểm tra phạm vi quyền',
+    href: '/settings/users/check-scope',
+    group: 'Nhân sự & Phân quyền',
+    icon: Shield,
+    permissions: ['iam:manage_users'],
+  },
+  {
     id: 'shipments',
-    label: 'Quản Lý Vận Đơn',
+    label: 'Quản lý vận đơn',
     href: '/?view=shipments',
     group: 'Đơn hàng',
     icon: Package,
@@ -77,7 +101,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'order-ingestions',
-    label: 'Nhận đơn OMS/POS',
+    label: 'Đồng bộ đơn từ OMS/POS',
     href: '/orders/ingestions',
     group: 'Đơn hàng',
     icon: PackagePlus,
@@ -85,7 +109,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'source-order-imports',
-    label: 'Nhập tệp đơn nguồn',
+    label: 'Nhập đơn từ Excel/CSV',
     href: '/orders/source-imports',
     group: 'Đơn hàng',
     icon: FileText,
@@ -93,7 +117,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'order-validate',
-    label: 'Kiểm tra hợp lệ đơn',
+    label: 'Kiểm tra lỗi đơn hàng',
     href: '/orders/validate',
     group: 'Đơn hàng',
     icon: Shield,
@@ -133,7 +157,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'shipping-recommendation-breakdown',
-    label: 'Phân tích gợi ý hãng',
+    label: 'Giải thích gợi ý hãng',
     href: '/shipping-options/recommendation-breakdown',
     group: 'Đơn hàng',
     icon: TrendingUp,
@@ -141,7 +165,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'exceptions',
-    label: 'Hộp Việc Cứu Đơn',
+    label: 'Hộp việc cứu đơn',
     href: '/?view=exceptions',
     group: 'Vận hành giao hàng',
     icon: AlertTriangle,
@@ -165,7 +189,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'returns',
-    label: 'Quản Lý Nhập Hoàn',
+    label: 'Quản lý nhập hoàn',
     href: '/?view=returns',
     group: 'Vận hành giao hàng',
     icon: RotateCcw,
@@ -181,7 +205,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'reconciliation',
-    label: 'Đối Soát COD & Cước',
+    label: 'Đối soát COD & cước',
     href: '/?view=reconciliation',
     group: 'Đối soát',
     icon: DollarSign,
@@ -277,7 +301,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'billing-events',
-    label: 'Sự kiện tính cước',
+    label: 'Lịch sử phát sinh cước',
     href: '/reconciliation/billing/events',
     group: 'Đối soát',
     icon: Banknote,
@@ -285,7 +309,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'three_ledgers',
-    label: 'Báo Cáo Ba Sổ',
+    label: 'Báo cáo ba sổ',
     href: '/?view=three_ledgers',
     group: 'Báo cáo',
     icon: TrendingUp,
@@ -293,7 +317,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'claims',
-    label: 'Hồ Sơ Bồi Thường',
+    label: 'Hồ sơ bồi thường',
     href: '/?view=claims',
     group: 'Khiếu nại',
     icon: FileText,
@@ -301,7 +325,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'settings',
-    label: 'Cài Đặt Cửa Hàng',
+    label: 'Cài đặt cửa hàng',
     href: '/?view=settings',
     group: 'Cấu hình',
     icon: Settings,
@@ -356,30 +380,6 @@ const targets: NavTarget[] = [
     permissions: ['iam:manage_users', 'iam:shop_config', 'audit:view'],
   },
   {
-    id: 'users',
-    label: 'Người dùng',
-    href: '/settings/users',
-    group: 'Cấu hình',
-    icon: Users,
-    permissions: ['iam:manage_users'],
-  },
-  {
-    id: 'roles',
-    label: 'Vai trò và quyền',
-    href: '/settings/roles',
-    group: 'Cấu hình',
-    icon: Shield,
-    permissions: ['iam:manage_users'],
-  },
-  {
-    id: 'check-scope',
-    label: 'Kiểm tra phạm vi quyền',
-    href: '/settings/users/check-scope',
-    group: 'Cấu hình',
-    icon: Shield,
-    permissions: ['iam:manage_users'],
-  },
-  {
     id: 'carriers',
     label: 'Tài khoản hãng',
     href: '/?view=settings&section=integrations',
@@ -389,7 +389,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'carrier-isolation',
-    label: 'Cô lập hãng vận chuyển',
+    label: 'Tách biệt tài khoản hãng',
     href: '/settings/carriers/isolation',
     group: 'Cấu hình',
     icon: Shield,
@@ -397,7 +397,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'address-mappings',
-    label: 'Ánh xạ địa chỉ hãng',
+    label: 'Đồng bộ địa chỉ hãng',
     href: '/settings/address-mappings',
     group: 'Cấu hình',
     icon: Route,
@@ -470,7 +470,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'notification-deliveries',
-    label: 'Job/queue',
+    label: 'Hàng đợi thông báo',
     href: '/admin/jobs/notification-deliveries',
     group: 'Quản trị Ship Dễ',
     icon: MailWarning,

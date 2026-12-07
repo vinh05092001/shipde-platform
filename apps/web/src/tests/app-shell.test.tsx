@@ -49,7 +49,7 @@ assert.deepEqual(
   crumbs.map((c) => c.label),
   ['Ship Dễ', 'Cấu hình', 'Chi nhánh']
 );
-assert.equal(deriveBreadcrumbs('/', 'view=returns', targets).at(-1)?.label, 'Quản Lý Nhập Hoàn');
+assert.equal(deriveBreadcrumbs('/', 'view=returns', targets).at(-1)?.label, 'Quản lý nhập hoàn');
 assert.equal(
   deriveBreadcrumbs('/settings/branches-old', '', targets).at(-1)?.label,
   'Trang hiện tại'
@@ -94,8 +94,8 @@ assert(
 const palette = renderToStaticMarkup(
   <CommandTargets targets={targets} query="hoàn" onSelect={() => {}} />
 );
-assert(palette.includes('Quản Lý Nhập Hoàn'));
-assert(!palette.includes('Cài Đặt'));
+assert(palette.includes('Quản lý nhập hoàn'));
+assert(!palette.includes('Cài đặt'));
 assert(
   renderToStaticMarkup(
     <CommandTargets
@@ -103,8 +103,12 @@ assert(
       query="don"
       onSelect={() => {}}
     />
-  ).includes('Quản Lý Vận Đơn'),
+  ).includes('Quản lý vận đơn'),
   'Vietnamese navigation search also matches unaccented đ'
+);
+assert.deepEqual(
+  deriveBreadcrumbs('/settings/roles', '', getNavigation(['iam:manage_users'])).map((c) => c.label),
+  ['Ship Dễ', 'Nhân sự & Phân quyền', 'Vai trò và quyền']
 );
 assert.deepEqual(
   deriveBreadcrumbs('/settings/branches/branch-id', '', getNavigation(['iam:shop_config'])).slice(
