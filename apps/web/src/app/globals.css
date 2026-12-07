@@ -9,38 +9,39 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  /* Brand Primary Orange */
-  --primary: #c23807;
-  --primary-hover: #a8300a;
-  --primary-subtle: #fff5f0;
-  --primary-border: #fdddd0;
+  /* Brand Primary Coral-Orange (fresh, modern 2x-3x SaaS) */
+  --primary: #ea580c;
+  --primary-hover: #c2410c;
+  --primary-subtle: #fff7ed;
+  --primary-border: #fed7aa;
 
-  /* Ink / Navy Typography Palette */
-  --text-primary: #0c1421;
-  --text-secondary: #3b4352;
-  --text-muted: #697386;
-  --text-dim: #9da6b8;
+  /* Ink / Slate Typography Palette */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-dim: #94a3b8;
 
-  /* Warm Canvas Surfaces — crisp separation between canvas and white cards */
-  --bg-app: #f3f2ef;
+  /* Crisp Cool-Light SaaS Canvas (Shopify / Sapo / Stripe style) */
+  --bg-app: #f8fafc;
   --bg-card: #ffffff;
-  --bg-subtle: #ebe8e3;
-  --bg-hover: #e5e1da;
+  --bg-subtle: #f1f5f9;
+  --bg-hover: #e2e8f0;
 
-  /* Warm Neutral Hairline Borders */
-  --border-subtle: #e2dfd9;
-  --border-strong: #c8c3ba;
-  --border-focus: #c23807;
+  /* Clean Slate Borders */
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --border-focus: #ea580c;
 
-  /* Dark Slate Sidebar Tokens (high-contrast navigation chrome) */
-  --sidebar-bg: #0f172a;
-  --sidebar-border: #1e293b;
-  --sidebar-text: #cbd5e1;
-  --sidebar-text-strong: #f8fafc;
-  --sidebar-muted: #94a3b8;
-  --sidebar-hover: #1e293b;
-  --sidebar-active-bg: #c23807;
-  --sidebar-active-text: #ffffff;
+  /* Light Modern Sidebar Tokens (Gu A — bright, airy, modern) */
+  --sidebar-bg: #ffffff;
+  --sidebar-border: #e2e8f0;
+  --sidebar-text: #334155;
+  --sidebar-text-strong: #0f172a;
+  --sidebar-muted: #64748b;
+  --sidebar-hover: #f1f5f9;
+  --sidebar-active-bg: #fff7ed;
+  --sidebar-active-text: #c2410c;
+  --sidebar-active-border: #fed7aa;
 
   /* Semantic Status Tokens (Green, Amber, Red Only) */
   --status-ok-bg: #f0fdf4;
@@ -451,7 +452,48 @@ th {
 .shell-mobile-nav .shell-nav-link[aria-current='page'] {
   color: var(--sidebar-active-text);
   background: var(--sidebar-active-bg);
+  border: 1px solid var(--sidebar-active-border);
   font-weight: 600;
+}
+.shell-subnav {
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 20px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.shell-subnav-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: max-content;
+}
+.shell-subnav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+.shell-subnav-tab:hover {
+  color: var(--text-primary);
+}
+.shell-subnav-tab[aria-current='page'] {
+  color: var(--sidebar-active-text);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+#shell-content > main {
+  max-width: 82rem;
+  width: 100%;
+  margin-inline: auto;
 }
 .shell-nav-link svg {
   flex-shrink: 0;

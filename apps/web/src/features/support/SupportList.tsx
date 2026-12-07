@@ -59,7 +59,7 @@ export function SupportList() {
   const pick = (change: Partial<SupportListFilter>) =>
     setFilter((f) => ({ ...f, ...change, offset: change.offset ?? 0 }));
   return (
-    <div data-testid="support-list-page" className="mx-auto max-w-5xl flex flex-col gap-5">
+    <div data-testid="support-list-page" className="mx-auto max-w-7xl flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-(--text-primary)">Yêu cầu hỗ trợ</h1>
