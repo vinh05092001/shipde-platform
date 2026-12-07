@@ -225,7 +225,9 @@ export const ReconciliationTab: React.FC<Props> = ({
               : `batch-${statementSummary.id}`
           }
           className={`rounded-xl border shadow-sm p-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-white border-slate-800 ${
-            effectiveBatchId && matchedBatch ? 'bg-slate-800 ring-2 ring-(--primary)' : 'bg-slate-900'
+            effectiveBatchId && matchedBatch
+              ? 'bg-slate-800 ring-2 ring-(--primary)'
+              : 'bg-slate-900'
           }`}
         >
           <div className="space-y-1">
