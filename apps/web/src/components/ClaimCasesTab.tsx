@@ -149,7 +149,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
               <FileText className="w-5 h-5 text-blue-600" />
               Quản lý hồ sơ khiếu nại hãng
             </h2>
-            <span className="badge-ok text-xs">Cảnh báo hạn 48h</span>
+            <span className="badge-warn text-xs">Cảnh báo hạn 48h</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Tự động tập hợp chứng cứ và giám sát hạn chót khiếu nại trước thời hiệu 48 giờ để không
@@ -157,7 +157,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
           </p>
         </div>
 
-        <div className="relative min-w-[260px]">
+        <div className="relative w-full sm:w-72">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"

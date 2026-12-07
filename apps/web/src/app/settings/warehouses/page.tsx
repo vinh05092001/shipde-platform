@@ -45,7 +45,8 @@ export default function WarehousesSettingsPage({
   const derivedCanEdit =
     initialCanEdit !== undefined
       ? initialCanEdit
-      : Boolean(
+      : canBulkEdit ||
+        Boolean(
           user &&
             Array.isArray((user as any).permissions) &&
             (user as any).permissions.includes('iam:shop_config')

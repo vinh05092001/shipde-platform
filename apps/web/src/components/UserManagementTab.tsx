@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import { Sheet } from '@/components/ui/sheet';
 import {
   DEFAULT_QUERY,
@@ -317,12 +318,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [cancelInviteId, setCancelInviteId] = useState<string | null>(null);
 
+  const shellPermissions = React.useContext(ShellPermissions);
   const isForbidden =
     props.initialForbidden !== undefined
       ? props.initialForbidden
-      : user
-        ? isManageUsersForbidden(user.role)
-        : false;
+      : shellPermissions && shellPermissions.length > 0
+        ? !shellPermissions.includes('iam:manage_users')
+        : user
+          ? isManageUsersForbidden(user.role)
+          : false;
 
   const fetchInvitations = useCallback(async () => {
     if (isForbidden) return;
