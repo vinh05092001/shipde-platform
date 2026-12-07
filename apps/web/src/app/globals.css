@@ -262,32 +262,51 @@ th {
   border: 1px solid var(--status-info-border);
 }
 
-/* Modern Data Table */
-.modern-table {
+/* Modern Data Table & Unified Shell Table Grid */
+.modern-table,
+#shell-content table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 13.5px;
   text-align: left;
 }
-.modern-table th {
+.modern-table th,
+#shell-content table thead th {
   background-color: #f1f5f9;
-  color: var(--text-secondary);
+  color: #334155;
   font-weight: 600;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  border-bottom: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
-.modern-table td {
+.modern-table th:last-child,
+#shell-content table thead th:last-child {
+  border-right: none;
+}
+.modern-table td,
+#shell-content table tbody td {
   border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid #eef2f6;
   color: var(--text-primary);
   vertical-align: middle;
 }
-.modern-table tbody tr {
+.modern-table td:last-child,
+#shell-content table tbody td:last-child {
+  border-right: none;
+}
+.modern-table tbody tr,
+#shell-content table tbody tr {
   transition: background-color 0.14s ease;
 }
-.modern-table tbody tr:hover {
+.modern-table tbody tr:nth-child(even),
+#shell-content table tbody tr:nth-child(even) {
+  background-color: #fafbfc;
+}
+.modern-table tbody tr:hover,
+#shell-content table tbody tr:hover {
   background-color: #fff7ed;
 }
 

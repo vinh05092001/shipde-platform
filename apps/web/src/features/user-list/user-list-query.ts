@@ -60,9 +60,9 @@ export const ROLE_FILTER_OPTIONS: readonly { value: UserRoleFilter; label: strin
 ];
 
 export const EDIT_ROLE_OPTIONS: readonly { value: UserRoleValue; label: string }[] = [
-  { value: 'OWNER', label: 'Chủ Shop (Owner - Toàn quyền)' },
-  { value: 'OPS_CSKH', label: 'CSKH / Vận hành (Tạo đơn, cứu đơn & xử lý sự cố)' },
-  { value: 'ACCOUNTANT', label: 'Kế toán đối soát (Maker-Checker)' },
+  { value: 'OWNER', label: 'Chủ shop (Toàn quyền)' },
+  { value: 'OPS_CSKH', label: 'CSKH / Vận hành (Tạo đơn & xử lý sự cố)' },
+  { value: 'ACCOUNTANT', label: 'Kế toán đối soát (2 lớp duyệt)' },
   { value: 'WAREHOUSE', label: 'Thủ kho (Xuất nhập kho, quét hoàn)' },
 ];
 
@@ -83,11 +83,11 @@ export function userRoleLabel(role: string, customRoleName?: string | null): str
 
 export const STATUS_FILTER_OPTIONS: readonly { value: UserStatusFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả trạng thái' },
-  { value: 'ACTIVE', label: 'Hoạt động (ACTIVE)' },
-  { value: 'SUSPENDED', label: 'Tạm ngưng (SUSPENDED)' },
-  { value: 'DISABLED', label: 'Vô hiệu hóa (DISABLED)' },
-  { value: 'PENDING_VERIFICATION', label: 'Chờ xác thực (PENDING_VERIFICATION)' },
-  { value: 'INVITED', label: 'Đã mời (INVITED)' },
+  { value: 'ACTIVE', label: 'Hoạt động' },
+  { value: 'SUSPENDED', label: 'Tạm ngưng' },
+  { value: 'DISABLED', label: 'Vô hiệu hóa' },
+  { value: 'PENDING_VERIFICATION', label: 'Chờ xác thực' },
+  { value: 'INVITED', label: 'Đã mời' },
 ];
 
 /** '' keeps the server's own order: newest user first (created_at desc, id asc). */
