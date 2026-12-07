@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CarrierAccountSummary } from './api';
-import { type HealthState, cellOf, healthFailureOf, listHealth } from './health';
+import { type HealthState, cellOf, healthFailureOf, listHealth, metricsOf } from './health';
 
 /**
  * FEAT-CAR-07 Slice B: reads `GET /carrier-health` each time the account list settles with rows.
@@ -39,19 +39,45 @@ const TONE_CLASS = {
 /** One SCR-CAR-01 row's "Sức khỏe và lần gọi thành công gần nhất" column (D11, D12). */
 export function AccountHealthCell(props: { account: CarrierAccountSummary; state: HealthState }) {
   const cell = cellOf(props.account, props.state);
+  const metrics = metricsOf(props.account.id, props.state);
   return (
-    <dl className="mt-1 text-sm text-(--text-secondary)" data-testid="account-health">
-      <dt className="text-(--text-muted)">Sức khỏe kết nối</dt>
-      <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span
-          className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASS[cell.tone]}`}
-          data-health={cell.status}
-        >
-          {cell.label}
-        </span>
-        <span>{cell.lastSuccess}</span>
-      </dd>
-    </dl>
+    <div className="mt-1 space-y-2 text-sm text-(--text-secondary)" data-testid="account-health">
+      <dl>
+        <dt className="text-(--text-muted)">Sức khỏe kết nối</dt>
+        <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASS[cell.tone]}`}
+            data-health={cell.status}
+          >
+            {cell.label}
+          </span>
+          <span>{cell.lastSuccess}</span>
+        </dd>
+      </dl>
+      {metrics && (
+        <details>
+          <summary className="cursor-pointer rounded px-1 py-2 font-semibold text-(--text-primary) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)">
+            Chi tiết sức khỏe kết nối
+          </summary>
+          <dl className="grid gap-x-6 gap-y-2 border-t border-(--border-subtle) py-2 sm:grid-cols-2">
+            <HealthMetric label="Tỷ lệ lỗi gần đây" value={metrics.errorRate} />
+            <HealthMetric label="Độ trễ trung vị (p50)" value={metrics.latencyP50} />
+            <HealthMetric label="Độ trễ bách phân vị 95 (p95)" value={metrics.latencyP95} />
+            <HealthMetric label="Độ mới khi đo" value={metrics.freshness} />
+            <HealthMetric label="Lần lỗi gần nhất" value={metrics.lastFailure} />
+          </dl>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function HealthMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-(--text-muted)">{label}</dt>
+      <dd className="tabular-nums">{value}</dd>
+    </div>
   );
 }
 

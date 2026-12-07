@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import {
   SHOP,
@@ -28,12 +29,12 @@ const health = (n: number) => ({
   environment: 'sandbox',
   status: STATUSES[n],
   calls: n === 4 ? 0 : 6,
-  failures: 0,
-  error_rate: n === 4 ? null : 0,
+  failures: n === 2 ? 4 : 0,
+  error_rate: n === 4 ? null : n === 2 ? 0.6667 : 0,
   latency_p50_ms: n === 4 ? null : 500,
   latency_p95_ms: n === 4 ? null : 1000,
   last_success_at: n === 4 ? null : '2026-12-04T01:30:00.000Z',
-  last_failure_at: null,
+  last_failure_at: n === 2 ? '2026-12-04T01:30:30.000Z' : null,
   data_freshness_seconds: n === 4 ? null : 60,
 });
 const listMeta = { correlation_id: 'corr-list', page: 1, page_size: 50 };
@@ -88,6 +89,34 @@ test('AC-CAR-07-09 each status has a Vietnamese chip and last successful call', 
   await expect(cell(page, 4)).toContainText('Chưa có lần gọi thành công trong 7 ngày qua.');
   await expect(page.getByTestId('health-error')).toHaveCount(0);
   expect(s.gets).toBe(1);
+});
+
+test('AC-CAR-07-11 opens metrics with the keyboard and keeps empty data distinct from zero', async ({
+  page,
+}) => {
+  apis.get(page)!.api.list.push(accounts);
+  await mount(page);
+  const down = cell(page, 2);
+  const summary = down.locator('summary', { hasText: 'Chi tiết sức khỏe kết nối' });
+  await expect(summary).toBeVisible();
+  await expect(down.getByText('Tỷ lệ lỗi gần đây')).toBeHidden();
+  await summary.focus();
+  await expect(summary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(down.getByText('66,67% (4/6 lỗi)')).toBeVisible();
+  await expect(down.getByText('500 ms', { exact: true })).toBeVisible();
+  await expect(down.getByText('1.000 ms', { exact: true })).toBeVisible();
+  await expect(down.getByText('1 phút trước')).toBeVisible();
+  await expect(down.getByText(/08:30:30/)).toBeVisible();
+
+  const unknown = cell(page, 4);
+  await unknown.locator('summary', { hasText: 'Chi tiết sức khỏe kết nối' }).click();
+  await expect(unknown.getByText('Chưa có cuộc gọi trong kỳ đo')).toBeVisible();
+  await expect(unknown.getByText('Chưa có mẫu độ trễ')).toHaveCount(2);
+  await expect(unknown.getByText('Chưa có dữ liệu thành công')).toBeVisible();
+  expect(
+    (await new AxeBuilder({ page }).include('[data-testid="account-health"]').analyze()).violations
+  ).toEqual([]);
 });
 
 test('AC-CAR-07-10 loading, empty, forbidden, expired and 503 states', async ({ page }) => {
