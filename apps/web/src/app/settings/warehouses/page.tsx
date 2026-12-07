@@ -11,6 +11,7 @@ import {
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
+import { warehouseSaveError } from './pickup-error';
 import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -69,8 +70,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể tạo mới kho hàng');
+      throw await warehouseSaveError(res, 'Không thể tạo mới kho hàng');
     }
   };
 
@@ -90,8 +90,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể cập nhật kho hàng');
+      throw await warehouseSaveError(res, 'Không thể cập nhật kho hàng');
     }
   };
 

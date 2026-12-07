@@ -12,6 +12,10 @@ import {
 } from '@shipde/contracts';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import WarehousesSettingsPage from '@/app/settings/warehouses/page';
+import {
+  PickupConfirmationError,
+  warehouseSaveError,
+} from '@/app/settings/warehouses/pickup-error';
 import { AuthProvider } from '@/context/AuthContext';
 
 async function runWarehousesWebTestSuite() {
@@ -318,6 +322,7 @@ async function runWarehousesWebTestSuite() {
   assert.ok(createModalMarkup.includes('data-testid="input-warehouse-contact-name"'));
   assert.ok(createModalMarkup.includes('data-testid="input-warehouse-contact-phone"'));
   assert.ok(createModalMarkup.includes('data-testid="input-warehouse-address-line"'));
+  assert.ok(createModalMarkup.includes('data-testid="warehouse-pickup-normalize"'));
   assert.ok(createModalMarkup.includes('data-testid="checkbox-warehouse-default"'));
   assert.ok(createModalMarkup.includes('data-testid="submit-warehouse-button"'));
   assert.ok(createModalMarkup.includes('Thêm kho hàng'));
@@ -339,6 +344,22 @@ async function runWarehousesWebTestSuite() {
   assert.ok(editModalMarkup.includes('WH-HCM-01'));
   assert.ok(editModalMarkup.includes('Nguyễn Văn Kho'));
   assert.ok(editModalMarkup.includes('Lưu thay đổi'));
+  const pickup = editModalMarkup.match(
+    /<fieldset[^>]*data-testid="warehouse-pickup-normalize"[\s\S]*?<\/fieldset>/
+  )?.[0];
+  assert.ok(pickup?.includes('value="Hồ Chí Minh"'));
+  assert.ok(pickup?.includes('value="Quận 5"'));
+  assert.ok(pickup?.includes('value="Phường 3"'));
+  for (const [field, code] of [
+    ['canonical_address', 'CONFIRMATION_REQUIRED'],
+    ['canonical_address', 'NOT_A_CANDIDATE'],
+    ['canonical_address.reference_version', 'REFERENCE_CHANGED'],
+  ]) {
+    const rejected = Response.json({ error: { fields: [{ field, code }] } }, { status: 400 });
+    assert.ok((await warehouseSaveError(rejected, 'fallback')) instanceof PickupConfirmationError);
+  }
+  const conflict = Response.json({ error: { message: 'Mã kho đã tồn tại' } }, { status: 409 });
+  assert.strictEqual((await warehouseSaveError(conflict, 'fallback')).message, 'Mã kho đã tồn tại');
   console.log('  PASS: Edit modal dialog verified.');
 
   // 7. Modal Tabs: Return Address Tab
