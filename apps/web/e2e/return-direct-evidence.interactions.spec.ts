@@ -41,6 +41,7 @@ const API_MATCH = new RegExp(`/api/v1/returns/${RETURN_ID}/direct-evidence`);
 test('lists empty evidence, captures original PNG with Idempotency-Key and checksum, and passes axe', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   let sawIdemKey = '';
   let sawMime = '';
 
@@ -101,6 +102,12 @@ test('lists empty evidence, captures original PNG with Idempotency-Key and check
   await expect(page.getByRole('cell', { name: 'GHNRET999', exact: true })).toBeVisible();
   expect(sawIdemKey.length).toBeGreaterThan(0);
   expect(sawMime).toBe('image/png');
+
+  const history = page.getByRole('region', { name: 'Bảng bằng chứng đã ghi nhận' });
+  await page.getByRole('button', { name: 'Làm mới', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(history).toBeFocused();
+  await expect(history).toHaveAttribute('tabindex', '0');
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);

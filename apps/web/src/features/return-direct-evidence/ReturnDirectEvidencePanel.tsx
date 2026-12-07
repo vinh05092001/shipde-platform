@@ -412,7 +412,12 @@ function ReturnDirectEvidenceWorkspace({
             Chưa có bằng chứng trực tiếp nào cho phiếu hoàn này.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            role="region"
+            aria-label="Bảng bằng chứng đã ghi nhận"
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+          >
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
