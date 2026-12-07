@@ -65,6 +65,7 @@ function custodyReply(
 test('shows sealed custody chain, records handover with Idempotency-Key and passes a11y', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   let handedOver = false;
   const handoverCalls: { body: unknown; key: string | undefined }[] = [];
 
@@ -100,12 +101,12 @@ test('shows sealed custody chain, records handover with Idempotency-Key and pass
 
   await expect(page.getByTestId('custody-seal-badge')).toContainText('Chuỗi niêm phong nguyên vẹn');
   await expect(page.getByTestId('custody-current-holder')).toHaveText(USER_A);
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   const submit = page.getByRole('button', { name: 'Ghi nhận bàn giao' });
   await expect(submit).toBeDisabled();
 
-  await page.getByLabel('Mã nhân sự nhận bàn giao (UUID)').fill(USER_B);
+  const recipient = page.getByLabel('Mã nhân sự nhận bàn giao (UUID)');
+  await recipient.fill(USER_B);
   await expect(submit).toBeEnabled();
   await submit.click();
 
@@ -113,6 +114,14 @@ test('shows sealed custody chain, records handover with Idempotency-Key and pass
   expect(handoverCalls.length).toBe(1);
   expect(handoverCalls[0].body).toEqual({ to_user_id: USER_B });
   expect(handoverCalls[0].key?.length).toBeGreaterThanOrEqual(16);
+
+  const history = page.getByRole('region', { name: 'Bảng lịch sử chuỗi lưu giữ' });
+  await expect(submit).toBeDisabled();
+  await recipient.focus();
+  await page.keyboard.press('Tab');
+  await expect(history).toBeFocused();
+  await expect(history).toHaveAttribute('tabindex', '0');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
 test('displays prominent tamper warning when page_chain_intact is false', async ({ page }) => {
