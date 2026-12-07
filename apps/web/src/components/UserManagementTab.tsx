@@ -1319,7 +1319,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           {USER_TABLE_LABELS[column]}
                         </th>
                       ))}
-                      <th className="py-3 px-4 text-right whitespace-nowrap">Thao tác</th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap sticky right-0 z-10 bg-slate-100 border-l border-slate-200">
+                        Thao tác
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1545,7 +1547,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       return (
                         <tr
                           key={u.id}
-                          className="hover:bg-slate-50/80 transition"
+                          className="group hover:bg-orange-50/60 transition"
                           data-testid={`user-row-${u.id}`}
                         >
                           {bulkOn && (
@@ -1565,13 +1567,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           )}
                           {tableColumns.map((column) => cells[column])}
 
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 bg-white group-hover:bg-orange-50 border-l border-slate-200">
+                            <div className="inline-flex items-center justify-end gap-1 flex-nowrap">
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-blue-700 hover:text-blue-800"
-                                title="Chỉnh sửa thông tin &amp; phân quyền"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition-colors cursor-pointer"
+                                title="Chỉnh sửa thông tin & phân quyền"
                                 data-testid={`edit-btn-${u.id}`}
                               >
                                 <Sliders className="w-3.5 h-3.5 shrink-0" />
@@ -1582,15 +1584,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 type="button"
                                 data-testid={`edit-scopes-btn-${u.id}`}
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1"
+                                aria-label={`Gán phạm vi cho ${u.full_name || u.email || u.id}`}
+                                title="Gán phạm vi chi nhánh, kho & hãng vận chuyển"
+                                className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-colors cursor-pointer"
                               >
-                                <span>Gán phạm vi</span>
+                                <Building2 className="w-4 h-4 shrink-0" />
                               </button>
 
                               {normalizedStatus === 'ACTIVE' && (
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
+                                  aria-label={`Tạm dừng ${u.full_name || u.email || u.id}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự tạm dừng tài khoản của chính mình'
@@ -1599,15 +1604,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Tạm dừng tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenSuspend(u)}
-                                  className={`btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-amber-700 hover:text-amber-800 ${
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-amber-600 hover:bg-amber-50 hover:border-amber-200 transition-colors ${
                                     isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-40 cursor-not-allowed'
-                                      : ''
+                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
+                                      : 'cursor-pointer'
                                   }`}
                                   data-testid={`suspend-btn-${u.id}`}
                                 >
-                                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Tạm dừng</span>
+                                  <ShieldAlert className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1615,12 +1619,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   onClick={() => handleOpenActivate(u)}
-                                  className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-emerald-700 hover:text-emerald-800"
+                                  aria-label={`Kích hoạt ${u.full_name || u.email || u.id}`}
+                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 transition-colors cursor-pointer"
                                   title="Kích hoạt lại tài khoản người dùng"
                                   data-testid={`activate-btn-${u.id}`}
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Kích hoạt</span>
+                                  <RotateCcw className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1628,6 +1632,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
+                                  aria-label={`Vô hiệu hóa ${u.full_name || u.email || u.id}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự vô hiệu hóa tài khoản của chính mình'
@@ -1636,15 +1641,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Vô hiệu hóa vĩnh viễn tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenDeactivate(u)}
-                                  className={`btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-rose-700 hover:text-rose-800 ${
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition-colors ${
                                     isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-40 cursor-not-allowed'
-                                      : ''
+                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
+                                      : 'cursor-pointer'
                                   }`}
                                   data-testid={`deactivate-btn-${u.id}`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Vô hiệu hóa</span>
+                                  <Trash2 className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1652,10 +1656,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={!!mfaReset.locked}
+                                  aria-label={`Đặt lại MFA cho ${u.full_name || u.email || u.id}`}
                                   title={
                                     mfaReset.locked
                                       ? 'Đặt lại MFA đã bị khóa trong phiên này'
-                                      : 'Đặt lại xác thực hai yếu tố của người dùng'
+                                      : 'Đặt lại xác thực hai yếu tố (MFA)'
                                   }
                                   onClick={() =>
                                     mfaReset.open({
@@ -1663,11 +1668,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                       name: String(u.full_name || u.email || u.id),
                                     })
                                   }
-                                  className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap"
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-slate-600 hover:bg-slate-100 hover:border-slate-200 transition-colors ${
+                                    mfaReset.locked
+                                      ? 'opacity-35 cursor-not-allowed'
+                                      : 'cursor-pointer'
+                                  }`}
                                   data-testid={`mfa-reset-btn-${u.id}`}
                                 >
-                                  <Key className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Đặt lại MFA</span>
+                                  <Key className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
                             </div>
