@@ -66,7 +66,7 @@ export const ThreeLedgersTab: React.FC = () => {
               <TrendingUp className="w-5 h-5 text-blue-600" />
               Báo Cáo Hiệu Quả Tài Chính (Ba Sổ Giá Trị Độc Lập)
             </h2>
-            <span className="badge-ok text-xs">Chuẩn Kế Toán BR-45</span>
+            <span className="badge-ok text-xs">Tách bạch 3 sổ</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Kỳ hạch toán: 01/08/2026 – 31/08/2026 · Ba sổ được phân tách tuyệt đối, minh bạch dòng
@@ -140,7 +140,7 @@ export const ThreeLedgersTab: React.FC = () => {
                 <span className="text-xs font-bold text-blue-700 uppercase tracking-wider block">
                   Sổ 2 · Đơn Cứu Được
                 </span>
-                <span className="text-xs text-slate-500">Hiệu quả can thiệp giao lại (BR-50)</span>
+                <span className="text-xs text-slate-500">Hiệu quả can thiệp giao lại</span>
               </div>
               <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
@@ -235,7 +235,7 @@ export const ThreeLedgersTab: React.FC = () => {
           </div>
 
           <div className="text-[11px] text-slate-400 italic text-center">
-            Cơ sở đánh giá hiệu quả gói thuê bao SaaS cố định (BR-46)
+            Cơ sở đánh giá hiệu quả vận hành
           </div>
         </div>
       </div>

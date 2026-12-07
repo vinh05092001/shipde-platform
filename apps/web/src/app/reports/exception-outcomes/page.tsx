@@ -7,7 +7,7 @@ import { ExceptionOutcomesPanel } from '@/features/exception-outcomes/ExceptionO
 export default function ExceptionOutcomesPage() {
   return (
     <SessionScreen
-      title="Hiệu quả cứu đơn ngoại lệ"
+      title="Báo cáo xử lý đơn giao lỗi"
       intro="Theo dõi tỷ lệ cứu đơn thành công, số đơn hoàn đã ngăn chặn và thời gian xử lý trung bình trong phạm vi của bạn."
     >
       {(token, onSessionInvalid) => (

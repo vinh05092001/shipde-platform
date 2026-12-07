@@ -181,7 +181,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'exception-outcomes',
-    label: 'Hiệu quả cứu đơn',
+    label: 'Báo cáo xử lý đơn lỗi',
     href: '/reports/exception-outcomes',
     group: 'Vận hành giao hàng',
     icon: TrendingUp,

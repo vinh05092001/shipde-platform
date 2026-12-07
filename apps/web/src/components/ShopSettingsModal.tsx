@@ -38,10 +38,10 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
   if (!isOpen) return null;
 
   const SETTINGS_SECTIONS = [
-    { id: 'pos_carrier', label: 'Kênh Bán Hàng & Hãng (CN-01, CN-04)', icon: Truck },
-    { id: 'users_rbac', label: 'Nhân Viên & Phân Quyền (CN-24, BR-12)', icon: Users },
+    { id: 'pos_carrier', label: 'Kênh bán hàng & hãng', icon: Truck },
+    { id: 'users_rbac', label: 'Nhân viên & phân quyền', icon: Users },
     { id: 'notifications', label: 'Thông báo', icon: Bell },
-    { id: 'public_portal', label: 'Cổng Tra Cứu Khách Hàng (CN-20)', icon: Search },
+    { id: 'public_portal', label: 'Cổng tra cứu khách hàng', icon: Search },
   ];
 
   return (
@@ -110,8 +110,7 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
                     Kết Nối Nguồn Đơn & Tài Khoản Hãng (R1)
                   </h3>
                   <p className="text-xs text-slate-500 mb-4">
-                    Quản lý kết nối Pancake POS (CN-01) và tài khoản hãng chính thức GHN (L2 API) &
-                    GHTK (L1 Assist) (CN-04, BR-15)
+                    Quản lý kết nối Pancake POS và tài khoản hãng vận chuyển GHN & GHTK
                   </p>
                 </div>
                 <ApiIntegrationsTab />
@@ -122,11 +121,11 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
               <div className="space-y-6">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 mb-1">
-                    Quản Lý Nhân Viên & Phân Quyền Chi Nhánh (CN-24)
+                    Quản lý nhân viên & phân quyền chi nhánh
                   </h3>
                   <p className="text-xs text-slate-500 mb-4">
-                    Phân quyền 4 vai trò (Chủ shop, CSKH, Kế toán, Kho), gán phạm vi chi nhánh và
-                    thực thi quy tắc Maker-Checker (BR-12)
+                    Phân quyền 4 vai trò (Chủ shop, CSKH, Kế toán, Kho), gán phạm vi chi nhánh và áp
+                    dụng phê duyệt 2 lớp
                   </p>
                 </div>
                 <UserManagementTab />
@@ -143,7 +142,7 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
               <div className="space-y-6">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 mb-1">
-                    Cổng Tra Cứu Toàn Trình Cho Người Nhận (CN-20, BR-42)
+                    Cổng tra cứu hành trình cho người nhận
                   </h3>
                   <p className="text-xs text-slate-500 mb-4">
                     Cung cấp đường link tra cứu hành trình không cần đăng nhập cho người mua, bảo vệ
@@ -160,7 +159,7 @@ export const ShopSettingsModal: React.FC<ShopSettingsModalProps> = ({
         <div className="px-6 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
           <span className="text-xs text-slate-500 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Mọi thay đổi cấu hình được lưu vết nhật ký kiểm toán bất biến (BR-21)</span>
+            <span>Mọi thay đổi cấu hình đều được lưu trong nhật ký kiểm toán</span>
           </span>
           <button
             type="button"

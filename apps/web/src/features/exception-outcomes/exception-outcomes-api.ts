@@ -28,7 +28,7 @@ export const EXCEPTION_TYPE_LABELS: Record<ExceptionType, string> = {
 export type OutcomePeriodPreset = 'default' | '7d' | '30d' | '90d';
 
 export const PERIOD_PRESETS: readonly { value: OutcomePeriodPreset; label: string }[] = [
-  { value: 'default', label: '30 ngày mặc định' },
+  { value: 'default', label: 'Mặc định (30 ngày)' },
   { value: '7d', label: '7 ngày gần nhất' },
   { value: '30d', label: '30 ngày gần nhất' },
   { value: '90d', label: '90 ngày gần nhất' },

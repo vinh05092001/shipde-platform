@@ -223,7 +223,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Key className="w-5 h-5 text-blue-600" />
-              Trung Tâm Khai Báo API, Đa Hãng Vận Chuyển & Webhooks (CN-01..CN-23)
+              Kết nối API, hãng vận chuyển & Webhook
             </h2>
             <span className="badge-ok text-xs">Multi-Carrier Hub</span>
           </div>
@@ -254,7 +254,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
           },
           { id: 'webhooks', label: '3. Quản Lý Webhooks & Trình Bắn Test Giả Lập', icon: Webhook },
           { id: 'logs', label: '4. Nhật Ký Webhook & API Calls Thời Gian Thực', icon: Terminal },
-          { id: 'rates', label: '5. Cài Đặt Biểu Giá Cước Hợp Đồng (BR-51)', icon: Scale },
+          { id: 'rates', label: '5. Biểu giá cước hợp đồng', icon: Scale },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -670,7 +670,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
             <div className="flex justify-between items-start border-b border-slate-100 pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="font-bold text-sm text-slate-900">Pancake POS (CN-01)</h4>
+                  <h4 className="font-bold text-sm text-slate-900">Pancake POS</h4>
                   <span className="badge-ok text-xs">Nguồn chính</span>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -870,7 +870,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                   X-ShipDe-Signature
                 </code>
                 . Các gói tin gửi trùng lặp sẽ được tự động lọc bỏ an toàn nhờ cơ chế khử trùng lặp
-                lũy đẳng (BR-02 / BR-40).
+                chống trùng lặp.
               </p>
             </div>
           </div>
@@ -1067,7 +1067,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
             <div>
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                 <Scale className="w-4 h-4 text-blue-600" />
-                <span>Biểu Giá Hợp Đồng Cước Hãng (Cơ Sở Phép Dò D2 · BR-51)</span>
+                <span>Biểu giá hợp đồng cước hãng</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Nếu chưa cấu hình biểu giá, hệ thống sẽ không tự ý kết luận sai lệch cước bừa bãi

@@ -225,7 +225,7 @@ export function FilterControls({
         </div>
       )}
       <div className="flex w-72 flex-col gap-1 text-sm font-semibold">
-        <label htmlFor={warehouseInputId}>Mã kho (UUID)</label>
+        <label htmlFor={warehouseInputId}>Mã kho</label>
         <input
           id={warehouseInputId}
           className="modern-input font-mono text-xs font-normal"

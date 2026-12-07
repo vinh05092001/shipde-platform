@@ -26,12 +26,12 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   const countBeforeInvalid = seen.length;
 
-  await page.getByLabel('Mã kho (UUID)').fill('WH-NOT-UUID');
+  await page.getByLabel('Mã kho').fill('WH-NOT-UUID');
   await page.getByRole('button', { name: 'Áp dụng' }).click();
-  await expect(page.getByLabel('Mã kho (UUID)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Mã kho')).toHaveAttribute('aria-invalid', 'true');
   expect(seen.length).toBe(countBeforeInvalid);
 
-  await page.getByLabel('Mã kho (UUID)').fill(WH_ID.toUpperCase());
+  await page.getByLabel('Mã kho').fill(WH_ID.toUpperCase());
   await page.getByLabel('Người xử lý').selectOption({ label: 'Người xử lý khác (UUID)' });
   await page.getByLabel('Mã người xử lý (UUID)').fill(OTHER_OPERATOR_ID.toUpperCase());
   await page.getByRole('button', { name: 'Áp dụng' }).click();
@@ -45,5 +45,5 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
 
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).first().click();
   await expect.poll(() => seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
-  await expect(page.getByLabel('Mã kho (UUID)')).toHaveValue('');
+  await expect(page.getByLabel('Mã kho')).toHaveValue('');
 });

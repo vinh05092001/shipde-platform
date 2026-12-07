@@ -71,7 +71,7 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
               type="button"
               onClick={() => setUnmaskPii(!unmaskPii)}
               className="btn-secondary text-xs py-1"
-              title="Ghi nhật ký mở xem PII (BR-42)"
+              title="Ghi nhật ký khi mở xem thông tin khách hàng"
             >
               {unmaskPii ? (
                 <EyeOff className="w-3.5 h-3.5" />
@@ -95,8 +95,8 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
         {/* Sub-tab Navigation */}
         <div className="flex border-b border-slate-200 bg-white px-5 text-xs font-semibold gap-2 pt-1">
           {[
-            { id: 'timeline', label: 'Hành Trình Hợp Nhất 3 Nguồn (CN-06)' },
-            { id: 'financial', label: 'Chi Tiết Cước & Sai Lệch Đối Soát (CN-15)' },
+            { id: 'timeline', label: 'Hành trình hợp nhất 3 nguồn' },
+            { id: 'financial', label: 'Chi tiết cước & sai lệch đối soát' },
             { id: 'evidence', label: 'Hồ Sơ Chứng Cứ Khiếu Nại (CN-16)' },
           ].map((t) => (
             <button
