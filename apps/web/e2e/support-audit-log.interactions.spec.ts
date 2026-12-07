@@ -128,7 +128,9 @@ test('shows distinct FEAT-SEC-02 consent required alert on 403 SUPPORT_ACCESS_RE
   );
 
   await expect(page.getByTestId('support-audit-consent-required')).toBeVisible();
-  await expect(page.getByTestId('support-audit-consent-required')).toContainText('FEAT-SEC-02');
+  await expect(page.getByTestId('support-audit-consent-required')).toContainText(
+    'chấp thuận hỗ trợ'
+  );
   await expect(page.locator('body')).not.toContainText(SECRET);
 });
 

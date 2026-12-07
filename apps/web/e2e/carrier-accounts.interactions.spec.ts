@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
 import {
   SECRET,
   SHOP,
@@ -31,6 +32,31 @@ const warehouseEnvelope = (data: (typeof warehouse)[]) => ({
   data,
   meta: { correlation_id: 'warehouse-fixture' },
 });
+
+for (const width of [1440, 390]) {
+  test(`credential expiry and the untracked state read clearly at ${width}px`, async ({
+    page,
+  }, info) => {
+    const expiry = '2027-01-02T21:30:00.000Z';
+    const dated = { id: randomUUID(), key: '', alias: 'Kho Hà Nội', credential_expires_at: expiry };
+    const undated = { id: randomUUID(), key: '', alias: 'Kho Đà Nẵng' };
+    apis.get(page)!.accounts = [dated, undated];
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await mount(page);
+    const time = page.getByTestId(`carrier-account-${dated.id}`).locator('time');
+    await expect(time).toHaveAttribute('datetime', expiry);
+    await expect(time).toHaveText(/Hạn dùng:.*03\/01\/2027/);
+    await expect(page.getByTestId(`carrier-account-${undated.id}`)).toContainText(
+      'Hạn dùng: chưa theo dõi'
+    );
+    const list = page.getByTestId('accounts-list');
+    expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(
+      (await new AxeBuilder({ page }).include('[data-testid="accounts-list"]').analyze()).violations
+    ).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`carrier-credential-expiry-${width}.png`) });
+  });
+}
 
 test('other carriers show their available setup paths without collecting credentials', async ({
   page,

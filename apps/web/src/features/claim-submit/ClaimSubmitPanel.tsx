@@ -56,7 +56,7 @@ export function ClaimSubmitPanel({
         Gửi khiếu nại
       </h2>
       <p className="text-(--text-secondary)">
-        Khi xác nhận, ShipDe ghi nhận khiếu nại là đã gửi đúng một lần. Chưa có kết nối gửi khiếu
+        Khi xác nhận, Ship Dễ ghi nhận khiếu nại là đã gửi đúng một lần. Chưa có kết nối gửi khiếu
         nại tự động, nên bạn vẫn cần nộp khiếu nại cho hãng vận chuyển theo cách thủ công.
       </p>
       {sending && (
@@ -106,7 +106,7 @@ export function ClaimSubmitPanel({
           </dl>
           <ul className="list-disc space-y-1 pl-5">
             <li>Khiếu nại chuyển sang trạng thái đã gửi và không thể gửi lại.</li>
-            <li>ShipDe không gửi gì cho hãng vận chuyển; bạn nộp khiếu nại cho hãng thủ công.</li>
+            <li>Ship Dễ không gửi gì cho hãng vận chuyển; bạn nộp khiếu nại cho hãng thủ công.</li>
           </ul>
           <label className="flex items-start gap-3">
             <input

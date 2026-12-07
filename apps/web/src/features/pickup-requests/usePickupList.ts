@@ -35,10 +35,11 @@ export const callFor = (token: string, onSignedOut: () => void, signal: AbortSig
 export function usePickupList(
   date: string,
   status: PickupStatus | null,
+  warehouseId: string | null,
   token: string,
   onSignedOut: () => void
 ) {
-  const query = useMemo(() => ({ date, status }), [date, status]);
+  const query = useMemo(() => ({ date, status, warehouseId }), [date, status, warehouseId]);
   const [view, setView] = useState<ListView>({ phase: 'loading' });
   const inFlight = useRef<AbortController | null>(null);
 

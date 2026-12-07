@@ -384,9 +384,13 @@ test('AC-CLM-03-08: cancel sends nothing; confirm needs the attestation, then on
   page,
 }) => {
   const requests = await mount(page, [() => submitted()]);
+  await expect(
+    page.getByText(/Khi xác nhận, Ship Dễ ghi nhận khiếu nại là đã gửi đúng một lần/)
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: TITLE });
   await expect(dialog).toContainText(CLAIM);
+  await expect(dialog).toContainText('Ship Dễ không gửi gì cho hãng vận chuyển');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Huỷ' }).click();
   await expect(dialog).toBeHidden();
@@ -427,7 +431,9 @@ test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says
   const done = page.getByTestId('claim-submit-submitted');
   await expect(done).toHaveAttribute('role', 'status');
   await expect(done).toContainText('10:15 04/12/2026');
-  await expect(done).toContainText('thủ công');
+  await expect(done).toContainText(
+    'Ship Dễ chưa gửi gì cho hãng vận chuyển. Hãy nộp khiếu nại này cho hãng theo cách thủ công.'
+  );
   await expect(done).toContainText('lần gửi trước');
   await expect(done).toContainText('corr-replay');
   await expect(page.getByRole('button', { name: 'Gửi khiếu nại', exact: true })).toHaveCount(0);
@@ -436,7 +442,11 @@ test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says
 for (const [code, testId, text] of [
   ['CLAIM_ALREADY_SUBMITTED', 'claim-submit-already', 'đã được gửi'],
   ['INVALID_STATE_TRANSITION', 'claim-submit-already', 'đã được gửi'],
-  ['CLAIM_DEADLINE_PASSED', 'claim-submit-expired', 'quá hạn'],
+  [
+    'CLAIM_DEADLINE_PASSED',
+    'claim-submit-expired',
+    'Hạn khiếu nại với hãng đã qua nên Ship Dễ không ghi nhận lần gửi này.',
+  ],
   ['CLAIM_INCOMPLETE', 'claim-submit-incomplete', 'số tiền'],
 ] as const) {
   test(`AC-CLM-03-11/12: 409 ${code} settles with no action`, async ({ page }) => {

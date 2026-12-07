@@ -169,6 +169,12 @@ async function main() {
   reply(200, { data: [account], meta });
   const list = await listAccounts('t');
   assert.ok(list.ok && list.data.length === 1);
+  for (const credential_expires_at of ['2027-01-02T21:30:00.000Z', null]) {
+    reply(200, { data: [{ ...account, credential_expires_at }], meta });
+    const dated = await listAccounts('t');
+    assert.ok(dated.ok);
+    assert.strictEqual(dated.data[0].credential_expires_at, credential_expires_at);
+  }
   // CarrierAccountSummary is closed: a row with unexplained scope or permission is malformed.
   const malformed = [
     { ...account, scope: {} },
@@ -176,6 +182,9 @@ async function main() {
     { ...account, permission_profile: 'UNKNOWN' },
     { ...account, environment: 'staging' },
     { ...account, id: 'a' },
+    { ...account, credential_expires_at: 123 },
+    { ...account, credential_expires_at: '2027-02-30T00:00:00Z' },
+    { ...account, credential_expires_at: '2027-01-01T00:00:00+99:99' },
   ];
   const bodies = ['<html>', { data: [account] }, ...malformed.map((r) => ({ data: [r], meta }))];
   for (const body of bodies) {

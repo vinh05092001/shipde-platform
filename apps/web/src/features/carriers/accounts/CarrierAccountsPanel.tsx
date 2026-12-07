@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectionTestAction } from '@/features/carriers/connection-test';
 import {
   CredentialAction,
-  EXPIRY_NOT_TRACKED,
+  credentialExpiryLabel,
   credentialStateLabel,
 } from '@/features/carriers/credential';
 import { FallbackChecklistAction } from '@/features/carriers/fallback';
@@ -270,7 +270,16 @@ export function CarrierAccountsPanel(props: Props) {
                 <Item label="Trạng thái">{statusLabel(acc.status)}</Item>
                 <Item label="Thông tin xác thực">
                   {credentialStateLabel(acc.status)}
-                  <span className="block text-(--text-muted)">{EXPIRY_NOT_TRACKED}</span>
+                  {acc.credential_expires_at ? (
+                    <time
+                      className="block tabular-nums text-(--text-muted)"
+                      dateTime={acc.credential_expires_at}
+                    >
+                      {credentialExpiryLabel(acc.credential_expires_at)}
+                    </time>
+                  ) : (
+                    <span className="block text-(--text-muted)">{credentialExpiryLabel(null)}</span>
+                  )}
                 </Item>
                 <Item label="Bằng chứng">Chưa xác minh</Item>
               </dl>

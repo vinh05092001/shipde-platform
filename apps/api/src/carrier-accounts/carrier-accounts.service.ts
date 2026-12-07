@@ -82,6 +82,12 @@ export class CarrierAccountsService {
         merchant_id: true,
         warehouse_id: true,
         status: true,
+        credential_versions: {
+          where: { merchant_id: actor.merchantId, status: 'CURRENT' },
+          select: { expires_at: true },
+          // Detect ambiguous historical state without reading the full version history.
+          take: 2,
+        },
         created_at: true,
       },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
@@ -103,6 +109,10 @@ export class CarrierAccountsService {
       scope: { shop_id: r.merchant_id, warehouse_id: r.warehouse_id },
       status: r.status,
       health: health.get(r.id) ?? 'UNKNOWN',
+      credential_expires_at:
+        r.status !== 'REVOKED' && r.credential_versions.length === 1
+          ? (r.credential_versions[0]?.expires_at?.toISOString() ?? null)
+          : null,
       created_at: r.created_at.toISOString(),
     }));
   }

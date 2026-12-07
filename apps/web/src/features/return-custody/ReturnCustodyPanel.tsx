@@ -326,7 +326,12 @@ function CustodyContent({
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div
+          role="region"
+          aria-label="Bảng lịch sử chuỗi lưu giữ"
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+        >
           <table aria-labelledby="custody-events-heading" className="w-full min-w-max text-sm">
             <thead className="text-(--text-secondary)">
               <tr>

@@ -18,6 +18,10 @@ test('lists expected against carrier-reported COD per line with state and drill-
   page,
 }) => {
   const seen = await serve(page, () => list([entry(1), short(2), awaiting(3), multiple(4)]));
+  await expect(page.getByRole('region', { name: 'Bảng sổ COD theo vận đơn' })).toHaveAttribute(
+    'tabindex',
+    '0'
+  );
   const matched = page.getByTestId(`ledger-row-${entry(1).shipment_id}`);
   await expect(matched).toContainText('GHN000001');
   await expect(matched).toContainText('DH-1');

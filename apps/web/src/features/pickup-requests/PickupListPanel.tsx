@@ -21,16 +21,23 @@ const LOAD_FAILED = 'Không tải được danh sách yêu cầu lấy hàng. B�
 
 /**
  * FEAT-PUP-01 Slice B1 (D13–D15): one date's pickup requests over listPickupRequests, with cancel
- * over cancelPickupRequest. Mount with `key` = token + date + status.
+ * over cancelPickupRequest. Mount with a fresh key for the current filters.
  */
 export function PickupListPanel(props: {
   date: string;
   status: PickupStatus | null;
+  warehouseId: string | null;
   token: string;
   onSignedOut: () => void;
 }) {
-  const { date, status, token, onSignedOut } = props;
-  const { view, reload, loadMore, replace } = usePickupList(date, status, token, onSignedOut);
+  const { date, status, warehouseId, token, onSignedOut } = props;
+  const { view, reload, loadMore, replace } = usePickupList(
+    date,
+    status,
+    warehouseId,
+    token,
+    onSignedOut
+  );
   const cancel = useCancelPickup(token, onSignedOut, replace);
   if (view.phase === 'loading') return <LoadingPanel label="Đang tải yêu cầu lấy hàng…" />;
   if (view.phase === 'failed') {

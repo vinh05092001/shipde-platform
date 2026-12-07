@@ -89,12 +89,14 @@ test('AC-BAT-02-10: failures show fixed text and the lookup code; idle shows not
     />
   );
   assert.match(failed, /role="alert"/);
+  assert.doesNotMatch(failed, /tabindex=/i);
   assert.match(failed, /Kỳ này đã chốt/);
   assert.match(failed, /corr-7/);
   const done = html(
     <RecordNotice view={{ phase: 'done', kind: 'bank', correlationId: 'corr-8' }} />
   );
   assert.match(done, /role="status"/);
+  assert.match(done, /tabindex="-1"/i);
   assert.match(done, /Trạng thái hãng chuyển không đổi/);
 });
 
@@ -116,4 +118,5 @@ test('AC-BAT-02-11: an unknown outcome locks the form and offers an unchanged re
   assert.match(unknown, /<button type="button" class="btn-secondary">Huỷ</);
   const notice = html(<RecordNotice view={{ phase: 'unknown', command, correlationId: null }} />);
   assert.ok(notice.includes(UNKNOWN_TEXT));
+  assert.doesNotMatch(notice, /tabindex=/i);
 });

@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 127, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Builds on the merged COD ledger (`FEAT-COD-01`: `apps/api/src/cod-ledger/**`), the `carrier_statements` and `statement_rows` tables, sessions, RBAC (`FEAT-RBAC-01`) and the FEAT-RBAC-02 order scope rule. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06); `CODEX` (Phase 2 source-table keyboard follow-up, 2026-12-07). Under the Operator's standing authorization. |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A drill-down that disagrees with its summary misleads a money decision; a leaked row exposes another shop's statement lines. |
 | Allowed paths | Slice B: `apps/web/src/features/cod-drill-down/**`, `apps/web/src/app/reconciliation/cod-ledger/[id]/drill-down/**`, `apps/web/src/tests/cod-drill-down.test.ts`, `apps/web/e2e/cod-drill-down.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A2: `apps/api/src/batch-drill-down/**`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/1345-batch-drill-down.txt`. A1: `apps/api/src/cod-drill-down/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/1340-cod-drill-down.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
-| Branch | `feat/feat-rep-01-b-drill-down-ui` |
+| Branch | `fix/feat-rep-01-source-table-keyboard` |
 | Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `16b8e5f0c`. A2 `.worktrees/rep01a2`; A1 `.worktrees/rep01`. |
 | Pull Request | A1 #817 (merged), A2 merged. Slice B pending, proposed title `[FEAT-REP-01] Slice B: COD ledger line drill-down UI (/reconciliation/cod-ledger/[id]/drill-down)`. |
 
@@ -144,6 +144,14 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-REP-01-06…09 | `apps/api/src/batch-drill-down/batch-drill-down.unit.spec.ts` | A2. RED with the batch filter removed from the line read: AC-REP-01-07 "line of another batch" answered 200 instead of 404. GREEN: 4/4 pass (`bun test ./src/batch-drill-down/batch-drill-down.unit.spec.ts`). |
 | AC-REP-01-06…08 | `apps/api/src/batch-drill-down/batch-drill-down.supertest.spec.ts` | A2. Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1345-batch-drill-down.txt` in the isolated gate. |
 | AC-REP-01-01…05 | `apps/api/src/cod-drill-down/cod-drill-down.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Runs from `apps/api/test-manifest/1340-cod-drill-down.txt` in the isolated gate. |
+
+### Phase 2 source table keyboard receipt (2026-12-07)
+
+AC-REP-01-10 on `/reconciliation/cod-ledger/[id]/drill-down`. The original source table overflows at 1440 × 900 and 390 × 844. At both sizes Axe reported `scrollable-region-focusable` on the existing overflow wrapper. The compiled RED runtime `c19eebcebe79b3954337bba6d1713212dd66b957` uses the same drill-down page and feature files as baseline `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff`.
+
+On the candidate, Tab from “Tải lại dữ liệu nguồn” focuses “Bảng đối chiếu dòng nguồn COD”. The table is the region's direct child and ArrowRight moves its horizontal scroll position at both widths. Exact counted and fuzzy excluded rows, the source rule and hash, and Enter on the return link still pass. Both compiled Chromium cases passed with zero Axe or unexpected browser errors and zero document-level horizontal overflow. Inspect both focused captures under ops `shots/20261207-phase2-cod-source-focus-green`.
+
+The registered one-worker Playwright suite passed all three success/403/401 cases. UI audit, web typecheck, scoped oxlint and Biome, two unit cases, and the production build passed. The archived real-route fixture uses synthetic loopback data.
 
 ## Verification commands
 
