@@ -526,7 +526,7 @@ async function runWarehousesWebTestSuite() {
       })
     )
   );
-  assert.ok(pageMarkup.includes('Chi nhánh &amp; Kho hàng (SCR-WH-01 / FEAT-WH-01)'));
+  assert.ok(pageMarkup.includes('Chi nhánh &amp; kho hàng'));
   assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
   assert.ok(pageMarkup.includes('Hồ sơ Shop'));
   assert.ok(pageMarkup.includes('Nhân sự'));

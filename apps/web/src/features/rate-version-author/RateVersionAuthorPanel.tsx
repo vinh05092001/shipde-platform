@@ -444,8 +444,8 @@ function RateVersionAuthorContent({
             Tạo phiên bản biểu giá hợp đồng nháp (DRAFT)
           </h2>
           <p className="text-sm text-(--text-secondary)">
-            Bản nháp chỉ dùng để rà soát và gửi duyệt (FEAT-RATE-03); mọi giá trị tiền tệ và khối
-            lượng đều là số nguyên (VND, gram).
+            Bản nháp chỉ dùng để rà soát và gửi duyệt; mọi giá trị tiền tệ và khối lượng đều là số
+            nguyên (VND, gram).
           </p>
         </header>
 
