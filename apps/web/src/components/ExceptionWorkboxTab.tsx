@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { UIExceptionItem } from './types';
 import { MASTER_EXCEPTIONS } from '@/services/unifiedDataStore';
+import { ShellTargets } from './shell/AppShell';
 import {
   TrackingCode,
   Money,
@@ -16,7 +18,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Send,
   User,
   MapPin,
   ShieldCheck,
@@ -35,18 +36,14 @@ interface Props {
 }
 
 export const ExceptionWorkboxTab: React.FC<Props> = ({
-  exceptions = MASTER_EXCEPTIONS,
-  onUpdateException,
+  exceptions: caseList = MASTER_EXCEPTIONS,
   carrierGhnTier = 'L2',
   selectedCaseId: propSelectedCaseId,
   onClearSelection,
 }) => {
-  const [prevExceptions, setPrevExceptions] = useState(exceptions);
-  const [caseList, setCaseList] = useState<UIExceptionItem[]>(exceptions);
-  if (prevExceptions !== exceptions) {
-    setPrevExceptions(exceptions);
-    setCaseList(exceptions);
-  }
+  const exceptionWorkbox = React.useContext(ShellTargets).find(
+    ({ id }) => id === 'exception-workbox'
+  );
 
   const [dismissedCaseId, setDismissedCaseId] = useState<string | null>(null);
   const [prevPropSelectedCaseId, setPrevPropSelectedCaseId] = useState(propSelectedCaseId);
@@ -65,8 +62,6 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
   const [filterType, setFilterType] = useState<'ALL' | 'MINE' | 'UNASSIGNED' | 'EXPIRING'>('ALL');
   const [callNote, setCallNote] = useState('');
   const [newPhone, setNewPhone] = useState('');
-  const [scheduledDate, setScheduledDate] = useState('2026-08-18');
-  const [reattemptNote, setReattemptNote] = useState('Khách hẹn giao lại ca chiều');
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
@@ -119,27 +114,6 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
     setToastFeedback('Đã ghi nhận nhật ký liên hệ khách hàng thành công.');
     setCallNote('');
     setTimeout(() => setToastFeedback(null), 3000);
-  };
-
-  const handleDispatchReattempt = async () => {
-    if (!selectedCase) return;
-
-    const updated = {
-      ...selectedCase,
-      status: 'REATTEMPT_REQUESTED' as any,
-      version: (selectedCase.version || 1) + 1,
-      attempts: (selectedCase.attempts || 1) + 1,
-    };
-
-    setCaseList((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-    if (onUpdateException) onUpdateException(updated);
-
-    setToastFeedback(
-      selectedCase.carrier_code === 'GHN' && carrierGhnTier === 'L2'
-        ? `Đã tự động gửi yêu cầu giao lại qua API GHN cho mã ${selectedCase.tracking_code}.`
-        : `Đã tạo hồ sơ hỗ trợ cho đơn ${selectedCase.tracking_code}. Vui lòng dán lên cổng hỗ trợ của ${selectedCase.carrier_code}.`
-    );
-    setTimeout(() => setToastFeedback(null), 4000);
   };
 
   const currentTier = selectedCase?.carrier_code === 'GHN' ? carrierGhnTier : 'L1';
@@ -362,49 +336,25 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Reattempt Action Form */}
-            <div className="space-y-3 p-4 rounded-xl border border-[#FDDDD0] bg-[#FFF5F0]/50">
-              <span className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                <Send className="w-4 h-4 text-[#c23807]" />
-                Gửi Yêu Cầu Giao Lại (
-                {currentTier === 'L2' ? 'Tự động gọi qua API' : 'Tạo hồ sơ dán cổng'}):
-              </span>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    Ngày hẹn giao:
-                  </label>
-                  <input
-                    type="date"
-                    value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
-                    className="modern-input text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-600 block mb-1">
-                    Ghi chú bưu tá:
-                  </label>
-                  <input
-                    type="text"
-                    value={reattemptNote}
-                    onChange={(e) => setReattemptNote(e.target.value)}
-                    className="modern-input text-xs"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleDispatchReattempt}
-                className="btn-primary w-full justify-center text-xs py-2 mt-1"
+            {exceptionWorkbox && (
+              <section
+                aria-labelledby="exception-redelivery-handoff"
+                className="space-y-2 rounded-xl border border-(--border-subtle) p-4"
               >
-                {selectedCase.carrier_code === 'GHN' && carrierGhnTier === 'L2'
-                  ? 'Gửi Yêu Cầu Giao Lại Qua API (GHN)'
-                  : 'Tạo Hồ Sơ Hỗ Trợ Gửi Cổng Hãng (GHTK)'}
-              </button>
-            </div>
+                <h3 id="exception-redelivery-handoff" className="text-sm font-semibold">
+                  Xử lý giao lại
+                </h3>
+                <p className="text-xs leading-relaxed text-(--text-secondary)">
+                  Mở hộp việc để tra cứu ngoại lệ theo vận đơn của shop.
+                </p>
+                <Link
+                  href={exceptionWorkbox.href}
+                  className="btn-primary inline-flex min-h-11 w-full justify-center text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                >
+                  Mở hộp việc ngoại lệ
+                </Link>
+              </section>
+            )}
 
             {/* Contact Call Log Form */}
             <form onSubmit={handleLogContact} className="space-y-2">

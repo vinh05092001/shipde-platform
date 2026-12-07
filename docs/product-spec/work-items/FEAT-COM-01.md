@@ -133,6 +133,7 @@ Any authenticated merchant user can perform unified global search across primary
 | `AC-COM-01-28` | FEAT-RBAC-02 Warehouse Scope: User scoped to specific warehouse | Only shipments belonging to that warehouse returned in search; other warehouse shipments excluded | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-29` | Empty Scope Fail-Closed: Non-owner with empty scopes | Receives zero results; search fail-closed prevents unauthorized tenant data exposure | PASS — Verified in `search.supertest.spec.ts` & `search.unit.spec.ts` |
 | `AC-COM-01-30` | Registry permission `search:tenant_wide` | Permission grants tenant-wide search including unassigned records. Role names or wildcard scopes alone do not grant access to unassigned records. | Regression tests added; execution blocked by local dependency access errors |
+| `AC-COM-01-31` | Open the workbox from the legacy redelivery panel | The resolved `exception-workbox` grant controls the keyboard-accessible link to `/exceptions`. Opening it loads the shop's exception workbox and sends zero mutation requests. | Production Chromium at 1440×900 and 390×844, plus a session without the grant |
 
 ## Verification commands
 
@@ -170,6 +171,8 @@ Any authenticated merchant user can perform unified global search across primary
 - RED: Browser-blocking `window.alert(...)` calls existed in `ExceptionWorkboxTab.tsx` (lines 115, 349) and `ReconciliationTab.tsx` (lines 140, 266), and `data-table-utils.ts:93` emitted an unused `oxlint-disable` warning.
 - Command: `bun run lint && bun run typecheck && bun test apps/web/src/tests/global-search-states.test.ts`
 - GREEN: Zero `window.alert` calls remain in `apps/web/src/`, `@shipde/web` lint warnings reduced, and all 12 Turbo typecheck + lint tasks pass.
+- AC-COM-01-31 RED on `ae83aa71249fb58691e472adf8f63dbe1941ac26` at 1440×900. The legacy button displayed confirmation that GHN received the request with zero mutation requests recorded by the browser.
+- AC-COM-01-31 GREEN on a production Next.js build with synthetic loopback API responses. The dedicated Playwright check passed 3/3. Enter opened the canonical workbox, which fetched and displayed its fixture through the authorized API, at both viewport sizes. The link was absent for a session without the resolved grant.
 
 ## Residual limitations
 
