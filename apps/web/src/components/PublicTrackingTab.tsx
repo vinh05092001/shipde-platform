@@ -22,12 +22,12 @@ export const PublicTrackingTab: React.FC = () => {
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Search className="w-5 h-5 text-blue-600" />
-              Cổng Tra Cứu Hành Trình Đơn Hàng Công Khai (CN-20)
+              Cổng tra cứu hành trình cho người nhận
             </h2>
             <span className="badge-info text-xs">Dành Cho Người Mua</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Tra cứu trực tiếp không cần đăng nhập. Tự động che số điện thoại PII (BR-42), ẩn toàn bộ
+            Tra cứu trực tiếp không cần đăng nhập. Tự động che số điện thoại người nhận, ẩn toàn bộ
             cước phí và ghi chú nội bộ của shop.
           </p>
         </div>
@@ -98,8 +98,8 @@ export const PublicTrackingTab: React.FC = () => {
           <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-100 flex items-center gap-2.5 text-xs text-blue-900">
             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
             <span>
-              Quy tắc bảo mật BR-42: Cổng công khai chỉ hiển thị hành trình và số tiền thu hộ COD.
-              Cước phí và nhật ký nội bộ của shop được ẩn an toàn.
+              Cổng công khai chỉ hiển thị hành trình và số tiền thu hộ COD. Cước phí và nhật ký nội
+              bộ của shop được ẩn an toàn.
             </span>
           </div>
 

@@ -15,8 +15,8 @@ export function enableWebCors(app: INestApplication, frontendUrl: string): void 
     // An array, so other origins get no allow-origin header at all
     origin: [webOrigin(frontendUrl)],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    // Idempotency-Key: commands such as POST /orders require it (INTERNAL-API idempotency rule)
-    allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
+    // Idempotency-Key & X-Correlation-Id: web console sends both on protected API requests
+    allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Correlation-Id'],
     exposedHeaders: ['x-correlation-id'],
     credentials: false,
   });
