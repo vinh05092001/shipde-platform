@@ -59,9 +59,14 @@ export function SupportList() {
   const pick = (change: Partial<SupportListFilter>) =>
     setFilter((f) => ({ ...f, ...change, offset: change.offset ?? 0 }));
   return (
-    <div data-testid="support-list-page" className="flex flex-col gap-4">
+    <div data-testid="support-list-page" className="mx-auto max-w-5xl flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">Yêu cầu hỗ trợ</h1>
+        <div>
+          <h1 className="text-xl font-bold text-(--text-primary)">Yêu cầu hỗ trợ</h1>
+          <p className="text-sm text-(--text-secondary)">
+            Theo dõi và trao đổi trực tiếp với đội ngũ hỗ trợ kỹ thuật, vận hành Ship Dễ.
+          </p>
+        </div>
         <Link className="btn-primary" href="/support/new">
           Tạo yêu cầu hỗ trợ
         </Link>
@@ -70,11 +75,11 @@ export function SupportList() {
         <SignedOutNotice action="xem yêu cầu hỗ trợ" />
       ) : (
         <>
-          <div className="flex flex-wrap gap-3 text-sm">
-            <label className="flex flex-col gap-1">
+          <div className="modern-card p-4 flex flex-wrap gap-4 text-sm">
+            <label className="flex flex-col gap-1.5 min-w-44 font-medium text-(--text-secondary)">
               Trạng thái
               <select
-                className="input"
+                className="modern-input"
                 value={filter.status}
                 onChange={(e) => pick({ status: e.target.value as SupportListFilter['status'] })}
               >
@@ -86,10 +91,10 @@ export function SupportList() {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1.5 min-w-44 font-medium text-(--text-secondary)">
               Gắn với
               <select
-                className="input"
+                className="modern-input"
                 value={filter.context_type}
                 onChange={(e) =>
                   pick({ context_type: e.target.value as SupportListFilter['context_type'] })
@@ -105,7 +110,7 @@ export function SupportList() {
             </label>
           </div>
           {!current && (
-            <p role="status" aria-busy="true" className="text-sm text-[var(--text-muted)]">
+            <p role="status" aria-busy="true" className="text-sm text-(--text-muted)">
               Đang tải danh sách yêu cầu hỗ trợ…
             </p>
           )}
@@ -117,15 +122,21 @@ export function SupportList() {
             />
           )}
           {current?.rows?.length === 0 && filter.offset === 0 && (
-            <div data-testid="support-list-empty" className="max-w-3xl space-y-2 text-sm">
-              <p className="font-semibold">Chưa có yêu cầu hỗ trợ nào</p>
-              <p className="text-[var(--text-secondary)]">
-                Tạo yêu cầu mới khi bạn cần trợ giúp kỹ thuật hoặc vận hành từ đội ngũ Ship Dễ
+            <div
+              data-testid="support-list-empty"
+              className="modern-card p-8 text-center space-y-2 text-sm"
+            >
+              <p className="font-semibold text-(--text-primary)">Chưa có yêu cầu hỗ trợ nào</p>
+              <p className="text-(--text-secondary)">
+                Tạo yêu cầu mới khi bạn cần trợ giúp kỹ thuật hoặc vận hành từ đội ngũ Ship Dễ.
               </p>
             </div>
           )}
           {current?.rows && current.rows.length > 0 && (
-            <ul data-testid="support-list" className="divide-y divide-[var(--border-subtle)]">
+            <ul
+              data-testid="support-list"
+              className="modern-card divide-y divide-(--border-subtle) px-4"
+            >
               {current.rows.map((row) => (
                 <li key={row.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                   <Link className="font-medium underline break-words" href={`/support/${row.id}`}>

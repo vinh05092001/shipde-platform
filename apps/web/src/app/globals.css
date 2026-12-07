@@ -162,15 +162,17 @@ th {
   background-color: var(--status-risk-bg);
 }
 
-/* Modern Accessible Input Control */
-.modern-input {
+/* Modern Accessible Input Control (alias .input for feature forms) */
+.modern-input,
+.input {
   background-color: #ffffff;
   border: 1px solid var(--border-subtle);
   font-size: 14px;
   color: var(--text-primary);
   transition: all 0.15s ease;
 }
-.modern-input:focus {
+.modern-input:focus,
+.input:focus {
   outline: none;
   border-color: var(--border-focus);
   box-shadow: 0 0 0 3px rgba(194, 56, 7, 0.12);
@@ -255,7 +257,8 @@ th {
     padding: 8px 16px;
     border-radius: 10px;
   }
-  .modern-input {
+  .modern-input,
+  .input {
     width: 100%;
     padding: 9px 14px;
     border-radius: 10px;
