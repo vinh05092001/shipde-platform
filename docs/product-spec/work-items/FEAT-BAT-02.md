@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 109, S09, Settlement, bank, cases and claims |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Built on `FEAT-BAT-01` Slice A1 (settlement periods `audit_periods`, merged with Slice A1 in #884). Slice A1b reuses its `grantedAccounts` scope filter. Uses merged sessions and RBAC (`FEAT-RBAC-01`) and carrier accounts (`FEAT-CAR-02`). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A1b and Slice B, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A1b and Slice B, 2026-12-04); `CODEX` (Phase 2 recorder focus, 2026-12-07). Both under the Operator's standing authorization. |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. If one status could set or overwrite the other, a batch the carrier calls transferred would look paid while the bank has nothing, hiding missing COD money; a foreign batch write would leak or corrupt another shop's settlement. |
 | Allowed paths | `apps/api/src/settlement-batches/**`, `apps/api/src/settlement-periods/{period-body-parser,period-error.filter,settlement-periods.controller}.ts` (number-literal and path checks, deferred body problems, fail-closed 500), one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1430-settlement-batch-status.txt`, `prisma/schema.prisma` (one model, one relation and one unique on `AuditPeriod`), `prisma/migrations/20261205090200_feat_bat_02_settlement_batches/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A1b: `apps/api/src/settlement-batches/**` only (service, specs) and the existing manifest `1430-settlement-batch-status.txt`. Slice B: `apps/web/src/features/settlement-batches/{batch-write-api,record-labels,record-state,BatchRecorder,RecordForms}.ts(x)`, the `correlationOf` export in `batch-api.ts`, the `renderPeriodActions` wiring in `apps/web/src/features/settlement-batches/SettlementBatchesScreen.tsx`, `apps/web/src/app/reconciliation/settlement-batches/page.tsx`, `apps/web/src/tests/settlement-batches-record-*.test.ts(x)`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-bat-02-b` |
+| Branch | `fix/feat-bat-02-recorder-success-focus` |
 | Implementation checkout | `.worktrees/bat02a1b` Slice B: `.worktrees/bat02b` stacked on `origin/feat/feat-bat-01-b` `f2f28014` (Slice A1: `.worktrees/bat02`; Slice A1b: `.worktrees/bat02a1b` from `origin/main` `45e9bff9`) |
 | Pull Request | Slice A1: #884 (merged). Slice A1b: #925 (merged). Slice B: pending, proposed title `[FEAT-BAT-02] Slice B: finance registers a batch and records the carrier transfer and the bank match from the batch screen` |
 
@@ -145,6 +145,14 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/s
 | AC-BAT-02-10 (B) | `apps/web/src/tests/settlement-batches-record-api.test.ts` | RED with the 401 branch removed from `sendBatchCommand`: the 401 became a definite failure, `AC-BAT-02-10` fails. GREEN: fixed reason per answer, unknown field names dropped, server message never in the text, 401 only ends the session. |
 | AC-BAT-02-11 (B) | `apps/web/src/tests/settlement-batches-record-api.test.ts` | RED with the resent-`BATCH_EXISTS` rule disabled in `settle`: `AC-BAT-02-11` fails. GREEN: no answer, 500, 503 and an unreadable 201 keep the same command object; `BATCH_EXISTS` on a resend is "may already be registered" and reloads. |
 | AC-BAT-02-01…05, 07 | `apps/api/src/settlement-batches/settlement-batches.supertest.spec.ts` | Written and type-checked, not run locally (no database by rule). Run in the isolated gate via `apps/api/test-manifest/1430-settlement-batch-status.txt`. |
+
+### Phase 2 committed recorder focus receipt (2026-12-07)
+
+AC-BAT-02-09 and AC-BAT-02-11 on `/reconciliation/settlement-batches`. Enter submits the bank amount. An uncertain response retains the read-only value and offers an explicit resend with identical bytes. Once a validated response confirms the write, focus moves from the document body to the completion status if the submitting control unmounted. The status sits outside sequential Tab order.
+
+The recorder at baseline `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff` is byte-identical to the compiled RED runtime `c19eebcebe79b3954337bba6d1713212dd66b957`. Focus remained on BODY in both RED cases. Both patched cases passed at 1440 × 900 and 390 × 844 with a focused confirmation, zero Axe violations, zero browser errors and zero document-level horizontal overflow. The uncertain and confirmed captures were inspected at each width.
+
+Production web build, web typecheck, scoped oxlint and Biome, UI audit and eight recorder unit tests passed. The ops archive `shots/20261207-phase2-batch-focus-{red,green}` contains the one-worker Playwright fixture, configuration and images. Evidence uses the compiled route with account and bank responses supplied by a synthetic loopback fixture.
 
 ## Verification commands
 

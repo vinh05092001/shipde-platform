@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SettlementBatch, SettlementPeriod } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { type BatchCommand, sendBatchCommand } from './batch-write-api';
@@ -45,6 +45,14 @@ export function RowRecordButtons(props: {
 
 /** The last command's state: fixed text and the lookup code (D14); nothing after a 401 (D15). */
 export function RecordNotice({ view }: { view: RecorderView }) {
+  const done = view.phase === 'done';
+  const receipt = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // The submitting control may have unmounted. Preserve focus if the user moved elsewhere.
+    if (done && document.activeElement === document.body) receipt.current?.focus();
+  }, [done]);
+
   if (view.phase === 'idle') return null;
   if (view.phase === 'sending')
     return (
@@ -52,13 +60,14 @@ export function RecordNotice({ view }: { view: RecorderView }) {
         Đang gửi…
       </p>
     );
-  const done = view.phase === 'done';
   const text = done ? DONE_TEXT[view.kind] : view.phase === 'unknown' ? UNKNOWN_TEXT : view.text;
   return (
     <div
+      ref={done ? receipt : undefined}
       role={done ? 'status' : 'alert'}
+      tabIndex={done ? -1 : undefined}
       data-testid={`record-${view.phase}`}
-      className="space-y-1 text-sm"
+      className="scroll-mt-24 space-y-1 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
     >
       <p>{text}</p>
       {view.phase === 'failed' && view.fieldText && <p>{view.fieldText}</p>}
