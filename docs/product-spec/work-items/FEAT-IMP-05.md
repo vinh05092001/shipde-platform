@@ -262,3 +262,10 @@ Scope and acceptance follow AC-IMP-05-18. Give the import history and line table
 ## Residual limitations
 
 Imports and lines can be read (A2). A3 promotes a STAGED import into `bank_transactions`, but nothing reads them yet and the FEAT-BNK consumers still read staged lines (A4). Only the canonical template v1 is accepted: bank exports must be mapped to it, including an explicit time offset. Transaction ids are deduplicated per shop, not per bank account, so two banks reusing an id would block a file (visible, never silent) until bank accounts exist. A conflicting transaction cannot yet be corrected (A4). The upload is synchronous and holds the shop lock while the file is stored and its lines inserted (at most 50 000 lines per file). The `posted_at` column keeps milliseconds; finer digits live in `raw_payload` and the canonical hash only. The body of an upload is buffered by the connection while the guards run (bounded by the read limit once read). Round 3 was verified without local Node (Bun harness); typecheck, lint and the HTTP + PostgreSQL suite run in CI. The HTTP + PostgreSQL suite and the migration were not executed locally.
+
+## UI follow-up — Bind bank statement promotion to the selected revision (2026-12-08)
+
+- Scope. Bank statement selection and promotion, plus its existing interaction spec.
+- Acceptance. Bind the displayed detail, line data and promotion controls to the current selection and keep late responses from an obsolete request from updating the active panel.
+- Evidence. Six Chromium cases and two focused Bun tests passed. A two-revision case verified keyboard operation, delayed selection, and retry. Both viewports passed Axe and no-overflow checks.
+- Verification limits. Chromium used fixture responses. No deployment, schema or API contract change.

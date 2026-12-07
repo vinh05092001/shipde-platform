@@ -192,10 +192,22 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId('role-dashboard-scope')).toContainText('Toàn shop');
       await expect(page.getByTestId('role-dashboard-business-date')).toContainText('05/12/2026');
       await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
+      await expect(page.getByTestId('role-dashboard-orders-created_last_7_days')).toHaveText('120');
       await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
+      await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toHaveText('2');
+      await expect(page.getByTestId('role-dashboard-exceptions-due_soon')).toHaveText('1');
+      await expect(page.getByTestId('role-dashboard-exceptions-opened_today')).toHaveText('3');
       await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
+      await expect(page.getByTestId('role-dashboard-returns-received_today')).toHaveText('1');
+      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(1);
+      await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toBeInViewport();
+      await expect(page.getByTestId('role-dashboard-exceptions-due_soon')).toBeInViewport();
+      await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toBeInViewport();
       await expect(page.getByTestId('role-dashboard-orders-drill-down')).toHaveCount(0);
       await expect(page.getByTestId('role-dashboard-returns-drill-down')).toHaveCount(0);
+      const overview = info.outputPath(`dashboard-overview-${size}.png`);
+      await page.screenshot({ path: overview });
+      await info.attach(`dashboard-overview-${size}`, { path: overview, contentType: 'image/png' });
 
       // Keyboard traversal: skip link -> main -> Tải lại -> Mở hộp việc ngoại lệ (/exceptions)
       await page.keyboard.press('Tab');
@@ -276,6 +288,34 @@ for (const viewport of VIEWPORTS) {
       expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH, DASHBOARD_PATH]);
       expect(trace.problems).toEqual([]);
       await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
+    });
+
+    test('off-contract data offers a keyboard retry and recovers scoped totals', async ({
+      page,
+      baseURL,
+    }, info) => {
+      const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
+        permissions: ['order:view'],
+        dashboardReplies: [
+          () => ({ ...dashboardOk({ business_date: '2026-12-04' }), offContract: true }),
+          () => dashboardOk({ scope: 'GRANTED', exceptions: null, returns: null }),
+        ],
+      });
+      await page.goto(DASHBOARD_ROUTE);
+      const error = page.getByTestId('role-dashboard-error-unavailable');
+      const retry = error.getByRole('button', { name: 'Thử lại' });
+      await expect(error).toHaveAttribute('role', 'alert');
+      await expect(retry).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Tab');
+      await auditViewport(page, info, `dashboard-error-${size}`, retry);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
+      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(0);
+      expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH, DASHBOARD_PATH]);
+      expect(trace.problems).toEqual([]);
     });
 
     test('403 forbidden denial renders ForbiddenPanel without leaking server text', async ({

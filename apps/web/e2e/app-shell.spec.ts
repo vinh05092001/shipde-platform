@@ -138,6 +138,42 @@ test('explicit logout cannot revoke or clear a replacement login while session l
   );
 });
 
+for (const width of [1440, 390]) {
+  test(`Control Tower opens manual order creation at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page, ['order:view_create']);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.route('**/api/v1/warehouses?**', (route) =>
+      route.fulfill({ json: { data: [{ id: 'shell-warehouse', code: 'HCM', name: 'Kho HCM' }] } })
+    );
+    await page.goto('/?view=dashboard');
+    const action = page.getByRole('main').getByRole('link', { name: 'Tạo đơn thủ công' });
+    await expect(action).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await screenshot(page, info, `control-tower-${width}`);
+
+    await action.click();
+    await expect(page).toHaveURL(/\/orders\/new$/);
+    await expect(page.getByRole('heading', { name: 'Tạo đơn thủ công' })).toBeVisible();
+    await expect(page.getByLabel('Mã đơn nguồn')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('Control Tower hides manual order creation when the signed-in owner lacks the grant', async ({
+  page,
+}) => {
+  await session(page, ['order:view']);
+  await page.goto('/?view=dashboard');
+  await expect(page.getByText('Điều hành thời gian thực')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tạo đơn thủ công' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Tạo đơn hàng/ })).toHaveCount(0);
+});
+
 const importsPath = '/settings/imports';
 const importsLabel = 'Nhập dữ liệu';
 
