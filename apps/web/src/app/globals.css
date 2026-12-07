@@ -73,6 +73,22 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Unified B2B SaaS typography hierarchy (clean 1.2 modular rhythm) */
+#shell-content h1 {
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+#shell-content h2 {
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 /* Tabular numbers for financial precision */
 .tabular-nums,
 .font-mono,

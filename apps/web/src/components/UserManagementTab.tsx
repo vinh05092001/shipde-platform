@@ -816,7 +816,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       code: 'reconciliation:approve_rate_policy',
       name: 'Phê duyệt chính sách đối soát',
       feature: 'Phê duyệt chính sách đối soát',
-      rule: 'BR-12 · Tách quyền SoD Maker-Checker (Checker phê duyệt chính sách)',
+      rule: 'Phê duyệt 2 lớp (người duyệt tách biệt người tạo)',
     },
     {
       id: 'p_close_period',
@@ -919,7 +919,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const handleRevokeDevice = (deviceId: string, userName: string) => {
     setDeviceSessions((prev) => prev.filter((d) => d.id !== deviceId));
     setToastMessage(
-      `[BR-08]: Đã thu hồi quyền truy cập của thiết bị [${userName}]. Mọi lệnh quét offline từ máy này sẽ bị từ chối với mã 401 device_revoked.`
+      `Đã thu hồi quyền truy cập của thiết bị [${userName}]. Mọi lệnh quét ngoại tuyến từ máy này sẽ bị từ chối.`
     );
     setTimeout(() => setToastMessage(null), 5000);
   };
@@ -974,13 +974,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Shield className="w-5 h-5 text-blue-600 shrink-0" />
-              Trung Tâm Phân Quyền & Quản Trị Cửa Hàng (Multi-Store RBAC)
+              Quản lý nhân sự & phân quyền cửa hàng
             </h2>
-            <span className="badge-ok text-xs">Chuẩn Tách Quyền BR-12</span>
+            <span className="badge-ok text-xs">Phê duyệt 2 lớp</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Phân quyền chi tiết theo từng người dùng, giới hạn phạm vi truy cập theo chi nhánh/kho,
-            và thu hồi thiết bị từ xa (BR-08)
+            và thu hồi thiết bị từ xa
           </p>
         </div>
 
@@ -1027,10 +1027,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             icon: Store,
             count: stores.length,
           },
-          { id: 'matrix', label: '4. Ma Trận Quyền Nghiệp Vụ (RBAC)', icon: Sliders },
+          { id: 'matrix', label: '4. Ma trận quyền nghiệp vụ', icon: Sliders },
           {
             id: 'devices',
-            label: '5. Phiên Thiết Bị & Thu Hồi Từ Xa (BR-08)',
+            label: '5. Phiên thiết bị & thu hồi từ xa',
             icon: Smartphone,
             count: deviceSessions.length,
           },
@@ -2034,8 +2034,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
               <p className="text-slate-600 text-[11px] leading-relaxed">
                 Hệ thống thực thi nguyên tắc phân chia trách nhiệm (Segregation of Duties). Quy tắc{' '}
-                <strong>Maker-Checker (BR-12)</strong> khóa cứng không cho phép vai trò CSKH tự
-                duyệt sai lệch đối soát tài chính nhằm phòng ngừa gian lận.
+                <strong>Phê duyệt 2 lớp</strong> khóa cứng không cho phép vai trò CSKH tự duyệt sai
+                lệch đối soát tài chính nhằm phòng ngừa gian lận.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2109,7 +2109,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     Mô hình phân quyền hoạt động:
                   </span>
                   <span className="badge-ok text-[11px]">
-                    Live RBAC: {liveRoles.length} vai trò (
+                    Vai trò đang hoạt động: {liveRoles.length} vai trò (
                     {liveRoles.filter((r) => !r.is_system).length} tùy chỉnh)
                   </span>
                 </div>
@@ -2195,7 +2195,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <div className="modern-card p-4 bg-slate-50/70 text-xs space-y-1">
             <h4 className="font-bold text-slate-900 flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-blue-600" />
-              <span>Cơ Chế Thu Hồi Quyền Thiết Bị Từ Xa (CN-25 · BR-08)</span>
+              <span>Thu hồi quyền thiết bị từ xa</span>
             </h4>
             <p className="text-slate-600 text-[11px]">
               Khi thiết bị PDA của nhân viên kho bị thất lạc, Chủ Shop có thể thu hồi phiên tức thì.
@@ -2485,7 +2485,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       <input
                         type="text"
                         data-testid="carrier-scopes-input"
-                        placeholder="UUID tài khoản vận chuyển phân cách bởi dấu phẩy"
+                        placeholder="Mã tài khoản vận chuyển, phân cách bằng dấu phẩy"
                         value={editCarrierScopes.join(', ')}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -2498,7 +2498,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         className="modern-input w-full text-xs font-mono"
                       />
                       <span className="text-[10px] text-slate-400 block">
-                        Nhập UUID tài khoản vận chuyển (vd: c0000000-0000-0000-0000-000000000001)
+                        Nhập mã tài khoản vận chuyển (ví dụ: c0000000-0000-0000-0000-000000000001)
                       </span>
                     </div>
                   )}

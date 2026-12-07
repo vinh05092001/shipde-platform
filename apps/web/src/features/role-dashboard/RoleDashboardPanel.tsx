@@ -177,7 +177,8 @@ export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
             className="text-xs text-(--text-secondary) tabular-nums"
             data-testid="role-dashboard-evaluated-at"
           >
-            Cập nhật lúc: {formatDateTime(evaluatedAt) ?? evaluatedAt} ({data.time_zone})
+            Cập nhật lúc: {formatDateTime(evaluatedAt) ?? evaluatedAt} (
+            {data.time_zone === 'Asia/Ho_Chi_Minh' ? 'Giờ Việt Nam' : data.time_zone})
           </span>
           <button
             type="button"

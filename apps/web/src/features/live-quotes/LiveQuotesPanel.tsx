@@ -320,7 +320,7 @@ function LiveQuotesContent({
         </h2>
         <p className="mt-1 text-xs text-(--text-secondary)">
           Mỗi tài khoản hãng hợp lệ được hỏi song song trong ngân sách 8 giây; một hãng chậm hoặc
-          lỗi sẽ được cô lập và không chặn kết quả của các hãng khác (BR-AVL-02).
+          lỗi sẽ được cô lập và không chặn kết quả của các hãng khác.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>

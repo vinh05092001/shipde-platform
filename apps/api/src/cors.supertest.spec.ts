@@ -38,7 +38,10 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       .options('/cors-probe/200')
       .set('Origin', origin)
       .set('Access-Control-Request-Method', method)
-      .set('Access-Control-Request-Headers', 'authorization,content-type,idempotency-key');
+      .set(
+        'Access-Control-Request-Headers',
+        'authorization,content-type,idempotency-key,x-correlation-id'
+      );
 
   it('answers a preflight from the web origin with only the needed methods and headers', async () => {
     const res = await preflight(WEB).expect(204);
@@ -54,6 +57,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       'Authorization',
       'Content-Type',
       'Idempotency-Key',
+      'X-Correlation-Id',
     ]);
     assert.strictEqual(res.headers['access-control-allow-credentials'], undefined);
     assert.match(res.headers['vary'] ?? '', /Origin/);

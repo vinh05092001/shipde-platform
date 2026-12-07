@@ -32,8 +32,8 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
   expect(seen.length).toBe(countBeforeInvalid);
 
   await page.getByLabel('Mã kho').fill(WH_ID.toUpperCase());
-  await page.getByLabel('Người xử lý').selectOption({ label: 'Người xử lý khác (UUID)' });
-  await page.getByLabel('Mã người xử lý (UUID)').fill(OTHER_OPERATOR_ID.toUpperCase());
+  await page.getByLabel('Người xử lý').selectOption({ label: 'Người xử lý khác' });
+  await page.getByLabel('Mã người xử lý').fill(OTHER_OPERATOR_ID.toUpperCase());
   await page.getByRole('button', { name: 'Áp dụng' }).click();
 
   await expect
