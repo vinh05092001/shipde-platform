@@ -142,7 +142,23 @@ In scope (B): SCR-ORD-02 create form at `/orders/new` (source code, sender wareh
 | A3 (#908, merged) | Edit before shipment with version check. AC-09. |
 | A4 | `parcels` table and multi-parcel create and read. AC-10. Split from A3 to keep each slice under the size limit. |
 | B (`feat/feat-src-01-b`) | SCR-ORD-02 web form and order page wired to A1. AC-11, AC-12. |
-| Later | Canonical address from FEAT-ADR-01 (BR-ADR-01); restricted goods and duplicate checks with FEAT-SRC-03. |
+| B follow-up | SCR-ORD-02 sends the confirmed FEAT-ADR-01 candidate with the entered recipient address (BR-ADR-01). |
+| Later | Remaining restricted goods and duplicate checks with FEAT-SRC-03. |
+
+### SCR-ORD-02 address confirmation follow-up
+
+FEAT-ADR-01 D8 and D12 govern the optional preview and the create payload. Scope extends Slice B to `apps/web/src/features/addresses/AddressNormalizeField.tsx`, its preview client `api.ts` and `apps/web/e2e/source-order-address.responsive.spec.ts`. The picker owns the three administrative inputs. All three remain required on order save. A matched preview or an explicitly confirmed radio choice supplies the reference version and codes. Editing an administrative field clears the selection. A stale or rejected choice requires another check or a corrected address. Unchecked and unmatched text can use the existing manual create path.
+
+For a two-tier release, create preserves district text and matches province and ward. After a district miss, the order picker can preview those two levels and use the returned choices only when the reference version agrees and each ward is directly under the province. The create transaction rechecks the choice after authorization and origin validation.
+
+Verification on base `beb33cdc2` for AC-SRC-01-11/12 and AC-ADR-01-09:
+
+| Directory | Command | Result |
+|---|---|---|
+| `apps/web` | `bun test ./src/tests/address-normalize.test.tsx ./src/features/orders/source-order/form-model.test.ts ./src/features/orders/source-order/preview-order-address.test.ts` | 7 passed. The two form-model tests first failed against the original body builder. |
+| `apps/api` | `bun test ./src/addresses/canonical-address.unit.spec.ts ./src/addresses/canonical-address.lock-order.unit.spec.ts ./src/orders/orders.unit.spec.ts` | 14 passed, including address preservation, scoped access, and reference changes while waiting for a write. |
+| `apps/web` | `bun run test:interactions source-order.interactions.spec.ts --workers=1` | 11 passed. Covers save rejection, choice, stale version and retry through the form. |
+| `apps/web` | `bun run test:a11y source-order-address.responsive.spec.ts --workers=1` | 2 passed after a successful 8-task production build. Chromium exercised the route against synthetic responses, passed Axe on the picker, and recorded visually checked screenshots at 390 × 844 and 1440 × 900. UI audit passed. |
 
 - [x] T01 Plan, decisions D1–D9, register and traceability rows.
 - [x] T02 A1 tests per AC; causal RED on the unit tests.

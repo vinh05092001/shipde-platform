@@ -30,6 +30,10 @@ export interface AddressNormalizeFieldProps {
   idPrefix?: string;
   legend?: string;
   initialDraft?: AddressDraft;
+  requireAllLevels?: boolean;
+  saveErrors?: FieldErrors;
+  preview?: typeof previewAddress;
+  onCheckingChange?: (checking: boolean) => void;
   /** Called whenever the usable outcome changes; hosts save only a CONFIRMED resolution. */
   onResolutionChange?: (resolution: AddressResolution, draft: AddressDraft) => void;
 }
@@ -42,6 +46,10 @@ export function AddressNormalizeField({
   idPrefix = 'address',
   legend = 'Địa chỉ hành chính',
   initialDraft = EMPTY_DRAFT,
+  requireAllLevels = false,
+  saveErrors,
+  preview = previewAddress,
+  onCheckingChange,
   onResolutionChange,
 }: AddressNormalizeFieldProps) {
   const [draft, setDraft] = useState<AddressDraft>(initialDraft);
@@ -63,6 +71,10 @@ export function AddressNormalizeField({
   useEffect(() => {
     notify.current?.(resolutionOf(result, confirmed), draft);
   }, [result, confirmed, draft]);
+
+  useEffect(() => {
+    onCheckingChange?.(loading);
+  }, [onCheckingChange, loading]);
 
   const unmatchedField =
     result?.status === 'NOT_FOUND' ? LEVEL_FIELD[result.unmatched_level ?? 'PROVINCE'] : null;
@@ -98,7 +110,7 @@ export function AddressNormalizeField({
     const current = ++sequence.current;
     setLoading(true);
     try {
-      const data = await previewAddress(toPreviewBody(draft));
+      const data = await preview(toPreviewBody(draft));
       if (current === sequence.current) setResult(data);
     } catch (error) {
       const problem = isAddressRequestError(error) ? error : { fields: {} };
@@ -120,15 +132,16 @@ export function AddressNormalizeField({
     }
   };
 
+  const errorFor = (field: AddressField) => fieldErrors[field] || saveErrors?.[field];
   const describedBy = (field: AddressField) =>
-    fieldErrors[field]
+    errorFor(field)
       ? `${domId}-${field}-error`
       : unmatchedField === field
         ? `${domId}-not-found`
         : undefined;
 
   return (
-    <fieldset data-testid={`${idPrefix}-normalize`} className="space-y-3">
+    <fieldset data-testid={`${idPrefix}-normalize`} className="min-w-0 space-y-3">
       <legend className="text-sm font-semibold text-[var(--text-primary)]">{legend}</legend>
       <div className="grid gap-3 sm:grid-cols-3">
         {ADDRESS_FIELDS.map((field) => (
@@ -138,7 +151,7 @@ export function AddressNormalizeField({
               className="block text-sm font-medium text-[var(--text-secondary)]"
             >
               {FIELD_LABEL[field]}
-              {field === 'province' ? ' *' : ' (không bắt buộc)'}
+              {requireAllLevels || field === 'province' ? ' *' : ' (không bắt buộc)'}
             </label>
             <input
               id={`${domId}-${field}`}
@@ -148,8 +161,8 @@ export function AddressNormalizeField({
               className="modern-input"
               value={draft[field]}
               autoComplete="off"
-              aria-required={field === 'province'}
-              aria-invalid={Boolean(fieldErrors[field]) || unmatchedField === field}
+              aria-required={requireAllLevels || field === 'province'}
+              aria-invalid={Boolean(errorFor(field)) || unmatchedField === field}
               aria-describedby={describedBy(field)}
               onChange={(event) => edit(field, event.target.value)}
               onKeyDown={(event) => {
@@ -158,9 +171,9 @@ export function AddressNormalizeField({
                 void check();
               }}
             />
-            {fieldErrors[field] && (
+            {errorFor(field) && (
               <p id={`${domId}-${field}-error`} className="text-sm text-[var(--status-risk-text)]">
-                {fieldErrors[field]}
+                {errorFor(field)}
               </p>
             )}
           </div>
@@ -177,7 +190,9 @@ export function AddressNormalizeField({
         </button>
         {!result && !loading && !requestError && !forbidden && (
           <p className="text-sm text-[var(--text-muted)]">
-            Nhập ít nhất tỉnh/thành phố rồi kiểm tra để lấy địa chỉ chuẩn trước khi lưu.
+            {requireAllLevels
+              ? 'Kiểm tra để đối chiếu địa chỉ đã nhập với danh mục hành chính.'
+              : 'Nhập ít nhất tỉnh/thành phố rồi kiểm tra để lấy địa chỉ chuẩn trước khi lưu.'}
           </p>
         )}
       </div>
@@ -198,6 +213,7 @@ export function AddressNormalizeField({
           >
             <SearchX aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             {notFoundMessage(result.unmatched_level ?? 'PROVINCE')}
+            {requireAllLevels && ' Nếu địa chỉ đã nhập đúng, bạn vẫn có thể lưu theo nội dung này.'}
           </p>
         )}
         {result?.status === 'AMBIGUOUS' && !confirmed && (
@@ -241,7 +257,7 @@ function ConfirmedAddress({
         <p className="font-medium text-[var(--status-ok-text)]">Đã xác nhận địa chỉ chuẩn</p>
         <p className="text-[var(--text-primary)]">{candidateLabel(candidate)}</p>
         {missing && <p className="text-[var(--text-secondary)]">{missing}</p>}
-        <p className="font-mono text-xs text-[var(--text-muted)]">
+        <p className="break-all font-mono text-xs text-[var(--text-muted)]">
           {candidateCodes(candidate)} · {referenceVersion}
         </p>
       </div>

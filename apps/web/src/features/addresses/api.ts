@@ -64,7 +64,28 @@ export async function previewAddress(
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw toRequestError(res.status, body);
   const data = (body as AddressNormalizeResponse | null)?.data;
-  if (!data || !Array.isArray(data.candidates)) throw toRequestError(res.status, body);
+  if (
+    !data ||
+    !Array.isArray(data.candidates) ||
+    typeof data.reference_version !== 'string' ||
+    !data.reference_version
+  )
+    throw toRequestError(res.status, body);
+  const validUnit = (unit: AddressNormalizeResult['candidates'][number]['province']) =>
+    unit && typeof unit.code === 'string' && typeof unit.name === 'string';
+  const validCandidates = data.candidates.every(
+    (candidate) =>
+      candidate &&
+      validUnit(candidate.province) &&
+      (candidate.district === null || validUnit(candidate.district)) &&
+      (candidate.ward === null || validUnit(candidate.ward))
+  );
+  const count = data.candidates.length;
+  const validStatus =
+    (data.status === 'MATCHED' && count === 1 && data.requires_confirmation === false) ||
+    (data.status === 'AMBIGUOUS' && count > 1 && data.requires_confirmation === true) ||
+    (data.status === 'NOT_FOUND' && count === 0 && data.requires_confirmation === false);
+  if (!validCandidates || !validStatus) throw toRequestError(res.status, body);
   return data;
 }
 
