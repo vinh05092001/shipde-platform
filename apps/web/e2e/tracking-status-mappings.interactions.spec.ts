@@ -107,12 +107,21 @@ test('lists unmapped queue, stages a raw status into a published version, resolv
   await page.getByLabel('Nhãn phiên bản (1–40 ký tự)').fill('GHTK-2026-12-06');
   await page.getByLabel('Nguồn ánh xạ (source)').fill('GHTK Spec');
   await page.getByLabel('Tham chiếu bằng chứng (evidence_ref)').fill('TICKET-TRK-13');
+  await page.getByRole('button', { name: 'Phát hành phiên bản ánh xạ' }).click();
+  await expect(page.getByRole('alert')).toContainText('Chọn trạng thái chuẩn cho dòng 1');
+  expect(capturedPublishBody).toBeNull();
+  await page.getByRole('button', { name: 'Thêm dòng ánh xạ' }).click();
+  await expect(page.getByLabel('Trạng thái chuẩn #2')).toHaveValue('');
+  await page.getByRole('button', { name: 'Xóa', exact: true }).last().click();
   await page.getByLabel('Trạng thái chuẩn #1').selectOption('DELIVERY_FAILED');
   await page.getByRole('button', { name: 'Phát hành phiên bản ánh xạ' }).click();
 
   await expect(page.getByText(/Đã phát hành phiên bản GHTK-2026-12-06/)).toBeVisible();
   await expect(page.getByText('MAPPED → DELIVERY_FAILED (GHTK-2026-12-06)')).toBeVisible();
-  expect(capturedPublishBody).not.toBeNull();
+  expect(capturedPublishBody).toMatchObject({
+    carrier_code: 'GHTK',
+    entries: [{ raw_status: '13', canonical_status: 'DELIVERY_FAILED' }],
+  });
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
