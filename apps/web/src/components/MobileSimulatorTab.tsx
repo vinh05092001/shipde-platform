@@ -48,7 +48,6 @@ export const MobileSimulatorTab: React.FC = () => {
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Tối ưu cho CSKH cứu đơn lưu động và Thủ kho quét nhận hàng hoàn ngoại tuyến SQLite
-            (BR-40)
           </p>
         </div>
 
@@ -449,7 +448,7 @@ export const MobileSimulatorTab: React.FC = () => {
                     <span className="font-bold text-sm text-slate-900 block">
                       Đối Soát & Hạn Khiếu Nại
                     </span>
-                    <span className="text-[10px] text-slate-400">Giám sát thời hiệu BR-37</span>
+                    <span className="text-[10px] text-slate-400">Giám sát hạn khiếu nại</span>
                   </div>
 
                   <div className="p-4 bg-white rounded-2xl border border-slate-200/80 shadow-xs space-y-1">

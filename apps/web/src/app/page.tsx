@@ -320,114 +320,95 @@ export default function ShipDeConsoleApp() {
           </div>
         )}
 
-        {/* Top Header */}
+        {/* Top Action Toolbar (no duplicate brand logo — AppShell owns topbar chrome) */}
         <section
           aria-label="Thao tác vận hành"
           className="border-b border-(--border-subtle) bg-(--bg-card)"
         >
-          <div className="max-w-[1600px] mx-auto p-4 flex flex-wrap items-center justify-between gap-3">
-            {/* Logo & Store Selector */}
-            <div className="flex items-center gap-3.5">
-              <div
-                onClick={() => setActiveTab('dashboard')}
-                className="w-8.5 h-8.5 rounded-xl bg-[#c23807] text-white flex items-center justify-center font-black text-base shadow-xs cursor-pointer"
-              >
-                S
-              </div>
-              <div className="flex items-center gap-2">
-                <span
-                  onClick={() => setActiveTab('dashboard')}
-                  className="font-black text-slate-900 text-base tracking-tight cursor-pointer"
+          <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            {/* Store / Branch Scope Selector */}
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setStoreMenuOpen(!storeMenuOpen)}
+                  className="h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 px-3 rounded-lg border border-slate-200 transition cursor-pointer"
                 >
-                  Ship Dễ
-                </span>
+                  <Store className="w-3.5 h-3.5 text-(--primary)" />
+                  <span className="truncate max-w-52">{currentStoreObj.name}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
 
-                {/* Branch Selector */}
-                <div className="relative ml-2">
-                  <button
-                    type="button"
-                    onClick={() => setStoreMenuOpen(!storeMenuOpen)}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-[#F6F5F3] hover:bg-[#EAE7E4] px-3 py-1.5 rounded-lg border border-[#EAE7E4] transition cursor-pointer"
-                  >
-                    <Store className="w-3.5 h-3.5 text-[#c23807]" />
-                    <span className="truncate max-w-[150px]">{currentStoreObj.name}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                  </button>
-
-                  {storeMenuOpen && (
-                    <div className="absolute left-0 mt-1.5 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
-                      <div className="px-2.5 py-1.5 border-b border-slate-100 font-bold text-[11px] text-slate-400 uppercase tracking-wider">
-                        Phạm Vi Chi Nhánh / Kho Xuất Hàng:
-                      </div>
-                      {STORES_LIST.map((store) => (
-                        <button
-                          key={store.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedStore(store.id);
-                            setStoreMenuOpen(false);
-                            showToast(`Đã chuyển phạm vi: ${store.name}`);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-lg transition flex items-center justify-between ${
-                            selectedStore === store.id
-                              ? 'bg-[#FFF5F0] text-[#c23807] font-bold'
-                              : 'hover:bg-slate-50 text-slate-700'
-                          }`}
-                        >
-                          <span className="truncate">{store.name}</span>
-                          <span className="font-mono text-xs text-slate-400">{store.code}</span>
-                        </button>
-                      ))}
+                {storeMenuOpen && (
+                  <div className="absolute left-0 mt-1.5 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
+                    <div className="px-2.5 py-1.5 border-b border-slate-100 font-bold text-[11px] text-slate-400 uppercase tracking-wider">
+                      Phạm vi chi nhánh / kho xuất hàng:
                     </div>
-                  )}
-                </div>
+                    {STORES_LIST.map((store) => (
+                      <button
+                        key={store.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStore(store.id);
+                          setStoreMenuOpen(false);
+                          showToast(`Đã chuyển phạm vi: ${store.name}`);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-lg transition flex items-center justify-between ${
+                          selectedStore === store.id
+                            ? 'bg-[#FFF5F0] text-[#c23807] font-bold'
+                            : 'hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span className="truncate">{store.name}</span>
+                        <span className="font-mono text-xs text-slate-400">{store.code}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Top Operational Status & Actions */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Existing entity search: Ctrl/Cmd+Shift+K */}
               <button
                 type="button"
-                aria-label="Tìm mã đơn hàng"
+                aria-label="Tìm vận đơn và đơn hàng"
                 aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
-                title="Tìm mã đơn hàng (Ctrl hoặc Command Shift K)"
+                title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
                 onClick={() => setGlobalSearchOpen(true)}
-                className="flex items-center gap-2 text-xs font-medium text-slate-600 bg-[#F6F5F3] hover:bg-[#EAE7E4] border border-[#EAE7E4] px-3 py-1.5 rounded-lg transition"
+                className="h-9 flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 rounded-lg transition cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-slate-400" />
-                <span>Tìm mã</span>
+                <Search className="w-3.5 h-3.5 text-slate-500" />
+                <span>Tìm vận đơn</span>
               </button>
 
               {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
               <OrderIngestionHandoffLink />
 
-              {/* Create Shipment / Order CTA */}
-              {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') && (
-                <button
-                  type="button"
-                  onClick={() => setCreateOrderOpen(true)}
-                  className="btn-primary text-xs shrink-0 py-1.5 px-3"
-                  title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
-                >
-                  <span>+ Tạo Đơn Hàng</span>
-                </button>
-              )}
+              {/* Create Shipment / Order CTA (avoid stacking a second orange CTA on shipments view) */}
+              {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
+                activeTab !== 'shipments' && (
+                  <button
+                    type="button"
+                    onClick={() => setCreateOrderOpen(true)}
+                    className="btn-primary h-9 min-h-0 text-xs shrink-0 py-0 px-3.5"
+                    title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
+                  >
+                    <span>+ Tạo đơn hàng</span>
+                  </button>
+                )}
 
               {/* Settings (Full-Page View) */}
-              {currentRole === 'OWNER' && (
+              {currentRole === 'OWNER' && activeTab !== 'settings' && (
                 <button
                   type="button"
                   onClick={() => setActiveTab('settings')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
-                    activeTab === 'settings'
-                      ? 'bg-[#c23807] text-white border-[#c23807]'
-                      : 'bg-[#F6F5F3] text-slate-700 hover:bg-[#EAE7E4] border-[#EAE7E4]'
-                  }`}
+                  className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border transition cursor-pointer bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200"
                   title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
                 >
                   <Settings className="w-3.5 h-3.5" />
-                  <span>Cài Đặt Cửa Hàng</span>
+                  <span>Cài đặt cửa hàng</span>
                 </button>
               )}
 
@@ -438,13 +419,13 @@ export default function ShipDeConsoleApp() {
                   aria-label="Chuyển Vai Trò Vận Hành"
                   value={currentRole}
                   onChange={(event) => handleRoleChange(event.target.value)}
-                  className="modern-input max-w-40"
+                  className="modern-input h-9 py-0 px-3 w-auto min-w-44 text-xs font-medium"
                 >
                   <option value="OWNER">Chủ Shop (Owner)</option>
-                  <option value="OPS_CSKH">CSKH / Vận Hành (Ops)</option>
-                  <option value="ACCOUNTANT">Kế Toán Đối Soát</option>
-                  <option value="WAREHOUSE">Thủ Kho Quét Hoàn</option>
-                  <option value="BACKOFFICE">Quản Trị Hệ Thống</option>
+                  <option value="OPS_CSKH">CSKH / Vận hành</option>
+                  <option value="ACCOUNTANT">Kế toán đối soát</option>
+                  <option value="WAREHOUSE">Thủ kho quét hoàn</option>
+                  <option value="BACKOFFICE">Quản trị hệ thống</option>
                 </select>
               </label>
             </div>
@@ -549,9 +530,9 @@ export default function ShipDeConsoleApp() {
           </div>
 
           <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
-            <span>Bảo vệ PII</span>
-            <span>Tách quyền tài chính Maker-Checker</span>
-            <span>Quét hoàn lũy đẳng</span>
+            <span>Bảo mật dữ liệu khách hàng</span>
+            <span>Phê duyệt tài chính 2 lớp</span>
+            <span>Quét hoàn chống trùng</span>
           </div>
         </div>
       </footer>
