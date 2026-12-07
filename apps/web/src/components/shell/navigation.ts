@@ -129,7 +129,7 @@ const targets: NavTarget[] = [
     href: '/shipments/labels',
     group: 'Đơn hàng',
     icon: Package,
-    permissions: ['shipment:create_update'],
+    permissions: ['shipment:print_handover'],
   },
   {
     id: 'waybill-tracking',
@@ -137,7 +137,7 @@ const targets: NavTarget[] = [
     href: '/tracking',
     group: 'Đơn hàng',
     icon: Route,
-    permissions: ['order:view', 'shipment:track_exceptions'],
+    permissions: ['shipment:track_exceptions'],
   },
   {
     id: 'shipping-quotes',
@@ -305,7 +305,7 @@ const targets: NavTarget[] = [
     href: '/reconciliation/billing/events',
     group: 'Đối soát',
     icon: Banknote,
-    permissions: ['reconciliation:view_audit'],
+    permissions: ['reconciliation:run_review_audit'],
   },
   {
     id: 'three_ledgers',
@@ -397,11 +397,11 @@ const targets: NavTarget[] = [
   },
   {
     id: 'address-mappings',
-    label: 'Đồng bộ địa chỉ hãng',
+    label: 'Tra cứu địa chỉ hãng',
     href: '/settings/address-mappings',
     group: 'Cấu hình',
     icon: Route,
-    permissions: ['iam:shop_config'],
+    permissions: ['order:view_create', 'iam:shop_config'],
   },
   {
     id: 'privacy-retention',
@@ -409,7 +409,7 @@ const targets: NavTarget[] = [
     href: '/settings/privacy',
     group: 'Cấu hình',
     icon: Lock,
-    permissions: ['iam:shop_config'],
+    permissions: ['iam:shop_view', 'iam:shop_config'],
   },
   {
     id: 'support-access',

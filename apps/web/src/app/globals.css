@@ -124,8 +124,31 @@ th {
   }
 }
 
-#shell-content > * {
-  animation: shipdeFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+@media (prefers-reduced-motion: no-preference) {
+  #shell-content > * {
+    animation: shipdeFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+/* Editorial Auth Brand Panel (subtle warm ambient depth + fine grid, no flat slab) */
+.auth-brand-panel {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(640px circle at 85% 15%, rgba(234, 88, 12, 0.22), transparent 60%),
+    radial-gradient(520px circle at 15% 88%, rgba(56, 189, 248, 0.12), transparent 55%),
+    linear-gradient(160deg, #0b1120 0%, #111827 55%, #171c2b 100%);
+}
+.auth-brand-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+.auth-form-pane {
+  background-color: #f6f5f2;
+  background-image:
+    radial-gradient(560px circle at 92% 8%, rgba(194, 65, 12, 0.07), transparent 60%),
+    radial-gradient(480px circle at 8% 92%, rgba(15, 23, 42, 0.04), transparent 55%);
 }
 
 /* Card Primitive */
@@ -217,16 +240,22 @@ th {
 .modern-input,
 .input {
   background-color: #ffffff;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid #94a3b8;
   font-size: 14px;
   color: var(--text-primary);
-  transition: all 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.modern-input[aria-invalid='true'],
+.input[aria-invalid='true'] {
+  border-color: var(--status-risk-text);
 }
 .modern-input:focus,
 .input:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(194, 56, 7, 0.12);
+  box-shadow: 0 0 0 3px rgba(194, 56, 7, 0.16);
 }
 
 /* Semantic Badges */
