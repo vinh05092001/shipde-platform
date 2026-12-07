@@ -9,8 +9,8 @@ import {
   ExternalLink,
   RefreshCw,
   RotateCcw,
-  AlertCircle,
-  AlertTriangle,
+  CircleAlert,
+  TriangleAlert,
   Store,
   Warehouse as WarehouseIcon,
   Users,
@@ -499,7 +499,7 @@ export function OnboardingFlow({
           className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 flex flex-col sm:flex-row sm:items-start justify-between gap-3 shadow-xs"
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <CircleAlert className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="text-xs space-y-1">
               <div className="font-bold">Không thể hoàn tất thao tác</div>
               <div>{errorMessage}</div>
@@ -765,7 +765,7 @@ export function OnboardingFlow({
                       )}
                       {isBlocked && (
                         <span className="badge-warn text-xs font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                          <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                          <TriangleAlert className="w-3 h-3" aria-hidden="true" />
                           <span>
                             {isTestOrderStep ? 'Chờ hệ thống xác nhận' : 'Bị khóa (thiếu tiền đề)'}
                           </span>
@@ -1112,7 +1112,7 @@ export function OnboardingFlow({
                 className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center shrink-0"
                 aria-hidden="true"
               >
-                <AlertTriangle className="w-5 h-5" />
+                <TriangleAlert className="w-5 h-5" />
               </div>
               <h2 id="reset-modal-title" className="text-base font-bold text-slate-900">
                 Khởi tạo lại quy trình thiết lập?

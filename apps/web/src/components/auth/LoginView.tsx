@@ -15,7 +15,7 @@ import {
   Eye,
   EyeOff,
   CheckCircle2,
-  AlertTriangle,
+  TriangleAlert,
   Loader2,
   Smartphone,
   ShieldCheck,
@@ -432,7 +432,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     : 'bg-amber-50 text-amber-600'
                 }`}
               >
-                <AlertTriangle className="w-6 h-6" />
+                <TriangleAlert className="w-6 h-6" />
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-base font-bold text-slate-900">
@@ -477,7 +477,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   className="p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-xs flex items-start gap-2 outline-none focus:ring-2 focus:ring-(--border-focus)"
                   data-testid="login-mfa-expired"
                 >
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="space-y-0.5">
                     <p className="font-bold">{MFA_CHALLENGE_EXPIRED_TITLE}</p>
                     <p className="leading-relaxed">{MFA_CHALLENGE_EXPIRED_NOTICE}</p>
@@ -490,7 +490,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
                   data-testid="login-error"
                 >
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
               )}
