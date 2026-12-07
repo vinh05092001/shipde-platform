@@ -16,7 +16,7 @@
 | Allowed paths | `apps/api/src/addresses/**`, `apps/api/src/app.module.ts`, `apps/api/src/main.ts` and `apps/api/src/body-parsers.ts` (D7.2 parser order), `apps/api/package.json`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, `prisma/schema.prisma` and `prisma/migrations/20261202180000_feat_adr_01_reference_versions/**` (A3), this Work Item, its register row and `docs/product-spec/docs/00-control/TRACEABILITY.md`. Slice B (merged #728): `apps/web/src/features/addresses/**`, `apps/web/src/tests/address-normalize.test.tsx`, `apps/web/e2e/address-confirmation.interactions.spec.ts`, `apps/web/playwright.interactions.config.ts` (test match only), `apps/web/package.json` (test script). Slice A2: `apps/api/src/addresses/canonical-address*.ts`, `apps/api/src/orders/**`, `apps/api/src/warehouses/**`, `apps/api/src/onboarding/onboarding.service.ts` and its unit spec (warehouse proxy), `apps/api/test-manifest/1610-canonical-address.txt`, `prisma/schema.prisma` and `prisma/migrations/20261205090000_feat_adr_01_canonical_address_codes/**`. |
 | Reviewer | Codex, independent cross-family review of the exact head |
 | Branch | `feat/feat-adr-01-a2` |
-| Pull Request | A1 merged as #713 from `feat/feat-adr-01-a1`. Slice B merged as #728 from `feat/feat-adr-01-b`. A3 merged as #744 from `feat/feat-adr-01-a3`. A2 pending, proposed title `[FEAT-ADR-01] Slice A2: orders and warehouses save the confirmed canonical address and refuse an unconfirmed ambiguous one`. |
+| Pull Request | A1 merged as #713 from `feat/feat-adr-01-a1`. Slice B merged as #728 from `feat/feat-adr-01-b`. A3 merged as #744 from `feat/feat-adr-01-a3`. A2 merged as #846 from `feat/feat-adr-01-a2` at `0577cae1740a8f4ce3adf0fe9b22368e6020a615` (AC-09, AC-10). |
 
 ## Business outcome
 
@@ -166,7 +166,7 @@ Persisting addresses before Slice A2, warehouse return-address codes, carrier id
 | Slice | Deliverable and completion evidence |
 |---|---|
 | A1 — Normalization core and preview API (merged #713) | Pure folding and matching over the seed, one guarded read-only endpoint, OpenAPI and generated types. After review round 1, about 530 hand-written TypeScript lines plus about 90 OpenAPI lines and about 100 generated; every file under 200. AC-01 to AC-08. |
-| A2 — Confirmed canonical address on save (this PR) | Canonical code and reference-version columns for order recipient and warehouse pickup addresses; refuse an unconfirmed ambiguous address; order validation reports it. About 420 hand-written production lines plus a 36-line migration and about 60 OpenAPI lines; every new file under 200. AC-09, AC-10. |
+| A2 — Confirmed canonical address on save (merged #846) | Canonical code and reference-version columns for order recipient and warehouse pickup addresses; refuse an unconfirmed ambiguous address; order validation reports it. About 420 hand-written production lines plus a 36-line migration and about 60 OpenAPI lines; every new file under 200. AC-09, AC-10. |
 | A3 — Reference dataset import (merged #744) | Versioned reference table, provenance-checked import of the pinned two-tier dataset (AI-TOOL-09), matcher reads the active version instead of the seed. About 465 hand-written TypeScript lines plus a 60-line migration and 38 schema lines; every file under 200. AC-11. |
 | B — Address picker UI (merged #728) | Reusable picker over the preview with confirmation, miss, error and recovery states; host screens embed it in their own slices (D8). About 520 production lines, every file under 240. AC-12. |
 | A4 — Optional | Single-line parsing and ranked typo tolerance, only after A3 data and a product decision. |
@@ -195,7 +195,7 @@ Persisting addresses before Slice A2, warehouse return-address codes, carrier id
 - [x] T18 — Review round 8 (Codex, 5fde7747): CHANGES_REQUIRED. P1 when the follow-up same-key lookup itself failed (database unreachable) its raw error escaped as 500 and replaced D12.8's retryable 503: fixed, a failing follow-up lookup is ignored and the original canonical refusal answers; `create-replay.unit.spec.ts` RED 5/1 on 5fde7747 -> GREEN 6/6.
 - [x] T19 — Review round 9 (Codex, c29de076): CHANGES_REQUIRED. P1 the round-8 catch also swallowed the replay's own 409 `IDEMPOTENCY_CONFLICT` (a different-body same-key order), returning the 400 refusal: fixed, only the follow-up database lookup falls back to the original refusal; the replay answer always propagates. `create-replay.unit.spec.ts` RED 6/1 on c29de076 -> GREEN 7/7.
 - [x] T20 — Review round 10 (Codex, 98de0e54): CHANGES_REQUIRED. P1 `POST /orders` treated an explicit `"canonical": null` as omission although the order address schema is not nullable: fixed, `parseCanonicalChoice(value, field, nullable)` refuses null with `address.canonical` INVALID unless the schema allows null (the warehouse bodies pass `nullable`); an OMS row still reports only `UNKNOWN_FIELD` for the key (D12.1, D12.5). Unit RED 3/1 on 98de0e54 -> GREEN; addresses, warehouses and orders unit specs pass.
-- [ ] T21 — Isolated gate runs the A2 HTTP and PostgreSQL hold specs and `pnpm ai:check`; cross-family review round 11 of the exact head (pending).
+- [ ] T21 — A2 merged as #846. The merge includes the HTTP and PostgreSQL hold specs in `apps/api/test-manifest/1610-canonical-address.txt`. Individual CI results and the final review verdict were not independently verified for this receipt.
 
 ## Verify & RED
 
@@ -223,6 +223,15 @@ From the repository root: `pnpm --filter @shipde/api exec tsx --tsconfig tsconfi
 
 ## Verification
 
+Verify slice delivery against the assigned base in Git Bash. The separate SRC-01 host commit must return exit 1.
+
+```sh
+base=3d254d8e3540f3cd2631c02f8ab2d7fd06edaf08
+git merge-base --is-ancestor 0577cae1740a8f4ce3adf0fe9b22368e6020a615 "$base" &&
+git merge-base --is-ancestor 8d409946e98ba33ca95f974752c048e3e884df23 "$base" &&
+(git merge-base --is-ancestor 7708e311ba0d5dd1f0733feb1402eb52a5064dab "$base"; test "$?" -eq 1)
+```
+
 ```sh
 python docs/product-spec/scripts/validate_docs.py
 BASE_SHA=$(git merge-base HEAD origin/main) pnpm test:specs
@@ -248,4 +257,4 @@ git diff --check origin/main...HEAD
 
 ## Residual limitations
 
-The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). The Slice B picker is proven against a stubbed transport and is not yet embedded in a screen, so no live-API browser journey exists until SCR-ORD-02 or the warehouse form adopts it. The factory verify catalog still names only the carrier interaction suite. A3: the PostgreSQL import spec has not run locally; the real `v2.1.0` release has not been loaded or hashed (operator step D11.10), so production still answers from the A1 seed until then; the JSON layout follows the dataset's table columns and a different export layout needs a converter; a two-tier version reports any supplied district as `NOT_FOUND` (D11.9). A2: the HTTP spec and the PostgreSQL reference-hold spec have not run locally; while only the seed is active no codes are stored (D12.4); OMS-ingested orders and warehouse return addresses carry no codes (D12.5, D12.3); the picker is not yet embedded in the order or warehouse screens, so a browser cannot send a choice until those slices wire it.
+The A1 seed covers 17 units in three cities and its district and ward codes are not authoritative; nothing stores them. Exact matching misses typos by design (D4). Picker #728 covers the reusable field with stubbed transport. On the verified base, SCR-ORD-02 shipped in #745 and its navigation change in #1174. Separate FEAT-SRC-01 PR #1252 embeds the picker in the manual-order form at `7708e311ba0d5dd1f0733feb1402eb52a5064dab`. That commit is outside the verified base. The warehouse form still needs picker wiring, and AC-12 still needs a live-API host journey. The factory verify catalog still names only the carrier interaction suite. A3: the PostgreSQL import spec has not run locally; the real `v2.1.0` release has not been loaded or hashed (operator step D11.10), so production still answers from the A1 seed until then; the JSON layout follows the dataset's table columns and a different export layout needs a converter; a two-tier version reports any supplied district as `NOT_FOUND` (D11.9). A2: the HTTP spec and the PostgreSQL reference-hold spec have not run locally; while only the seed is active no codes are stored (D12.4); OMS-ingested orders and warehouse return addresses carry no codes (D12.5, D12.3).
