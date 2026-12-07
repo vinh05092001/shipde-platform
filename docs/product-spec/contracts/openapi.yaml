@@ -17250,7 +17250,7 @@ components:
     CarrierAccountSummary:
       type: object
       # prettier-ignore
-      required: [id, carrier_code, alias, environment, permission_profile, scope, status, health, created_at]
+      required: [id, carrier_code, alias, environment, permission_profile, scope, status, health, credential_expires_at, created_at]
       properties:
         id:
           type: string
@@ -17277,6 +17277,12 @@ components:
           description: >-
             Connector health status from FEAT-CAR-07, equal to `status` in listCarrierHealth for the
             same account at the same evaluation time. UNKNOWN when no call is recorded.
+        credential_expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            Declared expiry of the current credential. Null for revoked accounts, accounts without
+            a single current credential, or when no expiry was declared.
         created_at:
           type: string
           format: date-time

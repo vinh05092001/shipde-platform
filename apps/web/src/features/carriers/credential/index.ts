@@ -10,6 +10,7 @@ export {
   EXPIRY_NOT_TRACKED,
   canRevoke,
   canRotate,
+  credentialExpiryLabel,
   credentialStateLabel,
   resultText,
 } from './labels';

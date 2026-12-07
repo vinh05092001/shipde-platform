@@ -50,7 +50,13 @@ async function build() {
 export type Reply = { status: number; body: unknown };
 export interface Api {
   /** Committed accounts by Idempotency-Key; `id` is the A1 resource UUID. */
-  accounts: { key: string; id: string; alias: string; permission_profile?: 'OBSERVE' | 'ACTION' }[];
+  accounts: {
+    key: string;
+    id: string;
+    alias: string;
+    permission_profile?: 'OBSERVE' | 'ACTION';
+    credential_expires_at?: string | null;
+  }[];
   posts: Request[];
   gets: number;
   /** Queued replies for POST; when empty the stub commits and returns 202. */
@@ -70,12 +76,18 @@ const fulfill = (route: Parameters<Parameters<Page['route']>[1]>[0], reply: Repl
   typeof reply.body === 'string'
     ? route.fulfill({ status: reply.status, contentType: 'text/html', body: reply.body })
     : route.fulfill({ status: reply.status, json: reply.body });
-const row = ({ id, alias, permission_profile = 'OBSERVE' }: Api['accounts'][number]) => ({
+const row = ({
+  id,
+  alias,
+  permission_profile = 'OBSERVE',
+  credential_expires_at = null,
+}: Api['accounts'][number]) => ({
   id,
   alias,
   carrier_code: 'GHN',
   environment: 'sandbox',
   permission_profile,
+  credential_expires_at,
   scope: { shop_id: SHOP, warehouse_id: null },
   ...{ status: 'TESTING', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
 });
