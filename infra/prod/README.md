@@ -2,6 +2,8 @@
 
 This directory defines the portable Caddy v2.11.9 edge routing policy (`infra/prod/Caddyfile`) and its synthetic loopback verification harness (`infra/prod/verify-edge.mjs`) for `GOAL-PRODUCTION-READINESS-1`.
 
+For an operator-approved public host binding, follow the [Phase 4 TLS and CDN runbook](phase-4-tls-cdn.md).
+
 > **Verification scope boundary:** Running the native Caddy v2.11.9 loopback fixture on Windows proves host/path routing, static vs. private cache policy, upstream isolation, spoofed proxy-header stripping (`Forwarded`, `X-Real-IP`), and `/health/ready` failover/recovery against synthetic HTTP responders only. It does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN behavior, or production traffic.
 
 ## Listener contract and verification

@@ -50,6 +50,10 @@ Provide a portable Caddy v2.11.9 edge routing policy, a CRLF-safe synthetic loop
 | AC-04 | Toggle API `/health/ready` while `/health/live` stays `200` | Failed readiness probe causes `503` with `no-store` without forwarding to API; passing readiness probe restores `200` admission | Controller-confirmed native Caddy v2.11.9 loopback fixture |
 | AC-05 | Document runtime environment and secrets without leaking values | `infra/prod/README.md` lists edge, Web, and API/worker variables with name-only secrets (`DATABASE_URL`, `REDIS_PASSWORD`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `AUTH_TOKEN_SECRET`, `MFA_ENCRYPTION_KEY`, `AUDIT_IDENTIFIER_HMAC_KEY`) and passes secret scan | `bun run security:secrets` |
 
+## TLS and static CDN readiness
+
+The Phase 4 runbook at `infra/prod/phase-4-tls-cdn.md` records the public TLS, static cache isolation, trusted proxy and rollback acceptance checks. Offline syntax and edge configuration checks cover the repository assets. Public certificates, CDN behavior and the forwarding chain require evidence from an approved staging environment.
+
 ## Verification commands
 
 - `node tools/ai-brain/validate-work-item.js --wi GOAL-PRODUCTION-READINESS-1 --file docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md --register docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv --strict`
