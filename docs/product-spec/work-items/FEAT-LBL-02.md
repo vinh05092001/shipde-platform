@@ -172,3 +172,10 @@ git diff --check
 Labels are printed from structured data by the screen; device bytes are later work. The print-number retry is proven with a simulated unique violation in unit tests; the HTTP + PostgreSQL suite and real concurrency were not executed locally.
 
 Slice B: the browser cannot pick the device, so the warehouse printer name and dpi are shown for the user to choose in the dialog, and a dialog cancelled after the print was recorded still counts as a print ("Mở lại hộp thoại in" reprints the same record without a new number). A network failure after the request was sent may leave a recorded print the screen never saw; the next print is then numbered as a reprint. Selecting shipments from a shipment list waits for that list screen; until then any screen links to `/shipments/labels?ids=`. The Playwright interaction specs were not run locally.
+
+## UI follow-up — Guide users from label printing to shipment lookup (2026-12-08)
+
+- Scope. Bulk label screen empty entry and the existing label interaction suite.
+- Acceptance. Explain the empty selection and provide an accessible path to shipment lookup. Keep invalid-ID and valid-print behavior separate.
+- Evidence. Fifteen focused unit tests, twelve Chromium interactions and two shell checks passed. At both widths Tab reached the link, Enter opened shipment lookup, and the label content passed Axe.
+- Verification limits. Shipment selection to bulk printing remains a separate slice. Browser tests used synthetic responses.
