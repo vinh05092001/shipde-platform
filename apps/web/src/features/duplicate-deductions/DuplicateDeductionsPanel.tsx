@@ -490,7 +490,7 @@ export function DuplicateDeductionsPanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
       title="Phát hiện khấu trừ lặp trên bảng kê"
-      intro="Giữ nguyên sổ dòng bảng kê hãng và khoanh vùng các khoản phí bị trừ nhiều lần trên cùng mã vận đơn (SCR-AUD-01)."
+      intro="Giữ nguyên sổ dòng bảng kê hãng và khoanh vùng các khoản phí bị trừ nhiều lần trên cùng mã vận đơn."
     >
       {(token, onSessionInvalid) => (
         <DuplicateDeductionsContent

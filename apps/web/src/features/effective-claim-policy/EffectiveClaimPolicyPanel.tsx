@@ -402,7 +402,7 @@ export function EffectiveClaimPolicyPanel() {
   return (
     <SessionScreen
       title="Tra cứu chính sách khiếu nại hiệu lực"
-      intro="Xác định chính xác một phiên bản chính sách khiếu nại APPROVED theo hãng vận chuyển, loại khiếu nại và ngày nghiệp vụ Việt Nam (SCR-RATE-01)."
+      intro="Xác định chính xác một phiên bản chính sách khiếu nại APPROVED theo hãng vận chuyển, loại khiếu nại và ngày nghiệp vụ Việt Nam."
       navigation={<RatesTabs current="effective-claims" />}
     >
       {(token, onSessionInvalid) => (

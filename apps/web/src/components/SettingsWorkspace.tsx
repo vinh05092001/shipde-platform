@@ -185,7 +185,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 id: 'team',
                 label: 'Nhân Sự & Phân Quyền',
                 icon: Users,
-                desc: 'Quản lý thành viên & RBAC',
+                desc: 'Quản lý nhân viên & phân quyền',
               },
               {
                 id: 'profile',
@@ -253,7 +253,7 @@ export const SettingsWorkspace: React.FC<Props> = ({
                     Thiết Lập Ban Đầu
                   </div>
                   <div className="text-xs text-slate-400 font-normal mt-0.5">
-                    Quy trình onboarding 6 bước (SCR-ONB-01)
+                    Hướng dẫn thiết lập cửa hàng 6 bước
                   </div>
                 </div>
                 <ExternalLink className="w-3.5 h-3.5 text-slate-400" />

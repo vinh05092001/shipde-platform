@@ -671,7 +671,7 @@ export function BankAllocationsPanel() {
   return (
     <SessionScreen
       title="Phân bổ sao kê ngân hàng nhiều-nhiều"
-      intro="Phân bổ dòng tiền nhận về ngân hàng cho các đợt đối soát hãng vận chuyển theo giới hạn số dư và hỗ trợ hoàn tác có kiểm soát (SCR-BATCH-01)."
+      intro="Phân bổ dòng tiền nhận về ngân hàng cho các đợt đối soát hãng vận chuyển theo giới hạn số dư và hỗ trợ hoàn tác có kiểm soát."
     >
       {(token, onSessionInvalid) => (
         <BankAllocationsContent token={token} onSessionInvalid={onSessionInvalid} />

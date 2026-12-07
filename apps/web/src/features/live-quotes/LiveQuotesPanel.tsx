@@ -536,7 +536,7 @@ function LiveQuotesContent({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-(--text-secondary)">
               Thành phần phí, tình trạng VAT, SLA, khung lấy hàng và thời hạn báo giá được hiển thị
-              nguyên trạng theo chuẩn FEAT-QTE-02.
+              nguyên trạng.
             </p>
             <button type="submit" disabled={view.kind === 'loading'} className="btn-primary">
               Hỏi báo giá song song
@@ -719,7 +719,7 @@ export function LiveQuotesPanel() {
   return (
     <SessionScreen
       title="Hỏi báo giá trực tiếp song song"
-      intro="Hỏi giá vận chuyển đồng thời trên tất cả tài khoản hãng hợp lệ với phân tách phí chuẩn hóa, tình trạng VAT, SLA, khung lấy hàng và hiệu lực báo giá (SCR-QUOTE-01)."
+      intro="Hỏi giá vận chuyển đồng thời trên tất cả tài khoản hãng hợp lệ với phân tách phí chuẩn hóa, tình trạng VAT, SLA, khung lấy hàng và hiệu lực báo giá."
     >
       {(token, onSessionInvalid) => (
         <LiveQuotesContent token={token} onSessionInvalid={onSessionInvalid} />

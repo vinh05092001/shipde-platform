@@ -193,7 +193,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               <UserPlus className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-slate-900">Mời Thành Viên Mới (FEAT-USR-01)</h3>
+              <h3 className="font-bold text-sm text-slate-900">Mời thành viên mới</h3>
               <p className="text-[11px] text-slate-500">
                 Phân quyền vai trò và giới hạn phạm vi chi nhánh / kho hàng
               </p>

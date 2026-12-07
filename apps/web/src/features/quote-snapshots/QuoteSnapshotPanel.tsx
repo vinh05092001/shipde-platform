@@ -306,7 +306,7 @@ function QuoteSnapshotContent({
               id="quote-snapshot-normalized-heading"
               className="text-base font-semibold text-slate-900"
             >
-              Ảnh chụp báo giá chuẩn hóa (FEAT-QTE-02)
+              Ảnh chụp báo giá chuẩn hóa
             </h2>
             <pre className="mt-3 max-h-72 overflow-auto rounded-md bg-slate-50 p-3 font-mono text-xs text-slate-800">
               {JSON.stringify(view.snapshot.normalized, null, 2)}
@@ -322,7 +322,7 @@ export function QuoteSnapshotPanel({ snapshotId }: { snapshotId: string }) {
   return (
     <SessionScreen
       title="Bằng chứng báo giá bất biến"
-      intro="Xem lại mức giá đã chọn, mã băm SHA-256 trao đổi với hãng và kết quả xác minh toàn vẹn để phục vụ đối soát và khiếu nại (FEAT-QTE-03)."
+      intro="Xem lại mức giá đã chọn, mã băm SHA-256 trao đổi với hãng và kết quả xác minh toàn vẹn để phục vụ đối soát và khiếu nại."
     >
       {(token, onSessionInvalid) => (
         <QuoteSnapshotContent

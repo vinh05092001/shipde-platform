@@ -12,7 +12,7 @@ import {
 } from './billable-events-api';
 
 const NAV_LINKS = [
-  { href: '/settings/billing', label: 'Bảng kê sử dụng & tính phí (SCR-BILL-01)' },
+  { href: '/settings/billing', label: 'Bảng kê sử dụng & tính phí' },
   { href: '/reconciliation/carrier-statements', label: 'Bảng kê hãng vận chuyển' },
 ];
 

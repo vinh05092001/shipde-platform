@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import {
+  X,
   Store,
   Plus,
   RefreshCw,
@@ -236,7 +237,6 @@ export function AdminShopsView({
             </h1>
             <p className="text-sm text-slate-500 mt-1">
               Khởi tạo và cấu hình tài khoản chủ cửa hàng ban đầu độc quyền bởi quản trị viên
-              (FEAT-AUTH-02)
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -260,7 +260,7 @@ export function AdminShopsView({
 
         {/* Modal: Create Shop */}
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 overflow-y-auto">
             <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-100 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
               <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
                 <div>
@@ -275,7 +275,7 @@ export function AdminShopsView({
                   onClick={() => setShowCreateModal && setShowCreateModal(false)}
                   className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-50"
                 >
-                  ✕
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 

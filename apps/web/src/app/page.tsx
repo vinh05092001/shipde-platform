@@ -533,9 +533,9 @@ export default function ShipDeConsoleApp() {
           </div>
 
           <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
-            <span>Bảo vệ PII</span>
-            <span>Tách quyền tài chính Maker-Checker</span>
-            <span>Quét hoàn lũy đẳng</span>
+            <span>Bảo mật dữ liệu khách hàng</span>
+            <span>Phê duyệt tài chính 2 lớp</span>
+            <span>Quét hoàn chống trùng</span>
           </div>
         </div>
       </footer>

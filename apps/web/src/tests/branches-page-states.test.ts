@@ -375,7 +375,7 @@ async function runBranchesWebTestSuite() {
       })
     )
   );
-  assert.ok(pageMarkup.includes('Chi nhánh &amp; Điểm gửi hàng (SCR-WH-01 / FEAT-ORG-02)'));
+  assert.ok(pageMarkup.includes('Chi nhánh &amp; điểm gửi hàng'));
   assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
   assert.ok(pageMarkup.includes('Hồ sơ Shop'));
   assert.ok(pageMarkup.includes('Nhân sự'));

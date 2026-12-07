@@ -541,7 +541,7 @@ export function ManualMatchQueuePanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
       title="Hàng đợi khớp vận đơn thủ công"
-      intro="Xem các dòng bảng kê chưa khớp tự động (OPEN), gán hoặc hủy liên kết thủ công có lý do và lưu vết kiểm toán (FEAT-MAT-03)."
+      intro="Xem các dòng bảng kê chưa khớp tự động (OPEN), gán hoặc hủy liên kết thủ công có lý do và lưu vết kiểm toán."
     >
       {(token, onSessionInvalid) => (
         <ManualMatchQueueContent

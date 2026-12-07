@@ -333,7 +333,7 @@ export function CodDrillDownPanel({ shipmentId }: { shipmentId: string }) {
   return (
     <SessionScreen
       title="Truy xuất nguồn dòng sổ COD"
-      intro="Từ số liệu tổng hợp của vận đơn về đúng dòng bảng kê hãng, quy tắc áp dụng (FEAT-COD-01/D5) và bằng chứng SHA-256 của tệp nhập."
+      intro="Từ số liệu tổng hợp của vận đơn về đúng dòng bảng kê hãng, quy tắc áp dụng và bằng chứng SHA-256 của tệp nhập."
     >
       {(token, onSessionInvalid) => (
         <CodDrillDownContent

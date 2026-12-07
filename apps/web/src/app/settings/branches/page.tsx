@@ -152,9 +152,7 @@ export default function BranchesSettingsPage({
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">
-              Chi nhánh &amp; Điểm gửi hàng (SCR-WH-01 / FEAT-ORG-02)
-            </span>
+            <span className="text-xs font-bold text-slate-700">Chi nhánh &amp; điểm gửi hàng</span>
           </div>
 
           {/* Quick Settings Switcher Tabs */}

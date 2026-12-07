@@ -750,7 +750,7 @@ export function AuditRunsPanel() {
   return (
     <SessionScreen
       title="Lần chạy kiểm toán bất biến"
-      intro="Chụp nguyên trạng dữ liệu vận đơn, bảng giá áp dụng và kết quả kiểm toán phí dự kiến (SCR-AUD-01)."
+      intro="Chụp nguyên trạng dữ liệu vận đơn, bảng giá áp dụng và kết quả kiểm toán phí dự kiến."
     >
       {(token, onSessionInvalid) => (
         <AuditRunsContent token={token} onSessionInvalid={onSessionInvalid} />

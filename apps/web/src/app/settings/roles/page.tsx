@@ -434,7 +434,7 @@ export default function RolesSettingsPage({
               onClick={() => setErrorMsg(null)}
               className="text-rose-400 hover:text-rose-600 font-bold ml-2"
             >
-              ✕
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -454,7 +454,7 @@ export default function RolesSettingsPage({
             onClick={() => setSuccessMsg(null)}
             className="text-emerald-500 hover:text-emerald-700 font-bold"
           >
-            ✕
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -695,7 +695,7 @@ export default function RolesSettingsPage({
 
       {/* MODAL: VIEW ROLE DETAILS */}
       {viewingRole && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
             role="dialog"
             aria-modal="true"
@@ -735,7 +735,7 @@ export default function RolesSettingsPage({
                 aria-label="Đóng chi tiết vai trò"
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -799,7 +799,7 @@ export default function RolesSettingsPage({
 
       {/* MODAL: CREATE OR EDIT CUSTOM ROLE */}
       {(isCreateOpen || editingRole) && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
             role="dialog"
             aria-modal="true"
@@ -829,7 +829,7 @@ export default function RolesSettingsPage({
                 aria-label="Đóng cửa sổ vai trò"
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1009,7 +1009,7 @@ export default function RolesSettingsPage({
 
       {/* MODAL: DELETE ROLE CONFIRMATION */}
       {deletingRole && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
             role="dialog"
             aria-modal="true"
@@ -1037,7 +1037,7 @@ export default function RolesSettingsPage({
                 aria-label="Đóng cửa sổ xác nhận xóa"
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1074,7 +1074,7 @@ export default function RolesSettingsPage({
                   <AlertTriangle className="w-3.5 h-3.5" />
                   <span>
                     Vai trò này đang được gán cho {deletingRole.user_count} người dùng đang hoạt
-                    động. Bạn phải chuyển vai trò của họ trước khi xóa (BR-RBAC-03).
+                    động. Bạn phải chuyển vai trò của họ trước khi xóa.
                   </span>
                 </p>
               ) : (

@@ -505,7 +505,7 @@ export function ClaimPolicyReviewPanel({ policyId }: { policyId: string }) {
   return (
     <SessionScreen
       title="Xét duyệt phiên bản chính sách khiếu nại"
-      intro="Gửi duyệt bản nháp, phê duyệt hoặc từ chối phiên bản chính sách khiếu nại theo nguyên tắc tách bạch nhiệm vụ (SCR-RATE-01)."
+      intro="Gửi duyệt bản nháp, phê duyệt hoặc từ chối phiên bản chính sách khiếu nại theo nguyên tắc tách bạch nhiệm vụ."
     >
       {(token, onSessionInvalid) => (
         <ClaimPolicyReviewContent

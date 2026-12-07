@@ -119,10 +119,10 @@ export default function ShopSettingsPage({
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">Hồ sơ Cửa hàng (SCR-SHOP-01)</span>
+            <span className="text-xs font-bold text-slate-700">Hồ sơ cửa hàng</span>
           </div>
           <Link href="/onboarding" className="text-xs font-semibold text-[#c23807] hover:underline">
-            ← Xem Hướng dẫn Thiết lập Ban đầu (SCR-ONB-01)
+            ← Xem hướng dẫn thiết lập ban đầu
           </Link>
         </div>
 

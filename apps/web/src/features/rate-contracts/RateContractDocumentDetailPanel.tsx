@@ -274,7 +274,7 @@ export function RateContractDocumentDetailPanel({ documentId }: { documentId: st
   return (
     <SessionScreen
       title="Chi tiết tài liệu hợp đồng cước"
-      intro="Xem siêu dữ liệu, mã kiểm tra toàn vẹn SHA-256 và trạng thái kiểm duyệt tệp PDF hợp đồng gốc dùng để trích dẫn biểu giá (SCR-RATE-01)."
+      intro="Xem siêu dữ liệu, mã kiểm tra toàn vẹn SHA-256 và trạng thái kiểm duyệt tệp PDF hợp đồng gốc dùng để trích dẫn biểu giá."
     >
       {(token, onSessionInvalid) => (
         <RateContractDocumentDetailContent

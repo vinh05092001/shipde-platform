@@ -1017,7 +1017,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           },
           {
             id: 'invitations',
-            label: '2. Lời Mời Đội Ngũ (FEAT-USR-01)',
+            label: '2. Lời mời đội ngũ',
             icon: Mail,
             count: invitations.length,
           },
