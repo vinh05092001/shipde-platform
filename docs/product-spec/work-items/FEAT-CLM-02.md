@@ -151,6 +151,8 @@ No UI in A1 or A2. Slice B (D11–D14) adds the evidence section of SCR-CASE-01 
 
 ## Verify & RED
 
+AC-CLM-02-10 uses the product name “Ship Dễ” in the notice for unstored evidence types. The view assertion failed on the earlier spelling. Chromium checked the notice on all four applicable evidence types and reloaded the same checklist by keyboard on the production route at 1440px and 390px.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-evidence/claim-evidence.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |

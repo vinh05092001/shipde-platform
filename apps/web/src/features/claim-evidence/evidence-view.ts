@@ -75,7 +75,7 @@ export function sourceLine(source: ClaimEvidenceSource): string {
 export function itemNote(item: ClaimEvidenceItem): string | null {
   if (item.truncated) return `Chỉ hiện ${MAX_SOURCES} bản ghi mới nhất; còn bản ghi khác.`;
   if (item.available) return null;
-  if (NOT_STORED.has(item.code)) return 'ShipDe chưa lưu loại bằng chứng này.';
+  if (NOT_STORED.has(item.code)) return 'Ship Dễ chưa lưu loại bằng chứng này.';
   return 'Chưa có bản ghi nào.';
 }
 
