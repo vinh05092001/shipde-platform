@@ -20,7 +20,7 @@ const REASON_LABELS: Record<NonNullable<WaybillMatch['reason']>, string> = {
   NO_CANDIDATE:
     'Không tìm thấy vận đơn nào khớp trên tài khoản HVC đã chọn (so khớp chính xác phân biệt chữ hoa/thường).',
   AMBIGUOUS_CANDIDATES:
-    'Có từ 2 vận đơn trở lên cùng khớp — hệ thống không tự chọn, cần nhân sự xử lý ở hàng đợi ghép tay (FEAT-MAT-03).',
+    'Có từ 2 vận đơn trở lên cùng khớp — hệ thống không tự chọn, cần nhân sự xử lý ở hàng đợi ghép tay.',
   NO_SOURCE_ORDER_ID:
     'Không khớp theo mã vận đơn và chưa truyền mã đơn hàng nguồn (source_order_id) cho quy tắc phụ.',
 };
@@ -123,7 +123,7 @@ function SecondaryWaybillMatchWorkspace({
         <p className="text-sm text-slate-600">
           Quy tắc chính (mã vận đơn chuẩn hóa) luôn chạy trước; quy tắc phụ theo{' '}
           <span className="font-mono">source_order_id</span> chỉ chạy khi quy tắc chính không tìm
-          thấy và chỉ khớp khi có duy nhất 1 vận đơn thuộc cùng tài khoản HVC (FEAT-MAT-02).
+          thấy và chỉ khớp khi có duy nhất 1 vận đơn thuộc cùng tài khoản HVC.
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           {NAV_LINKS.map((link) => (

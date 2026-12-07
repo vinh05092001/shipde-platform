@@ -580,7 +580,7 @@ function RoutingDecisionContent({
 export function RoutingDecisionPanel() {
   return (
     <SessionScreen
-      title="Định tuyến & chọn hãng tự động (SCR-QUOTE-01)"
+      title="Định tuyến & chọn hãng tự động"
       intro="Xem tuyến vận chuyển được chính sách shop đề xuất, thứ tự dự phòng tất định và ghi đè thủ công minh bạch."
     >
       {(token, onSessionInvalid) => (

@@ -230,20 +230,20 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
     await nav.getByRole('link').count()
   );
   await page.getByLabel('Tìm trang', { exact: true }).fill('don');
-  await expect(palette.getByRole('button', { name: /Quản Lý Vận Đơn/ })).toBeVisible();
+  await expect(palette.getByRole('button', { name: /Quản lý vận đơn/ })).toBeVisible();
   await page.getByLabel('Tìm trang', { exact: true }).fill('zzzz');
   await expect(palette.getByRole('status')).toContainText('Không tìm thấy');
   await screenshot(page, info, 'palette-no-results');
   await page.getByLabel('Tìm trang', { exact: true }).fill('hoan');
   await screenshot(page, info, 'palette-search');
   await page.keyboard.press('ArrowDown');
-  await expect(palette.getByRole('button', { name: /Quản Lý Nhập Hoàn/ })).toBeFocused();
+  await expect(palette.getByRole('button', { name: /Quản lý nhập hoàn/ })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/view=returns/);
   await expect(palette).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Quản lý nhập hoàn' })).toBeFocused();
   await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
-    'Quản Lý Nhập Hoàn'
+    'Quản lý nhập hoàn'
   );
   await trigger.focus();
   await page.keyboard.press('Meta+k');
@@ -276,10 +276,10 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await expect(sheet).toBeHidden();
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await sheet.getByRole('link', { name: 'Quản Lý Vận Đơn', exact: true }).click();
+  await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Đơn Hàng', exact: true });
+  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');
