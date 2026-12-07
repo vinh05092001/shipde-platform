@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import { FileX, Printer } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { ShellTargets } from '@/components/shell/AppShell';
 import { MAX_PRINT_IDS, type PaperSize, parseShipmentIds } from './label-print-api';
 import { LabelSessionFrame, Panel } from './LabelPanel';
 import { pageCss, PaperSelect, PrintedLine, PrintFailure } from './LabelPrintParts';
@@ -109,6 +111,33 @@ function BulkBody({
   );
 }
 
+function EmptySelection() {
+  const shipments = React.useContext(ShellTargets).find((target) => target.id === 'shipments');
+  return (
+    <section aria-labelledby="label-empty-title" className="modern-card space-y-3 p-5">
+      <h2 id="label-empty-title" className="font-semibold">
+        Chưa chọn vận đơn
+      </h2>
+      {shipments ? (
+        <>
+          <p className="text-sm text-(--text-secondary)">
+            Tìm vận đơn cần in theo mã vận đơn hoặc mã đơn hàng trong danh sách. Nếu đã có liên kết
+            in nhãn cho các vận đơn đó, hãy mở liên kết để chọn khổ giấy và in.
+          </p>
+          <Link href={shipments.href} className="btn-primary">
+            Mở danh sách vận đơn
+          </Link>
+        </>
+      ) : (
+        <p className="text-sm text-(--text-secondary)">
+          Nhờ người phụ trách vận đơn gửi liên kết in nhãn cho các vận đơn cần in. Mở liên kết để
+          chọn khổ giấy và in.
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** SCR-LABEL-01 bulk print (FEAT-LBL-02 Slice B, D7) for the shipments in `?ids=`. */
 export function BulkLabelPrintScreen({ rawIds }: { rawIds: string }) {
   const ids = parseShipmentIds(rawIds);
@@ -126,6 +155,8 @@ export function BulkLabelPrintScreen({ rawIds }: { rawIds: string }) {
             ids={ids}
             onSessionInvalid={onSessionInvalid}
           />
+        ) : rawIds.trim() === '' ? (
+          <EmptySelection />
         ) : (
           <Panel
             testId="label-bulk-invalid"
