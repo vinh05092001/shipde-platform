@@ -6,7 +6,7 @@ import {
   Package,
   Truck,
   FileSpreadsheet,
-  AlertTriangle,
+  TriangleAlert,
   DollarSign,
   X,
   RefreshCw,
@@ -55,7 +55,7 @@ const FILTER_TABS: Array<{
   { id: 'ORDER', label: 'Đơn hàng', icon: Package },
   { id: 'WAYBILL', label: 'Vận đơn', icon: Truck },
   { id: 'BATCH', label: 'Bảng kê', icon: FileSpreadsheet },
-  { id: 'CASE', label: 'Khiếu nại / Ngoại lệ', icon: AlertTriangle },
+  { id: 'CASE', label: 'Khiếu nại / Ngoại lệ', icon: TriangleAlert },
   { id: 'TRANSACTION', label: 'Lệch cước', icon: DollarSign },
 ];
 
@@ -68,7 +68,7 @@ function getItemIcon(type: string) {
     case 'BATCH':
       return { icon: FileSpreadsheet, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' };
     case 'CASE':
-      return { icon: AlertTriangle, color: 'text-amber-600 bg-amber-50 border-amber-200' };
+      return { icon: TriangleAlert, color: 'text-amber-600 bg-amber-50 border-amber-200' };
     case 'TRANSACTION':
       return { icon: DollarSign, color: 'text-teal-600 bg-teal-50 border-teal-200' };
     default:
@@ -493,7 +493,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             className="mt-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-medium flex items-center justify-between gap-2 animate-in fade-in duration-100"
           >
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+              <TriangleAlert className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
               <span>{validationError}</span>
             </div>
             <span className="text-[10px] text-amber-800 font-medium shrink-0">
@@ -610,7 +610,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
             className="p-5 bg-amber-50/60 border border-amber-200 rounded-2xl text-center space-y-3 animate-in fade-in duration-150"
           >
             <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-              <AlertTriangle className="w-5 h-5" />
+              <TriangleAlert className="w-5 h-5" />
             </div>
             <div>
               <h2 className="font-bold text-slate-900 text-xs">Lỗi Truy Vấn Dữ Liệu</h2>
