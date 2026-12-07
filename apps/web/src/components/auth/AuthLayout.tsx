@@ -147,10 +147,10 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
       </aside>
 
       {/* Right Form Pane */}
-      <main className="lg:col-span-6 flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-14 bg-white">
+      <main className="auth-form-pane lg:col-span-6 flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-14">
         <div className={`mx-auto w-full ${wide ? 'max-w-lg' : 'max-w-sm sm:max-w-md'}`}>
           {/* Mobile Brand Mark */}
-          <div className="flex items-center gap-2.5 mb-8 lg:hidden">
+          <div className="flex items-center gap-2.5 mb-6 lg:hidden">
             <div className="w-9 h-9 rounded-xl bg-(--primary) text-white flex items-center justify-center font-extrabold text-base shadow-sm">
               S
             </div>
@@ -160,16 +160,17 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             </div>
           </div>
 
-          {/* Editorial Heading */}
-          <div className="space-y-2 mb-7">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              {title}
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">{subtitle}</p>
-          </div>
+          {/* Unified Elevated Editorial Form Card */}
+          <div className="rounded-2xl bg-white border border-stone-200/90 p-7 sm:p-9 shadow-lg space-y-6">
+            <div className="space-y-2 pb-4 border-b border-stone-100">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200/80 text-xs font-semibold text-(--primary)">
+                <span className="w-1.5 h-1.5 rounded-full bg-(--primary)" aria-hidden="true" />
+                <span>Cổng vận hành Ship Dễ</span>
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+              <p className="text-sm text-slate-600 leading-relaxed">{subtitle}</p>
+            </div>
 
-          {/* Clean Hairline Surface (no plastic top accent stripe) */}
-          <div className="rounded-2xl bg-white border border-stone-200 p-6 sm:p-8 shadow-sm space-y-6">
             {children}
           </div>
 
