@@ -25,10 +25,15 @@ test.beforeAll(async () => {
     stdin: {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
+        import { ShellPermissions } from './src/components/shell/AppShell';
         import { BulkCreatePanel } from './src/features/shipment-bulk-create/BulkCreatePanel';
         const expired = () => sessionStorage.setItem('expired', '1');
+        const grants = ['shipment:create_update'];
+        if (new URLSearchParams(location.search).has('print')) grants.push('shipment:print_handover');
         createRoot(document.getElementById('root')).render(
-          <BulkCreatePanel token="tok-1" onExpired={expired} />);`,
+          <ShellPermissions.Provider value={grants}>
+            <BulkCreatePanel token="tok-1" onExpired={expired} />
+          </ShellPermissions.Provider>);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -78,10 +83,10 @@ test.afterEach(async ({ page }) => {
   expect(problems.get(page)).toEqual([]);
 });
 
-async function open(page: Page, queues: { start?: Queued[]; read?: Stub[] }) {
+async function open(page: Page, queues: { start?: Queued[]; read?: Stub[]; canPrint?: boolean }) {
   starts = queues.start ?? [];
   reads = queues.read ?? [];
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${queues.canPrint ? '?print' : ''}`);
   const selection = ROWS.map(({ draft_id, version }) => ({ draft_id, version }));
   await page.evaluate(
     ([k, v]) => sessionStorage.setItem(k, v),
@@ -145,7 +150,7 @@ test('selected confirmed shipments open the label screen in row order without pr
   page.on('request', (request) => {
     if (request.url().endsWith('/api/v1/shipments/labels/print')) printRequests.push(request.url());
   });
-  await open(page, { start: [{ ...resolved(), status: 202 }] });
+  await open(page, { start: [{ ...resolved(), status: 202 }], canPrint: true });
   await page.getByLabel('Tài khoản hãng vận chuyển cho cả lô').selectOption(ACCOUNT);
   await page.getByTestId('bulk-send').click();
 
@@ -168,4 +173,17 @@ test('selected confirmed shipments open the label screen in row order without pr
   await labels.click();
   await expect(page).toHaveURL(`${ORIGIN}/shipments/labels?ids=${SHIPMENT_A},${SHIPMENT_C}`);
   expect(printRequests).toEqual([]);
+});
+
+test('operators without print permission see completed rows without label controls', async ({
+  page,
+}) => {
+  await open(page, { start: [{ ...resolved(), status: 202 }] });
+  await page.getByLabel('Tài khoản hãng vận chuyển cho cả lô').selectOption(ACCOUNT);
+  await page.getByTestId('bulk-send').click();
+
+  await expect(page.getByTestId('bulk-finish')).toBeVisible();
+  await expect(page.getByTestId('bulk-progress')).toContainText('2 đã tạo');
+  await expect(page.getByTestId('bulk-rows').getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Mở trang in/ })).toHaveCount(0);
 });

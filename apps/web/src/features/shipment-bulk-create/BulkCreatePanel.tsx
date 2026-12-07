@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import { listAccounts, type CarrierAccountSummary } from '../carriers/accounts/api';
 import { RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import type { BulkFailure } from './bulk-api';
@@ -24,6 +25,7 @@ const FAILURE: Record<BulkFailure, string> = {
 
 /** D15–D19: the selected drafts, one account, one frozen job and every row's outcome. */
 export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired: () => void }) {
+  const canPrint = useContext(ShellPermissions)?.includes('shipment:print_handover') ?? false;
   const { state, send, resend, refresh, finish, release } = useBulkJob(token, onExpired);
   const { frozen, job, error, busy } = state;
   const [selection, setSelection] = useState<Selected[]>(() => readSelection(token));
@@ -138,7 +140,7 @@ export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired
         key={frozen.key}
         rows={frozen.rows}
         job={job}
-        allowPrintSelection={job?.status === 'COMPLETED' && !error && !busy}
+        allowPrintSelection={canPrint && job?.status === 'COMPLETED' && !error && !busy}
       />
       {error && (
         <div role="alert" className={RISK} data-testid="bulk-error">
