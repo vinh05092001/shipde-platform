@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -73,6 +74,7 @@ const refusal = (status: number, code: string, field?: string, fieldCode = 'X') 
 });
 
 let script: string;
+let css: string;
 const problems = new WeakMap<Page, { list: string[]; allowed: number[] }>();
 
 test.beforeAll(async () => {
@@ -83,12 +85,18 @@ test.beforeAll(async () => {
       contents: `import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { ShipmentLabelScreen } from './src/features/labels/ShipmentLabelScreen';
-      import { BulkLabelPrintScreen } from './src/features/labels/BulkLabelPrintScreen';
+      import BulkLabelPrintRoute from './src/app/shipments/labels/page';
+      import { ShellTargets } from './src/components/shell/AppShell';
+      import { getNavigation } from './src/components/shell/navigation';
       import { AuthProvider } from './src/context/AuthContext';
       window.mountSingle = () => createRoot(document.getElementById('root')).render(
         <AuthProvider><ShipmentLabelScreen shipmentId="${A}" /></AuthProvider>);
-      window.mountBulk = (raw) => createRoot(document.getElementById('root')).render(
-        <AuthProvider><BulkLabelPrintScreen rawIds={raw} /></AuthProvider>);`,
+      window.mountBulk = async (raw, grants) => {
+        const screen = await BulkLabelPrintRoute({ searchParams: Promise.resolve({ ids: raw }) });
+        createRoot(document.getElementById('root')).render(<AuthProvider>
+          <ShellTargets.Provider value={getNavigation(grants)}>{screen}</ShellTargets.Provider>
+        </AuthProvider>);
+      };`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -103,11 +111,20 @@ test.beforeAll(async () => {
     tsconfig: resolve('tsconfig.json'),
   });
   script = bundle.outputFiles[0].text;
+  const from = resolve('src/app/globals.css');
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  css = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
 });
 
 test.beforeEach(async ({ page }) => {
   const state = { list: [] as string[], allowed: [] as number[] };
   problems.set(page, state);
+  await page.route('**/*', (route) => {
+    state.list.push(`unexpected: ${route.request().method()} ${route.request().url()}`);
+    return route.abort();
+  });
   page.on('pageerror', (e) => state.list.push(`pageerror: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
@@ -154,14 +171,23 @@ async function servePrint(page: Page, answer: (n: number, body: unknown) => obje
   return bodies;
 }
 
-async function mount(page: Page, screen: 'single' | 'bulk', raw = '') {
+async function mount(
+  page: Page,
+  screen: 'single' | 'bulk',
+  raw?: string,
+  grants = ['shipment:print_handover', 'order:view']
+) {
   await page.addScriptTag({ content: script });
   await page.evaluate(
-    ([which, ids]) =>
+    ([which, ids, permissions]) =>
       which === 'single'
         ? (window as unknown as { mountSingle: () => void }).mountSingle()
-        : (window as unknown as { mountBulk: (raw: string) => void }).mountBulk(ids),
-    [screen, raw] as const
+        : (
+            window as unknown as {
+              mountBulk: (raw: string | undefined, grants: string[]) => Promise<void>;
+            }
+          ).mountBulk(ids, permissions),
+    [screen, raw, grants] as const
   );
 }
 
@@ -206,6 +232,8 @@ test('AC-LBL-02-07: bulk print sends the de-duplicated ids once and prints every
   const bodies = await servePrint(page, () => printed([item(A, 1, 'A6'), item(B, 3, 'A5')]));
   await mount(page, 'bulk', `${A},${B},${A}`);
   await expect(page.getByTestId('label-bulk-count')).toHaveText('Đã chọn 2 vận đơn');
+  expect(bodies).toEqual([]);
+  expect(await printCount(page)).toBe(0);
   await page.getByTestId('label-print').click();
   await expect(page.getByTestId('label-printed')).toHaveCount(2);
   await expect(page.getByTestId('label-printed').nth(1)).toContainText('Lần in 3');
@@ -221,6 +249,48 @@ test('AC-LBL-02-07: bulk print sends the de-duplicated ids once and prints every
   await expect(sheets.nth(1)).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+for (const [width, height, raw] of [
+  [1440, 900, undefined],
+  [390, 844, ''],
+] as const) {
+  test(`empty selection at ${width}x${height} offers the shipment list by keyboard`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await mount(page, 'bulk', raw);
+    await page.addStyleTag({ content: css });
+    await expect(page.getByRole('heading', { name: 'Chưa chọn vận đơn' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByTestId('label-print')).toHaveCount(0);
+    expect(await printCount(page)).toBe(0);
+    const link = page.getByRole('link', { name: 'Mở danh sách vận đơn' });
+    await expect(link).toHaveAttribute('href', '/?view=shipments');
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+    expect(await link.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width
+    );
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`labels-empty-${width}x${height}.png`) });
+    await page.route(`${ORIGIN}/?view=shipments`, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '' })
+    );
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`${ORIGIN}/?view=shipments`);
+  });
+}
+
+test('empty selection with print permission alone explains how to get a print link', async ({
+  page,
+}) => {
+  await mount(page, 'bulk', '   ', ['shipment:print_handover']);
+  await expect(page.getByRole('heading', { name: 'Chưa chọn vận đơn' })).toBeVisible();
+  await expect(page.getByText(/gửi liên kết in nhãn/)).toBeVisible();
+  await expect(page.getByRole('link')).toHaveCount(0);
+  expect(await printCount(page)).toBe(0);
 });
 
 test('AC-LBL-02-07: an invalid selection sends nothing', async ({ page }) => {
