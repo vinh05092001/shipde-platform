@@ -15,6 +15,8 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { InvitationsService } from './invitations.service';
+import { CanonicalPermissionCode } from '@shipde/contracts';
+import { PermissionsGuard, RequirePermissions } from '../rbac/rbac.guard';
 import { SessionGuard } from '../session/session.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -44,7 +46,8 @@ export class InvitationsController {
    * POST /api/v1/invitations — Send team member invitation (API-USR-INVITE-SEND)
    */
   @Post()
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions(CanonicalPermissionCode.IAM_MANAGE_USERS)
   @HttpCode(HttpStatus.CREATED)
   async createInvitation(@Body() dto: SendInvitationRequest, @Req() req: any) {
     const correlationId = this.extractCorrelationId(req);
@@ -53,6 +56,7 @@ export class InvitationsController {
     const actor = {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
+      sessionId: req.sessionId,
     };
     const baseUrl = resolveFrontendBaseUrl(req.headers?.['origin'] as string | undefined);
 
@@ -93,7 +97,8 @@ export class InvitationsController {
    * POST /api/v1/invitations/:id/resend — Resend invitation (API-USR-INVITE-RESEND)
    */
   @Post(':id/resend')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions(CanonicalPermissionCode.IAM_MANAGE_USERS)
   @HttpCode(HttpStatus.OK)
   async resendInvitation(@Param('id') id: string, @Req() req: any) {
     const correlationId = this.extractCorrelationId(req);
@@ -101,6 +106,7 @@ export class InvitationsController {
     const actor = {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
+      sessionId: req.sessionId,
     };
     const baseUrl = resolveFrontendBaseUrl(req.headers?.['origin'] as string | undefined);
 
@@ -111,7 +117,8 @@ export class InvitationsController {
    * POST /api/v1/invitations/:id/cancel — Cancel invitation (API-USR-INVITE-CANCEL)
    */
   @Post(':id/cancel')
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions(CanonicalPermissionCode.IAM_MANAGE_USERS)
   @HttpCode(HttpStatus.OK)
   async cancelInvitation(@Param('id') id: string, @Req() req: any) {
     const correlationId = this.extractCorrelationId(req);
@@ -119,6 +126,7 @@ export class InvitationsController {
     const actor = {
       userId: req.userId as string,
       merchantId: req.merchantId as string,
+      sessionId: req.sessionId,
     };
 
     return this.invitationsService.cancelInvitation(id, actor, clientIp, correlationId);

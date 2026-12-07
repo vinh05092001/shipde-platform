@@ -14,6 +14,11 @@ import {
 import { InvitationsController } from './invitations.controller';
 import { resolveFrontendBaseUrl } from './invitation-url.util';
 import { UsersService, isActiveStatus } from '../users/users.service';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { PermissionsGuard, PERMISSIONS_KEY } from '../rbac/rbac.guard';
+import { SessionGuard } from '../session/session.guard';
+import { RbacService } from '../rbac/rbac.service';
+import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import { RateLimitService } from '../auth/rate-limit.service';
 import { RoleEnum, InvitationStatusEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -38,11 +43,44 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
   const OPS_USER_ID = '44444444-4444-4444-4444-444444444444';
   const WAREHOUSE_USER_ID = '55555555-5555-5555-5555-555555555555';
 
+  function makeInvitationsService(
+    prisma: any,
+    adapter: ConstructorParameters<typeof InvitationsService>[1],
+    limiter?: RateLimitService
+  ) {
+    return new InvitationsService(prisma, adapter, new RbacService(prisma), limiter);
+  }
+
   beforeEach(() => {
     mockPrisma = {
+      // The Ops fixture has a tenant delegation so the target and location tests reach their ceiling.
+      role: {
+        findFirst: async ({ where }: any) => {
+          const base = SYSTEM_ROLES.find((role) => role.code === (where.code || RoleEnum.OPS_CSKH));
+          if (where.id && (where.id !== 'ops-delegation' || where.merchant_id !== MERCHANT_ID))
+            return null;
+          const codes =
+            where.id === 'ops-delegation' && where.merchant_id === MERCHANT_ID
+              ? [...(base?.permissions || []), 'iam:manage_users']
+              : base?.permissions || [];
+          return {
+            id: where.id || where.code,
+            permissions: codes.map((code) => ({ permission: { code } })),
+          };
+        },
+      },
+      async $queryRaw(sql: TemplateStringsArray, id: string) {
+        if (sql[0].includes('FROM users')) {
+          const row = await this.user.findFirst({ where: { id, merchant_id: MERCHANT_ID } });
+          return row ? [row] : [];
+        }
+        return [];
+      },
       user: {
         findFirst: async (args: any) => {
           if (args?.where?.id) {
+            if (args.where.merchant_id !== undefined && args.where.merchant_id !== MERCHANT_ID)
+              return null;
             if (args.where.id === OWNER_USER_ID) {
               return {
                 id: OWNER_USER_ID,
@@ -58,6 +96,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
                 id: OPS_USER_ID,
                 merchant_id: MERCHANT_ID,
                 role: RoleEnum.OPS_CSKH,
+                custom_role_id: 'ops-delegation',
                 store_scopes: ['STORE-01'],
                 warehouse_scopes: ['WH-01'],
                 status: 'active',
@@ -77,7 +116,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           }
           return null;
         },
-        findUnique: async () => null,
+        async findUnique(args: any) {
+          return this.findFirst(args);
+        },
         create: async (args: any) => ({
           id: 'new-user-uuid',
           ...args.data,
@@ -121,7 +162,148 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     const defaultDeliveryAdapter = {
       sendVerification: async () => ({ success: true, messageId: 'msg-default' }),
     };
-    service = new InvitationsService(mockPrisma, defaultDeliveryAdapter as any);
+    service = makeInvitationsService(mockPrisma, defaultDeliveryAdapter as any);
+  });
+
+  describe('Invitation management policy', () => {
+    const actor = { userId: OPS_USER_ID, merchantId: MERCHANT_ID };
+    const target = {
+      role: RoleEnum.OPS_CSKH,
+      store_scopes: ['STORE-01'],
+      warehouse_scopes: ['WH-01'],
+      email: 'invited@example.test',
+    };
+    const commands = {
+      create: (caller = actor) => service.createInvitation(target, caller, '127.0.0.1', 'policy'),
+      resend: (caller = actor) =>
+        service.resendInvitation('invitation', caller, '127.0.0.1', 'policy'),
+      cancel: (caller = actor) =>
+        service.cancelInvitation('invitation', caller, '127.0.0.1', 'policy'),
+    };
+
+    beforeEach(() => {
+      mockPrisma.invitation.findUnique = async ({ where }: any) => {
+        assert.deepStrictEqual(where, { id: 'invitation', merchant_id: MERCHANT_ID });
+        return {
+          ...target,
+          id: where.id,
+          merchant_id: where.merchant_id,
+          status: InvitationStatusEnum.PENDING,
+          token_hash: 'synthetic-hash',
+          expires_at: new Date(Date.now() + 60000),
+        };
+      };
+    });
+
+    it('requires the session and effective management grant on the three command routes', () => {
+      const routes = InvitationsController.prototype;
+      for (const handler of [
+        routes.createInvitation,
+        routes.resendInvitation,
+        routes.cancelInvitation,
+      ]) {
+        assert.deepStrictEqual(Reflect.getMetadata(GUARDS_METADATA, handler), [
+          SessionGuard,
+          PermissionsGuard,
+        ]);
+        assert.deepStrictEqual(Reflect.getMetadata(PERMISSIONS_KEY, handler), ['iam:manage_users']);
+      }
+    });
+
+    for (const [name, run] of Object.entries(commands)) {
+      it(name + ' denies seeded Ops without a management grant', async () => {
+        const findUser = mockPrisma.user.findFirst;
+        mockPrisma.user.findFirst = async (args: any) => {
+          const user = await findUser(args);
+          return user && { ...user, custom_role_id: null };
+        };
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+
+      it(name + ' requires an actor in the session merchant', async () => {
+        await assert.rejects(() => run({ ...actor, merchantId: OTHER_MERCHANT_ID }), {
+          code: 'FORBIDDEN',
+        });
+        await assert.rejects(() => run({ ...actor, merchantId: '' }), { code: 'FORBIDDEN' });
+      });
+
+      it(name + ' applies the custom role ceiling to an owner', async () => {
+        const findUser = mockPrisma.user.findFirst;
+        mockPrisma.user.findFirst = async (args: any) => {
+          const row = await findUser(args);
+          return row && { ...row, role: RoleEnum.OWNER, custom_role_id: 'restricted-owner' };
+        };
+        mockPrisma.role.findFirst = async () => ({ permissions: [] });
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+
+      it(name + ' allows delegated Ops within both location scopes', async () => {
+        assert.ok((await run()).data.id);
+      });
+
+      it(name + ' rechecks the manager warehouse scope in the transaction', async () => {
+        mockPrisma.$transaction = async (write: any) =>
+          write({
+            ...mockPrisma,
+            user: {
+              ...mockPrisma.user,
+              findFirst: async (args: any) => {
+                const row = await mockPrisma.user.findFirst(args);
+                return row && { ...row, warehouse_scopes: [] };
+              },
+            },
+            invitation: { ...mockPrisma.invitation, updateMany: assert.fail, create: assert.fail },
+          });
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+
+      it(name + ' rechecks a withdrawn grant before persisting', async () => {
+        mockPrisma.$transaction = async (write: any) =>
+          write({
+            ...mockPrisma,
+            role: { findFirst: async () => ({ permissions: [] }) },
+            invitation: { ...mockPrisma.invitation, updateMany: assert.fail, create: assert.fail },
+            auditLog: { create: assert.fail },
+          });
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+    }
+
+    for (const run of [commands.resend, commands.cancel]) {
+      it(run.name + ' checks the stored invitation scope in the write transaction', async () => {
+        mockPrisma.$transaction = async (write: any) =>
+          write({
+            ...mockPrisma,
+            invitation: {
+              findUnique: async (query: any) => ({
+                ...(await mockPrisma.invitation.findUnique(query)),
+                store_scopes: ['STORE-02'],
+              }),
+              updateMany: assert.fail,
+            },
+          });
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+
+      it(run.name + ' denies an invitation absent from the session merchant', async () => {
+        mockPrisma.invitation.findUnique = async ({ where }: any) => {
+          assert.deepStrictEqual(where, { id: 'invitation', merchant_id: MERCHANT_ID });
+          return null;
+        };
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+    }
+
+    for (const run of [commands.create, commands.resend]) {
+      it(run.name + ' requires the permissions conveyed by the built-in target role', async () => {
+        const findRole = mockPrisma.role.findFirst;
+        mockPrisma.role.findFirst = (query: any) =>
+          query.where.id
+            ? { permissions: [{ permission: { code: 'iam:manage_users' } }] }
+            : findRole(query);
+        await assert.rejects(run, { code: 'FORBIDDEN' });
+      });
+    }
   });
 
   // AC-USR-01-18: Zero plaintext token or password leakage; masking utility
@@ -232,7 +414,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           },
         };
 
-        const customService = new InvitationsService(mockPrisma, mockDeliveryAdapter as any);
+        const customService = makeInvitationsService(mockPrisma, mockDeliveryAdapter as any);
         const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: RoleEnum.OWNER };
         const frontendOrigin = 'https://app.shipde.vn';
 
@@ -263,7 +445,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       const failingAdapter = {
         sendVerification: async () => ({ success: false, messageId: '' }),
       };
-      const failingService = new InvitationsService(mockPrisma, failingAdapter as any);
+      const failingService = makeInvitationsService(mockPrisma, failingAdapter as any);
       await assert.rejects(
         () =>
           failingService.createInvitation(
@@ -292,7 +474,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           },
         };
 
-        const customService = new InvitationsService(mockPrisma, mockDeliveryAdapter as any);
+        const customService = makeInvitationsService(mockPrisma, mockDeliveryAdapter as any);
         const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: RoleEnum.OWNER };
         const attackerHost = 'https://attacker.evil.com';
 
@@ -2017,7 +2199,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         recordInvitationDispatchAttempt: async () => {},
       };
 
-      const limitedService = new InvitationsService(
+      const limitedService = makeInvitationsService(
         mockPrisma,
         undefined as never,
         mockRateLimit as any
@@ -2052,7 +2234,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         recordInvitationDispatchAttempt: async () => {},
       };
 
-      const testService = new InvitationsService(
+      const testService = makeInvitationsService(
         mockPrisma,
         { sendVerification: async () => ({ success: true }) } as any,
         trackingRateLimit as any
@@ -2121,7 +2303,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         recordInvitationAcceptAttempt: async () => {},
       };
 
-      const limitedService = new InvitationsService(
+      const limitedService = makeInvitationsService(
         mockPrisma,
         undefined as never,
         mockRateLimit as any
@@ -2188,7 +2370,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         },
       };
 
-      const txService = new InvitationsService(
+      const txService = makeInvitationsService(
         customPrisma as any,
         {
           sendVerification: async () => ({ success: true, messageId: 'msg-tx' }),
@@ -2213,7 +2395,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       let compensatingAuditCreated: any = null;
 
       const mockPrismaWithCompensation = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) => {
             if (args?.where?.id === OWNER_USER_ID) {
               return {
@@ -2268,7 +2452,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         },
       };
 
-      const failingService = new InvitationsService(
+      const failingService = makeInvitationsService(
         mockPrismaWithCompensation as any,
         {
           sendVerification: async () => ({ success: false, error: 'Provider outage' }),
@@ -2305,7 +2489,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       let compensatingAuditCreated = false;
 
       const mockPrismaConcurrent = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) => {
             if (args?.where?.id === OWNER_USER_ID) {
               return {
@@ -2349,7 +2535,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (cb: any) => cb(mockPrismaConcurrent),
       };
 
-      const failingService = new InvitationsService(
+      const failingService = makeInvitationsService(
         mockPrismaConcurrent as any,
         {
           sendVerification: async () => ({ success: false, error: 'Provider outage' }),
@@ -2386,7 +2572,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       const initialExpiry = new Date(Date.now() + 86400000);
 
       const mockPrismaWithCompensation = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) => {
             if (args?.where?.id === OWNER_USER_ID) {
               return {
@@ -2449,7 +2637,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         },
       };
 
-      const failingService = new InvitationsService(
+      const failingService = makeInvitationsService(
         mockPrismaWithCompensation as any,
         {
           sendVerification: async () => ({ success: false, error: 'Network timeout' }),
@@ -2489,7 +2677,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       const initialExpiry = new Date(Date.now() + 86400000);
 
       const mockPrismaConcurrent = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) => {
             if (args?.where?.id === OWNER_USER_ID) {
               return {
@@ -2540,7 +2730,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (cb: any) => cb(mockPrismaConcurrent),
       };
 
-      const failingService = new InvitationsService(
+      const failingService = makeInvitationsService(
         mockPrismaConcurrent as any,
         {
           sendVerification: async () => ({ success: false, error: 'Network timeout' }),
@@ -2578,7 +2768,9 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       let dispatchedRecipient: string | null = null;
 
       const mockPrismaPhone = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) => {
             if (args?.where?.id === OWNER_USER_ID) {
               return {
@@ -2618,7 +2810,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           typeof cb === 'function' ? cb(mockPrismaPhone) : Promise.all(cb),
       };
 
-      const phoneService = new InvitationsService(
+      const phoneService = makeInvitationsService(
         mockPrismaPhone as any,
         {
           sendVerification: async (params: any) => {
@@ -2645,7 +2837,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       );
 
       // 2. When creating with +84 for a new number, it stores and dispatches canonical 09... format
-      const newPhoneService = new InvitationsService(
+      const newPhoneService = makeInvitationsService(
         {
           ...mockPrismaPhone,
           user: {
@@ -2909,7 +3101,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         created_at: new Date(),
       };
       const prisma: any = {
-        user: { findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null) },
+        ...mockPrisma,
+        user: {
+          ...mockPrisma.user,
+          findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null),
+        },
         invitation: {
           findUnique: async () => ({ ...target }),
           findFirst: async () => opts.sibling ?? null,
@@ -2934,7 +3130,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         sibling: { id: 'r6-replacement', status: 'PENDING' },
       });
       let quotaChecked = false;
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         { sendVerification: async () => ({ success: true }) } as any,
         {
@@ -2969,7 +3165,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       const { prisma, calls } = makeResendPrisma({ targetUpdateThrows: p2002 });
       const rl = new RateLimitService();
       let sent = false;
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         {
           sendVerification: async () => {
@@ -3012,7 +3208,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       p2002.code = 'P2002';
       p2002.meta = { target: 'invitations_merchant_pending_email_unique' };
       const prisma: any = {
-        user: { findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null) },
+        ...mockPrisma,
+        user: {
+          ...mockPrisma.user,
+          findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null),
+        },
         invitation: {
           findFirst: async () => null,
           updateMany: async () => ({ count: 0 }),
@@ -3024,7 +3224,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (fn: any) => fn(prisma),
       };
       const rl = new RateLimitService();
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         { sendVerification: async () => ({ success: true }) } as any,
         rl
@@ -3055,7 +3255,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     it('Finding 5: delivery compensation audits persist only fixed reason codes, never provider text', async () => {
       const audits: any[] = [];
       const prisma: any = {
-        user: { findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null) },
+        ...mockPrisma,
+        user: {
+          ...mockPrisma.user,
+          findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null),
+        },
         invitation: {
           findFirst: async () => null,
           updateMany: async () => ({ count: 0 }),
@@ -3076,7 +3280,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (fn: any) => fn(prisma),
       };
       let leakedLink = '';
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         {
           sendVerification: async (req: any) => {
@@ -3111,7 +3315,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         audits.push(a.data);
         return { id: 'a', ...a.data };
       };
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         {
           sendVerification: async (req: any) => ({ success: false, error: `bounce ${req.link}` }),
@@ -3135,7 +3339,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     it('Finding 7: list rejects non-integer pagination with 400 VALIDATION_ERROR instead of 500', async () => {
       let findManyArgs: any = null;
       const prisma: any = {
-        user: { findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null) },
+        ...mockPrisma,
+        user: {
+          ...mockPrisma.user,
+          findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null),
+        },
         invitation: {
           updateMany: async () => ({ count: 0 }),
           count: async () => 0,
@@ -3145,7 +3353,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           },
         },
       };
-      const svc = new InvitationsService(prisma, undefined as any, new RateLimitService());
+      const svc = makeInvitationsService(prisma, undefined as any, new RateLimitService());
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
       for (const bad of [
         { page: 'abc' },
@@ -3173,7 +3381,11 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     it('Finding 3: INVITATION_SENT and INVITATION_RESENT audits commit inside the state-change transaction before dispatch', async () => {
       const events: string[] = [];
       const makeClient = (scope: 'root' | 'tx'): any => ({
-        user: { findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null) },
+        ...mockPrisma,
+        user: {
+          ...mockPrisma.user,
+          findFirst: async (a: any) => (a?.where?.id === OWNER_USER_ID ? ownerUser : null),
+        },
         invitation: {
           findFirst: async () => null,
           findUnique: async () => ({
@@ -3211,7 +3423,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         events.push('tx:commit');
         return r;
       };
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         root,
         {
           sendVerification: async () => {
@@ -3304,7 +3516,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
   describe('Repair Round 7 findings', () => {
     it('Finding 1: delivery exception throws canonical 502 DELIVERY_FAILED without leaking raw provider error or token', async () => {
       const leakedSecret = 'secret_link_token_payload';
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         mockPrisma,
         {
           sendVerification: async () => {
@@ -3350,7 +3562,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (fn: any) => fn(resendPrisma),
       };
 
-      const resendSvc = new InvitationsService(
+      const resendSvc = makeInvitationsService(
         resendPrisma,
         {
           sendVerification: async () => {
@@ -3378,7 +3590,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
 
     it('Finding 2: dispatched invitation URL uses hash fragment #token= and never query string', async () => {
       let dispatchedLink = '';
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         mockPrisma,
         {
           sendVerification: async (req: any) => {
@@ -3409,7 +3621,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         refunds++;
       };
 
-      const svc = new InvitationsService(mockPrisma, undefined as any, rateLimiter);
+      const svc = makeInvitationsService(mockPrisma, undefined as any, rateLimiter);
       await assert.rejects(
         () =>
           svc.createInvitation(
@@ -3445,7 +3657,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           }),
         },
       };
-      const resendSvc = new InvitationsService(resendPrisma, undefined as any, rateLimiter);
+      const resendSvc = makeInvitationsService(resendPrisma, undefined as any, rateLimiter);
       await assert.rejects(
         () =>
           resendSvc.resendInvitation(
@@ -3464,7 +3676,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     });
 
     it('Finding 4: rejects non-string identifiers, non-array scopes, and unknown list status with 400 VALIDATION_ERROR', async () => {
-      const svc = new InvitationsService(mockPrisma, undefined as any, new RateLimitService());
+      const svc = makeInvitationsService(mockPrisma, undefined as any, new RateLimitService());
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
 
       // Non-string email
@@ -3518,7 +3730,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
     });
 
     it('Finding 5: caps page to small bounded range and returns 400 VALIDATION_ERROR when page exceeds cap', async () => {
-      const svc = new InvitationsService(mockPrisma, undefined as any, new RateLimitService());
+      const svc = makeInvitationsService(mockPrisma, undefined as any, new RateLimitService());
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
 
       // Page exceeding 1000 cap
@@ -3582,7 +3794,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         $transaction: async (fn: any) => fn(prisma),
       };
 
-      const svc = new InvitationsService(
+      const svc = makeInvitationsService(
         prisma,
         { sendVerification: async () => ({ success: true }) } as any,
         new RateLimitService()
@@ -3837,7 +4049,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
 
       // 2. Empty or missing clientIp in verifyInvitation still consumes rate limit bucket
       const memoryRateLimiter = new RateLimitService();
-      const serviceWithLimiter = new InvitationsService(
+      const serviceWithLimiter = makeInvitationsService(
         mockPrisma,
         { sendVerification: async () => ({ success: true }) } as any,
         memoryRateLimiter
@@ -3888,7 +4100,9 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
     it('Round 9 Finding 4: createInvitation uses serializable tx and maps serialization/user conflicts to USER_ALREADY_EXISTS', async () => {
       // 1. Serialization conflict (P2034) throws retryable 409 CONFLICT (Round 11 Finding 2)
       const mockP2034Prisma: any = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async (args: any) =>
             args?.where?.id
               ? {
@@ -3914,7 +4128,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
         },
       };
 
-      const customService = new InvitationsService(
+      const customService = makeInvitationsService(
         mockP2034Prisma,
         { sendVerification: async () => ({ messageId: 'm1' }) } as any,
         undefined
@@ -3938,7 +4152,9 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
 
       // 2. User unique conflict (P2002) throws USER_ALREADY_EXISTS
       const mockP2002UserPrisma: any = {
+        ...mockPrisma,
         user: {
+          ...mockPrisma.user,
           findFirst: async () => ({
             id: OWNER_USER_ID,
             role: RoleEnum.OWNER,
@@ -3959,7 +4175,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
         },
       };
 
-      const userService2 = new InvitationsService(
+      const userService2 = makeInvitationsService(
         mockP2002UserPrisma,
         { sendVerification: async () => ({ messageId: 'm1' }) } as any,
         undefined

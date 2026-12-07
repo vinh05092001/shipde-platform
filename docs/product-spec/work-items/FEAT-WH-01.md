@@ -184,6 +184,34 @@ The warehouse settings screen at `/settings/warehouses` implements all mandatory
 - From `apps/web`, run `bun x playwright test --config=playwright.interactions.config.ts --workers=1 warehouse-list.interactions.spec.ts`. The baseline has no main landmark and skips heading levels in empty and form states.
 - Inspect the rendered list and warehouse creation form at 1440px and 390px. Verify one main landmark and sufficient action contrast with Axe.
 
-## Residual limitations
+## Pickup address confirmation follow-up
 
-None
+Base `0ea88e1ddf2f321e7229c97865e0bb671451b64d`. This follow-up covers AC-WH-01-06, AC-WH-01-12 and AC-WH-01-18 on `/settings/warehouses`. The production page lists warehouses through `WarehouseListPanel` and uses its existing create and edit handlers. The pickup field posts province, district and ward text to `/api/v1/addresses/normalize/preview`. Warehouse writes use `POST /api/v1/warehouses` or `PATCH /api/v1/warehouses/:id`.
+
+The form starts with the warehouse's saved text. A confirmed preview adds A2's `canonical_address` with its reference version and selected codes. Changing the street or administrative text discards the choice. Switching tabs preserves it. Legacy text can still be saved through A2's server-side matching rules. When the reference has no districts, the operator can retry the check with province and ward while retaining the district text required to save a warehouse. Return addresses keep their existing fields.
+
+### Reproduce the pickup verification
+
+Run the following in Git Bash from this checkout with the locked Bun dependencies and Playwright Chromium available. The production test starts its own Next server on port 3172 and intercepts the warehouse and address APIs with a synthetic stationery warehouse. Its two PNG attachments show the confirmed pickup in the real page at 1440×900 and 390×844.
+
+```bash
+set -e
+export HEAVY_SLOTS=3
+heavy=C:/Users/gumac/AI/shipde-ops/_recovered-all/heavy.sh
+bash "$heavy" bun install --frozen-lockfile
+bash "$heavy" bun run db:generate
+bash "$heavy" bun run security:secrets
+bash "$heavy" node scripts/ai/check-no-hardcode.mjs apps/web/src/components/WarehouseManagementView.tsx apps/web/src/app/settings/warehouses/page.tsx apps/web/src/app/settings/warehouses/pickup-error.ts
+bash "$heavy" bun C:/ShipDeWorker/npm/ui-audit.mjs . 0ea88e1ddf2f321e7229c97865e0bb671451b64d
+cd apps/web
+config=src/app/settings/warehouses/_tests/playwright.config.ts
+bash "$heavy" bun src/tests/warehouses-page-states.test.ts
+bash "$heavy" bun test src/tests/address-normalize.test.tsx
+bash "$heavy" bun x playwright test -c "$config" --workers=1
+bash "$heavy" env NEXT_PUBLIC_API_URL=http://127.0.0.1:3172 bun run build
+bash "$heavy" env WAREHOUSE_PRODUCTION_PROOF=1 bun x playwright test -c "$config" --workers=1
+```
+
+The create-modal assertion failed against the original host at the missing pickup picker. With the integration, the warehouse state suite passed all 17 groups and the address-field suite passed all three tests. Git Bash stopped before acquiring a heavy slot (`CreateFileMapping`, Win32 error 5). The coordinator completed UI audit with zero violations, a production Next build and all five serial Chromium cases. The inspected 1440 and 390 px production captures are in `shipde-ops/shots/20261207-wh01-pickup-verified/`. The helper text distinguishes checking without a district from the district required to save a warehouse.
+
+The web typecheck, scoped Biome checks, direct Gitleaks scans, documentation validation and strict Work Item validation passed. Local verification used cached dependencies and the pinned Prisma engines because the offline install was incomplete. The repository hardcode and secret-scan wrappers could not resolve Git history in the sandbox.

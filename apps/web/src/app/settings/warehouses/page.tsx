@@ -11,6 +11,7 @@ import {
   Warehouse as WarehouseIcon,
 } from 'lucide-react';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
+import { warehouseSaveError } from './pickup-error';
 import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -69,8 +70,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể tạo mới kho hàng');
+      throw await warehouseSaveError(res, 'Không thể tạo mới kho hàng');
     }
   };
 
@@ -90,8 +90,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể cập nhật kho hàng');
+      throw await warehouseSaveError(res, 'Không thể cập nhật kho hàng');
     }
   };
 
@@ -170,9 +169,7 @@ export default function WarehousesSettingsPage({
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">
-              Chi nhánh &amp; Kho hàng (SCR-WH-01 / FEAT-WH-01)
-            </span>
+            <span className="text-xs font-bold text-slate-700">Chi nhánh &amp; kho hàng</span>
           </div>
 
           {/* Quick Settings Switcher Tabs */}

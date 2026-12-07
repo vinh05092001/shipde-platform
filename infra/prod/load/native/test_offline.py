@@ -6,9 +6,10 @@ import json
 import os
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run
+import pool
 
 
 def adapted(ports):
@@ -37,6 +38,50 @@ def adapted(ports):
 class Predicates(unittest.TestCase):
     def setUp(self):
         self.ports = dict(zip(run.PORT_NAMES, range(48100, 48100 + len(run.PORT_NAMES))))
+
+    def test_stopped_worker_reports_only_a_fixed_stderr_marker(self):
+        for message, marker in ((b"App requested an unapproved listener", "listener_guard"),
+                                (b"EADDRINUSE", "address_in_use"),
+                                (b"unfamiliar diagnostic", "unclassified")):
+            with self.subTest(marker=marker), patch.object(run, "emit") as emit:
+                child = Mock(pid=123)
+                child.stop.return_value = 1
+                child.stdout.count = 0
+                child.stderr.prefix = message + b" private-child-text"
+                child.stderr.count = len(child.stderr.prefix)
+                proof = run.Proof({"ports": self.ports, "run_dir": Path("unused"), "run_id": "offline01"})
+                proof.children["worker"] = child
+                proof.stop("worker")
+                emit.assert_called_once_with("stopped", component="worker", pid=123, exit_code=1,
+                                             stdout_bytes=0, stderr_bytes=child.stderr.count,
+                                             stderr_marker=marker)
+
+    def test_pool_sample_counts_all_connections_and_same_sample_waiters(self):
+        for counts in (b"2|2|1|2|2|0|1|1|0", b"2|2|1|1|2|1|1|1|0"):
+            self.assertFalse(pool.snapshot(counts, (2, 2, 1)).saturated)
+        self.assertTrue(pool.snapshot(b"2|2|1|2|2|1|1|1|0", (2, 2, 1)).saturated)
+        for counts in (b"3|2|1|2|2|1|1|1|0", b"2|2|1|2|2|1|1|1|1"):
+            with self.assertRaises(pool.PoolError):
+                pool.snapshot(counts, (2, 2, 1))
+
+    def test_pool_overflow_requires_client_code_and_timing(self):
+        self.assertTrue(pool.overflow_ok("baseline", "worker", ["P2024", 1000]))
+        for receipt in (["ok", 1000], ["P2024", 20], ["P2024", 5000], ["other", 1000]):
+            self.assertFalse(pool.overflow_ok("baseline", "worker", receipt))
+        self.assertTrue(pool.overflow_ok("long_wait", "api_a", ["ok", 2050]))
+        self.assertFalse(pool.overflow_ok("long_wait", "api_a", ["ok", 45]))
+        self.assertTrue(pool.overflow_ok("extra_slot", "api_a", ["ok", 45]))
+
+    def test_gate_closes_its_input_and_stops_its_job_on_failure(self):
+        proof = Mock(spec=run.Proof, pg_env={}, cfg={"database": "shipde_lb_offline01"})
+        experiment = pool.Experiment(proof, Mock())
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            with experiment.gate():
+                source = proof.start.call_args.kwargs["stdin"]
+                self.assertIn(b"idle_in_transaction_session_timeout='15s'", source.read1(1024))
+                raise RuntimeError("interrupted")
+        self.assertTrue(source.closed)
+        proof.stop.assert_called_once_with("pool-gate")
 
     def test_caddy_changes_only_attribution(self):
         original = adapted(self.ports)
@@ -118,6 +163,18 @@ class Manifest(unittest.TestCase):
                 data = deepcopy(self.example)
                 data["ports"][key] = port
                 self.validate(data)
+
+    def test_pool_requires_its_own_database_and_dedicated_worker_port(self):
+        data = {**self.example, "pool_proof": True}
+        with self.assertRaisesRegex(run.Refusal, "ports"):
+            self.validate(data)
+        data["ports"]["worker"] = data["ports"]["api_a"]
+        with self.assertRaisesRegex(run.Refusal, "ports"):
+            self.validate(data)
+        data["ports"]["worker"] = 48103
+        data["borrow_pg"] = {"pid": 1, "data_dir": "unused"}
+        with self.assertRaisesRegex(run.Refusal, "owned scratch"):
+            self.validate(data)
 
     def test_reject_unsafe_path_syntax(self):
         for value in (r"\\host\share\dir", r"C:\scratch\..\drop", r"C:\scratch\f:stream",

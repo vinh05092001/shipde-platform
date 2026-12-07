@@ -250,9 +250,7 @@ function RecommendationBreakdownContent({
         aria-label="Nhập tuyến và kiện hàng để giải thích điểm"
         className="modern-card space-y-4 p-5"
       >
-        <h2 className="text-lg font-semibold">
-          So sánh &amp; giải thích lý do xếp hạng (SCR-QUOTE-01)
-        </h2>
+        <h2 className="text-lg font-semibold">So sánh &amp; giải thích lý do xếp hạng</h2>
         <form onSubmit={handleCompare} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
@@ -408,8 +406,13 @@ function RecommendationBreakdownContent({
               Không có tuyến vận chuyển khả dụng để chấm điểm.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+            <div
+              role="region"
+              aria-label="Chi tiết điểm đề xuất theo tuyến"
+              tabIndex={0}
+              className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+            >
+              <table className="w-full min-w-2xl text-left text-sm">
                 <caption className="sr-only">
                   Phân rã điểm giá, điểm tốc độ, điểm tổng hợp và lý do đề xuất cho từng tuyến
                 </caption>

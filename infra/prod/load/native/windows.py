@@ -1,6 +1,7 @@
 """Windows process handles, per-process-tree jobs, and TCP owner observations."""
 
 import ctypes as c
+from contextlib import nullcontext
 from ctypes import wintypes as w
 import os
 import socket
@@ -121,7 +122,7 @@ class CapturedPipe:
 
 
 class Child:
-    def __init__(self, exe, args, cwd, env):
+    def __init__(self, exe, args, cwd, env, stdin=None):
         import _winapi
         import msvcrt
 
@@ -135,8 +136,8 @@ class Child:
             limits = ExtendedLimits()
             limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             require(self.dll.SetInformationJobObject(self.job, 9, c.byref(limits), c.sizeof(limits)))
-            with open(os.devnull, "rb") as stdin:
-                descriptors = [stdin.fileno(), self.stdout.writer, self.stderr.writer]
+            with (open(os.devnull, "rb") if stdin is None else nullcontext(stdin)) as input_stream:
+                descriptors = [input_stream.fileno(), self.stdout.writer, self.stderr.writer]
                 handles = [msvcrt.get_osfhandle(fd) for fd in descriptors]
                 for handle in handles:
                     os.set_handle_inheritable(handle, True)

@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
 import { hashPassword } from '../auth/password.util';
@@ -7,6 +7,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
 import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
 import {
+  CanonicalPermissionCode,
   SendInvitationRequest,
   AcceptInvitationRequest,
   InvitationItem,
@@ -15,6 +16,12 @@ import {
   NotificationEventType,
   buildNotificationOutboxKey,
 } from '@shipde/contracts';
+import {
+  RbacService,
+  type ActorContext,
+  isDeadlockOrSerializationError,
+  createConcurrencyConflictException,
+} from '../rbac/rbac.service';
 import { RateLimitService } from '../auth/rate-limit.service';
 import type { InvitationDispatchReservation } from '../auth/rate-limit.service';
 import { resolveFrontendBaseUrl, sanitizeCorrelationId } from './invitation-url.util';
@@ -136,12 +143,21 @@ export function validatePasswordStrength(password: string): { valid: boolean; er
 /** Fixed audit reason codes for delivery compensation; never provider-supplied text. */
 type DeliveryFailureReason = 'DELIVERY_EXCEPTION' | 'DELIVERY_FAILED';
 
+type InvitationManager = {
+  role: RoleEnum;
+  customRoleId: string | null;
+  store_scopes: string[];
+  warehouse_scopes: string[];
+  permissions: string[];
+};
+
 @Injectable()
 export class InvitationsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(VERIFICATION_ADAPTER)
     private readonly deliveryAdapter: IVerificationDeliveryAdapter,
+    @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(RateLimitService)
     private readonly rateLimitService: RateLimitService = new RateLimitService()
   ) {}
@@ -289,22 +305,18 @@ export class InvitationsService {
     }
   }
 
-  private async resolveActorUser(actor: {
-    userId: string;
-    merchantId: string;
-    role?: string;
-    store_scopes?: string[];
-    warehouse_scopes?: string[];
-  }): Promise<{
-    id: string;
-    role: RoleEnum | string;
-    store_scopes: string[];
-    warehouse_scopes: string[];
-  } | null> {
-    if (actor.userId) {
-      const user = await this.prisma.user.findFirst({
+  private async resolveActorUser(actor: ActorContext, db: Prisma.TransactionClient = this.prisma) {
+    if (actor.userId && actor.merchantId) {
+      const user = await db.user.findFirst({
         where: { id: actor.userId, merchant_id: actor.merchantId },
-        select: { id: true, role: true, store_scopes: true, warehouse_scopes: true, status: true },
+        select: {
+          id: true,
+          role: true,
+          custom_role_id: true,
+          store_scopes: true,
+          warehouse_scopes: true,
+          status: true,
+        },
       });
       if (user) {
         const isUserActive = isActiveStatus(user.status);
@@ -320,6 +332,7 @@ export class InvitationsService {
           return {
             id: user.id,
             role: user.role,
+            customRoleId: user.custom_role_id,
             store_scopes: user.store_scopes || [],
             warehouse_scopes: user.warehouse_scopes || [],
           };
@@ -331,13 +344,103 @@ export class InvitationsService {
     return null;
   }
 
-  private async resolveActorRole(actor: {
-    userId: string;
-    merchantId: string;
-    role?: string;
-  }): Promise<RoleEnum | string | undefined> {
-    const actorUser = await this.resolveActorUser(actor);
-    return actorUser?.role;
+  private async invitationManager(
+    actor: ActorContext,
+    tx?: Prisma.TransactionClient
+  ): Promise<InvitationManager> {
+    const user = await this.resolveActorUser(actor, tx);
+    if (!user || (user.role !== RoleEnum.OWNER && user.role !== RoleEnum.OPS_CSKH)) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Bạn không có quyền quản lý người dùng và vai trò'
+      );
+    }
+
+    const required = CanonicalPermissionCode.IAM_MANAGE_USERS;
+    if (tx) {
+      const { effectivePerms } = await this.rbac.lockAndAuthorizeActor(tx, actor, [required]);
+      return { ...user, permissions: effectivePerms };
+    }
+    const permissions = await this.rbac.getActorPermissions(actor, this.prisma, {
+      tenantPinned: true,
+    });
+    if (!permissions.includes(required)) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Bạn không có quyền quản lý người dùng và vai trò'
+      );
+    }
+    return { ...user, permissions };
+  }
+
+  private async writeAsInvitationManager<T>(
+    actor: ActorContext,
+    write: (tx: Prisma.TransactionClient, manager: InvitationManager) => Promise<T>,
+    isolationLevel: Prisma.TransactionIsolationLevel = Prisma.TransactionIsolationLevel
+      .RepeatableRead
+  ) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const manager = await this.invitationManager(actor, tx);
+          return write(tx, manager);
+        },
+        { isolationLevel }
+      );
+    } catch (err) {
+      if (isDeadlockOrSerializationError(err)) throw createConcurrencyConflictException();
+      throw err;
+    }
+  }
+
+  private async checkInvitationGrant(
+    manager: InvitationManager,
+    target: { role: string; store_scopes?: string[]; warehouse_scopes?: string[] },
+    action: string,
+    db: Prisma.TransactionClient = this.prisma
+  ) {
+    this.enforcePrivilegeCeiling(
+      manager,
+      target.role,
+      target.store_scopes,
+      target.warehouse_scopes,
+      action
+    );
+    // Acceptance assigns the built-in target role. A custom grant replaces its holder's base permissions.
+    if (manager.customRoleId) {
+      const role = await db.role.findFirst({
+        where: { code: target.role, is_system: true, merchant_id: null },
+        select: { permissions: { select: { permission: { select: { code: true } } } } },
+      });
+      if (
+        !role ||
+        !role.permissions.every(({ permission }) => manager.permissions.includes(permission.code))
+      ) {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'FORBIDDEN',
+          'Vai trò được mời vượt quá quyền hạn của bạn'
+        );
+      }
+    }
+  }
+
+  private async managedInvitation(
+    id: string,
+    merchantId: string,
+    db: Prisma.TransactionClient = this.prisma
+  ) {
+    const invitation = await db.invitation.findUnique({ where: { id, merchant_id: merchantId } });
+    if (!invitation || invitation.merchant_id !== merchantId) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Bạn không có quyền quản lý lời mời này'
+      );
+    }
+    return invitation;
   }
 
   private enforcePrivilegeCeiling(
@@ -409,12 +512,13 @@ export class InvitationsService {
    */
   async createInvitation(
     dto: SendInvitationRequest,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: ActorContext,
     clientIp: string,
     correlationId: string,
     baseUrl = 'http://localhost:3000'
   ) {
     const safeCorrelationId = sanitizeCorrelationId(correlationId);
+    const manager = await this.invitationManager(actor);
     if (!dto || typeof dto !== 'object') {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -529,35 +633,7 @@ export class InvitationsService {
       );
     }
 
-    // 2. Authorization: Caller must have "Manage users/roles" permission (AC-USR-01-04)
-    const actorUser = await this.resolveActorUser(actor);
-    if (!actorUser) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền quản lý người dùng và vai trò',
-        false
-      );
-    }
-    const isOwner = actorUser.role === RoleEnum.OWNER || actorUser.role === 'OWNER';
-    const isOps = actorUser.role === RoleEnum.OPS_CSKH || actorUser.role === 'OPS_CSKH';
-    if (!isOwner && !isOps) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền quản lý người dùng và vai trò',
-        false
-      );
-    }
-
-    // 3. Privilege Ceiling (BR-INV-01, AC-USR-01-03)
-    this.enforcePrivilegeCeiling(
-      actorUser,
-      dto.role as RoleEnum,
-      dto.store_scopes,
-      dto.warehouse_scopes,
-      'mời'
-    );
+    await this.checkInvitationGrant(manager, dto, 'mời');
 
     // 4. Duplicate checks using shared canonical identity helper (BR-INV-08 / Round 7 Finding 6 / Round 8 Finding 2 / Round 10 Finding 3)
     // 4a. Check active user with case-insensitive email or canonical phone variants (AC-USR-01-05)
@@ -644,8 +720,10 @@ export class InvitationsService {
     // 7. Persist invitation record in database transaction (BR-INV-04, BR-INV-09)
     let invitation: any;
     try {
-      invitation = await this.prisma.$transaction(
-        async (tx) => {
+      invitation = await this.writeAsInvitationManager(
+        actor,
+        async (tx, manager) => {
+          await this.checkInvitationGrant(manager, dto, 'mời', tx);
           // Finding 6 (Round 7 / Round 10 Finding 3): Case-insensitive email and canonical phone checks for active users inside insertion transaction (BR-INV-08)
           const inTxExistingUser = await tx.user.findFirst({
             where: {
@@ -787,26 +865,12 @@ export class InvitationsService {
 
           return inv;
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+        Prisma.TransactionIsolationLevel.Serializable
       );
     } catch (err: any) {
       // Transaction rolled back: no invite committed, so refund exactly this request's quota
       // slots (Round 6 Finding 4)
       await this.refundDispatchQuota(rateLimit.reservation);
-      if (
-        err?.code === 'P2034' ||
-        err?.code === '40001' ||
-        err?.message?.includes('could not serialize') ||
-        err?.message?.includes('serialization')
-      ) {
-        throw new CanonicalApiException(
-          HttpStatus.CONFLICT,
-          'CONFLICT',
-          'Xung đột dữ liệu khi tạo lời mời đồng thời. Vui lòng thử lại.',
-          true,
-          'Vui lòng thử lại'
-        );
-      }
       if (err?.code === 'P2002') {
         const target = Array.isArray(err?.meta?.target)
           ? err.meta.target.join(',')
@@ -934,14 +998,14 @@ export class InvitationsService {
    * Scoped to merchant; raw tokens strictly omitted (AC-USR-01-08).
    */
   async listInvitations(
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: ActorContext,
     filter: { status?: string; page?: number | string; limit?: number | string },
     correlationId: string
   ) {
     const safeCorrelationId = sanitizeCorrelationId(correlationId);
     const actorUser = await this.resolveActorUser(actor);
-    const isOwner = actorUser?.role === RoleEnum.OWNER || actorUser?.role === 'OWNER';
-    const isOps = actorUser?.role === RoleEnum.OPS_CSKH || actorUser?.role === 'OPS_CSKH';
+    const isOwner = actorUser?.role === RoleEnum.OWNER;
+    const isOps = actorUser?.role === RoleEnum.OPS_CSKH;
     if (!actorUser || (!isOwner && !isOps)) {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
@@ -1094,56 +1158,15 @@ export class InvitationsService {
    */
   async resendInvitation(
     invitationId: string,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: ActorContext,
     clientIp: string,
     correlationId: string,
     baseUrl = 'http://localhost:3000'
   ) {
     const safeCorrelationId = sanitizeCorrelationId(correlationId);
-    const actorUser = await this.resolveActorUser(actor);
-    const actorRole = actorUser?.role;
-    const isOwner = actorRole === RoleEnum.OWNER || actorRole === 'OWNER';
-    const isOps = actorRole === RoleEnum.OPS_CSKH || actorRole === 'OPS_CSKH';
-    if (!actorUser || (!isOwner && !isOps)) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền quản lý người dùng và vai trò',
-        false
-      );
-    }
-
-    const invitation = await this.prisma.invitation.findUnique({
-      where: { id: invitationId },
-    });
-
-    if (!invitation) {
-      throw new CanonicalApiException(
-        HttpStatus.NOT_FOUND,
-        'INVITATION_NOT_FOUND',
-        'Không tìm thấy lời mời',
-        false
-      );
-    }
-
-    // Cross-tenant check (BR-INV-07, AC-USR-01-11)
-    if (invitation.merchant_id !== actor.merchantId) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền truy cập lời mời của cửa hàng khác',
-        false
-      );
-    }
-
-    // Privilege Ceiling (BR-INV-01, AC-USR-01-03)
-    this.enforcePrivilegeCeiling(
-      actorUser,
-      invitation.role,
-      invitation.store_scopes,
-      invitation.warehouse_scopes,
-      'gửi lại lời mời'
-    );
+    const manager = await this.invitationManager(actor);
+    const invitation = await this.managedInvitation(invitationId, actor.merchantId);
+    await this.checkInvitationGrant(manager, invitation, 'gửi lại lời mời');
 
     if (invitation.status === InvitationStatusEnum.ACCEPTED || invitation.consumed_at) {
       throw new CanonicalApiException(
@@ -1248,7 +1271,9 @@ export class InvitationsService {
     // consumed dispatch quota is refunded (Round 6 Finding 1)
     let updated: any;
     try {
-      updated = await this.prisma.$transaction(async (tx) => {
+      updated = await this.writeAsInvitationManager(actor, async (tx, manager) => {
+        const currentTarget = await this.managedInvitation(invitationId, actor.merchantId, tx);
+        await this.checkInvitationGrant(manager, currentTarget, 'gửi lại lời mời', tx);
         // Persist EXPIRED for time-elapsed pending siblings so they cannot collide on the
         // partial unique index (BR-INV-08); tenant-scoped and never touching the target row
         const inviteConditions = identity.buildInvitationOrConditions();
@@ -1269,6 +1294,10 @@ export class InvitationsService {
           where: {
             id: invitationId,
             merchant_id: actor.merchantId,
+            // Dispatch and compensation refer to the recipient and token observed before reserving quota.
+            email: invitation.email,
+            phone: invitation.phone,
+            token_hash: invitation.token_hash,
             status: { in: [InvitationStatusEnum.PENDING, InvitationStatusEnum.EXPIRED] },
             consumed_at: null,
           },
@@ -1281,7 +1310,9 @@ export class InvitationsService {
         });
 
         if (result.count === 0) {
-          const current = await tx.invitation.findUnique({ where: { id: invitationId } });
+          const current = await tx.invitation.findUnique({
+            where: { id: invitationId, merchant_id: actor.merchantId },
+          });
           if (!current || current.merchant_id !== actor.merchantId) {
             throw new CanonicalApiException(
               HttpStatus.NOT_FOUND,
@@ -1307,7 +1338,7 @@ export class InvitationsService {
         }
 
         const inv = (await tx.invitation.findUnique({
-          where: { id: invitationId },
+          where: { id: invitationId, merchant_id: actor.merchantId },
         }))!;
 
         // Audit (BR-INV-09, AC-USR-01-09) committed atomically with the token rotation
@@ -1443,72 +1474,35 @@ export class InvitationsService {
    */
   async cancelInvitation(
     invitationId: string,
-    actor: { userId: string; merchantId: string; role?: string },
+    actor: ActorContext,
     clientIp: string,
     correlationId: string
   ) {
     const safeCorrelationId = sanitizeCorrelationId(correlationId);
-    const actorUser = await this.resolveActorUser(actor);
-    const actorRole = actorUser?.role;
-    const isOwner = actorRole === RoleEnum.OWNER || actorRole === 'OWNER';
-    const isOps = actorRole === RoleEnum.OPS_CSKH || actorRole === 'OPS_CSKH';
-    if (!actorUser || (!isOwner && !isOps)) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền quản lý người dùng và vai trò',
-        false
-      );
-    }
-
-    const invitation = await this.prisma.invitation.findUnique({
-      where: { id: invitationId },
-    });
-
-    if (!invitation) {
-      throw new CanonicalApiException(
-        HttpStatus.NOT_FOUND,
-        'INVITATION_NOT_FOUND',
-        'Không tìm thấy lời mời',
-        false
-      );
-    }
-
-    // Cross-tenant check (BR-INV-07, AC-USR-01-11)
-    if (invitation.merchant_id !== actor.merchantId) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền truy cập lời mời của cửa hàng khác',
-        false
-      );
-    }
-
-    // Privilege Ceiling (BR-INV-01, AC-USR-01-03)
-    this.enforcePrivilegeCeiling(
-      actorUser,
-      invitation.role,
-      invitation.store_scopes,
-      invitation.warehouse_scopes,
-      'hủy lời mời'
-    );
-
-    if (invitation.status === InvitationStatusEnum.ACCEPTED || invitation.consumed_at) {
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'INVITATION_ALREADY_USED',
-        'Lời mời đã được chấp nhận trước đó và không thể hủy',
-        false
-      );
-    }
-
     // Invalidate token hash on cancellation to prevent verification or acceptance
     const cancelledTokenHash = createHash('sha256')
       .update(`cancelled:${invitationId}:${Date.now()}:${randomBytes(16).toString('hex')}`)
       .digest('hex');
 
-    // Conditional atomic updateMany + audit log in single transaction (BR-INV-04, BR-INV-05, BR-INV-09, AC-USR-01-10)
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const updated = await this.writeAsInvitationManager(actor, async (tx, manager) => {
+      const invitation = await this.managedInvitation(invitationId, actor.merchantId, tx);
+      this.enforcePrivilegeCeiling(
+        manager,
+        invitation.role,
+        invitation.store_scopes,
+        invitation.warehouse_scopes,
+        'hủy lời mời'
+      );
+
+      if (invitation.status === InvitationStatusEnum.ACCEPTED || invitation.consumed_at) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'INVITATION_ALREADY_USED',
+          'Lời mời đã được chấp nhận trước đó và không thể hủy',
+          false
+        );
+      }
+
       const result = await tx.invitation.updateMany({
         where: {
           id: invitationId,
@@ -1524,7 +1518,9 @@ export class InvitationsService {
       });
 
       if (result.count === 0) {
-        const current = await tx.invitation.findUnique({ where: { id: invitationId } });
+        const current = await tx.invitation.findUnique({
+          where: { id: invitationId, merchant_id: actor.merchantId },
+        });
         if (!current || current.merchant_id !== actor.merchantId) {
           throw new CanonicalApiException(
             HttpStatus.NOT_FOUND,
@@ -1550,7 +1546,7 @@ export class InvitationsService {
       }
 
       const inv = (await tx.invitation.findUnique({
-        where: { id: invitationId },
+        where: { id: invitationId, merchant_id: actor.merchantId },
       }))!;
 
       // Audit log (BR-INV-09, AC-USR-01-10) committed atomically with state change

@@ -170,6 +170,16 @@ Round 1 (head `6338fb24`): FAIL, two P1.
 
 Round 2: pending.
 
+## AC-SEL-02-10 browser scoring consistency (2026-12-07)
+
+The operator assigned Codex the browser scorer, its ordinary unit test and this Work Item in detached checkout `20261207-sel02-consistent-explanation`, base `7f98fa6308cb20637ea5729931c098d8a7e89d30`. A2 durable recommendation storage is a separate slice.
+
+The server comparison in `apps/api/src/quotes/quote-comparison.ts` accepts available, unexpired options. All candidates can be cheapest. Only candidates with an SLA set the fee and maximum-day ranges for weighted scoring. Each lowest value scores 1 on a 0–1 scale, including a constant range. The server renormalizes cost and speed, falls back to equal weights when both are zero, and rounds the combined score once. The browser receives the already-filtered comparison and applies shop weights with its existing scale helper. Untimed rows retain the price-only explanation against all fees and a null weighted score.
+
+- Ordinary regression from `apps/web`: `bun test ./src/tests/recommendation-breakdown.test.ts`. With equal weights and the 18,000 VND untimed option, RED reproduced STD at 61 and ECO at 47. GREEN passed 3/3: STD at 63 (price 67, speed 60), ECO and EXP at 50, and the untimed option last.
+- Server reference: `bun test --tsconfig-override <temporary-config> ./apps/api/src/quotes/quote-comparison.unit.spec.ts` passed 7/7. The temporary config resolved contracts and config from this checkout and dependencies from the parent workspace.
+- Production build and UI audit passed. All three serial interaction cases passed. Two additional serial Chromium cases against the production Next.js server used synthetic quotes and passed at 1440x900 and 390x844, with zero Axe violations. Both screenshots were inspected. At 390 px the scoring table keeps readable columns and allows keyboard scrolling with a visible focus outline.
+
 ## PR receipt metrics
 
 Recorded in the PR receipt: READY-to-merge time, repair rounds, gate time and cleanup.

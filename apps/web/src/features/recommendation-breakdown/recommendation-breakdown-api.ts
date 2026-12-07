@@ -84,29 +84,39 @@ export function buildRecommendationBreakdown(
     return { weights, effective, rows: [] };
   }
 
-  const fees = options.map((o) => o.total_fee_vnd);
-  const minFee = Math.min(...fees);
-  const maxFee = Math.max(...fees);
-
-  const timedDays = options
-    .map((o) => o.sla_days?.max_days)
-    .filter((d): d is number => typeof d === 'number');
-  const minDays = timedDays.length > 0 ? Math.min(...timedDays) : 0;
-  const maxDays = timedDays.length > 0 ? Math.max(...timedDays) : 0;
+  let minFee = Infinity;
+  let maxFee = -Infinity;
+  let minTimedFee = Infinity;
+  let maxTimedFee = -Infinity;
+  let minDays = Infinity;
+  let maxDays = -Infinity;
+  for (const option of options) {
+    minFee = Math.min(minFee, option.total_fee_vnd);
+    maxFee = Math.max(maxFee, option.total_fee_vnd);
+    if (option.sla_days === null) continue;
+    minTimedFee = Math.min(minTimedFee, option.total_fee_vnd);
+    maxTimedFee = Math.max(maxTimedFee, option.total_fee_vnd);
+    minDays = Math.min(minDays, option.sla_days.max_days);
+    maxDays = Math.max(maxDays, option.sla_days.max_days);
+  }
 
   const wCost = effective.fallbackEqualWeights ? 50 : weights.cost_weight;
   const wSpeed = effective.fallbackEqualWeights ? 50 : weights.speed_weight;
-  const wSum = wCost + wSpeed;
+  const weightScale = 100 / (wCost + wSpeed);
 
   const scored = options.map((option) => {
-    const pScale = linearScale(option.total_fee_vnd, minFee, maxFee);
+    // Untimed quotes keep their price-only explanation. Only timed quotes compete on weight.
+    const pScale =
+      option.sla_days === null
+        ? linearScale(option.total_fee_vnd, minFee, maxFee)
+        : linearScale(option.total_fee_vnd, minTimedFee, maxTimedFee);
     const priceScore = Math.round(pScale * 100);
     let speedScore: number | null = null;
     let weightedScore: number | null = null;
     if (option.sla_days !== null) {
       const sScale = linearScale(option.sla_days.max_days, minDays, maxDays);
       speedScore = Math.round(sScale * 100);
-      weightedScore = Math.round(((wCost * pScale + wSpeed * sScale) * 100) / wSum);
+      weightedScore = Math.round((wCost * pScale + wSpeed * sScale) * weightScale);
     }
     return { option, priceScore, speedScore, weightedScore };
   });

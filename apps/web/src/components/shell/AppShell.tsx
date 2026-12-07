@@ -9,7 +9,18 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Search, LogOut, ChevronRight } from 'lucide-react';
+import {
+  Search,
+  LogOut,
+  ChevronRight,
+  LayoutDashboard,
+  Package,
+  Truck,
+  DollarSign,
+  FileText,
+  Users,
+  Settings,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import {
   Sidebar,
@@ -53,6 +64,80 @@ export function ShellSkeleton() {
     </div>
   );
 }
+interface SidebarSectionDef {
+  id: string;
+  label: string;
+  icon: typeof Package;
+  groups: readonly string[];
+  preferred: readonly string[];
+}
+
+const SIDEBAR_SECTIONS: readonly SidebarSectionDef[] = [
+  {
+    id: 'overview',
+    label: 'Tổng quan',
+    icon: LayoutDashboard,
+    groups: ['Tổng quan'],
+    preferred: ['/dashboard', '/?view=dashboard'],
+  },
+  {
+    id: 'orders',
+    label: 'Đơn hàng',
+    icon: Package,
+    groups: ['Đơn hàng'],
+    preferred: ['/?view=shipments', '/orders/new'],
+  },
+  {
+    id: 'delivery',
+    label: 'Giao hàng & Hoàn',
+    icon: Truck,
+    groups: ['Vận hành giao hàng'],
+    preferred: ['/exceptions', '/?view=exceptions', '/returns/expected'],
+  },
+  {
+    id: 'finance',
+    label: 'Đối soát & COD',
+    icon: DollarSign,
+    groups: ['Đối soát', 'Báo cáo'],
+    preferred: ['/reconciliation/cod-dashboard', '/?view=reconciliation'],
+  },
+  {
+    id: 'claims',
+    label: 'Khiếu nại',
+    icon: FileText,
+    groups: ['Khiếu nại'],
+    preferred: ['/?view=claims'],
+  },
+  {
+    id: 'team',
+    label: 'Nhân sự & Phân quyền',
+    icon: Users,
+    groups: ['Nhân sự & Phân quyền'],
+    preferred: ['/settings/users', '/settings/roles'],
+  },
+  {
+    id: 'settings',
+    label: 'Cài đặt & Hỗ trợ',
+    icon: Settings,
+    groups: ['Cấu hình', 'Hỗ trợ', 'Quản trị', 'Quản trị Ship Dễ'],
+    preferred: ['/settings/shop', '/?view=settings', '/support'],
+  },
+];
+
+function sectionTargetsOf(section: SidebarSectionDef, targets: NavTarget[]): NavTarget[] {
+  return targets.filter((t) => section.groups.includes(t.group));
+}
+
+function activeSectionOf(targets: NavTarget[], activeHref: string): SidebarSectionDef | null {
+  const matched =
+    targets.find((t) => t.href === activeHref) ??
+    targets
+      .filter((t) => !t.href.includes('?') && activeHref.startsWith(t.href + '/'))
+      .sort((a, b) => b.href.length - a.href.length)[0];
+  if (!matched) return null;
+  return SIDEBAR_SECTIONS.find((s) => s.groups.includes(matched.group)) ?? null;
+}
+
 export function ShellNavigation({
   targets,
   activeHref,
@@ -62,39 +147,183 @@ export function ShellNavigation({
   activeHref: string;
   onNavigate?: () => void;
 }) {
-  const groups = Array.from(new Set(targets.map((t) => t.group)));
+  const activeSection = activeSectionOf(targets, activeHref);
+  const visibleSections = SIDEBAR_SECTIONS.map((section) => ({
+    section,
+    items: sectionTargetsOf(section, targets),
+  })).filter(({ items }) => items.length > 0);
+  // Full multi-domain owners (6-7 sections) get the compact 7-section sidebar paired with
+  // horizontal sub-nav tabs; narrower scoped roles keep direct 1-click links in the sidebar.
+  const useCompactSections = visibleSections.length >= 6;
+
+  if (!useCompactSections) {
+    const groups = Array.from(new Set(targets.map((t) => t.group)));
+    return (
+      <nav aria-label="Điều hướng chính">
+        <SidebarContent>
+          {groups.map((group) => (
+            <SidebarGroup key={group} label={group}>
+              <SidebarMenu>
+                {targets
+                  .filter((t) => t.group === group)
+                  .map((target) => (
+                    <li key={target.id}>
+                      <Link
+                        href={target.href}
+                        onClick={onNavigate}
+                        className="shell-nav-link"
+                        aria-label={target.label}
+                        title={target.label}
+                        aria-current={activeHref === target.href ? 'page' : undefined}
+                      >
+                        <target.icon size={18} aria-hidden="true" />
+                        <span className="shell-nav-label">{target.label}</span>
+                      </Link>
+                    </li>
+                  ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+          {!targets.length && (
+            <p role="status" className="shell-empty-nav">
+              Chưa có mục điều hướng. Liên hệ quản trị viên để được cấp quyền.
+            </p>
+          )}
+        </SidebarContent>
+      </nav>
+    );
+  }
+
   return (
     <nav aria-label="Điều hướng chính">
       <SidebarContent>
-        {groups.map((group) => (
-          <SidebarGroup key={group} label={group}>
+        {visibleSections.length > 0 ? (
+          <SidebarGroup label="Menu chính">
             <SidebarMenu>
-              {targets
-                .filter((t) => t.group === group)
-                .map((target) => (
-                  <li key={target.id}>
+              {visibleSections.map(({ section, items }) => {
+                const isActive = activeSection?.id === section.id;
+                const activeMatch = items.find((t) => t.href === activeHref);
+                const primary =
+                  activeMatch ??
+                  section.preferred
+                    .map((href) => items.find((t) => t.href === href))
+                    .find((t): t is NavTarget => Boolean(t)) ??
+                  items[0];
+                return (
+                  <li key={section.id}>
                     <Link
-                      href={target.href}
+                      href={primary.href}
                       onClick={onNavigate}
                       className="shell-nav-link"
-                      aria-label={target.label}
-                      title={target.label}
-                      aria-current={activeHref === target.href ? 'page' : undefined}
+                      aria-label={section.label}
+                      title={section.label}
+                      aria-current={isActive ? 'page' : undefined}
                     >
-                      <target.icon size={18} aria-hidden="true" />
-                      <span className="shell-nav-label">{target.label}</span>
+                      <section.icon size={18} aria-hidden="true" />
+                      <span className="shell-nav-label">{section.label}</span>
                     </Link>
                   </li>
-                ))}
+                );
+              })}
             </SidebarMenu>
           </SidebarGroup>
-        ))}
-        {!targets.length && (
-          <p role="status" className="p-3 text-(--text-secondary)">
+        ) : (
+          <p role="status" className="shell-empty-nav">
             Chưa có mục điều hướng. Liên hệ quản trị viên để được cấp quyền.
           </p>
         )}
       </SidebarContent>
+    </nav>
+  );
+}
+
+const MAX_VISIBLE_SUBTABS = 6;
+
+export function ShellSectionTabs({
+  targets,
+  activeHref,
+}: {
+  targets: NavTarget[];
+  activeHref: string;
+}) {
+  const visibleSectionCount = SIDEBAR_SECTIONS.filter(
+    (s) => sectionTargetsOf(s, targets).length > 0
+  ).length;
+  if (visibleSectionCount < 6) return null;
+  const activeSection = activeSectionOf(targets, activeHref);
+  if (!activeSection) return null;
+  const items = sectionTargetsOf(activeSection, targets);
+  if (items.length <= 1) return null;
+
+  const isTargetCurrent = (target: NavTarget) =>
+    activeHref === target.href ||
+    (!target.href.includes('?') && activeHref.startsWith(target.href + '/'));
+
+  let primaryTabs = items.slice(0, MAX_VISIBLE_SUBTABS);
+  let overflowTabs = items.slice(MAX_VISIBLE_SUBTABS);
+
+  const activeOverflowIdx = overflowTabs.findIndex(isTargetCurrent);
+  if (activeOverflowIdx >= 0 && primaryTabs.length > 0) {
+    const promoted = overflowTabs[activeOverflowIdx];
+    const demoted = primaryTabs[primaryTabs.length - 1];
+    primaryTabs = [...primaryTabs.slice(0, -1), promoted];
+    overflowTabs = [
+      demoted,
+      ...overflowTabs.slice(0, activeOverflowIdx),
+      ...overflowTabs.slice(activeOverflowIdx + 1),
+    ];
+  }
+
+  return (
+    <nav aria-label={`Danh mục con ${activeSection.label}`} className="shell-subnav">
+      <ul className="shell-subnav-list">
+        {primaryTabs.map((target) => (
+          <li key={target.id}>
+            <Link
+              href={target.href}
+              className="shell-subnav-tab"
+              aria-current={isTargetCurrent(target) ? 'page' : undefined}
+            >
+              <target.icon size={15} aria-hidden="true" />
+              <span>{target.label}</span>
+            </Link>
+          </li>
+        ))}
+        {overflowTabs.length > 0 && (
+          <li className="ml-auto">
+            <details
+              className="shell-subnav-more"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }
+              }}
+            >
+              <summary className="shell-subnav-tab">
+                <span>Thêm ({overflowTabs.length})</span>
+                <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
+              </summary>
+              <div className="shell-subnav-popover">
+                {overflowTabs.map((target) => (
+                  <Link
+                    key={target.id}
+                    href={target.href}
+                    className="shell-nav-link"
+                    aria-current={isTargetCurrent(target) ? 'page' : undefined}
+                    onClick={(event) => {
+                      event.currentTarget.closest('details')?.removeAttribute('open');
+                    }}
+                  >
+                    <target.icon size={15} aria-hidden="true" />
+                    <span>{target.label}</span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+          </li>
+        )}
+      </ul>
     </nav>
   );
 }
@@ -232,6 +461,7 @@ function ShellChrome({ targets, children }: { targets: NavTarget[]; children: Re
             </details>
           </div>
         </header>
+        <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
         <div id="shell-content" tabIndex={-1} className="min-w-0">
           {children}
         </div>

@@ -209,6 +209,20 @@ The invitations modal and list in `SCR-USR-01` (`/settings/users`) and public ac
 - From `apps/web`, run `bun x playwright test --config=playwright.config.ts --workers=1 invite-accept-a11y.spec.ts`. The original muted checklist and confirmation link fail contrast, and the alert close button lacks an accessible name.
 - Inspect the invitation form and confirmation on a production build at 1440px and 390px. Check the password rules for readable text and announced pass or unmet states.
 
+## Phase 3 invitation authorization repair — 2026-12-07
+
+Codex implemented the operator-assigned invitation repair against `8be23552a57433bec4d165ec91d8f1d3aacd0030`. The existing merged delivery record above describes PR #448.
+
+- **Authority.** The signed Manage users/roles matrix and AC-USR-01-03/04 require an active shop owner or authorized Ops manager. Create, resend and cancel require effective `iam:manage_users` for the session merchant. A tenant custom role replaces the base grant. Create and resend also check that a custom-role manager holds the permissions the invited built-in role would convey.
+- **Scope and timing.** All three commands reauthorize under the RBAC actor and role locks. Resend and cancel load the stored target in the write transaction. The existing target role, store and warehouse ceilings apply. An invitation absent from the merchant-scoped lookup returns 403, including an unknown ID, to satisfy AC-USR-01-11 without reading another merchant's invitation.
+- **Synthetic policy evidence.** Before the change, the first nine policy cases produced three passes and six failures across seeded Ops and withdrawn grants. After the change, the following focused command from `apps/api` passed 48/48 cases, including the route metadata, restricted owner, delegated Ops, tenant, target and location checks.
+
+```sh
+bun test ./src/invitations/invitations.unit.spec.ts -t 'Invitation management policy|AC-USR-01-(01|02|03|04|09|10|11):'
+```
+
+The coordinator passed API source and spec typechecking, the API build, and all 19 acceptance groups against fresh native PostgreSQL and Redis. The test fixture waits for RBAC seed and supplies the same test signing configuration to login and its session guard.
+
 ## Open questions
 
 1. **Multi-tenant Identity Sharing:** When an email address already registered under Merchant A is invited to Merchant B, should the user accept the invite into a shared platform identity with multiple `Membership` rows, or must user accounts remain strictly isolated with independent credentials per merchant? (Current implementation uses merchant-scoped users; full multi-tenant shared identity depends on future identity model unification).

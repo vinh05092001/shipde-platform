@@ -4,6 +4,12 @@ import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/S
 
 import React, { useState, useMemo } from 'react';
 import {
+  AddressNormalizeField,
+  type AddressDraft,
+  type AddressResolution,
+} from '@/features/addresses';
+import { PickupConfirmationError } from '@/app/settings/warehouses/pickup-error';
+import {
   Warehouse as WarehouseIcon,
   Plus,
   Edit3,
@@ -152,6 +158,17 @@ export function WarehouseManagementView({
       initialEditingWarehouse?.printer_auto_print ?? initialFormState.printer_auto_print ?? false,
   });
 
+  const [pickupResolution, setPickupResolution] = useState<AddressResolution>({
+    status: 'UNCHECKED',
+  });
+  const [pickupRevision, setPickupRevision] = useState(0);
+  const [checkWithoutDistrict, setCheckWithoutDistrict] = useState(false);
+
+  const resetPickupCheck = () => {
+    setPickupResolution({ status: 'UNCHECKED' });
+    setPickupRevision((revision) => revision + 1);
+  };
+
   const [validationErrors, setValidationErrors] =
     useState<Record<string, string>>(initialValidationErrors);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -215,6 +232,8 @@ export function WarehouseManagementView({
     if (!canEdit) return;
     setEditingWarehouse(null);
     setActiveTab('pickup');
+    setCheckWithoutDistrict(false);
+    resetPickupCheck();
     setFormState({
       name: '',
       code: '',
@@ -252,6 +271,8 @@ export function WarehouseManagementView({
     if (!canEdit) return;
     setEditingWarehouse(wh);
     setActiveTab('pickup');
+    setCheckWithoutDistrict(false);
+    resetPickupCheck();
     setFormState({
       name: wh.name,
       code: wh.code,
@@ -305,9 +326,25 @@ export function WarehouseManagementView({
     }
   };
 
+  const onPickupResolution = (resolution: AddressResolution, draft: AddressDraft) => {
+    setPickupResolution(resolution);
+    if (resolution.status === 'CONFIRMED') setModalError(null);
+    if (formState.city !== draft.province) handleFormFieldChange('city', draft.province);
+    // A2 keeps the warehouse district as text when a two-tier reference has no districts.
+    // If a province-wide search selected a three-tier ward, its district is part of that choice.
+    if (checkWithoutDistrict && draft.district) setCheckWithoutDistrict(false);
+    const district =
+      checkWithoutDistrict && !draft.district
+        ? (resolution.status === 'CONFIRMED' && resolution.candidate.district?.name) ||
+          formState.district
+        : draft.district;
+    if (formState.district !== district) handleFormFieldChange('district', district);
+    if (formState.ward !== draft.ward) handleFormFieldChange('ward', draft.ward);
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
+    if (!canEdit || submitting) return;
 
     const validation = validateWarehouseForm(formState);
     if (!validation.isValid) {
@@ -340,12 +377,30 @@ export function WarehouseManagementView({
       return;
     }
 
+    if (pickupResolution.status === 'NEEDS_CHOICE') {
+      setActiveTab('pickup');
+      setModalError('Kho chưa được lưu. Chọn đúng địa chỉ lấy hàng rồi xác nhận.');
+      return;
+    }
+    const canonical =
+      pickupResolution.status === 'CONFIRMED'
+        ? {
+            canonical_address: {
+              reference_version: pickupResolution.reference_version,
+              province_code: pickupResolution.candidate.province.code,
+              district_code: pickupResolution.candidate.district?.code ?? null,
+              ward_code: pickupResolution.candidate.ward?.code ?? null,
+            },
+          }
+        : {};
+
     setSubmitting(true);
     setModalError(null);
 
     try {
       if (editingWarehouse) {
         const updatePayload: UpdateWarehouseInput = {
+          ...canonical,
           name: formState.name.trim(),
           code: formState.code.trim() || undefined,
           status: formState.status,
@@ -392,6 +447,7 @@ export function WarehouseManagementView({
         setViewSuccess(`Đã cập nhật kho hàng "${formState.name}" thành công.`);
       } else {
         const createPayload: CreateWarehouseInput = {
+          ...canonical,
           name: formState.name.trim(),
           code: formState.code.trim() || undefined,
           is_default: formState.is_default,
@@ -439,6 +495,10 @@ export function WarehouseManagementView({
 
       handleCloseForm();
     } catch (err: any) {
+      if (err instanceof PickupConfirmationError) {
+        setActiveTab('pickup');
+        resetPickupCheck();
+      }
       setModalError(err?.message || 'Có lỗi xảy ra khi lưu kho hàng.');
     } finally {
       setSubmitting(false);
@@ -995,7 +1055,10 @@ export function WarehouseManagementView({
 
             {/* Modal Error Notification */}
             {modalError && (
-              <div className="mx-6 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2">
+              <div
+                role="alert"
+                className="mx-6 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center gap-2"
+              >
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{modalError}</span>
               </div>
@@ -1006,6 +1069,7 @@ export function WarehouseManagementView({
               <button
                 type="button"
                 onClick={() => setActiveTab('pickup')}
+                id="warehouse-pickup-tab"
                 data-testid="tab-pickup"
                 className={`py-3 px-3 font-bold border-b-2 transition whitespace-nowrap cursor-pointer ${
                   activeTab === 'pickup'
@@ -1059,7 +1123,12 @@ export function WarehouseManagementView({
               className="p-6 space-y-4 max-h-[60vh] overflow-y-auto"
             >
               {/* TAB 1: Pickup Information & Address */}
-              {activeTab === 'pickup' && (
+              <fieldset
+                hidden={activeTab !== 'pickup'}
+                disabled={submitting}
+                aria-labelledby="warehouse-pickup-tab"
+                className="min-w-0"
+              >
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Warehouse Name */}
@@ -1231,7 +1300,10 @@ export function WarehouseManagementView({
                       type="text"
                       id="input-warehouse-address-line"
                       value={formState.address_line}
-                      onChange={(e) => handleFormFieldChange('address_line', e.target.value)}
+                      onChange={(e) => {
+                        handleFormFieldChange('address_line', e.target.value);
+                        resetPickupCheck();
+                      }}
                       placeholder="Số nhà, tên đường, tòa nhà hoặc cụm công nghiệp..."
                       data-testid="input-warehouse-address-line"
                       className={`w-full px-3 py-2 text-xs bg-white border rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition ${
@@ -1250,86 +1322,50 @@ export function WarehouseManagementView({
                     )}
                   </div>
 
-                  {/* Ward, District, City */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label
-                        htmlFor="input-warehouse-ward"
-                        className="block text-xs font-bold text-slate-700 mb-1"
+                  <AddressNormalizeField
+                    key={pickupRevision}
+                    idPrefix="warehouse-pickup"
+                    legend="Địa chỉ hành chính lấy hàng"
+                    initialDraft={{
+                      province: formState.city,
+                      district: checkWithoutDistrict ? '' : formState.district,
+                      ward: formState.ward,
+                    }}
+                    onResolutionChange={onPickupResolution}
+                  />
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Có thể bỏ trống quận/huyện khi kiểm tra địa chỉ. Khi lưu kho, cần nhập cả
+                    tỉnh/thành phố và quận/huyện.
+                  </p>
+                  {(checkWithoutDistrict ||
+                    (pickupResolution.status === 'NOT_FOUND' &&
+                      pickupResolution.unmatched_level === 'DISTRICT')) && (
+                    <div className="space-y-2 text-sm">
+                      {checkWithoutDistrict && <p>Quận/huyện khi lưu kho: {formState.district}</p>}
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setCheckWithoutDistrict(!checkWithoutDistrict);
+                          resetPickupCheck();
+                        }}
                       >
-                        Phường / Xã
-                      </label>
-                      <input
-                        type="text"
-                        id="input-warehouse-ward"
-                        value={formState.ward}
-                        onChange={(e) => handleFormFieldChange('ward', e.target.value)}
-                        placeholder="Phường/Xã"
-                        data-testid="input-warehouse-ward"
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
-                      />
+                        {checkWithoutDistrict
+                          ? 'Đối chiếu lại theo quận/huyện'
+                          : 'Đối chiếu theo tỉnh và phường/xã'}
+                      </button>
                     </div>
-
-                    <div>
-                      <label
-                        htmlFor="input-warehouse-district"
-                        className="block text-xs font-bold text-slate-700 mb-1"
-                      >
-                        Quận / Huyện <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        id="input-warehouse-district"
-                        value={formState.district}
-                        onChange={(e) => handleFormFieldChange('district', e.target.value)}
-                        placeholder="Quận/Huyện"
-                        data-testid="input-warehouse-district"
-                        className={`w-full px-3 py-2 text-xs bg-white border rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition ${
-                          validationErrors.district
-                            ? 'border-rose-400 bg-rose-50/20'
-                            : 'border-slate-300'
-                        }`}
-                      />
-                      {validationErrors.district && (
-                        <p
-                          className="text-[11px] font-semibold text-rose-600 mt-1"
-                          data-testid="error-warehouse-district"
-                        >
-                          {validationErrors.district}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="input-warehouse-city"
-                        className="block text-xs font-bold text-slate-700 mb-1"
-                      >
-                        Tỉnh / Thành phố <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        id="input-warehouse-city"
-                        value={formState.city}
-                        onChange={(e) => handleFormFieldChange('city', e.target.value)}
-                        placeholder="Tỉnh/Thành phố"
-                        data-testid="input-warehouse-city"
-                        className={`w-full px-3 py-2 text-xs bg-white border rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition ${
-                          validationErrors.city
-                            ? 'border-rose-400 bg-rose-50/20'
-                            : 'border-slate-300'
-                        }`}
-                      />
-                      {validationErrors.city && (
-                        <p
-                          className="text-[11px] font-semibold text-rose-600 mt-1"
-                          data-testid="error-warehouse-city"
-                        >
-                          {validationErrors.city}
-                        </p>
-                      )}
-                    </div>
-                  </div>
+                  )}
+                  {validationErrors.city && (
+                    <p role="alert" data-testid="error-warehouse-city">
+                      {validationErrors.city}
+                    </p>
+                  )}
+                  {validationErrors.district && (
+                    <p role="alert" data-testid="error-warehouse-district">
+                      {validationErrors.district}
+                    </p>
+                  )}
 
                   {/* Default & Status Checkboxes */}
                   <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -1356,8 +1392,7 @@ export function WarehouseManagementView({
                     </label>
                   </div>
                 </div>
-              )}
-
+              </fieldset>
               {/* TAB 2: Return Address Configuration */}
               {activeTab === 'return' && (
                 <div className="space-y-4">
