@@ -92,6 +92,8 @@ test('loads shop weights, compares quotes with score/reason breakdown, and passe
   await page.getByTestId('rec-breakdown-submit').click();
 
   await expect(page.getByTestId('rec-breakdown-results')).toBeVisible();
+  const scrollRegion = page.getByRole('region', { name: 'Chi tiết điểm đề xuất theo tuyến' });
+  await expect(scrollRegion).toHaveAttribute('tabindex', '0');
   await expect(page.getByTestId('rec-row-ECO')).toContainText('78/100');
   await expect(page.getByTestId('rec-row-EXP')).toContainText('22/100');
 
