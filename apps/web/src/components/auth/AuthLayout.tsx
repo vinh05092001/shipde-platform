@@ -43,15 +43,15 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
   wide = false,
 }) => {
   return (
-    <div className="min-h-dvh bg-stone-50 text-slate-900 font-sans lg:grid lg:grid-cols-12">
+    <div className="auth-brand-panel relative min-h-dvh text-white font-sans overflow-hidden lg:grid lg:grid-cols-12">
+      <div className="auth-brand-grid pointer-events-none absolute inset-0" aria-hidden="true" />
+
       {/* Left Brand Showcase (Desktop) */}
       <aside
         aria-label="Giới thiệu nền tảng Ship Dễ"
-        className="auth-brand-panel relative hidden lg:flex lg:col-span-6 text-white p-10 xl:p-14 flex-col justify-between overflow-hidden border-r border-slate-800/80"
+        className="relative z-10 hidden lg:flex lg:col-span-6 p-10 xl:p-14 flex-col justify-between"
       >
-        <div className="auth-brand-grid pointer-events-none absolute inset-0" aria-hidden="true" />
-
-        <div className="relative z-10 space-y-10">
+        <div className="space-y-10">
           {/* Brand Mark */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -147,34 +147,40 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
       </aside>
 
       {/* Right Form Pane */}
-      <main className="auth-form-pane lg:col-span-6 flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-14">
-        <div className={`mx-auto w-full ${wide ? 'max-w-lg' : 'max-w-sm sm:max-w-md'}`}>
+      <main className="relative z-10 lg:col-span-6 flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-14">
+        <div className={`mx-auto w-full ${wide ? 'max-w-lg' : 'max-w-md'}`}>
           {/* Mobile Brand Mark */}
           <div className="flex items-center gap-2.5 mb-6 lg:hidden">
-            <div className="w-9 h-9 rounded-xl bg-(--primary) text-white flex items-center justify-center font-extrabold text-base shadow-sm">
+            <div className="w-9 h-9 rounded-xl bg-(--primary) text-white flex items-center justify-center font-extrabold text-base shadow-sm ring-1 ring-white/20">
               S
             </div>
             <div>
-              <span className="text-base font-bold text-slate-900 block">Ship Dễ</span>
-              <span className="text-xs text-slate-600">Vận hành giao hàng &amp; đối soát COD</span>
+              <span className="text-base font-bold text-white block">Ship Dễ</span>
+              <span className="text-xs text-slate-300">Vận hành giao hàng &amp; đối soát COD</span>
             </div>
           </div>
 
-          {/* Unified Elevated Editorial Form Card */}
-          <div className="rounded-2xl bg-white border border-stone-200/90 p-7 sm:p-9 shadow-lg space-y-6">
-            <div className="space-y-2 pb-4 border-b border-stone-100">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200/80 text-xs font-semibold text-(--primary)">
-                <span className="w-1.5 h-1.5 rounded-full bg-(--primary)" aria-hidden="true" />
-                <span>Cổng vận hành Ship Dễ</span>
+          {/* Crisp Floating White Form Card on Unified Dark Editorial Canvas */}
+          <div className="rounded-2xl bg-white text-slate-900 ring-1 ring-white/15 shadow-2xl overflow-hidden">
+            <div className="p-7 sm:p-9 space-y-6">
+              <div className="space-y-2 pb-4 border-b border-slate-100">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 border border-orange-200/80 text-xs font-semibold text-(--primary)">
+                  <span className="w-1.5 h-1.5 rounded-full bg-(--primary)" aria-hidden="true" />
+                  <span>Cổng vận hành Ship Dễ</span>
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+                <p className="text-sm text-slate-600 leading-relaxed">{subtitle}</p>
               </div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
-              <p className="text-sm text-slate-600 leading-relaxed">{subtitle}</p>
+
+              {children}
             </div>
 
-            {children}
+            {footer && (
+              <div className="px-7 sm:px-9 py-4 bg-slate-50 border-t border-slate-100 text-center text-sm text-slate-600">
+                {footer}
+              </div>
+            )}
           </div>
-
-          {footer && <div className="mt-6 text-center text-sm text-slate-600">{footer}</div>}
         </div>
       </main>
     </div>
