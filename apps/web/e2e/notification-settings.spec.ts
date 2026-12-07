@@ -137,7 +137,7 @@ test('the shop notification tab links to the real screens', async ({ page }, inf
   await checkState(page, info, 'shop-notification-tab', '[data-testid="shop-notifications"]');
   await open.click();
   await expect(page.getByText('Bạn chưa có thông báo nào')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Job/queue' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Hàng đợi thông báo' })).toHaveAttribute(
     'href',
     '/admin/jobs/notification-deliveries'
   );

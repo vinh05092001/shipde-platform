@@ -55,7 +55,7 @@ test('applies a users view in order, restores the query and clears selected user
     'Trạng thái',
     'Họ tên',
     'Ngày tạo',
-    'Thao Tác',
+    'Thao tác',
   ]);
   await page.getByRole('checkbox', { name: 'Trạng thái', exact: true }).uncheck();
   await expect(table.getByRole('columnheader', { name: 'Trạng thái' })).toHaveCount(0);

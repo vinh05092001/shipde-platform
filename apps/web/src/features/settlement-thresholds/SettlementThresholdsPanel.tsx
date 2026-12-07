@@ -342,7 +342,7 @@ function SettlementThresholdsContent({
             Tạo bản nháp ngưỡng chuyển khoản (DRAFT)
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Bản nháp chưa có hiệu lực cho tới khi một người dùng khác phê duyệt (DEC-013).
+            Bản nháp chưa có hiệu lực cho tới khi một người dùng khác phê duyệt.
           </p>
           <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3" noValidate>
             <div>
@@ -671,7 +671,7 @@ export function SettlementThresholdsPanel() {
   return (
     <SessionScreen
       title="Ngưỡng chuyển khoản tối thiểu & chuyển kỳ"
-      intro="Quản lý các phiên bản ngưỡng chuyển khoản cấp tài khoản hãng, phê duyệt chéo (DEC-013) và tra cứu ngưỡng đang có hiệu lực (SCR-RATE-01)."
+      intro="Quản lý các phiên bản ngưỡng chuyển khoản cấp tài khoản hãng, phê duyệt chéo và tra cứu ngưỡng đang có hiệu lực."
     >
       {(token, onSessionInvalid) => (
         <SettlementThresholdsContent token={token} onSessionInvalid={onSessionInvalid} />
