@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 126, S11, Reporting, billing and administration |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Slice A2 builds on the merged FEAT-COD-01 A2 bank leg (#946: `apps/api/src/cod-ledger/cod-bank-leg.ts`, FEAT-COD-01 D15–D17) over the merged FEAT-BNK-03 settlement batches and bank allocations. Builds on the merged FEAT-COD-01 A1 ledger (`apps/api/src/cod-ledger/**`: ledger state rule, non-locking actor re-read, shipment scope, canonical filter, GET body drain) and the merged `shipments`, `carrier_statements` and `statement_rows` tables. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) Slice B: Claude implementation and Codex integration. |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04; under the Operator's standing authorization) Slice B: Claude implementation and Codex integration. `CODEX` (Phase 2 negative COD difference contrast, 2026-12-07, under the Operator's standing authorization). |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong total hides missing cash or invents a shortfall; a total over another shop's or another branch's shipments leaks COD amounts; a carrier report shown as received money breaks DEC-009. |
 | Allowed paths | `apps/api/src/cod-dashboard/**`, the path pattern in `apps/api/src/cod-ledger/cod-ledger-body-drain.ts`, one import and one module line in `apps/api/src/app.module.ts`, `apps/api/test-manifest/1380-cod-dashboard.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A2 adds `apps/api/src/cod-ledger/cod-bank-grants.ts` (the FEAT-COD-01 carrier account grant check moved out of `cod-ledger.service.ts` so both modules share it, behaviour unchanged) and `apps/api/test-manifest/1381-cod-dashboard-a2.txt`; no migration. Slice B adds `apps/web/src/features/cod-dashboard/**`, `apps/web/src/app/reconciliation/cod-dashboard/page.tsx`, one navigation entry in `apps/web/src/components/shell/navigation.ts`, `apps/web/e2e/cod-dashboard*.ts`, `apps/web/src/tests/cod-dashboard-decode.test.ts`, in `apps/web/src/features/cod-ledger/**` the shared GET helper, request hook and page frame extracted from the ledger (behavior unchanged) plus the carrier read from the drill-down link, the ledger page `apps/web/src/app/reconciliation/cod-ledger/page.tsx` (now the shared frame), and in `apps/web/e2e/cod-ledger-harness.ts` an optional bundled entry, endpoint and mount path (the ledger specs keep their defaults). |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-dash-04-b-verified` |
+| Branch | `fix/feat-dash-04-cod-negative-contrast` |
 | Implementation checkout | A1: `.worktrees/dash04` from main `138796bc`. B: `.worktrees/dash04b` from main `3459fa0b`. |
 | Pull Request | A1: #814 (merged). A2: #984 (merged). Slice B: pending. |
 
@@ -160,6 +160,14 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-DASH-04-10…12 (Slice B) | `apps/web/src/tests/cod-dashboard-decode.test.ts` (`bun test`, from `apps/web`) | RED with the D13 consistency check removed from `decodeDashboard`: the AC-09 "figures that disagree" test fails (carriers off the totals decode). RED with the carrier echo check removed: the AC-09 window/carrier test and the AC-08 request test fail. GREEN: 6 pass; the FEAT-COD-01 unit file still 9 pass; all 48 web unit files pass. |
 | AC-DASH-04-10…12 (Slice B) | `apps/web/e2e/cod-dashboard.interactions.spec.ts` | Written, type-checked and linted; not run locally (no Playwright by local rule). Runs in the interaction suite in CI. Each step waits for the previous answer on screen before acting or reading the recorded query. |
 | AC-DASH-04-08 (Slice B, author self-review) | `apps/web/src/features/cod-ledger/useCodLedger.ts` | Found before review: the first writer read the drill-down carrier from `window.location.search` in a state initializer, which during a Next client-side `Link` navigation still holds the dashboard's address, so the filter would be lost. Replaced by `useSearchParams` plus a follow-the-link state update. Not reproducible in the stubbed harness (it mounts at the link's address), so the evidence is the code path; web typecheck, lint and 48 unit files pass. |
+
+### Phase 2 COD negative difference contrast receipt (2026-12-07)
+
+AC-DASH-04-10 and AC-DASH-04-11 on `/reconciliation/cod-dashboard`. The compiled RED candidate `c19eebcebe79b3954337bba6d1713212dd66b957` uses the same dashboard code, shared Money component and global tokens as baseline `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff`. Axe reported `color-contrast` for a carrier's negative difference at 1440 × 900 and 390 × 844.
+
+Both compiled GREEN cases passed. The negative total and carrier difference compute to the existing semantic risk text color `rgb(185, 28, 28)`. A second window with a positive difference uses the neutral confirmed text color for the total and carrier row, and the zero difference remains neutral in both windows. Signed integer VND, partial bank evidence and Enter on the carrier link were exercised. Both widths produced zero Axe violations, unexpected browser errors or document overflow.
+
+The registered interaction suite passed 9/9 and the decoder unit suite passed 7/7. Production build, native web typecheck, scoped Oxlint and Biome, and UI audit passed. The ops archive `shots/20261207-phase2-cod-dashboard-contrast-green` contains the exact one-worker synthetic loopback fixture and four visually inspected screenshots.
 
 ## Verification commands
 

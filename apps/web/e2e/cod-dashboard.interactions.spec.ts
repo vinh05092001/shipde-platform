@@ -36,6 +36,14 @@ test('AC-DASH-04-07: totals, states, carriers and batches with the bank leg kept
   await expect(totals).toContainText('1.050.000 đ');
   await expect(totals).toContainText('450.000 đ');
   await expect(totals).toContainText('- 100.000 đ');
+  const riskText = /text-\(--status-risk-text\)!/;
+  await expect(totals.getByText('- 100.000 đ', { exact: true })).toHaveClass(riskText);
+  await expect(
+    page.getByTestId('carrier-GHN').getByText('- 100.000 đ', { exact: true })
+  ).toHaveClass(riskText);
+  await expect(page.getByTestId('carrier-JT').getByText('0 đ', { exact: true })).not.toHaveClass(
+    riskText
+  );
   await expect(totals).toContainText('1 vận đơn');
   const bank = page.getByTestId('bank');
   await expect(bank).toContainText('Chưa có chứng từ ngân hàng');

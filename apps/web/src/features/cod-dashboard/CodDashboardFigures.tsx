@@ -31,6 +31,16 @@ function BankEvidence({
   );
 }
 
+function SignedDifference({ amount }: { amount: number }) {
+  return (
+    <Money
+      amount={amount}
+      showSign
+      className={amount < 0 ? 'text-(--status-risk-text)!' : undefined}
+    />
+  );
+}
+
 function Tile({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="modern-card p-4">
@@ -60,7 +70,7 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
             <Money amount={t.carrier_reported_cod_vnd} />
           </Tile>
           <Tile label="Chênh lệch hãng báo">
-            <Money amount={t.difference_vnd} showSign />
+            <SignedDifference amount={t.difference_vnd} />
           </Tile>
           <Tile label="Chờ hãng báo">
             <span className="tabular-nums">{t.awaiting_report_count} vận đơn</span>
@@ -141,7 +151,7 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
                   <Money amount={c.expected_cod_vnd} />
                 </td>
                 <td className="text-right">
-                  <Money amount={c.difference_vnd} showSign />
+                  <SignedDifference amount={c.difference_vnd} />
                 </td>
                 <td>
                   <Link href={ledgerHref(c.carrier_code)} className="underline">
