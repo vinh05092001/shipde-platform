@@ -130,6 +130,21 @@ th {
   }
 }
 
+/* Editorial Auth Brand Panel (subtle warm ambient depth + fine grid, no flat slab) */
+.auth-brand-panel {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(640px circle at 85% 15%, rgba(234, 88, 12, 0.22), transparent 60%),
+    radial-gradient(520px circle at 15% 88%, rgba(56, 189, 248, 0.12), transparent 55%),
+    linear-gradient(160deg, #0b1120 0%, #111827 55%, #171c2b 100%);
+}
+.auth-brand-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
 /* Card Primitive */
 .modern-card {
   background: #ffffff;
