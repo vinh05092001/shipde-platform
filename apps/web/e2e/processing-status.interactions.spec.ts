@@ -217,3 +217,48 @@ test('shows closed 409 WAYBILL_MATCH_NOT_RUN state with correlation id and hides
   );
   await expect(page.locator('body')).not.toContainText(SECRET);
 });
+
+test('filters by processing status and restarts at page one when the filter changes', async ({
+  page,
+}) => {
+  const requests: Array<[string | null, string | null]> = [];
+  await page.route(`${STATUS_URL}*`, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const status = params.get('status');
+    const cursor = params.get('cursor');
+    requests.push([status, cursor]);
+    expect(route.request().method()).toBe('GET');
+    expect(route.request().postData()).toBeNull();
+    const data = !status
+      ? page1Payload.data
+      : {
+          ...page1Payload.data,
+          items: cursor || status !== 'MATCHED' ? [] : [page1Payload.data.items[0]],
+          next_cursor: status === 'MATCHED' && !cursor ? 'matched_page_2' : null,
+        };
+    await route.fulfill(json(200, { data, meta: page1Payload.meta }, 'corr-proc-filter'));
+  });
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountProc: () => void }).mountProc());
+
+  const filter = page.getByRole('combobox', { name: 'Trạng thái vận đơn' });
+  await expect(page.getByTestId('status-list')).toContainText('GHN-PROC-002');
+  await filter.selectOption('MATCHED');
+  await expect(page.getByTestId('status-list')).toContainText('GHN-PROC-001');
+  await expect(page.getByTestId('status-list')).not.toContainText('GHN-PROC-002');
+  await page.getByRole('button', { name: 'Tải thêm' }).click();
+  await expect(page.getByRole('button', { name: 'Tải thêm' })).toHaveCount(0);
+  await filter.selectOption('AMBIGUOUS');
+  await expect(page.getByTestId('status-empty')).toHaveText(
+    'Không có vận đơn nào ở trạng thái đã chọn.'
+  );
+  await filter.selectOption('');
+  await expect(page.getByTestId('status-list')).toContainText('GHN-PROC-002');
+  expect(requests).toEqual([
+    [null, null],
+    ['MATCHED', null],
+    ['MATCHED', 'matched_page_2'],
+    ['AMBIGUOUS', null],
+    [null, null],
+  ]);
+});

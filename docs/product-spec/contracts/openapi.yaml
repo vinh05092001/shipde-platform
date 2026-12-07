@@ -11063,11 +11063,17 @@ paths:
         - name: cursor
           in: query
           description: >-
-            next_cursor of the previous page of the same import; any other value is 400
+            next_cursor of the previous page of the same import and status filter; any other value is 400
             INVALID_CURSOR.
           schema:
             type: string
             pattern: '^[A-Za-z0-9_-]{1,512}$'
+        - name: status
+          in: query
+          description: Include only complete waybill groups with this status, before pagination.
+          schema:
+            type: string
+            enum: [MATCHED, CARRIER_ONLY, AMBIGUOUS, DATA_INCOMPLETE]
       responses:
         '200':
           description: One page of waybill processing statuses

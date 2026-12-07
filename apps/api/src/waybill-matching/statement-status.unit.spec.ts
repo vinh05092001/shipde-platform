@@ -346,3 +346,37 @@ test('AC-MAT-04-09 a matched shipment outside the read scope hides its id; pages
     IMPORT,
   ]);
 });
+
+test('AC-MAT-04-14 a statement status filters groups before paging and binds its cursor', async () => {
+  assert.deepEqual(statusQuery(`${URL}?status=MATCHED`), {
+    limit: 50,
+    cursor: null,
+    status: 'MATCHED',
+  });
+  assert.deepEqual(
+    code(() => statusQuery(`${URL}?status=SOURCE_ONLY`)),
+    [400, 'VALIDATION_ERROR', 'status:INVALID_FORMAT']
+  );
+  const sameImport = encodeCursor(statusBinding(SHOP, IMPORT), 1);
+  assert.deepEqual(
+    await failure(
+      service({}).svc.list(actor, IMPORT, `${URL}?status=MATCHED&cursor=${sameImport}`)
+    ),
+    [400, 'VALIDATION_ERROR']
+  );
+
+  const filtered = service({
+    rows: [group(2, { shipment_count: 1, shipment_id: SHIP_IN }), group(5)],
+  });
+  const page = await filtered.svc.list(actor, IMPORT, `${URL}?status=MATCHED&limit=1`);
+  assert.equal(page.items[0].status, 'MATCHED');
+  assert.equal(page.next_cursor, encodeCursor(statusBinding(SHOP, IMPORT, 'MATCHED'), 2));
+  assert.match(filtered.queries[0], /HAVING[\s\S]+CASE[\s\S]+LIMIT/);
+  assert.match(filtered.queries[0], /"MATCHED"/);
+
+  const blocked = service({ status: 'BLOCKED', rows: [group(1)] });
+  const empty = await blocked.svc.list(actor, IMPORT, `${URL}?status=MATCHED`);
+  assert.equal(empty.import_status, 'BLOCKED');
+  assert.deepEqual(empty.items, []);
+  assert.equal(empty.next_cursor, null);
+});

@@ -1,6 +1,6 @@
 import type { StatementWaybillProcessingStatus } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
-import { paging, splitQuery } from '../carrier-statements/statement-read-query';
+import { invalidQuery, paging, splitQuery } from '../carrier-statements/statement-read-query';
 import type { ProcessingStatus } from './waybill-status';
 
 /** One waybill of a statement as the D8 grouping query returns it (ids as text). */
@@ -59,14 +59,26 @@ export function matchedShipments(importStatus: ImportStatus, rows: readonly Stat
   return [...new Set(ids)];
 }
 
-/** D11: `limit` and `cursor`, each at most once, by the FEAT-IMP-04 A2 strict reader. */
+const STATEMENT_STATUSES = ['MATCHED', 'CARRIER_ONLY', 'AMBIGUOUS', 'DATA_INCOMPLETE'] as const;
+export type StatementStatus = (typeof STATEMENT_STATUSES)[number];
+
+/** D11: page and status parameters are strict and may appear once each. */
 export function statusQuery(url: string) {
-  return paging(splitQuery(url, ['limit', 'cursor']));
+  const params = splitQuery(url, ['limit', 'cursor', 'status']);
+  const rawStatus = params.get('status');
+  const status = STATEMENT_STATUSES.find((candidate) => candidate === rawStatus) ?? null;
+  if (rawStatus !== undefined && status === null) invalidQuery('status', 'INVALID_FORMAT');
+  return { ...paging(params), status };
 }
 
-/** D11: the cursor is bound to the listing kind, the shop and the import. */
-export function statusBinding(merchantId: string, importId: string) {
-  return ['waybill-processing-statuses', merchantId.toLowerCase(), importId];
+/** D11: preserve old unfiltered cursors and bind filtered cursors to their status. */
+export function statusBinding(
+  merchantId: string,
+  importId: string,
+  status: StatementStatus | null = null
+) {
+  const binding = ['waybill-processing-statuses', merchantId.toLowerCase(), importId];
+  return status === null ? binding : [...binding, status];
 }
 
 /** D9: a STAGED statement whose lines were never matched has no snapshot to read. */

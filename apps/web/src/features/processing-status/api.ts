@@ -151,9 +151,14 @@ export function statusFailureOf(status: number, body: unknown, cid: string | nul
 }
 
 /** The request of one page (D14): `limit` and, after the first page, the cursor once. */
-export function statusPageUrl(importId: string, cursor: string | null): string {
+export function statusPageUrl(
+  importId: string,
+  cursor: string | null,
+  status: ProcessingStatus | null = null
+): string {
   const params = new URLSearchParams({ limit: String(PAGE_LIMIT) });
   if (cursor) params.set('cursor', cursor);
+  if (status) params.set('status', status);
   return `${API_BASE}/api/v1/carrier-statements/imports/${encodeURIComponent(importId)}/waybill-processing-statuses?${params}`;
 }
 
@@ -167,11 +172,12 @@ export async function readStatusPage(
   cursor: string | null,
   after: Continuation | null,
   onStatus: (status: number) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  status: ProcessingStatus | null = null
 ): Promise<StatusPage> {
   let res: Response;
   try {
-    res = await fetch(statusPageUrl(importId, cursor), {
+    res = await fetch(statusPageUrl(importId, cursor, status), {
       method: 'GET',
       cache: 'no-store',
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -187,6 +193,8 @@ export async function readStatusPage(
   const cid = correlationOf(body, res);
   if (res.status !== 200) throw statusFailureOf(res.status, body, cid);
   const decoded = decodeStatusPage(body, importId, after);
-  if (!decoded) throw new StatusError('unknown', cid);
+  if (!decoded || (status && decoded.page.items.some((item) => item.status !== status))) {
+    throw new StatusError('unknown', cid);
+  }
   return decoded;
 }
