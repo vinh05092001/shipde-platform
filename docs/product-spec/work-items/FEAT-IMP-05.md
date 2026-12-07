@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 93, S07, Rate, policy and import governance |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses merged sessions and RBAC (`FEAT-RBAC-01`), private storage and the shared CSV reader and file checks of the import framework (`FEAT-COM-04` A1a). Does not depend on the unmerged `FEAT-IMP-01` raw file register (PR #748) or the unmerged `FEAT-IMP-04` carrier statement import. |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slices A2 and A3, 2026-12-04); `MIMI` (Slice B bank statement import & promotion UI, 2026-12-06, under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slices A2 and A3, 2026-12-04); `MIMI` (Slice B bank statement import & promotion UI, 2026-12-06, under the Operator's standing authorization); `CODEX` (Phase 2 responsive keyboard follow-up, 2026-12-07, under the Operator's standing authorization) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Bank statements are restricted data: a counterparty name or free-text description leaked into the database or logs is a privacy incident, and a transaction counted twice or rounded would later prove a receipt that never happened (BR-BNK-04). |
 | Allowed paths | `apps/api/src/bank-statements/**`, one import line in `apps/api/src/app.module.ts`, the body reader registration in `apps/api/src/body-parsers.ts`, two opt-in options of the shared CSV reader `apps/api/src/imports/imports.parser.ts` (D12, defaults unchanged), `apps/api/test-manifest/800-bank-statement-import.txt`, `prisma/schema.prisma` (two models, one Merchant relation line), `prisma/migrations/20261203122000_feat_imp_05_bank_statement_imports/`. Slice A2 adds new files under `apps/api/src/bank-statements/` (reads controller, service, query, views, route guard and their unit spec), the read guard registration in `apps/api/src/body-parsers.ts` and `apps/api/test-manifest/805-bank-statement-reads.txt`; it reuses the FEAT-IMP-04 A2 query splitter, cursor codec and shop-bound actor re-read, whose only change is exporting the existing `paging` reader of `apps/api/src/carrier-statements/statement-read-query.ts` (behavior unchanged), and adds no migration. Both slices: `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Slice A3 adds new files `apps/api/src/bank-statements/bank-promotion*.ts` (controller, service, route guard, unit spec, supertest), two lines in `bank-statements.module.ts`, the route guard registration in `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/807-bank-statement-promotion.txt`, `prisma/schema.prisma` (two models and their relation lines), `prisma/migrations/20261206120000_feat_imp_05_bank_transactions/`, `docs/product-spec/contracts/openapi.yaml` and `packages/contracts/src/{openapi,index}.ts`. Slice B adds `apps/web/src/features/bank-statements/**`, `apps/web/src/app/reconciliation/bank-statements/page.tsx`, `apps/web/src/tests/bank-statements.test.ts`, and `apps/web/e2e/bank-statements.interactions.spec.ts`. |
 | Reviewer | Codex, fresh cross-family review of the exact implementation head |
-| Branch | `feat/feat-imp-05-b-bank-statements-ui` |
+| Branch | `fix/feat-imp-05-keyboard-scroll` |
 | Implementation checkout | `.worktrees/20261206-mimi-delivery` from main `8e13e2d49` |
 | Pull Request | A1: #868 (merged, `feat/feat-imp-05-a1`). A2: #910 (merged, `feat/feat-imp-05-a2`). A3: merged (`feat/feat-imp-05-a3`). B: pending, proposed title `[FEAT-IMP-05] Slice B: bank statement import, masked lines and promotion UI (/reconciliation/bank-statements)` |
 
@@ -249,6 +249,15 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/b
 ## PR receipt metrics
 
 Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate time and cleanup.
+
+### Phase 2 responsive keyboard receipt (2026-12-07)
+
+Scope and acceptance follow AC-IMP-05-18. Give the import history and line table scroll wrappers Vietnamese accessible names, keyboard tab stops and visible focus indicators. The existing API requests, permissions and data stay in place.
+
+- RED at `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff` with synthetic Chromium fixtures. At 390px, the line table scrolls sideways and Axe reports `scrollable-region-focusable` on the unfocusable wrapper. Its desktop case passes.
+- GREEN on a compiled Next build with this UI patch. Tab from the filter moves focus to the named line region. ArrowRight scrolls that region at 390px. Upload, warning filter, masked values and body-free promotion still pass. At 1440 × 900 and 390 × 844, document overflow, WCAG 2.1 A/AA Axe violations and console/page errors were zero.
+- UI audit, scoped oxlint, Biome and web TypeScript passed. Focused serial Playwright passed 3 of 7 combined interaction cases and `bun test apps/web/src/tests/bank-statements.test.ts` (2 of the 14 combined cases) passed. Two production route cases for this Work Item passed with one Chromium worker and loopback responses.
+- Inspected `bank-import-lines-{1440,390}.png and bank-import-promoted-{1440,390}.png` under `shipde-ops/shots/20261207-phase2-reconciliation-fixed`. Exact reproduction and the local build and browser logs are indexed in `shipde-ops/PHASE-2-ROUTE-EVIDENCE-20261207.md`. Hosted CI and exact-head review are separate.
 
 ## Residual limitations
 
