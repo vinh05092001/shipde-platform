@@ -122,8 +122,8 @@ Affected UI surfaces (e.g. `UserManagementTab` remote sessions subtab and `/sess
 | `AC-SESS-18` | User revokes all sessions when none active | `POST /api/v1/sessions/revoke-all` (Empty state) | 200 OK with `revoked_count: 0` and message indicating no sessions to revoke | Supertest integration test |
 | `AC-SESS-19` | Request sent without Authorization header | Request to any `/api/v1/sessions` endpoint (Unauthenticated) | 401 `UNAUTHENTICATED` canonical error | Supertest integration test |
 | `AC-SESS-20` | Audit logging fails during revocation | `DELETE /api/v1/sessions/:sessionId` (Error rollback) | Transaction rolls back; 500 error returned; session remains `ACTIVE` in database | Supertest integration test + DB check |
-| `AC-SESS-21` | An authenticated user activates Đăng xuất in the account menu | Use the existing session API to revoke only the active session marked `is_current`, with a bounded request and one attempt at a time | Clear local authentication for the same session even when server revocation is unconfirmed, show recovery guidance in that case, and leave a replacement login untouched | Chromium with synthetic sessions |
 | `AC-SESS-21` | Security inspection of API responses and logs | Audit logs, API responses, error envelopes | Zero raw tokens or SHA-256 hashes returned; client IP stored as HMAC-SHA256 hash | Supertest assertion + `pnpm security:secrets` |
+| `AC-SESS-22` | An authenticated user activates Đăng xuất in the account menu | Use the existing session API to revoke only the active session marked `is_current`, with a bounded request and one attempt at a time | Clear local authentication for the same session even when server revocation is unconfirmed, show recovery guidance in that case, and leave a replacement login untouched | Chromium with synthetic sessions |
 
 ## Verification commands
 
@@ -182,7 +182,7 @@ The session-expired action opens the canonical sign-in page. Leaving a stale tab
 
 Production-build Chromium with synthetic sessions passed 10 serial cases. The recovery and sign-in screens were captured at 1440 and 390, with Axe passing for the recovery alert and confirmation controls. Keyboard activation, refusal, request retry, and stale-tab handling passed.
 
-AC-SESS-21 follow-up: the original shell failed the browser case for pending server revocation. On the updated production build, Chromium passed current-only revocation, local sign-out and a dismissible 390px warning on network failure, and preservation of a replacement login while lookup was pending. The existing notification center shop-switch case also passed. These browser cases use synthetic responses.
+AC-SESS-22 follow-up: the original shell failed the browser case for pending server revocation. On the updated production build, Chromium passed current-only revocation, local sign-out and a dismissible 390px warning on network failure, and preservation of a replacement login while lookup was pending. The existing notification center shop-switch case also passed. These browser cases use synthetic responses.
 
 
 ## Open questions
