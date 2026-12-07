@@ -10,10 +10,15 @@ function attach(prisma) {
   const scenario = process.env.SHIPDE_LB_POOL_CASE;
   const scratch = /^shipde-lb-([a-z][a-z0-9]{7,23})$/.exec(path.basename(__dirname));
   const url = new URL(process.env.DATABASE_URL);
-  if (!scratch || !['baseline', 'long_wait', 'extra_slot'].includes(scenario)
-      || !['api_a', 'api_b', 'worker'].includes(role) || url.protocol !== 'postgresql:'
-      || url.hostname !== '127.0.0.1' || url.pathname !== '/shipde_lb_' + scratch[1]
-      || url.searchParams.get('application_name') !== 'lb_' + role) {
+  if (
+    !scratch ||
+    !['baseline', 'long_wait', 'extra_slot'].includes(scenario) ||
+    !['api_a', 'api_b', 'worker'].includes(role) ||
+    url.protocol !== 'postgresql:' ||
+    url.hostname !== '127.0.0.1' ||
+    url.pathname !== '/shipde_lb_' + scratch[1] ||
+    url.searchParams.get('application_name') !== 'lb_' + role
+  ) {
     throw new Error('Pool probe requires the owned synthetic fixture');
   }
   const dir = path.join(__dirname, scenario);
@@ -44,8 +49,11 @@ function attach(prisma) {
   async function run() {
     await signal('hold', performance.now() + 300_000);
     const deadline = performance.now() + 20_000;
-    const holders = Promise.all(Array.from({ length: count }, () => query(() =>
-      prisma.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock_shared(1243, 4)`)));
+    const holders = Promise.all(
+      Array.from({ length: count }, () =>
+        query(() => prisma.$queryRaw`SELECT 1 AS ok FROM pg_advisory_xact_lock_shared(1243, 4)`)
+      )
+    );
     await signal('overflow', deadline);
     receipt('started', 1);
     const one = () => prisma.$queryRaw`SELECT 1 AS ok`;
@@ -55,7 +63,10 @@ function attach(prisma) {
     await signal('recover', deadline);
     receipt('recovered', (await query(one))[0] === 'ok' ? 1 : 0);
   }
-  run().catch(() => { process.exitCode = 1; receipt('failed', 1); });
+  run().catch(() => {
+    process.exitCode = 1;
+    receipt('failed', 1);
+  });
 }
 
 module.exports = { attach };
