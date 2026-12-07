@@ -87,7 +87,7 @@ export default function CarriersSettingsPage({
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">Hãng Vận Chuyển (SCR-CAR-01)</span>
+            <span className="text-xs font-bold text-slate-700">Hãng vận chuyển</span>
           </div>
 
           {/* Tab Navigation */}

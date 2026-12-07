@@ -299,9 +299,7 @@ for (const viewport of VIEWPORTS) {
 
       // Valid FEAT-USR-01 invitation entry action.
       await page.getByRole('button', { name: '+ Mời Thành Viên Mới' }).click();
-      await expect(
-        page.getByRole('heading', { name: 'Mời Thành Viên Mới (FEAT-USR-01)' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toBeVisible();
       await captureEvidence(page, testInfo, `users-invite-modal-${viewport.name}`);
 
       await page.locator('#invite-email').fill('moi.nhanvien@example.test');
