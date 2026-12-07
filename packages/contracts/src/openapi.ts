@@ -7459,6 +7459,11 @@ export interface components {
        * @enum {string}
        */
       health: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
+      /**
+       * Format: date-time
+       * @description Declared expiry of the current credential. Null for revoked accounts, accounts without a single current credential, or when no expiry was declared.
+       */
+      credential_expires_at: string | null;
       /** Format: date-time */
       created_at: string;
     };

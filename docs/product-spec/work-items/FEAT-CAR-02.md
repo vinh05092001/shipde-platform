@@ -344,6 +344,27 @@ git diff --check
 - The existing immutable replay includes the selected profile. If a retry needs MFA after an unknown outcome, the UI preserves the warning that the first request may have been saved and directs the shop to check the account list.
 - Coverage: AC-CAR-02-06 (ACTION authorization recovery), AC-CAR-02-12 (queue/verification distinction) and AC-CAR-02-13/14 (OBSERVE default, ACTION selection, exact replay and sign-in recovery).
 
+### Follow-up — Show the declared expiry of the current credential
+
+Operator decision 2026-12-07. The carrier-account list returns `credential_expires_at` as a
+required nullable timestamp. The API reads the expiry in the same authorized list snapshot.
+It returns null for revoked accounts, for accounts without exactly one current version, and
+when the current version has no declared expiry. Retired versions and credential contents
+stay outside the response. Shipments and bulk shipments share the settings list decoder.
+During rolling deployment it accepts omission from an older API replica as untracked and
+rejects malformed supplied values.
+
+- Operators check the credential expiry in the Accounts tab before refreshing a token.
+- The value stays in the existing credential column and stacks within the existing mobile rows.
+- The line uses the existing muted text token and tabular numerals.
+- Declared values use Vietnamese local time. Null and older API responses show “Hạn dùng: chưa theo dõi”. The existing loading, empty, error and forbidden states still apply.
+- The expiry is read-only. The existing token actions retain their current labels and authorization.
+
+Scope includes the list projection, OpenAPI and generated types, carrier-list decoding and display,
+the credential label helper, and linked browser and HTTP fixtures. It adds no endpoint or
+migration. Acceptance covers AC-CAR-02-02/03 and AC-CAR-02-13. The existing CAR-05 HTTP suite
+checks the CAR-02 list after rotation and revocation.
+
 ## Author checklist, review and receipt
 
 - [ ] Record product selections, controller decisions, final scope and base before handoff. Carry the `pnpm ai:check` summary, per-AC results, commands, screenshots, migration/queue evidence and actual limitations into the PR.

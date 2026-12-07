@@ -18,6 +18,7 @@ const account = (id: string, alias: string, permission_profile: string) => ({
   scope: { shop_id: USER, warehouse_id: null },
   status: 'ACTIVE',
   health: 'HEALTHY',
+  credential_expires_at: null,
   created_at: at,
 });
 

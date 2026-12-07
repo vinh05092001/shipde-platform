@@ -133,16 +133,17 @@ test('carrier credential lifecycle', async (t) => {
     op: 'rotate' | 'revoke',
     id: string,
     token: string | null,
-    opts: { key?: string; secret?: string; correlation?: string } = {}
+    opts: { key?: string; secret?: string; correlation?: string; expires_at?: string } = {}
   ) {
     const req = request(app.getHttpServer())
       .post(`${base}/${id}/credential/${op}`)
       .set('x-correlation-id', opts.correlation ?? randomUUID());
     if (token) req.set('Authorization', `Bearer ${token}`);
     if (op === 'revoke') return req.send();
-    return req
-      .set('Idempotency-Key', opts.key ?? `rotate-${randomUUID()}`)
-      .send({ credential: { token: opts.secret ?? `v2-${randomUUID()}` } });
+    return req.set('Idempotency-Key', opts.key ?? `rotate-${randomUUID()}`).send({
+      credential: { token: opts.secret ?? `v2-${randomUUID()}` },
+      expires_at: opts.expires_at,
+    });
   }
   const versions = (account_id: string) =>
     db.carrierCredentialVersion.findMany({
@@ -151,6 +152,32 @@ test('carrier credential lifecycle', async (t) => {
     });
   const audits = (entity_id: string, action: string) =>
     db.auditLog.findMany({ where: { merchant_id: shop, entity_id, action } });
+
+  await t.test('AC-CAR-02-03 list exposes only the scoped current credential expiry', async () => {
+    const id = await account();
+    const foreignOwner = await session(foreign, 'OWNER');
+    const date = new Date(Date.now() + 86_400_000).toISOString();
+    const secret = `v2-${randomUUID()}`;
+    const list = (token: string) =>
+      request(app.getHttpServer()).get(base).set('Authorization', `Bearer ${token}`).expect(200);
+    const expiry = async (expected: string | null) => {
+      const response = await list(owner.token);
+      assert.equal(response.headers['cache-control'], 'private, no-store');
+      const row = response.body.data.find((item: { id: string }) => item.id === id);
+      assert.deepEqual(row?.credential_expires_at, expected);
+      assert.doesNotMatch(response.text, /ciphertext|encrypted_credentials/);
+      assert.ok(!response.text.includes(secret));
+    };
+    await expiry(null);
+    await call('rotate', id, owner.token, { secret, expires_at: date }).expect(200);
+    await expiry(date);
+    assert.ok(!(await list(foreignOwner.token)).text.includes(id));
+    await call('rotate', id, owner.token).expect(200);
+    await expiry(null);
+    await call('rotate', id, owner.token, { expires_at: date }).expect(200);
+    await call('revoke', id, owner.token).expect(200);
+    await expiry(null);
+  });
 
   await t.test('AC-CAR-05-01 rotation stores a new version once and replays by key', async () => {
     const id = await account();
