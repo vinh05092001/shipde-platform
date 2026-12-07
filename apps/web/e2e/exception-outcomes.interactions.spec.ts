@@ -138,7 +138,7 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
   await expect(page.getByTestId('kpi-avg-duration')).toHaveText('1 giờ 30 phút');
   await expect(page.getByTestId('kpi-total-cases')).toHaveText('12');
   await expect(page.getByRole('row', { name: /Giao thất bại/ })).toContainText('57,14%');
-  await expect(page.getByRole('button', { name: '30 ngày mặc định' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Mặc định (30 ngày)' })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
@@ -194,8 +194,8 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
     )
   ).toBe(90);
 
-  await page.getByRole('button', { name: '30 ngày mặc định' }).click();
-  await expect(page.getByRole('button', { name: '30 ngày mặc định' })).toHaveAttribute(
+  await page.getByRole('button', { name: 'Mặc định (30 ngày)' }).click();
+  await expect(page.getByRole('button', { name: 'Mặc định (30 ngày)' })).toHaveAttribute(
     'aria-pressed',
     'true'
   );
