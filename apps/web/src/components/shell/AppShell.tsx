@@ -196,6 +196,8 @@ export function ShellNavigation({
   );
 }
 
+const MAX_VISIBLE_SUBTABS = 6;
+
 export function ShellSectionTabs({
   targets,
   activeHref,
@@ -207,26 +209,75 @@ export function ShellSectionTabs({
   if (!activeSection) return null;
   const items = sectionTargetsOf(activeSection, targets);
   if (items.length <= 1) return null;
+
+  const isTargetCurrent = (target: NavTarget) =>
+    activeHref === target.href ||
+    (!target.href.includes('?') && activeHref.startsWith(target.href + '/'));
+
+  let primaryTabs = items.slice(0, MAX_VISIBLE_SUBTABS);
+  let overflowTabs = items.slice(MAX_VISIBLE_SUBTABS);
+
+  const activeOverflowIdx = overflowTabs.findIndex(isTargetCurrent);
+  if (activeOverflowIdx >= 0 && primaryTabs.length > 0) {
+    const promoted = overflowTabs[activeOverflowIdx];
+    const demoted = primaryTabs[primaryTabs.length - 1];
+    primaryTabs = [...primaryTabs.slice(0, -1), promoted];
+    overflowTabs = [
+      demoted,
+      ...overflowTabs.slice(0, activeOverflowIdx),
+      ...overflowTabs.slice(activeOverflowIdx + 1),
+    ];
+  }
+
   return (
     <nav aria-label={`Danh mục con ${activeSection.label}`} className="shell-subnav">
       <ul className="shell-subnav-list">
-        {items.map((target) => {
-          const isCurrent =
-            activeHref === target.href ||
-            (!target.href.includes('?') && activeHref.startsWith(target.href + '/'));
-          return (
-            <li key={target.id}>
-              <Link
-                href={target.href}
-                className="shell-subnav-tab"
-                aria-current={isCurrent ? 'page' : undefined}
-              >
-                <target.icon size={15} aria-hidden="true" />
-                <span>{target.label}</span>
-              </Link>
-            </li>
-          );
-        })}
+        {primaryTabs.map((target) => (
+          <li key={target.id}>
+            <Link
+              href={target.href}
+              className="shell-subnav-tab"
+              aria-current={isTargetCurrent(target) ? 'page' : undefined}
+            >
+              <target.icon size={15} aria-hidden="true" />
+              <span>{target.label}</span>
+            </Link>
+          </li>
+        ))}
+        {overflowTabs.length > 0 && (
+          <li className="ml-auto">
+            <details
+              className="shell-subnav-more"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }
+              }}
+            >
+              <summary className="shell-subnav-tab">
+                <span>Thêm ({overflowTabs.length})</span>
+                <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
+              </summary>
+              <div className="shell-subnav-popover">
+                {overflowTabs.map((target) => (
+                  <Link
+                    key={target.id}
+                    href={target.href}
+                    className="shell-nav-link"
+                    aria-current={isTargetCurrent(target) ? 'page' : undefined}
+                    onClick={(event) => {
+                      event.currentTarget.closest('details')?.removeAttribute('open');
+                    }}
+                  >
+                    <target.icon size={15} aria-hidden="true" />
+                    <span>{target.label}</span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+          </li>
+        )}
       </ul>
     </nav>
   );

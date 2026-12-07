@@ -111,18 +111,14 @@ function CarrierAddressMappingsWorkspace({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-(--text-secondary)">
           Chuyển đổi mã hành chính chuẩn GSO (hỗ trợ cả mô hình 2 cấp tỉnh–phường không cần quận)
-          sang định danh riêng của hãng theo phiên bản hiệu lực. Không bao giờ suy đoán mã còn thiếu
-          (BR-ADR-01, D1–D10).
+          sang định danh riêng của hãng theo phiên bản hiệu lực. Hệ thống không tự suy đoán mã còn
+          thiếu.
         </p>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap gap-2 text-xs">
           {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
+            <Link key={link.href} href={link.href} className="btn-secondary text-xs py-1.5 px-3">
               {link.label}
             </Link>
           ))}
@@ -222,12 +218,8 @@ function CarrierAddressMappingsWorkspace({
             </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={state.kind === 'loading'}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {state.kind === 'loading' ? 'Đang tra cứu ánh xạ...' : 'Tra cứu định danh hãng'}
+          <button type="submit" disabled={state.kind === 'loading'} className="btn-primary">
+            {state.kind === 'loading' ? 'Đang tra cứu định danh...' : 'Tra cứu định danh hãng'}
           </button>
         </form>
       </section>

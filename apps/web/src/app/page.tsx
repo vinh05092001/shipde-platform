@@ -386,28 +386,25 @@ export default function ShipDeConsoleApp() {
               {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
               <OrderIngestionHandoffLink />
 
-              {/* Create Shipment / Order CTA */}
-              {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') && (
-                <button
-                  type="button"
-                  onClick={() => setCreateOrderOpen(true)}
-                  className="btn-primary text-xs shrink-0 py-1.5 px-3"
-                  title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
-                >
-                  <span>+ Tạo đơn hàng</span>
-                </button>
-              )}
+              {/* Create Shipment / Order CTA (avoid stacking a second orange CTA on shipments view) */}
+              {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
+                activeTab !== 'shipments' && (
+                  <button
+                    type="button"
+                    onClick={() => setCreateOrderOpen(true)}
+                    className="btn-primary text-xs shrink-0 py-1.5 px-3"
+                    title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
+                  >
+                    <span>+ Tạo đơn hàng</span>
+                  </button>
+                )}
 
               {/* Settings (Full-Page View) */}
-              {currentRole === 'OWNER' && (
+              {currentRole === 'OWNER' && activeTab !== 'settings' && (
                 <button
                   type="button"
                   onClick={() => setActiveTab('settings')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
-                    activeTab === 'settings'
-                      ? 'bg-[#c23807] text-white border-[#c23807]'
-                      : 'bg-[#F6F5F3] text-slate-700 hover:bg-[#EAE7E4] border-[#EAE7E4]'
-                  }`}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer bg-[#F6F5F3] text-slate-700 hover:bg-[#EAE7E4] border-[#EAE7E4]"
                   title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
                 >
                   <Settings className="w-3.5 h-3.5" />

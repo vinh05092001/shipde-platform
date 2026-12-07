@@ -652,41 +652,93 @@ export const SettingsWorkspace: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Roadmap Deferred Integrations (R2/R3) */}
+              {/* Carrier & Partner Integrations */}
               <div className="modern-card p-6 space-y-4">
-                <div className="pb-3 border-b border-slate-100">
-                  <h2 className="text-base font-bold text-slate-900">
-                    2. Cổng Tích Hợp Đang Phát Triển (Lộ Trình R2 / R3)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Các cổng sau được lên kế hoạch phát hành ở phiên bản tiếp theo.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">
+                      2. Hãng vận chuyển & kênh đối tác khác
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Viettel Post và J&amp;T Express đã hỗ trợ kết nối trực tiếp; các kênh bán lẻ
+                      khác đồng bộ qua cổng nhận đơn OMS/POS.
+                    </p>
+                  </div>
+                  <Link href="/settings/carriers" className="btn-secondary text-xs py-1.5 px-3">
+                    Quản lý kết nối hãng
+                  </Link>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {[
-                    { name: 'Viettel Post', type: 'Hãng vận chuyển', badge: 'Lộ trình R2' },
-                    { name: 'J&T Express', type: 'Hãng vận chuyển', badge: 'Lộ trình R2' },
-                    { name: 'VNPost', type: 'Hãng vận chuyển', badge: 'Lộ trình R2' },
-                    { name: 'KiotViet POS', type: 'Kênh bán lẻ', badge: 'Lộ trình R2' },
-                    { name: 'TikTok Shop', type: 'Sàn TMĐT', badge: 'Lộ trình R2' },
                     {
-                      name: 'Public Developer API',
-                      type: 'Cổng lập trình viên',
-                      badge: 'Lộ trình R3',
+                      name: 'Viettel Post',
+                      type: 'Hãng vận chuyển',
+                      badge: 'Sẵn sàng',
+                      badgeClass: 'badge-ok',
+                      href: '/settings/carriers',
                     },
-                  ].map((ch, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 rounded-xl border border-slate-200 bg-white space-y-2 opacity-75"
-                    >
-                      <div className="flex justify-between items-start">
-                        <span className="font-bold text-sm text-slate-900">{ch.name}</span>
-                        <span className="badge-warn text-[11px]">{ch.badge}</span>
+                    {
+                      name: 'J&T Express',
+                      type: 'Hãng vận chuyển',
+                      badge: 'Sẵn sàng',
+                      badgeClass: 'badge-ok',
+                      href: '/settings/carriers',
+                    },
+                    {
+                      name: 'KiotViet / POS khác',
+                      type: 'Kênh bán lẻ',
+                      badge: 'Qua cổng OMS',
+                      badgeClass: 'badge-info',
+                      href: '/orders/ingestions',
+                    },
+                    {
+                      name: 'TikTok Shop / Sàn TMĐT',
+                      type: 'Sàn TMĐT',
+                      badge: 'Nhập Excel / OMS',
+                      badgeClass: 'badge-info',
+                      href: '/orders/source-imports',
+                    },
+                    {
+                      name: 'VNPost',
+                      type: 'Hãng vận chuyển',
+                      badge: 'Đang mở rộng',
+                      badgeClass: 'badge-warn',
+                      href: null,
+                    },
+                    {
+                      name: 'Cổng API tích hợp',
+                      type: 'Kết nối hệ thống ngoài',
+                      badge: 'Qua Webhook / OMS',
+                      badgeClass: 'badge-info',
+                      href: '/orders/ingestions',
+                    },
+                  ].map((ch, idx) =>
+                    ch.href ? (
+                      <Link
+                        key={idx}
+                        href={ch.href}
+                        className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 space-y-2 transition block"
+                      >
+                        <div className="flex justify-between items-start gap-2">
+                          <span className="font-semibold text-sm text-slate-900">{ch.name}</span>
+                          <span className={`${ch.badgeClass} text-xs`}>{ch.badge}</span>
+                        </div>
+                        <p className="text-xs text-slate-500">{ch.type}</p>
+                      </Link>
+                    ) : (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-xl border border-slate-200 bg-white space-y-2 opacity-80"
+                      >
+                        <div className="flex justify-between items-start gap-2">
+                          <span className="font-semibold text-sm text-slate-900">{ch.name}</span>
+                          <span className={`${ch.badgeClass} text-xs`}>{ch.badge}</span>
+                        </div>
+                        <p className="text-xs text-slate-500">{ch.type}</p>
                       </div>
-                      <p className="text-xs text-slate-500">{ch.type} · Sắp ra mắt</p>
-                    </div>
-                  ))}
+                    )
+                  )}
                 </div>
               </div>
             </div>

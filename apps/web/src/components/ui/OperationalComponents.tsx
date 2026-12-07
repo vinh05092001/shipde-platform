@@ -132,7 +132,11 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
   } else if (s === 'RETURNING') {
     badgeClass = 'badge-warn';
     dotColor = 'bg-amber-600';
-    label = 'Đang Chuyển Hoàn';
+    label = 'Đang chuyển hoàn';
+  } else if (s === 'STUCK_IN_TRANSIT') {
+    badgeClass = 'badge-warn';
+    dotColor = 'bg-amber-600';
+    label = 'Đọng trung chuyển';
   } else if (s === 'RETURNED') {
     badgeClass = 'badge-info';
     dotColor = 'bg-slate-600';
@@ -333,7 +337,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3">
           <div
