@@ -380,7 +380,7 @@ export function FeeDiscrepancyPanel({ shipmentId }: { shipmentId: string }) {
   return (
     <SessionScreen
       title="Đối chiếu chênh lệch từng thành phần cước phí"
-      intro="So sánh cước chính, phụ phí, phí COD, bảo hiểm, hoàn hàng và VAT giữa bảng kê hãng với phí dự kiến (SCR-AUD-01)."
+      intro="So sánh cước chính, phụ phí, phí COD, bảo hiểm, hoàn hàng và VAT giữa bảng kê hãng với phí dự kiến."
     >
       {(token, onSessionInvalid) => (
         <FeeDiscrepancyContent
