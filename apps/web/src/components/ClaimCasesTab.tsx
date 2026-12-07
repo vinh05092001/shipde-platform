@@ -49,7 +49,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
 
   const handleDownloadProofZip = (claim: UIClaimItem) => {
     setToastMessage(
-      `Đang tải gói chứng cứ tự động [claim_${claim.tracking_code}_sha256.zip] gồm: Lịch sử hành trình, ghi âm CSKH, ảnh chụp nhận kho và sao kê (CN-16).`
+      `Đang tải gói chứng cứ tự động [claim_${claim.tracking_code}_sha256.zip] gồm: Lịch sử hành trình, ghi âm CSKH, ảnh chụp nhận kho và sao kê.`
     );
     setTimeout(() => setToastMessage(null), 4500);
   };
@@ -147,9 +147,9 @@ export const ClaimCasesTab: React.FC<Props> = ({
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <FileText className="w-5 h-5 text-blue-600" />
-              Quản Lý Hồ Sơ Khiếu Nại Hãng (CN-16 · CN-17)
+              Quản lý hồ sơ khiếu nại hãng
             </h2>
-            <span className="badge-ok text-xs">Thời Hiệu BR-37</span>
+            <span className="badge-ok text-xs">Cảnh báo hạn 48h</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Tự động tập hợp chứng cứ và giám sát hạn chót khiếu nại trước thời hiệu 48 giờ để không
@@ -180,7 +180,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
                 <th>Loại Khiếu Nại</th>
                 <th className="text-right">Tiền Yêu Cầu</th>
                 <th className="text-right">Hãng Chấp Thuận</th>
-                <th>Thời Hiệu Còn Lại (BR-37)</th>
+                <th>Thời hạn còn lại</th>
                 <th>Trạng Thái</th>
                 <th className="text-right">Thao Tác Chứng Cứ</th>
               </tr>
@@ -248,7 +248,7 @@ export const ClaimCasesTab: React.FC<Props> = ({
                           type="button"
                           onClick={() => handleDownloadProofZip(c)}
                           className="btn-secondary text-[11px] py-1"
-                          title="Tải gói file ZIP bằng chứng SHA-256 (CN-16)"
+                          title="Tải gói bằng chứng ZIP"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Tải ZIP</span>

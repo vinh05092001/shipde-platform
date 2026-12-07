@@ -46,7 +46,7 @@ export const AdminSystemTab: React.FC<Props> = ({
       setInternalTier(nextTier);
     }
     setToast(
-      `Đã cập nhật ma trận năng lực GHN sang [${nextTier === 'L2' ? 'L2 EXECUTE (Gọi API trực tiếp)' : 'L1 ASSIST (Tạo hồ sơ hỗ trợ dán cổng)'}]. Phản ánh tức thì có phiên bản (BR-19, BR-44).`
+      `Đã cập nhật ma trận năng lực GHN sang [${nextTier === 'L2' ? 'L2 EXECUTE (Gọi API trực tiếp)' : 'L1 ASSIST (Tạo hồ sơ hỗ trợ dán cổng)'}]. Đã áp dụng ngay lập tức.`
     );
     setTimeout(() => setToast(null), 5000);
   };
@@ -83,8 +83,8 @@ export const AdminSystemTab: React.FC<Props> = ({
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Quản trị viên cấu hình ma trận năng lực hãng (CN-05, BR-44) và xử lý hàng chờ trạng thái
-            lạ chưa ánh xạ (CN-23, BR-18).
+            Cấu hình năng lực kết nối hãng vận chuyển và xử lý hàng chờ trạng thái lạ chưa được đồng
+            bộ.
           </p>
         </div>
       </div>
@@ -96,7 +96,7 @@ export const AdminSystemTab: React.FC<Props> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-blue-600" />
-                <span>1. Quản Lý Ma Trận Năng Lực Hãng Vận Chuyển (CN-05, BR-44)</span>
+                <span>1. Ma trận năng lực hãng vận chuyển</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Quy định mức độ tự động hóa của từng hãng để hệ thống tự động chọn luồng gọi API
@@ -167,11 +167,11 @@ export const AdminSystemTab: React.FC<Props> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Database className="w-4 h-4 text-amber-600" />
-                <span>2. Hàng Chờ Trạng Thái Chưa Ánh Xạ (CN-23, BR-18)</span>
+                <span>2. Hàng chờ trạng thái chưa đồng bộ</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Bảo vệ BR-18: Khi nhận mã trạng thái lạ từ hãng, giữ nguyên trạng thái bưu kiện,
-                không đoán bừa bãi và đưa vào hàng chờ kiểm tra.
+                Khi nhận mã trạng thái lạ từ hãng, giữ nguyên trạng thái bưu kiện, không đoán bừa
+                bãi và đưa vào hàng chờ kiểm tra.
               </p>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200">

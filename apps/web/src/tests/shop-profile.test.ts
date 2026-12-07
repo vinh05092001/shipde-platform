@@ -225,7 +225,7 @@ async function runShopProfileWebTestSuite() {
       })
     )
   );
-  assert.ok(pageMarkup.includes('Hồ sơ Cửa hàng (SCR-SHOP-01)'));
+  assert.ok(pageMarkup.includes('Hồ sơ cửa hàng'));
   assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
   assert.ok(pageMarkup.includes('Gumac Fashion Flagship'));
   console.log('  PASS: ShopSettingsPage full container verified.');
