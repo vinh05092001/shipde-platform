@@ -134,7 +134,12 @@ export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired
 
   return (
     <div className="space-y-3" aria-busy={busy}>
-      <BulkRows rows={frozen.rows} job={job} />
+      <BulkRows
+        key={frozen.key}
+        rows={frozen.rows}
+        job={job}
+        allowPrintSelection={job?.status === 'COMPLETED' && !error && !busy}
+      />
       {error && (
         <div role="alert" className={RISK} data-testid="bulk-error">
           <p>{FAILURE[error.kind]}</p>

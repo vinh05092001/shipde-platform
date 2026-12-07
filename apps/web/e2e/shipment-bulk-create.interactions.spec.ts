@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { sessionKey } from '../src/features/shipment-drafts/frozen-store';
 import { contractErrors } from './openapi-response';
-import { ROWS, job, resolved } from './shipment-bulk-create-fixtures';
+import { ROWS, SHIPMENT_A, SHIPMENT_C, job, resolved } from './shipment-bulk-create-fixtures';
 import { ACCOUNT, accounts } from './shipment-create-fixtures';
 import { ORIGIN, type Stub } from './shipment-draft-fixtures';
 
@@ -136,4 +136,36 @@ test('a lost start survives a reload and is only ever resent with the same key a
   const calls = sent.get(page) ?? [];
   expect(calls).toHaveLength(2);
   expect(calls[1]).toEqual(calls[0]);
+});
+
+test('selected confirmed shipments open the label screen in row order without printing', async ({
+  page,
+}) => {
+  const printRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/v1/shipments/labels/print')) printRequests.push(request.url());
+  });
+  await open(page, { start: [{ ...resolved(), status: 202 }] });
+  await page.getByLabel('Tài khoản hãng vận chuyển cho cả lô').selectOption(ACCOUNT);
+  await page.getByTestId('bulk-send').click();
+
+  const rows = page.getByTestId('bulk-row');
+  const first = rows.nth(0).getByRole('checkbox', { name: 'Chọn để in nhãn' });
+  const third = rows.nth(2).getByRole('checkbox', { name: 'Chọn để in nhãn' });
+  const labels = page.getByRole('link', { name: 'Mở trang in 2 nhãn' });
+  await expect(first).toBeVisible();
+  await expect(rows.nth(1).getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Mở trang in/ })).toHaveCount(0);
+  await third.check();
+  await first.check();
+  await expect(labels).toHaveAttribute('href', `/shipments/labels?ids=${SHIPMENT_A},${SHIPMENT_C}`);
+  await first.uncheck();
+  await expect(page.getByRole('link', { name: 'Mở trang in 1 nhãn' })).toHaveAttribute(
+    'href',
+    `/shipments/labels?ids=${SHIPMENT_C}`
+  );
+  await first.check();
+  await labels.click();
+  await expect(page).toHaveURL(`${ORIGIN}/shipments/labels?ids=${SHIPMENT_A},${SHIPMENT_C}`);
+  expect(printRequests).toEqual([]);
 });
