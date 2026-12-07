@@ -115,7 +115,7 @@ export function FilterControls({
           : 'OTHER';
   const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa có người xử lý' }];
   if (userId) owners.push({ value: 'SELF', name: 'Tôi phụ trách' });
-  owners.push({ value: 'OTHER', name: 'Người xử lý khác (UUID)' });
+  owners.push({ value: 'OTHER', name: 'Người xử lý khác' });
 
   const set = <K extends keyof WorkboxFilters>(key: K, value: WorkboxFilters[K] | '') => {
     const next = { ...filters };
@@ -203,7 +203,7 @@ export function FilterControls({
       />
       {customOwnerMode && (
         <div className="flex w-72 flex-col gap-1 text-sm font-semibold">
-          <label htmlFor={customOwnerInputId}>Mã người xử lý (UUID)</label>
+          <label htmlFor={customOwnerInputId}>Mã người xử lý</label>
           <input
             id={customOwnerInputId}
             className="modern-input font-mono text-xs font-normal"
@@ -219,13 +219,13 @@ export function FilterControls({
               id={`${customOwnerInputId}-error`}
               className="text-xs font-normal text-(--status-risk-text)"
             >
-              Nhập đúng mã UUID người xử lý.
+              Nhập đúng mã định danh người xử lý.
             </p>
           )}
         </div>
       )}
       <div className="flex w-72 flex-col gap-1 text-sm font-semibold">
-        <label htmlFor={warehouseInputId}>Mã kho (UUID)</label>
+        <label htmlFor={warehouseInputId}>Mã kho</label>
         <input
           id={warehouseInputId}
           className="modern-input font-mono text-xs font-normal"
@@ -241,7 +241,7 @@ export function FilterControls({
             id={`${warehouseInputId}-error`}
             className="text-xs font-normal text-(--status-risk-text)"
           >
-            Nhập đúng mã UUID của kho (hoặc để trống).
+            Nhập đúng mã định danh của kho (hoặc để trống).
           </p>
         )}
       </div>

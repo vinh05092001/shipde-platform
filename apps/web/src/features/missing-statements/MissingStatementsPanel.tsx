@@ -150,7 +150,7 @@ export function MissingStatementsPanel(props: { token: string; onExpired: () => 
         </button>
       </div>
       <p className="text-xs text-[var(--text-secondary)]">
-        Trạng thái tính theo giờ máy chủ lúc tải; giờ hiển thị theo Asia/Ho_Chi_Minh.
+        Trạng thái tính theo giờ máy chủ lúc tải (giờ Việt Nam, GMT+7).
       </p>
       <CorrelationId value={view.correlationId} />
       {selected && (

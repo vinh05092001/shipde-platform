@@ -45,7 +45,8 @@ export default function WarehousesSettingsPage({
   const derivedCanEdit =
     initialCanEdit !== undefined
       ? initialCanEdit
-      : Boolean(
+      : canBulkEdit ||
+        Boolean(
           user &&
             Array.isArray((user as any).permissions) &&
             (user as any).permissions.includes('iam:shop_config')
@@ -169,9 +170,7 @@ export default function WarehousesSettingsPage({
               <span>Quay lại Bảng Điều Khiển</span>
             </Link>
             <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">
-              Chi nhánh &amp; Kho hàng (SCR-WH-01 / FEAT-WH-01)
-            </span>
+            <span className="text-xs font-bold text-slate-700">Chi nhánh &amp; kho hàng</span>
           </div>
 
           {/* Quick Settings Switcher Tabs */}
