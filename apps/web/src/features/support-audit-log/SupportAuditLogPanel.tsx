@@ -102,7 +102,7 @@ function LockedNotice({ lock }: { lock: LockState }) {
       </h2>
       <p className="text-sm text-(--text-secondary)">
         {isConsent
-          ? 'Cửa hàng này chưa bật quyền truy cập hỗ trợ, quyền đã hết hạn/đã thu hồi hoặc mã cửa hàng không hợp lệ. Nhật ký chỉ mở khi có chấp thuận hỗ trợ đang hiệu lực (FEAT-SEC-02).'
+          ? 'Cửa hàng này chưa bật quyền truy cập hỗ trợ, quyền đã hết hạn/đã thu hồi hoặc mã cửa hàng không hợp lệ. Nhật ký chỉ mở khi có chấp thuận hỗ trợ đang hiệu lực.'
           : 'Màn hình này chỉ dành cho quản trị viên nền tảng (PLATFORM_ADMIN) không gắn với cửa hàng.'}
       </p>
       <CorrelationId value={lock.correlationId} />
@@ -427,8 +427,8 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
           <p className="text-(--text-secondary)">
             Mỗi trang dữ liệu được trả về đều tự động ghi nhận sự kiện{' '}
             <code className="font-mono text-xs">support_access.audit_log_read</code> vào nhật ký
-            riêng của cửa hàng kèm mã chấp thuận (FEAT-SEC-02). Các trường nhạy cảm vẫn được che
-            theo quy tắc ẩn dữ liệu.
+            riêng của cửa hàng kèm mã chấp thuận. Các trường nhạy cảm vẫn được che theo quy tắc ẩn
+            dữ liệu.
           </p>
         </div>
       </section>

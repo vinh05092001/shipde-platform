@@ -161,7 +161,7 @@ SCR-RET-01 (`/returns/scan`, Slice B):
 
 ## Verify & RED
 
-SMOKE-RET-01 visual baseline checks the production `/returns/scan` route and `ReturnScanPanel` handoff. The stale sample-component entry failed the visual check (9/10). The production entry passed all 10 checks. Chromium passed 3/3 handoff cases and 3/3 return scan interactions with the 1440px and 390px handoff views inspected.
+SMOKE-RET-01 visual baseline checks the production `/returns/scan` route and `ReturnScanPanel` handoff. The stale sample-component entry failed the visual check (9/10). The production entry passed all 10 checks on the original branch base. On the updated base `2355ee34f`, SMOKE-RET-01 passes and the unrelated SMOKE-DASH-01 still fails, so the full visual check reports 9/10. Chromium passed 3/3 handoff cases and 3/3 return scan interactions with the 1440px and 390px handoff views inspected.
 
 AC-RET-02-07 HTTP regression: the fixture sends a correlation ID containing the digits of the invalid numeric input. The response must retain that ID in metadata and never reflect the submitted value in the canonical error. Searching the whole response reproduced a false failure; the scoped error assertion passes on PostgreSQL 16.
 

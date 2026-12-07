@@ -162,6 +162,7 @@ Any authenticated merchant user can perform unified global search across primary
 - `apps/web/src/components/data-table/lib/data-table-utils.ts:93` — removes unused `oxlint-disable-next-line` directive.
 - Slice B3 (`CreateOrderModal.tsx:167`, `GlobalSearchModal.tsx:759`, `ShopSettingsModal.tsx:48`, `UnifiedTrackingModal.tsx:46`, `UploadStatementModal.tsx:57`, `ControlTowerTab.tsx:41`, `MobileSimulatorTab.tsx:115`) — removes all remaining `backdrop-blur` and decorative `bg-gradient-to-` classes across `@shipde/web`.
 - Slice B4 (`AdminSystemTab.tsx:62`, `ApiIntegrationsTab.tsx:209`, `ClaimCasesTab.tsx:102`, `SettingsWorkspace.tsx:148`, `ShipmentListTab.tsx:248`) — removes all 32 remaining raw UI checkmark/close glyphs across `@shipde/web` components and adds accessible `aria-label` close buttons with Lucide `X`.
+- Slice B5 (`globals.css:24`, `sidebar.tsx:100`, `AppShell.tsx:56`, `navigation.ts:40`, `page.tsx:323`, `SettingsWorkspace.tsx:188`, `RoleDashboardPanel.tsx:203`, plus 27 feature/settings panels) — upgrades AppShell contrast with a dark slate sidebar (`#0f172a`) and warm stone canvas (`#f3f2ef`), makes sidebar groups collapsible with `Nhân sự & Phân quyền` promoted to top level, removes duplicate header branding and clipped role selector, and strips all leaked internal `(SCR-*)`, `(FEAT-*)`, `(BR-*)`, `(DEC-*)` spec IDs and technical jargon from visible Vietnamese UI copy.
 
 ## Verify & RED
 
