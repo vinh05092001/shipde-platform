@@ -1558,26 +1558,26 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           )}
                           {tableColumns.map((column) => cells[column])}
 
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5 flex-nowrap">
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1 px-2.5 text-blue-600 hover:text-blue-700"
+                                className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-blue-700 hover:text-blue-800"
                                 title="Chỉnh sửa thông tin &amp; phân quyền"
                                 data-testid={`edit-btn-${u.id}`}
                               >
-                                <Sliders className="w-3.5 h-3.5" />
-                                <span>Phân Quyền</span>
+                                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                                <span>Phân quyền</span>
                               </button>
 
                               <button
                                 type="button"
                                 data-testid={`edit-scopes-btn-${u.id}`}
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1 px-2.5 text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1"
+                                className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-indigo-700 hover:text-indigo-800 inline-flex items-center gap-1"
                               >
-                                <span>Gán Phạm Vi</span>
+                                <span>Gán phạm vi</span>
                               </button>
 
                               {normalizedStatus === 'ACTIVE' && (
@@ -1592,15 +1592,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Tạm dừng tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenSuspend(u)}
-                                  className={`btn-secondary text-xs py-1 px-2.5 text-amber-600 hover:text-amber-700 ${
+                                  className={`btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-amber-700 hover:text-amber-800 ${
                                     isCurrentActor || isSoleActiveOwner
                                       ? 'opacity-40 cursor-not-allowed'
                                       : ''
                                   }`}
                                   data-testid={`suspend-btn-${u.id}`}
                                 >
-                                  <ShieldAlert className="w-3.5 h-3.5" />
-                                  <span>Tạm Dừng</span>
+                                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Tạm dừng</span>
                                 </button>
                               )}
 
@@ -1608,12 +1608,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   onClick={() => handleOpenActivate(u)}
-                                  className="btn-secondary text-xs py-1 px-2.5 text-emerald-600 hover:text-emerald-700"
+                                  className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-emerald-700 hover:text-emerald-800"
                                   title="Kích hoạt lại tài khoản người dùng"
                                   data-testid={`activate-btn-${u.id}`}
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Kích Hoạt</span>
+                                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Kích hoạt</span>
                                 </button>
                               )}
 
@@ -1629,15 +1629,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Vô hiệu hóa vĩnh viễn tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenDeactivate(u)}
-                                  className={`btn-secondary text-xs py-1 px-2.5 text-rose-600 hover:text-rose-700 ${
+                                  className={`btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap text-rose-700 hover:text-rose-800 ${
                                     isCurrentActor || isSoleActiveOwner
                                       ? 'opacity-40 cursor-not-allowed'
                                       : ''
                                   }`}
                                   data-testid={`deactivate-btn-${u.id}`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Vô Hiệu Hóa</span>
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Vô hiệu hóa</span>
                                 </button>
                               )}
 
@@ -1656,10 +1656,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                       name: String(u.full_name || u.email || u.id),
                                     })
                                   }
-                                  className="btn-secondary text-xs py-1 px-2.5"
+                                  className="btn-secondary text-xs py-1.5 px-2.5 min-h-8 whitespace-nowrap"
                                   data-testid={`mfa-reset-btn-${u.id}`}
                                 >
-                                  <Key className="w-3.5 h-3.5" />
+                                  <Key className="w-3.5 h-3.5 shrink-0" />
                                   <span>Đặt lại MFA</span>
                                 </button>
                               )}
