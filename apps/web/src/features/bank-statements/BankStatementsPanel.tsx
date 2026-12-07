@@ -566,7 +566,12 @@ function BankStatementsWorkspace({
         ) : imports.length === 0 ? (
           <p className="mt-4 text-sm text-slate-600">Chưa có bản nhập sao kê ngân hàng nào.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div
+            role="region"
+            aria-label="Lịch sử nhập sao kê ngân hàng"
+            tabIndex={0}
+            className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+          >
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -816,7 +821,12 @@ function BankStatementsWorkspace({
                   Không có dòng sao kê phù hợp bộ lọc hiện tại.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <div
+                  role="region"
+                  aria-label="Các dòng sao kê ngân hàng"
+                  tabIndex={0}
+                  className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                >
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">

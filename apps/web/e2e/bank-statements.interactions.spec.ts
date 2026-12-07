@@ -186,6 +186,14 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
 
   await page.getByRole('button', { name: 'Nạp sao kê ngân hàng' }).click();
   await expect(page.getByText(/Đã nạp phiên bản #1 \(STAGED\)/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Lịch sử nhập sao kê ngân hàng' })).toHaveAttribute(
+    'tabindex',
+    '0'
+  );
+  await expect(page.getByRole('region', { name: 'Các dòng sao kê ngân hàng' })).toHaveAttribute(
+    'tabindex',
+    '0'
+  );
   await expect(page.getByRole('cell', { name: 'G*** H*** N***' }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: /1\.500\.000\s*[₫đ]/ }).first()).toBeVisible();
 
