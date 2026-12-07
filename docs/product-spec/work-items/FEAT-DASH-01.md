@@ -228,3 +228,10 @@ Review record:
 1. **Deferred dashboard sections (Slice A3, D10):** Shipments are not yet counted by `GET /api/v1/reports/dashboard` (waiting for a shipment list read); money/COD sections remain in `FEAT-DASH-04` and settlement screens.
 2. **Missing drill-down screens on `origin/main`:** `SCR-ORD-01` (`/orders` source order list) and `SCR-RET-01` (`/returns` expected-returns queue) do not exist yet, so only the `exceptions` section links to its real screen (`SCR-EXC-01` `/exceptions`). Orders and returns drill-down links will be added when `FEAT-SRC-01` Slice B and `FEAT-RET-01` Slice B land.
 3. **Host ACL blocker on `ui-shot.mjs`:** `C:/ShipDeWorker/npm/ui-shot.mjs` writes to hardcoded `C:\Users\gumac\AI\shipde-ops\shots`, which returns `EPERM` for `agy02`; real signed-in Desktop `1440x900` and Mobile `390x844` screenshots were captured and visually inspected via Playwright against the compiled `next start` `/dashboard` route in an isolated scratch output directory.
+
+## UI follow-up — Prioritize delivery exceptions on the role dashboard (2026-12-08)
+
+- Scope. Canonical /dashboard and its interaction and production specs. Preserve dashboard scopes, totals, role visibility and destination links.
+- Acceptance. Place overdue and due-soon delivery exceptions and the workbox action first. Give returns and new orders secondary emphasis.
+- Evidence. Five Chromium interactions, eight production-route scenarios using a synthetic API at desktop and mobile, and nine focused Bun tests passed in the pool.
+- Verification limits. Canonical dashboard only. No Control Tower change or live backend verification.
