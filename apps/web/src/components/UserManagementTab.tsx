@@ -1315,11 +1315,19 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         </th>
                       )}
                       {tableColumns.map((column) => (
-                        <th key={column} scope="col" className="py-3 px-4 whitespace-nowrap">
+                        <th
+                          key={column}
+                          scope="col"
+                          className={`py-3 px-3 whitespace-nowrap ${
+                            column === 'identity'
+                              ? 'sticky left-0 z-20 bg-slate-100 border-r border-slate-200'
+                              : ''
+                          }`}
+                        >
                           {USER_TABLE_LABELS[column]}
                         </th>
                       ))}
-                      <th className="py-3 px-4 text-right whitespace-nowrap sticky right-0 z-10 bg-slate-100 border-l border-slate-200">
+                      <th className="py-3 px-3 text-left whitespace-nowrap sticky right-0 z-20 bg-slate-100 border-l border-slate-200">
                         Thao tác
                       </th>
                     </tr>
@@ -1352,8 +1360,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
                       const cells = {
                         identity: (
-                          <td key="identity" className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-3 min-w-52">
+                          <td
+                            key="identity"
+                            className="py-3 px-3 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-44">
                               <div className="w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 flex items-center justify-center font-bold text-xs shrink-0">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
@@ -1361,7 +1372,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <strong className="text-slate-900 text-xs font-semibold block">
                                   {u.full_name}
                                 </strong>
-                                <span className="font-mono text-[11px] text-slate-500">
+                                <span className="font-mono text-xs text-slate-500">
                                   {u.email || u.phone || 'Chưa cập nhật'}
                                 </span>
                               </div>
@@ -1567,8 +1578,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           )}
                           {tableColumns.map((column) => cells[column])}
 
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 bg-white group-hover:bg-orange-50 border-l border-slate-200">
-                            <div className="inline-flex items-center justify-end gap-1 flex-nowrap">
+                          <td className="py-2.5 px-3 text-left whitespace-nowrap sticky right-0 z-10 bg-white group-hover:bg-orange-50 border-l border-slate-200">
+                            <div className="inline-flex items-center justify-start gap-1 flex-nowrap">
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}

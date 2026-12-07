@@ -78,7 +78,7 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
               ) : (
                 <Eye className="w-3.5 h-3.5 text-blue-600" />
               )}
-              <span>{unmaskPii ? 'Ẩn PII' : 'Mở xem PII'}</span>
+              <span>{unmaskPii ? 'Ẩn số ĐT' : 'Hiện số ĐT'}</span>
             </button>
 
             <button
@@ -95,9 +95,9 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
         {/* Sub-tab Navigation */}
         <div className="flex border-b border-slate-200 bg-white px-5 text-xs font-semibold gap-2 pt-1">
           {[
-            { id: 'timeline', label: 'Hành trình hợp nhất 3 nguồn' },
-            { id: 'financial', label: 'Chi tiết cước & sai lệch đối soát' },
-            { id: 'evidence', label: 'Hồ Sơ Chứng Cứ Khiếu Nại (CN-16)' },
+            { id: 'timeline', label: 'Hành trình vận đơn' },
+            { id: 'financial', label: 'Chi tiết cước & đối soát' },
+            { id: 'evidence', label: 'Hồ sơ chứng cứ khiếu nại' },
           ].map((t) => (
             <button
               key={t.id}
@@ -119,20 +119,20 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
           {activeSubTab === 'timeline' && (
             <div className="space-y-4">
               <span className="font-bold text-slate-900 block text-xs">
-                Dòng Sự Kiện Hợp Nhất (Người ‖ Hãng ‖ Hệ Thống):
+                Lịch sử xử lý &amp; hành trình vận đơn
               </span>
 
               <div className="space-y-4 pl-4 border-l-2 border-slate-200 ml-2 text-xs">
                 {timelineEvents.map((ev, idx) => (
                   <div key={idx} className="relative">
-                    <div className="w-2.5 h-2.5 rounded-full bg-blue-600 absolute -left-[21px] top-1.5 ring-4 ring-white" />
+                    <div className="w-2.5 h-2.5 rounded-full bg-blue-600 absolute -left-5 top-1.5 ring-4 ring-white" />
                     <div className="flex justify-between items-baseline">
                       <span className="font-bold text-slate-900 text-xs">{ev.title}</span>
-                      <span className="font-mono text-[11px] text-slate-400">{ev.occurred_at}</span>
+                      <span className="font-mono text-xs text-slate-500">{ev.occurred_at}</span>
                     </div>
                     <p className="text-slate-600 mt-0.5">{ev.description}</p>
-                    <div className="text-[10px] text-slate-400 mt-1">
-                      Nguồn: <span className="font-semibold text-slate-600">{ev.source_label}</span>{' '}
+                    <div className="text-xs text-slate-500 mt-1">
+                      Nguồn: <span className="font-semibold text-slate-700">{ev.source_label}</span>{' '}
                       {ev.actor && `· Thực hiện: ${ev.actor}`}
                     </div>
                   </div>
@@ -145,41 +145,39 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200/80">
                 <div>
-                  <span className="text-[10px] text-slate-500 font-semibold uppercase">
-                    1. Số hệ thống (Biểu giá)
+                  <span className="text-xs text-slate-600 font-semibold">
+                    1. Cước dự kiến (Biểu giá)
                   </span>
                   <div className="font-mono text-base font-bold text-slate-900 mt-0.5">
                     <Money amount={22000} state="confirmed" />
                   </div>
-                  <div className="text-slate-500 text-[11px] mt-0.5">Khai báo: 250g · Nội tỉnh</div>
+                  <div className="text-slate-500 text-xs mt-0.5">Khai báo: 250g · Nội tỉnh</div>
                 </div>
 
                 <div className="border-l border-slate-200 pl-3">
-                  <span className="text-[10px] text-slate-500 font-semibold uppercase">
-                    2. Số hãng sao kê
-                  </span>
+                  <span className="text-xs text-slate-600 font-semibold">2. Cước hãng sao kê</span>
                   <div className="font-mono text-base font-bold text-rose-600 mt-0.5">
                     <Money amount={29000} state="confirmed" />
                   </div>
-                  <div className="text-slate-500 text-[11px] mt-0.5">Hãng cân: 800g · Bậc 1kg</div>
+                  <div className="text-slate-500 text-xs mt-0.5">Hãng cân: 800g · Bậc 1kg</div>
                 </div>
 
                 <div className="border-l border-slate-200 pl-3">
-                  <span className="text-[10px] text-slate-500 font-semibold uppercase">
+                  <span className="text-xs text-slate-600 font-semibold">
                     3. Chênh lệch phát hiện
                   </span>
                   <div className="font-mono text-base font-black text-rose-600 mt-0.5">
                     <Money amount={7000} state="confirmed" showSign />
                   </div>
-                  <div className="text-rose-700 font-semibold text-[11px] mt-0.5">
-                    Phép dò D2_FREIGHT
+                  <div className="text-rose-700 font-semibold text-xs mt-0.5">
+                    Sai lệch cước cân nặng
                   </div>
                 </div>
               </div>
 
               <div className="p-3 bg-blue-50/50 rounded-xl border border-blue-100 text-xs text-blue-900">
-                * Áp dụng quy tắc Maker-Checker (BR-12): CSKH can thiệp đơn này không được tự duyệt
-                chấp thuận chênh lệch 7.000 đ.
+                * Quy tắc duyệt 2 lớp: Nhân viên xử lý đơn này không được tự duyệt khoản chênh lệch
+                7.000 đ.
               </div>
             </div>
           )}
@@ -187,27 +185,27 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
           {activeSubTab === 'evidence' && (
             <div className="space-y-3">
               <span className="font-bold text-slate-900 block text-xs">
-                Danh Sách Chứng Cứ Tự Động Thu Thập (CN-16):
+                Chứng cứ tự động thu thập
               </span>
 
               <div className="space-y-2">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex justify-between items-center text-xs">
                   <span className="font-medium text-slate-800">
-                    1. Lịch sử quét webhook hãng (12 sự kiện)
+                    1. Lịch sử trạng thái từ hãng (12 mốc)
                   </span>
-                  <span className="badge-ok text-[10px]">Đã ký SHA-256</span>
+                  <span className="badge-ok text-xs">Đã xác thực</span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex justify-between items-center text-xs">
                   <span className="font-medium text-slate-800">
-                    2. Nhật ký cuộc gọi CSKH cứu đơn (Ghi âm MP3)
+                    2. Nhật ký cuộc gọi CSKH (Ghi âm MP3)
                   </span>
-                  <span className="badge-ok text-[10px]">Đã đính kèm</span>
+                  <span className="badge-ok text-xs">Đã đính kèm</span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex justify-between items-center text-xs">
                   <span className="font-medium text-slate-800">
-                    3. Dòng sao kê cước trừ sai (Kỳ đối soát 01/08 - 15/08)
+                    3. Dòng sao kê cước trừ sai (Kỳ đối soát 01/08 – 15/08)
                   </span>
-                  <span className="badge-ok text-[10px]">Trích xuất tự động</span>
+                  <span className="badge-ok text-xs">Trích xuất tự động</span>
                 </div>
               </div>
             </div>
@@ -230,7 +228,7 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
                 }}
                 className="btn-primary text-xs"
               >
-                Gửi Lệnh Giao Lại (CN-10) →
+                Gửi yêu cầu giao lại →
               </button>
             )}
             {onActionClaim && (
@@ -242,7 +240,7 @@ export const UnifiedTrackingModal: React.FC<Props> = ({
                 }}
                 className="btn-secondary text-xs text-rose-700 hover:bg-rose-50 border-rose-200"
               >
-                Khởi Tạo Khiếu Nại (CN-16) →
+                Tạo hồ sơ khiếu nại →
               </button>
             )}
           </div>
