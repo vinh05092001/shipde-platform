@@ -88,7 +88,7 @@ export const CLAIM_RESULT: SearchResultItem = {
   subtitle: 'Ticket: GHN-2026-042 | Trạng thái: IN_REVIEW',
   code: 'GHN-2026-042',
   status: 'IN_REVIEW',
-  url: '/claims/88888888-8888-4888-8888-888888888888',
+  url: '/claims/cases/88888888-8888-4888-8888-888888888888',
   metadata: {
     case_kind: 'CLAIM',
     carrier_ticket: 'GHN-2026-042',

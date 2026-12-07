@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { UIClaimItem } from './types';
 import { TrackingCode, Money, StatusBadge, AutomationBadge } from './ui/OperationalComponents';
+import { ShellTargets } from './shell/AppShell';
 import {
   FileText,
   Clock,
@@ -26,11 +28,11 @@ interface Props {
 
 export const ClaimCasesTab: React.FC<Props> = ({
   claims,
-  onUpdateClaim,
   selectedClaimId,
   selectedClaimCode,
   onClearSelection,
 }) => {
+  const canLookUpClaims = React.useContext(ShellTargets).some(({ id }) => id === 'claims');
   const [dismissedClaim, setDismissedClaim] = useState(false);
   const [prevSelectedClaimCode, setPrevSelectedClaimCode] = useState(selectedClaimCode);
   const [prevSelectedClaimId, setPrevSelectedClaimId] = useState(selectedClaimId);
@@ -52,19 +54,6 @@ export const ClaimCasesTab: React.FC<Props> = ({
       `Đang tải gói chứng cứ tự động [claim_${claim.tracking_code}_sha256.zip] gồm: Lịch sử hành trình, ghi âm CSKH, ảnh chụp nhận kho và sao kê.`
     );
     setTimeout(() => setToastMessage(null), 4500);
-  };
-
-  const handleAcceptClaim = (claim: UIClaimItem) => {
-    const updated = {
-      ...claim,
-      status: 'ACCEPTED' as any,
-      accepted_amount: claim.requested_amount,
-    };
-    onUpdateClaim(updated);
-    setToastMessage(
-      `Hãng đã chấp thuận bồi thường ${claim.requested_amount.toLocaleString('vi-VN')} đ cho đơn ${claim.tracking_code}.`
-    );
-    setTimeout(() => setToastMessage(null), 4000);
   };
 
   const allClaims = [...claims];
@@ -169,6 +158,18 @@ export const ClaimCasesTab: React.FC<Props> = ({
         </div>
       </div>
 
+      {canLookUpClaims && (
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <Link
+            href="/search?type=CASE"
+            className="btn-primary inline-flex min-h-11 items-center text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+          >
+            Tra cứu hồ sơ khiếu nại
+          </Link>
+          <p className="text-sm text-(--text-secondary)">Dùng mã khiếu nại của hãng để mở hồ sơ.</p>
+        </div>
+      )}
+
       {/* Main Claims Table */}
       <div className="modern-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -253,16 +254,6 @@ export const ClaimCasesTab: React.FC<Props> = ({
                           <Download className="w-3.5 h-3.5" />
                           <span>Tải ZIP</span>
                         </button>
-
-                        {c.status === 'SUBMITTED' && (
-                          <button
-                            type="button"
-                            onClick={() => handleAcceptClaim(c)}
-                            className="btn-primary text-[11px] py-1 bg-emerald-600 hover:bg-emerald-700 border-emerald-700"
-                          >
-                            Hãng chấp thuận
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
