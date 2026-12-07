@@ -20,6 +20,7 @@
 | Pull Request | A1 #865 (`097a5715a`), A2 #1022 (`f127deac3`), and Slice B #1061 (`32ae41467`) merged. |
 | Phase 2 dashboard repair | Operator assigned Codex this local repair on `feat/feat-ret-02-replace-preview`, checkout `.worktrees/20261206-roadmap-return-scan-real`, base `bf01756ffe72de8b44f9231df99f34a6a3e7cd7b` (COM06 B7 #1214). |
 | Phase 2 allowed paths | `apps/web/src/app/page.tsx`, `apps/web/src/components/ReturnScanTab.tsx`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/features/return-scans/ReturnScanPanel.tsx`, `apps/web/src/tests/return-scan.test.ts`, `apps/web/e2e/return-scan-handoff.responsive.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, and this Work Item. |
+| Phase 2 visual baseline | Update only the SMOKE-RET-01 entry in `tests/visual-baselines/critical-surfaces.json` for AC-RET-02-09/10. |
 
 ## Phase 2 dashboard handoff
 
@@ -159,6 +160,8 @@ SCR-RET-01 (`/returns/scan`, Slice B):
 - [x] No money field; no external call.
 
 ## Verify & RED
+
+SMOKE-RET-01 visual baseline checks the production `/returns/scan` route and `ReturnScanPanel` handoff. The stale sample-component entry failed the visual check (9/10). The production entry passed all 10 checks. Chromium passed 3/3 handoff cases and 3/3 return scan interactions with the 1440px and 390px handoff views inspected.
 
 AC-RET-02-07 HTTP regression: the fixture sends a correlation ID containing the digits of the invalid numeric input. The response must retain that ID in metadata and never reflect the submitted value in the canonical error. Searching the whole response reproduced a false failure; the scoped error assertion passes on PostgreSQL 16.
 
