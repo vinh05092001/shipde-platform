@@ -204,6 +204,39 @@ export default function ShipDeConsoleApp() {
   const canViewTab = (required: string[]): boolean =>
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
   const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
+  const viewForbiddenNotice = (() => {
+    if (activeTab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
+      return {
+        title: 'Không có quyền truy cập đối soát',
+        body: 'Tài khoản hiện tại không có quyền xem hoặc duyệt chênh lệch COD và cước phí.',
+      };
+    }
+    if (activeTab === 'three_ledgers' && !canViewTab(['reconciliation:allocate_bank_receipt'])) {
+      return {
+        title: 'Không có quyền xem báo cáo ba sổ',
+        body: 'Vui lòng liên hệ Chủ cửa hàng để được cấp quyền đối soát ngân hàng.',
+      };
+    }
+    if (activeTab === 'claims' && !canViewTab(['claim:verify_submit'])) {
+      return {
+        title: 'Không có quyền quản lý khiếu nại',
+        body: 'Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.',
+      };
+    }
+    if (activeTab === 'settings' && !canViewTab(['iam:shop_config', 'iam:connect_observe_token'])) {
+      return {
+        title: 'Không có quyền cài đặt cửa hàng',
+        body: 'Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục này.',
+      };
+    }
+    if ((activeTab === 'admin_matrix' || activeTab === 'admin_unmapped') && !isPlatformAdmin) {
+      return {
+        title: 'Khu vực chỉ dành cho quản trị hệ thống Ship Dễ',
+        body: 'Tài khoản cửa hàng không có quyền truy cập cấu hình quản trị nền tảng.',
+      };
+    }
+    return null;
+  })();
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -439,155 +472,97 @@ export default function ShipDeConsoleApp() {
 
         {/* Main Viewport */}
         <main className="min-w-0 max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
-          {activeTab === 'dashboard' && (
-            <ControlTowerTab
-              role={user?.role || 'OWNER'}
-              onNavigate={(tab) => setActiveTab(tab)}
-              onCreateOrder={() => setCreateOrderOpen(true)}
-            />
+          {viewForbiddenNotice ? (
+            <div
+              role="alert"
+              className="modern-card p-6 text-center space-y-2 border-amber-200 bg-amber-50/60"
+            >
+              <h2 className="text-sm font-bold text-slate-900">{viewForbiddenNotice.title}</h2>
+              <p className="text-xs text-slate-600">{viewForbiddenNotice.body}</p>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'dashboard' && (
+                <ControlTowerTab
+                  role={user?.role || 'OWNER'}
+                  onNavigate={(tab) => setActiveTab(tab)}
+                  onCreateOrder={() => setCreateOrderOpen(true)}
+                />
+              )}
+
+              {activeTab === 'shipments' && (
+                <ShipmentListTab
+                  onOpenTrackingModal={(code) => setSelectedGlobalTracking(code)}
+                  onNavigateToTab={(tab) => setActiveTab(tab)}
+                  onCreateOrder={() => setCreateOrderOpen(true)}
+                  userRole={user?.role || 'OWNER'}
+                  selectedOrderId={selectedOrderId}
+                  selectedOrderCode={selectedOrderCode}
+                  onClearSelection={() => {
+                    setSelectedOrderId(null);
+                    setSelectedOrderCode(null);
+                  }}
+                />
+              )}
+
+              {activeTab === 'exceptions' && (
+                <ExceptionWorkboxTab
+                  exceptions={exceptions}
+                  onUpdateException={handleUpdateException}
+                  carrierGhnTier={carrierGhnTier}
+                  selectedCaseId={selectedCaseId}
+                  onClearSelection={() => setSelectedCaseId(null)}
+                />
+              )}
+
+              {activeTab === 'reconciliation' && (
+                <ReconciliationTab
+                  discrepancies={discrepancies}
+                  onUpdateDiscrepancy={handleUpdateDiscrepancy}
+                  role={user?.role || 'OWNER'}
+                  selectedBatchId={selectedBatchId}
+                  selectedDiscrepancyId={selectedDiscrepancyId}
+                  onClearBatchSelection={() => setSelectedBatchId(null)}
+                  onClearDiscrepancySelection={() => setSelectedDiscrepancyId(null)}
+                />
+              )}
+
+              {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
+
+              {activeTab === 'returns' && <ReturnScanTab />}
+
+              {activeTab === 'claims' && (
+                <ClaimCasesTab
+                  claims={claims}
+                  onUpdateClaim={handleUpdateClaim}
+                  selectedClaimId={selectedClaimId}
+                  selectedClaimCode={selectedClaimCode}
+                  onClearSelection={() => {
+                    setSelectedClaimId(null);
+                    setSelectedClaimCode(null);
+                  }}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsWorkspace
+                  key={searchParams.get('section') || 'stores'}
+                  initialSection={
+                    searchParams.get('section') === 'integrations' ? 'integrations' : undefined
+                  }
+                  onBackToDashboard={() => setActiveTab('dashboard')}
+                  onToast={showToast}
+                  carrierGhnTier={carrierGhnTier}
+                  onToggleGhnTier={(t) => setCarrierGhnTier(t)}
+                />
+              )}
+
+              {/* Backoffice System Management — strictly gated by viewForbiddenNotice */}
+              {activeTab === 'admin_matrix' && <AdminSystemTab activeSection="carrier_matrix" />}
+
+              {activeTab === 'admin_unmapped' && <AdminSystemTab activeSection="unmapped_queue" />}
+            </>
           )}
-
-          {activeTab === 'shipments' && (
-            <ShipmentListTab
-              onOpenTrackingModal={(code) => setSelectedGlobalTracking(code)}
-              onNavigateToTab={(tab) => setActiveTab(tab)}
-              onCreateOrder={() => setCreateOrderOpen(true)}
-              userRole={user?.role || 'OWNER'}
-              selectedOrderId={selectedOrderId}
-              selectedOrderCode={selectedOrderCode}
-              onClearSelection={() => {
-                setSelectedOrderId(null);
-                setSelectedOrderCode(null);
-              }}
-            />
-          )}
-
-          {activeTab === 'exceptions' && (
-            <ExceptionWorkboxTab
-              exceptions={exceptions}
-              onUpdateException={handleUpdateException}
-              carrierGhnTier={carrierGhnTier}
-              selectedCaseId={selectedCaseId}
-              onClearSelection={() => setSelectedCaseId(null)}
-            />
-          )}
-
-          {activeTab === 'reconciliation' &&
-            (canViewTab(['reconciliation:run_review_audit']) ? (
-              <ReconciliationTab
-                discrepancies={discrepancies}
-                onUpdateDiscrepancy={handleUpdateDiscrepancy}
-                role={user?.role || 'OWNER'}
-                selectedBatchId={selectedBatchId}
-                selectedDiscrepancyId={selectedDiscrepancyId}
-                onClearBatchSelection={() => setSelectedBatchId(null)}
-                onClearDiscrepancySelection={() => setSelectedDiscrepancyId(null)}
-              />
-            ) : (
-              <div
-                role="alert"
-                className="modern-card p-6 text-center space-y-2 border-amber-200 bg-amber-50/60"
-              >
-                <h2 className="text-sm font-bold text-slate-900">
-                  Không có quyền truy cập đối soát
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Tài khoản hiện tại không có quyền xem hoặc duyệt chênh lệch COD và cước phí.
-                </p>
-              </div>
-            ))}
-
-          {activeTab === 'three_ledgers' &&
-            (canViewTab(['reconciliation:allocate_bank_receipt']) ? (
-              <ThreeLedgersTab />
-            ) : (
-              <div
-                role="alert"
-                className="modern-card p-6 text-center space-y-2 border-amber-200 bg-amber-50/60"
-              >
-                <h2 className="text-sm font-bold text-slate-900">
-                  Không có quyền xem báo cáo ba sổ
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Vui lòng liên hệ Chủ cửa hàng để được cấp quyền đối soát ngân hàng.
-                </p>
-              </div>
-            ))}
-
-          {activeTab === 'returns' && <ReturnScanTab />}
-
-          {activeTab === 'claims' &&
-            (canViewTab(['claim:verify_submit']) ? (
-              <ClaimCasesTab
-                claims={claims}
-                onUpdateClaim={handleUpdateClaim}
-                selectedClaimId={selectedClaimId}
-                selectedClaimCode={selectedClaimCode}
-                onClearSelection={() => {
-                  setSelectedClaimId(null);
-                  setSelectedClaimCode(null);
-                }}
-              />
-            ) : (
-              <div
-                role="alert"
-                className="modern-card p-6 text-center space-y-2 border-amber-200 bg-amber-50/60"
-              >
-                <h2 className="text-sm font-bold text-slate-900">
-                  Không có quyền quản lý khiếu nại
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.
-                </p>
-              </div>
-            ))}
-
-          {activeTab === 'settings' &&
-            (canViewTab(['iam:shop_config', 'iam:connect_observe_token']) ? (
-              <SettingsWorkspace
-                key={searchParams.get('section') || 'stores'}
-                initialSection={
-                  searchParams.get('section') === 'integrations' ? 'integrations' : undefined
-                }
-                onBackToDashboard={() => setActiveTab('dashboard')}
-                onToast={showToast}
-                carrierGhnTier={carrierGhnTier}
-                onToggleGhnTier={(t) => setCarrierGhnTier(t)}
-              />
-            ) : (
-              <div
-                role="alert"
-                className="modern-card p-6 text-center space-y-2 border-amber-200 bg-amber-50/60"
-              >
-                <h2 className="text-sm font-bold text-slate-900">
-                  Không có quyền cài đặt cửa hàng
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục
-                  này.
-                </p>
-              </div>
-            ))}
-
-          {/* Backoffice System Management — strictly restricted to Platform Admin */}
-          {(activeTab === 'admin_matrix' || activeTab === 'admin_unmapped') &&
-            (isPlatformAdmin ? (
-              <AdminSystemTab
-                activeSection={activeTab === 'admin_matrix' ? 'carrier_matrix' : 'unmapped_queue'}
-              />
-            ) : (
-              <div
-                role="alert"
-                className="modern-card p-6 text-center space-y-2 border-rose-200 bg-rose-50/60"
-              >
-                <h2 className="text-sm font-bold text-slate-900">
-                  Khu vực chỉ dành cho quản trị hệ thống Ship Dễ
-                </h2>
-                <p className="text-xs text-slate-600">
-                  Tài khoản cửa hàng không có quyền truy cập cấu hình quản trị nền tảng.
-                </p>
-              </div>
-            ))}
         </main>
       </div>
 
