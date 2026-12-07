@@ -48,6 +48,40 @@ const OPTIONS: ComparedQuoteOption[] = [
 ];
 
 describe('FEAT-SEL-02 Slice B2 recommendation-breakdown', () => {
+  it('matches the server comparison when the cheapest option has no SLA', () => {
+    // Same fees and SLA bounds as AC-SEL-01-01 in quote-comparison.unit.spec.ts.
+    const options = [
+      { ...OPTIONS[1], sla_days: { min_days: 4, max_days: 6 } },
+      {
+        ...OPTIONS[0],
+        service_code: 'STD',
+        total_fee_vnd: 30000,
+        sla_days: { min_days: 2, max_days: 3 },
+      },
+      { ...OPTIONS[0], total_fee_vnd: 50000 },
+      { ...OPTIONS[2], total_fee_vnd: 18000 },
+    ];
+    const { rows } = buildRecommendationBreakdown(options, {
+      id: ACC_1,
+      version: 1,
+      source: 'SHOP',
+      cost_weight: 50,
+      speed_weight: 50,
+      reliability_weight: 0,
+      created_by: ACC_2,
+      created_at: '2026-12-06T01:00:00Z',
+    });
+    assert.deepEqual(
+      rows.map((r) => [r.option.service_code, r.weightedScore, r.priceScore, r.speedScore]),
+      [
+        ['STD', 63, 67, 60],
+        ['ECO', 50, 100, 0],
+        ['EXP', 50, 0, 100],
+        ['NO_SLA', null, 100, null],
+      ]
+    );
+  });
+
   it('renormalizes cost and speed weights under BR-SEL-03 and falls back to 50/50 when both are 0', () => {
     const shopWeights: RecommendationWeights = {
       id: ACC_1,
