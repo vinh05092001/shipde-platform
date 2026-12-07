@@ -223,7 +223,11 @@ export default function ShipDeConsoleApp() {
         body: 'Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.',
       };
     }
-    if (activeTab === 'settings' && !canViewTab(['iam:shop_config', 'iam:connect_observe_token'])) {
+    if (
+      activeTab === 'settings' &&
+      currentRole !== 'OWNER' &&
+      !canViewTab(['iam:shop_config', 'iam:connect_observe_token', 'iam:shop_view'])
+    ) {
       return {
         title: 'Không có quyền cài đặt cửa hàng',
         body: 'Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục này.',

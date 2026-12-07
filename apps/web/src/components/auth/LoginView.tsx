@@ -407,7 +407,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
   return (
     <AuthLayout
-      title="Đăng nhập vào Ship Dễ"
+      title="Đăng Nhập Ship Dễ"
       subtitle="Quản lý vận đơn, xử lý đơn gặp sự cố và đối soát COD tự động."
       footer={
         <>
@@ -564,17 +564,17 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu của bạn"
+                      placeholder="••••••••"
                       autoComplete="current-password"
                       aria-invalid={Boolean(fieldError?.password)}
                       aria-describedby={fieldError?.password ? 'login-password-error' : undefined}
-                      className="modern-input pl-10 pr-11 h-11 text-sm font-medium"
+                      className="modern-input pl-10 pr-10 h-11 text-sm font-medium"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                      className="absolute right-1 top-0.5 w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 cursor-pointer"
+                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-800 cursor-pointer"
                     >
                       {showPassword ? (
                         <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -618,7 +618,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     </span>
                   ) : (
                     <>
-                      <span>Đăng nhập</span>
+                      <span>Đăng Nhập</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}

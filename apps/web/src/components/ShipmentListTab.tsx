@@ -273,7 +273,7 @@ export const ShipmentListTab: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto">
             {onCreateOrder && (
               <button type="button" onClick={onCreateOrder} className="btn-primary text-xs">
-                <span>+ Tạo vận đơn</span>
+                <span>+ Tạo Vận Đơn</span>
               </button>
             )}
 
