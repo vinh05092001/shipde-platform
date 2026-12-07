@@ -134,6 +134,12 @@ test('runs initial body-free COD check after 409 COD_CHECK_NOT_RUN, filters outc
   await expect(page.getByText('GHN111')).toBeVisible();
   await expect(page.getByText('GHN999')).toHaveCount(0);
 
+  const findingsTable = page.getByRole('region', { name: 'Bảng kết quả đối chiếu COD' });
+  await expect(findingsTable.getByRole('table')).toBeVisible();
+  await page.getByLabel('Lọc theo kết quả').focus();
+  await page.keyboard.press('Tab');
+  await expect(findingsTable).toBeFocused();
+
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
 });

@@ -9,13 +9,13 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 99, S08, Matching and audit |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). Uses the merged staged carrier statement imports and lines of `FEAT-IMP-04`, sessions and RBAC (`FEAT-RBAC-01`, `FEAT-RBAC-02` grants), the order read scope rule (`FEAT-SRC-01`, `orders/order-scope.ts`), the carrier account scope of `FEAT-CAR-01` and the foundation `shipments` table. It does not need `FEAT-AUD-01` (no shared model; that branch adds no table). |
-| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan + Slice A1, 2026-12-03; Slice A2, 2026-12-04); `MIMI` (Slice B, 2026-12-06); `CODEX` (Phase 2 COD findings table keyboard follow-up, 2026-12-07). Under the Operator's standing authorization. |
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A leaked result exposes another shop's or warehouse's parcels and COD; a wrong outcome could make Finance chase a carrier for COD it paid correctly. The only writes are the stored results and one audit row; no carrier call. |
 | Allowed paths | Slice B: `apps/web/src/features/cod-findings/**`, `apps/web/src/app/reconciliation/imports/[id]/cod-findings/**`, `apps/web/src/tests/cod-findings.test.ts`, `apps/web/e2e/cod-findings.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1/A2: `apps/api/src/carrier-statements/cod-check*.ts`, `apps/api/src/carrier-statements/cod-findings*.ts`, `apps/api/src/carrier-statements/carrier-statements.module.ts`, `apps/api/src/body-parsers.ts`, `prisma/schema.prisma`, `prisma/migrations/20261203162000_feat_aud_02_cod_findings/**`, `apps/api/test-manifest/1020-cod-findings.txt`, `apps/api/test-manifest/1022-cod-findings-list.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
-| Branch | `feat/feat-aud-02-b-cod-findings-ui` |
+| Branch | `fix/feat-aud-02-findings-table-keyboard` |
 | Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `d1005f703`. A2: `.worktrees/aud02a2`. |
 | Pull Request | A1 #876 (merged), A2 merged. Slice B pending, proposed title `[FEAT-AUD-02] Slice B: statement COD findings UI (/reconciliation/imports/[id]/cod-findings)`. |
 
@@ -153,6 +153,14 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/c
 | AC-AUD-02-07 | same | A2. RED with the route guard back to POST only: a GET or HEAD with a body passed through to the global parser (1 fails). GREEN: canonical 400 unread; `%FF` rewritten. |
 | AC-AUD-02-01…08 | `cod-findings.unit.spec.ts`, `cod-check.unit.spec.ts`, `cod-check-schema.unit.spec.ts` | A2: GREEN 19 of 19 under `bun test` (the A1 guard row now expects a GET body refused and PUT untouched; the A1 service uses the shared scope helpers unchanged in behaviour). |
 | AC-AUD-02-06…08 | `apps/api/src/carrier-statements/cod-findings.supertest.spec.ts` | A2. Written and type-checked (`tsconfig.spec.json`), not run locally (no database by rule). Listed in `apps/api/test-manifest/1022-cod-findings-list.txt` for the isolated gate. |
+
+### Phase 2 COD findings table keyboard receipt (2026-12-07)
+
+AC-AUD-02-09 on `/reconciliation/imports/[id]/cod-findings`. The compiled RED candidate `c19eebcebe79b3954337bba6d1713212dd66b957` has byte-identical COD findings code to baseline `c6faca6cc5a8dc9840c0b9547ab8c654dddbd1ff`. It passed at 1440 × 900 and produced Axe `scrollable-region-focusable` at 390 × 844.
+
+Both compiled GREEN cases passed. Tab from “Lọc theo kết quả” focuses “Bảng kết quả đối chiếu COD”. The region is the table's direct wrapper. It fits at 1440 px and scrolls horizontally at 390 px, where ArrowRight moves the scroll position. The expected unchecked 409, body-free POST, 201 summary, localized integer shortfall, and COD_SHORT filter passed at both widths. Both report zero Axe violations, unexpected browser errors and document-level overflow.
+
+The registered interaction suite passed 3/3 including 403/401 and unit cases passed 2/2. UI audit, web typecheck, scoped lint, and the production build passed. The ops archive `shots/20261207-phase2-cod-findings-focus-green` contains the exact one-worker fixture and the visually inspected 1440 and 390 captures. The test uses synthetic loopback data.
 
 ## Verification commands
 
