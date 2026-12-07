@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -157,6 +157,8 @@ Any authenticated merchant user can perform unified global search across primary
 
 ## WHERE
 
+- Slice B5 follow-up (`ControlTowerTab.tsx`, `app/page.tsx`, `e2e/app-shell.spec.ts`) — restore the primary dashboard action for signed-in users with the server-resolved `order:view_create` grant. “Tạo đơn thủ công” opens the existing source-order form at `/orders/new`. The Control Tower no longer offers the prototype modal that simulated creating a shipment and dispatching it to a carrier.
+
 - `apps/web/src/components/ExceptionWorkboxTab.tsx:114` — replaces blocking `window.alert` dialogs with inline `toastFeedback` banners on call-note validation and phone update.
 - `apps/web/src/components/ReconciliationTab.tsx:139` — replaces blocking `window.alert` dialogs with inline `toastMessage` banners on maker-checker denial and period-close guard.
 - `apps/web/src/components/data-table/lib/data-table-utils.ts:93` — removes unused `oxlint-disable-next-line` directive.
@@ -170,6 +172,7 @@ Any authenticated merchant user can perform unified global search across primary
 - RED: Browser-blocking `window.alert(...)` calls existed in `ExceptionWorkboxTab.tsx` (lines 115, 349) and `ReconciliationTab.tsx` (lines 140, 266), and `data-table-utils.ts:93` emitted an unused `oxlint-disable` warning.
 - Command: `bun run lint && bun run typecheck && bun test apps/web/src/tests/global-search-states.test.ts`
 - GREEN: Zero `window.alert` calls remain in `apps/web/src/`, `@shipde/web` lint warnings reduced, and all 12 Turbo typecheck + lint tasks pass.
+- Slice B5 dashboard follow-up: On the production web build, `e2e/app-shell.spec.ts` opens the real source-order form from Control Tower at 1440px and 390px, confirms no horizontal overflow, and hides the link and old modal shortcut when a signed-in owner lacks `order:view_create` (3/3). UI craft audit, web typecheck, and functional preservation smoke (10/10) passed.
 
 ## Residual limitations
 
