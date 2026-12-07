@@ -7,6 +7,7 @@ import {
   MFA_CHALLENGE_EXPIRED_NOTICE,
   MFA_CHALLENGE_EXPIRED_TITLE,
 } from './mfa-challenge-terminal';
+import { AuthLayout } from './AuthLayout';
 import {
   Mail,
   Lock,
@@ -405,569 +406,587 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-[#c23807] selection:text-white relative">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10">
-        {/* Brand Logo & Title */}
-        <div className="text-center space-y-2 mb-8">
-          <div className="w-14 h-14 rounded-2xl bg-[#c23807] text-white flex items-center justify-center font-black text-2xl mx-auto shadow-md shadow-[#c23807]/20">
-            S
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-            Đăng Nhập Ship Dễ
-          </h1>
-          <p className="text-sm text-slate-500">
-            Hệ thống kiểm soát vận hành &amp; đối soát COD tự động cho Online Shop
-          </p>
-        </div>
-
-        {/* Main Login Card */}
-        <div className="modern-card p-8 space-y-6 shadow-xl">
-          {statusBlock ? (
-            <div className="space-y-4 text-center" data-testid="login-status-block">
-              <div
-                className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${
-                  statusBlock.code === 'AUTH_ACCOUNT_SUSPENDED' ||
-                  statusBlock.code === 'AUTH_ACCOUNT_DISABLED'
-                    ? 'bg-rose-50 text-rose-600'
-                    : 'bg-amber-50 text-amber-600'
-                }`}
-              >
-                <TriangleAlert className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-base font-bold text-slate-900">
-                  {STATUS_TITLE[statusBlock.code] || 'Không thể đăng nhập'}
-                </h2>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {statusBlock.message || 'Tài khoản của bạn hiện không thể đăng nhập.'}
-                </p>
-                {statusBlock.nextAction && (
-                  <p className="text-xs text-slate-500 leading-relaxed">{statusBlock.nextAction}</p>
-                )}
-              </div>
-              {statusBlock.code === 'AUTH_PENDING_VERIFICATION' && (
-                <button
-                  type="button"
-                  onClick={handleResendVerification}
-                  disabled={resendBusy}
-                  className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                >
-                  {resendBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    'Gửi lại email xác thực'
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleBackToCredentials}
-                className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-              >
-                ← Quay lại đăng nhập
-              </button>
-            </div>
-          ) : (
-            <>
-              {challengeExpired && (
-                <div
-                  ref={expiredNoticeRef}
-                  role="alert"
-                  tabIndex={-1}
-                  className="p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-xs flex items-start gap-2 outline-none focus:ring-2 focus:ring-(--border-focus)"
-                  data-testid="login-mfa-expired"
-                >
-                  <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="space-y-0.5">
-                    <p className="font-bold">{MFA_CHALLENGE_EXPIRED_TITLE}</p>
-                    <p className="leading-relaxed">{MFA_CHALLENGE_EXPIRED_NOTICE}</p>
-                  </div>
-                </div>
-              )}
-
-              {errorMsg && (
-                <div
-                  className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-                  data-testid="login-error"
-                >
-                  <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {infoMsg && (
-                <div
-                  className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-                  data-testid="login-info"
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{infoMsg}</span>
-                </div>
-              )}
-
-              {mode === 'CREDENTIALS' && (
-                <>
-                  <form onSubmit={handlePasswordLogin} className="space-y-4 text-xs">
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                        Email hoặc Số Điện Thoại
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                        <input
-                          type="text"
-                          value={account}
-                          onChange={(e) => setAccount(e.target.value)}
-                          placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
-                          autoComplete="username"
-                          className="modern-input pl-10 h-11 text-sm font-medium"
-                        />
-                      </div>
-                      {fieldError?.account && (
-                        <p className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                          {fieldError.account}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between items-center mb-1.5">
-                        <label className="text-xs font-bold text-slate-700">Mật Khẩu</label>
-                        <Link
-                          href="/forgot-password"
-                          className="text-xs text-[#c23807] font-semibold hover:underline"
-                        >
-                          Quên mật khẩu?
-                        </Link>
-                      </div>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="••••••••"
-                          autoComplete="current-password"
-                          className="modern-input pl-10 pr-10 h-11 text-sm font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                          className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600"
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                      {fieldError?.password && (
-                        <p className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                          {fieldError.password}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={rememberMe}
-                          onChange={(e) => setRememberMe(e.target.checked)}
-                          className="rounded border-slate-300 text-[#c23807] focus:ring-[#c23807] w-4 h-4"
-                        />
-                        <span className="text-xs text-slate-600 font-medium">
-                          Ghi nhớ đăng nhập
-                        </span>
-                      </label>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                    >
-                      {loading ? (
-                        <span className="flex items-center gap-2">
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Đang Đăng Nhập...
-                        </span>
-                      ) : (
-                        <>
-                          <span>Đăng Nhập</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </button>
-                  </form>
-
-                  <div className="relative my-4">
-                    <div className="absolute inset-0 flex items-center">
-                      <div className="w-full border-t border-slate-200" />
-                    </div>
-                    <div className="relative flex justify-center text-xs">
-                      <span className="bg-white px-3 text-slate-600 font-semibold">hoặc</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleStartOtp}
-                    className="w-full flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
-                  >
-                    <Smartphone className="w-4 h-4 text-slate-500" />
-                    Đăng nhập bằng mã OTP (không cần mật khẩu)
-                  </button>
-                </>
-              )}
-
-              {mode === 'OTP_IDENTIFIER' && (
-                <form onSubmit={handleRequestOtp} className="space-y-4 text-xs">
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                      Email hoặc Số Điện Thoại nhận mã
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                      <input
-                        type="text"
-                        value={account}
-                        onChange={(e) => setAccount(e.target.value)}
-                        placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
-                        autoComplete="username"
-                        className="modern-input pl-10 h-11 text-sm font-medium"
-                      />
-                    </div>
-                    {fieldError?.account && (
-                      <p className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                        {fieldError.account}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                  >
-                    {loading ? (
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Đang Gửi Mã...
-                      </span>
-                    ) : (
-                      'Gửi Mã OTP'
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBackToCredentials}
-                    className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    Đăng nhập bằng mật khẩu
-                  </button>
-                </form>
-              )}
-
-              {mode === 'OTP_CODE' && (
-                <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                    Nhập mã OTP gồm 6 chữ số đã được gửi đến{' '}
-                    <span className="font-bold text-slate-800">
-                      {otpChallenge?.maskedIdentifier || 'kênh đã xác thực của bạn'}
-                    </span>
-                    {otpChallenge?.expiresIn
-                      ? ` (hiệu lực ${formatRetry(otpChallenge.expiresIn)})`
-                      : ''}
-                    . Mã chỉ dùng được một lần.
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1.5">Mã OTP</label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="••••••"
-                        className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
-                      />
-                    </div>
-                    {fieldError?.otp && (
-                      <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                        {fieldError.otp}
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                  >
-                    {loading ? (
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Đang Xác Thực...
-                      </span>
-                    ) : (
-                      <>
-                        <span>Xác Nhận &amp; Đăng Nhập</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={handleResendOtp}
-                      disabled={resendBusy || resendCooldown > 0}
-                      className="text-xs text-[#c23807] font-semibold hover:underline disabled:text-slate-400 disabled:cursor-not-allowed disabled:no-underline"
-                    >
-                      {resendBusy
-                        ? 'Đang gửi lại...'
-                        : resendCooldown > 0
-                          ? `Gửi lại mã sau ${resendCooldown}s`
-                          : 'Gửi lại mã OTP'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStartOtp}
-                      className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-                    >
-                      ← Dùng tài khoản khác
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {mode === 'MFA_CHALLENGE' && (
-                <form
-                  onSubmit={handleVerifyMfaChallenge}
-                  className="space-y-4 text-xs"
-                  data-testid="mfa-challenge-form"
-                >
-                  <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-orange-950 leading-relaxed flex items-start gap-2.5">
-                    <ShieldCheck className="w-5 h-5 text-[#c23807] shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-slate-900 mb-0.5">Xác thực hai yếu tố (2FA)</p>
-                      <p className="text-slate-600">
-                        Nhập mã 6 chữ số từ ứng dụng xác thực (Google Authenticator, Microsoft
-                        Authenticator) trên điện thoại của bạn.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="mfa-totp-code"
-                      className="text-xs font-bold text-slate-700 block mb-1.5"
-                    >
-                      Mã Xác Thực (TOTP)
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                      <input
-                        id="mfa-totp-code"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        value={mfaTotpCode}
-                        onChange={(e) =>
-                          setMfaTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
-                        }
-                        placeholder="••••••"
-                        autoFocus
-                        className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
-                      />
-                    </div>
-                    {fieldError?.otp && (
-                      <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                        {fieldError.otp}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                  >
-                    {loading ? (
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Đang Xác Thực...
-                      </span>
-                    ) : (
-                      <>
-                        <span>Xác Nhận Đăng Nhập</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="flex flex-col gap-2 pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetMessages();
-                        setFieldError(null);
-                        setMode('MFA_RECOVERY');
-                      }}
-                      className="text-xs text-[#c23807] font-semibold hover:underline"
-                    >
-                      Không mang theo điện thoại? Sử dụng mã dự phòng
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleBackToCredentials}
-                      className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-                    >
-                      ← Quay lại đăng nhập bằng tài khoản khác
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {mode === 'MFA_RECOVERY' && (
-                <form
-                  onSubmit={handleVerifyMfaRecovery}
-                  className="space-y-4 text-xs"
-                  data-testid="mfa-recovery-form"
-                >
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed flex items-start gap-2.5">
-                    <KeyRound className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-slate-900 mb-0.5">Sử dụng mã dự phòng</p>
-                      <p className="text-slate-600">
-                        Nhập một trong các mã khôi phục bạn đã lưu khi kích hoạt 2FA. Mỗi mã chỉ
-                        dùng được một lần.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="mfa-recovery-code"
-                      className="text-xs font-bold text-slate-700 block mb-1.5"
-                    >
-                      Mã Dự Phòng (Recovery Code)
-                    </label>
-                    <div className="relative">
-                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                      <input
-                        id="mfa-recovery-code"
-                        type="text"
-                        autoCapitalize="characters"
-                        autoComplete="off"
-                        value={mfaRecoveryCode}
-                        onChange={(e) => setMfaRecoveryCode(e.target.value.toUpperCase())}
-                        placeholder="XXXX-XXXX-XXXX-XXXX"
-                        autoFocus
-                        className="modern-input pl-10 h-11 text-sm font-mono tracking-wider uppercase"
-                      />
-                    </div>
-                    {fieldError?.otp && (
-                      <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                        {fieldError.otp}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="btn-primary w-full justify-center text-sm py-3 font-bold"
-                  >
-                    {loading ? (
-                      <span className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Đang Xác Thực...
-                      </span>
-                    ) : (
-                      <>
-                        <span>Xác Nhận Bằng Mã Dự Phòng</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-
-                  <div className="flex flex-col gap-2 pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetMessages();
-                        setFieldError(null);
-                        setMode('MFA_CHALLENGE');
-                      }}
-                      className="text-xs text-[#c23807] font-semibold hover:underline"
-                    >
-                      ← Sử dụng mã xác thực từ ứng dụng (TOTP)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleBackToCredentials}
-                      className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-                    >
-                      Quay lại đăng nhập
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {mode === 'MFA_ENROLLMENT_NOTICE' && (
-                <div className="space-y-4 text-center" data-testid="mfa-enrollment-notice">
-                  <div className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-amber-50 text-amber-600">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <h2 className="text-base font-bold text-slate-900">
-                      Bắt buộc thiết lập Xác thực Hai Yếu tố (MFA)
-                    </h2>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      Tài khoản Chủ cửa hàng (Owner) hoặc Quản lý tài chính bắt buộc phải kích hoạt
-                      bảo mật hai lớp trước khi truy cập hệ thống Ship Dễ.
-                    </p>
-                  </div>
-
-                  <Link
-                    href="/settings/security"
-                    className="btn-primary w-full justify-center text-sm py-3 font-bold inline-flex items-center gap-2"
-                  >
-                    <span>Kích Hoạt Bảo Mật 2FA Ngay</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-
-                  <button
-                    type="button"
-                    onClick={handleBackToCredentials}
-                    className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline block mx-auto"
-                  >
-                    ← Quay lại đăng nhập
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="text-center mt-6 text-xs text-slate-500">
+    <AuthLayout
+      title="Đăng Nhập Ship Dễ"
+      subtitle="Quản lý vận đơn, xử lý đơn gặp sự cố và đối soát COD tự động."
+      footer={
+        <>
           Chưa có tài khoản?{' '}
           <button
             type="button"
             onClick={onSwitchToRegister}
-            className="text-[#c23807] font-bold hover:underline"
+            className="text-(--primary) font-bold hover:underline cursor-pointer"
           >
             Đăng ký tài khoản mới
           </button>
+        </>
+      }
+    >
+      {statusBlock ? (
+        <div className="space-y-4 text-center" data-testid="login-status-block">
+          <div
+            className={`w-12 h-12 rounded-2xl mx-auto flex items-center justify-center ${
+              statusBlock.code === 'AUTH_ACCOUNT_SUSPENDED' ||
+              statusBlock.code === 'AUTH_ACCOUNT_DISABLED'
+                ? 'bg-rose-50 text-rose-600'
+                : 'bg-amber-50 text-amber-600'
+            }`}
+          >
+            <TriangleAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-base font-bold text-slate-900">
+              {STATUS_TITLE[statusBlock.code] || 'Không thể đăng nhập'}
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {statusBlock.message || 'Tài khoản của bạn hiện không thể đăng nhập.'}
+            </p>
+            {statusBlock.nextAction && (
+              <p className="text-xs text-slate-500 leading-relaxed">{statusBlock.nextAction}</p>
+            )}
+          </div>
+          {statusBlock.code === 'AUTH_PENDING_VERIFICATION' && (
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resendBusy}
+              className="btn-primary w-full justify-center text-sm py-3 font-bold"
+            >
+              {resendBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Gửi lại email xác thực'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleBackToCredentials}
+            className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+          >
+            ← Quay lại đăng nhập
+          </button>
         </div>
-      </div>
-    </div>
+      ) : (
+        <>
+          {challengeExpired && (
+            <div
+              ref={expiredNoticeRef}
+              role="alert"
+              tabIndex={-1}
+              className="p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-xs flex items-start gap-2 outline-none focus:ring-2 focus:ring-(--border-focus)"
+              data-testid="login-mfa-expired"
+            >
+              <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <p className="font-bold">{MFA_CHALLENGE_EXPIRED_TITLE}</p>
+                <p className="leading-relaxed">{MFA_CHALLENGE_EXPIRED_NOTICE}</p>
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div
+              className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              data-testid="login-error"
+            >
+              <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div
+              className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              data-testid="login-info"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{infoMsg}</span>
+            </div>
+          )}
+
+          {mode === 'CREDENTIALS' && (
+            <>
+              <form onSubmit={handlePasswordLogin} className="space-y-4 text-sm">
+                <div>
+                  <label
+                    htmlFor="login-account"
+                    className="text-sm font-semibold text-slate-800 block mb-1.5"
+                  >
+                    Email hoặc số điện thoại
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="login-account"
+                      type="text"
+                      value={account}
+                      onChange={(e) => setAccount(e.target.value)}
+                      placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
+                      autoComplete="username"
+                      aria-invalid={Boolean(fieldError?.account)}
+                      aria-describedby={fieldError?.account ? 'login-account-error' : undefined}
+                      className="modern-input pl-10 h-11 text-sm font-medium"
+                    />
+                  </div>
+                  {fieldError?.account && (
+                    <p
+                      id="login-account-error"
+                      role="alert"
+                      className="text-xs text-rose-700 font-semibold mt-1.5"
+                    >
+                      {fieldError.account}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <label
+                      htmlFor="login-password"
+                      className="text-sm font-semibold text-slate-800"
+                    >
+                      Mật khẩu
+                    </label>
+                    <Link
+                      href="/forgot-password"
+                      className="text-xs text-(--primary) font-semibold hover:underline"
+                    >
+                      Quên mật khẩu?
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <Lock
+                      className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      autoComplete="current-password"
+                      aria-invalid={Boolean(fieldError?.password)}
+                      aria-describedby={fieldError?.password ? 'login-password-error' : undefined}
+                      className="modern-input pl-10 pr-10 h-11 text-sm font-medium"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  {fieldError?.password && (
+                    <p
+                      id="login-password-error"
+                      role="alert"
+                      className="text-xs text-rose-700 font-semibold mt-1.5"
+                    >
+                      {fieldError.password}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="rounded border-slate-400 text-(--primary) focus:ring-(--primary) w-4 h-4"
+                    />
+                    <span className="text-sm text-slate-700 font-medium">Ghi nhớ đăng nhập</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="btn-primary w-full justify-center text-sm h-11 font-bold"
+                >
+                  {loading ? (
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Đang đăng nhập...
+                    </span>
+                  ) : (
+                    <>
+                      <span>Đăng Nhập</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="relative my-4">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-200" />
+                </div>
+                <div className="relative flex justify-center text-xs">
+                  <span className="bg-white px-3 text-slate-600 font-semibold">hoặc</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleStartOtp}
+                className="w-full flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4 text-slate-600" aria-hidden="true" />
+                <span>Đăng nhập bằng mã OTP</span>
+              </button>
+            </>
+          )}
+
+          {mode === 'OTP_IDENTIFIER' && (
+            <form onSubmit={handleRequestOtp} className="space-y-4 text-sm">
+              <div>
+                <label
+                  htmlFor="login-otp-account"
+                  className="text-sm font-semibold text-slate-800 block mb-1.5"
+                >
+                  Email hoặc số điện thoại nhận mã
+                </label>
+                <div className="relative">
+                  <Mail
+                    className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="login-otp-account"
+                    type="text"
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value)}
+                    placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
+                    autoComplete="username"
+                    aria-invalid={Boolean(fieldError?.account)}
+                    aria-describedby={fieldError?.account ? 'login-otp-account-error' : undefined}
+                    className="modern-input pl-10 h-11 text-sm font-medium"
+                  />
+                </div>
+                {fieldError?.account && (
+                  <p
+                    id="login-otp-account-error"
+                    role="alert"
+                    className="text-xs text-rose-700 font-semibold mt-1.5"
+                  >
+                    {fieldError.account}
+                  </p>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+              >
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Đang Gửi Mã...
+                  </span>
+                ) : (
+                  'Gửi Mã OTP'
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleBackToCredentials}
+                className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Đăng nhập bằng mật khẩu
+              </button>
+            </form>
+          )}
+
+          {mode === 'OTP_CODE' && (
+            <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                Nhập mã OTP gồm 6 chữ số đã được gửi đến{' '}
+                <span className="font-bold text-slate-800">
+                  {otpChallenge?.maskedIdentifier || 'kênh đã xác thực của bạn'}
+                </span>
+                {otpChallenge?.expiresIn
+                  ? ` (hiệu lực ${formatRetry(otpChallenge.expiresIn)})`
+                  : ''}
+                . Mã chỉ dùng được một lần.
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1.5">Mã OTP</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
+                  />
+                </div>
+                {fieldError?.otp && (
+                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
+                    {fieldError.otp}
+                  </p>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+              >
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Đang Xác Thực...
+                  </span>
+                ) : (
+                  <>
+                    <span>Xác Nhận &amp; Đăng Nhập</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={resendBusy || resendCooldown > 0}
+                  className="text-xs text-[#c23807] font-semibold hover:underline disabled:text-slate-400 disabled:cursor-not-allowed disabled:no-underline"
+                >
+                  {resendBusy
+                    ? 'Đang gửi lại...'
+                    : resendCooldown > 0
+                      ? `Gửi lại mã sau ${resendCooldown}s`
+                      : 'Gửi lại mã OTP'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartOtp}
+                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                >
+                  ← Dùng tài khoản khác
+                </button>
+              </div>
+            </form>
+          )}
+
+          {mode === 'MFA_CHALLENGE' && (
+            <form
+              onSubmit={handleVerifyMfaChallenge}
+              className="space-y-4 text-xs"
+              data-testid="mfa-challenge-form"
+            >
+              <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-orange-950 leading-relaxed flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-[#c23807] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-900 mb-0.5">Xác thực hai yếu tố (2FA)</p>
+                  <p className="text-slate-600">
+                    Nhập mã 6 chữ số từ ứng dụng xác thực (Google Authenticator, Microsoft
+                    Authenticator) trên điện thoại của bạn.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="mfa-totp-code"
+                  className="text-xs font-bold text-slate-700 block mb-1.5"
+                >
+                  Mã Xác Thực (TOTP)
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    id="mfa-totp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={mfaTotpCode}
+                    onChange={(e) => setMfaTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="••••••"
+                    autoFocus
+                    className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
+                  />
+                </div>
+                {fieldError?.otp && (
+                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
+                    {fieldError.otp}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+              >
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Đang Xác Thực...
+                  </span>
+                ) : (
+                  <>
+                    <span>Xác Nhận Đăng Nhập</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <div className="flex flex-col gap-2 pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetMessages();
+                    setFieldError(null);
+                    setMode('MFA_RECOVERY');
+                  }}
+                  className="text-xs text-[#c23807] font-semibold hover:underline"
+                >
+                  Không mang theo điện thoại? Sử dụng mã dự phòng
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackToCredentials}
+                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                >
+                  ← Quay lại đăng nhập bằng tài khoản khác
+                </button>
+              </div>
+            </form>
+          )}
+
+          {mode === 'MFA_RECOVERY' && (
+            <form
+              onSubmit={handleVerifyMfaRecovery}
+              className="space-y-4 text-xs"
+              data-testid="mfa-recovery-form"
+            >
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed flex items-start gap-2.5">
+                <KeyRound className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-900 mb-0.5">Sử dụng mã dự phòng</p>
+                  <p className="text-slate-600">
+                    Nhập một trong các mã khôi phục bạn đã lưu khi kích hoạt 2FA. Mỗi mã chỉ dùng
+                    được một lần.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="mfa-recovery-code"
+                  className="text-xs font-bold text-slate-700 block mb-1.5"
+                >
+                  Mã dự phòng
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    id="mfa-recovery-code"
+                    type="text"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    value={mfaRecoveryCode}
+                    onChange={(e) => setMfaRecoveryCode(e.target.value.toUpperCase())}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    autoFocus
+                    className="modern-input pl-10 h-11 text-sm font-mono tracking-wider uppercase"
+                  />
+                </div>
+                {fieldError?.otp && (
+                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
+                    {fieldError.otp}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+              >
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Đang Xác Thực...
+                  </span>
+                ) : (
+                  <>
+                    <span>Xác Nhận Bằng Mã Dự Phòng</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              <div className="flex flex-col gap-2 pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetMessages();
+                    setFieldError(null);
+                    setMode('MFA_CHALLENGE');
+                  }}
+                  className="text-xs text-[#c23807] font-semibold hover:underline"
+                >
+                  ← Sử dụng mã từ ứng dụng xác thực
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBackToCredentials}
+                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                >
+                  Quay lại đăng nhập
+                </button>
+              </div>
+            </form>
+          )}
+
+          {mode === 'MFA_ENROLLMENT_NOTICE' && (
+            <div className="space-y-4 text-center" data-testid="mfa-enrollment-notice">
+              <div className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-amber-50 text-amber-600">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-base font-bold text-slate-900">
+                  Bắt buộc thiết lập xác thực hai yếu tố
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Tài khoản Chủ cửa hàng hoặc Quản lý tài chính bắt buộc phải kích hoạt bảo mật hai
+                  lớp trước khi truy cập hệ thống Ship Dễ.
+                </p>
+              </div>
+
+              <Link
+                href="/settings/security"
+                className="btn-primary w-full justify-center text-sm py-3 font-bold inline-flex items-center gap-2"
+              >
+                <span>Kích Hoạt Bảo Mật 2FA Ngay</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={handleBackToCredentials}
+                className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline block mx-auto"
+              >
+                ← Quay lại đăng nhập
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </AuthLayout>
   );
 };

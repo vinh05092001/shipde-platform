@@ -26,7 +26,7 @@ test('AC-DASH-01-07: ready view renders all authorized sections, scope, alerts a
   assert.match(html, /data-testid="role-dashboard-ready"/);
   assert.match(html, /05\/12\/2026/);
   assert.match(html, /Phạm vi: Toàn shop/);
-  assert.match(html, /Asia\/Ho_Chi_Minh/);
+  assert.match(html, /Giờ Việt Nam/);
   assert.match(html, /corr-full-1/);
   assert.match(html, /data-testid="role-dashboard-section-orders"/);
   assert.match(html, /data-testid="role-dashboard-section-exceptions"/);
