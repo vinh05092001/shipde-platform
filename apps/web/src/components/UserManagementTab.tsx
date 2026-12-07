@@ -534,6 +534,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [display, setDisplay] = useState<{ token: string; columns: UserColumn[] } | null>(null);
   const customColumns = display && display.token === token ? display.columns : null;
   const tableColumns = customColumns ?? DEFAULT_USER_COLUMNS;
+  const showRoleWithIdentity =
+    tableColumns.some((column) => column === 'identity') && tableColumns.includes('role');
+  const roleColumnClass = showRoleWithIdentity ? 'hidden md:table-cell' : '';
   const changeColumns = (columns: UserColumn[] | null) =>
     setDisplay(columns && token ? { token, columns } : null);
 
@@ -1325,7 +1328,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           className={`py-3 px-3 whitespace-nowrap ${
                             column === 'identity'
                               ? 'sticky left-0 z-20 bg-slate-100 border-r border-slate-200'
-                              : ''
+                              : column === 'role'
+                                ? roleColumnClass
+                                : ''
                           }`}
                         >
                           {USER_TABLE_LABELS[column]}
@@ -1361,21 +1366,27 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         activeOwnersCount <= 1;
 
                       const normalizedStatus = (u.status || 'ACTIVE').toUpperCase();
+                      const roleLabel = userRoleLabel(String(u.role), u.custom_role?.name);
 
                       const cells = {
                         identity: (
                           <td
                             key="identity"
-                            className="py-3 px-3 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200"
+                            className="py-3 px-3 sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200 md:whitespace-nowrap"
                           >
-                            <div className="flex items-center gap-2.5 min-w-44">
-                              <div className="w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 flex items-center justify-center font-bold text-xs shrink-0">
+                            <div className="flex w-32 items-center gap-2.5 md:w-auto md:min-w-44">
+                              <div className="hidden w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 items-center justify-center font-bold text-xs shrink-0 md:flex">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
-                              <div>
+                              <div className="min-w-0 wrap-anywhere">
                                 <strong className="text-slate-900 text-xs font-semibold block">
                                   {u.full_name}
                                 </strong>
+                                {showRoleWithIdentity && (
+                                  <span className="block text-xs font-medium text-slate-700 md:hidden">
+                                    {roleLabel}
+                                  </span>
+                                )}
                                 <span className="font-mono text-xs text-slate-500">
                                   {u.email || u.phone || 'Chưa cập nhật'}
                                 </span>
@@ -1384,7 +1395,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         role: (
-                          <td key="role" className="py-3.5 px-4 whitespace-nowrap">
+                          <td
+                            key="role"
+                            className={`py-3.5 px-4 whitespace-nowrap ${roleColumnClass}`}
+                          >
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
                                 String(u.role) === 'OWNER'
@@ -1396,7 +1410,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                       : 'bg-slate-100 text-slate-700 border-slate-200'
                               }`}
                             >
-                              {userRoleLabel(String(u.role), u.custom_role?.name)}
+                              {roleLabel}
                             </span>
                           </td>
                         ),
@@ -1583,11 +1597,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           {tableColumns.map((column) => cells[column])}
 
                           <td className="py-2.5 px-3 text-left whitespace-nowrap sticky right-0 z-10 bg-white group-hover:bg-orange-50 border-l border-slate-200">
-                            <div className="inline-flex items-center justify-start gap-1 flex-nowrap">
+                            <div className="grid w-32 grid-cols-4 items-center gap-0.5 [&>button]:max-w-full md:inline-flex md:w-auto md:gap-1">
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition-colors cursor-pointer"
+                                className="col-span-full inline-flex min-h-8 items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700 md:min-h-0 md:justify-start"
+                                aria-label={`Phân quyền cho ${u.full_name || u.email || u.id}`}
                                 title="Chỉnh sửa thông tin & phân quyền"
                                 data-testid={`edit-btn-${u.id}`}
                               >
