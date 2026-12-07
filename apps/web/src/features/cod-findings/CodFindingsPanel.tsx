@@ -429,7 +429,7 @@ export function CodFindingsPanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
       title="Đối chiếu chênh lệch COD trên bảng kê"
-      intro="Chạy đối chiếu COD cho bảng kê STAGED và rà soát từng dòng theo trạng thái khớp, thiếu, thừa hoặc chưa kiểm chứng (SCR-AUD-01)."
+      intro="Chạy đối chiếu COD cho bảng kê STAGED và rà soát từng dòng theo trạng thái khớp, thiếu, thừa hoặc chưa kiểm chứng."
     >
       {(token, onSessionInvalid) => (
         <CodFindingsContent importId={importId} token={token} onSessionInvalid={onSessionInvalid} />
