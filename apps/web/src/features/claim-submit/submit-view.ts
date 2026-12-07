@@ -31,7 +31,7 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
   submitted: [
     'ok',
     'Đã ghi nhận khiếu nại là đã gửi',
-    'ShipDe chưa gửi gì cho hãng vận chuyển. Hãy nộp khiếu nại này cho hãng theo cách thủ công.',
+    'Ship Dễ chưa gửi gì cho hãng vận chuyển. Hãy nộp khiếu nại này cho hãng theo cách thủ công.',
   ],
   already: [
     'warn',
@@ -41,7 +41,7 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
   expired: [
     'risk',
     'Đã quá hạn khiếu nại',
-    'Hạn khiếu nại với hãng đã qua nên ShipDe không ghi nhận lần gửi này.',
+    'Hạn khiếu nại với hãng đã qua nên Ship Dễ không ghi nhận lần gửi này.',
   ],
   incomplete: [
     'risk',
