@@ -169,8 +169,41 @@ test('loads roles and permissions catalog, filters roles, and passes axe WCAG 2.
     (window as unknown as { mountRolesSettings: () => void }).mountRolesSettings();
   });
 
-  await expect(page.getByText('Chủ Shop')).toBeVisible();
-  await expect(page.getByText('Nhân viên kiểm hàng')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vai trò', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nhân viên kiểm hàng' })).toBeVisible();
+
+  // Matrix: one column per role, rows grouped by feature, labelled read-only checkboxes.
+  const matrix = page.getByTestId('role-permission-matrix');
+  await expect(matrix.getByRole('columnheader', { name: 'Chủ Shop' })).toBeVisible();
+  await expect(matrix.getByRole('columnheader', { name: 'Nhân viên kiểm hàng' })).toBeVisible();
+  await expect(matrix.getByRole('columnheader', { name: 'SHIPMENTS · 1' })).toBeVisible();
+  await expect(
+    matrix.getByRole('checkbox', { name: 'Chủ Shop: Tạo đơn vận chuyển' })
+  ).toBeChecked();
+  await expect(
+    matrix.getByRole('checkbox', { name: 'Nhân viên kiểm hàng: Tạo đơn vận chuyển' })
+  ).not.toBeChecked();
+  await expect(
+    matrix.getByRole('checkbox', { name: 'Nhân viên kiểm hàng: Nhận hàng hoàn' })
+  ).toBeChecked();
+  // Role header row stays pinned while the grid scrolls (no Tailwind here, so assert the class).
+  await expect(matrix.getByRole('columnheader', { name: 'Chủ Shop' })).toHaveClass(
+    /(^| )sticky( |$)/
+  );
+
+  // Delete confirm keeps focus inside, closes on Escape and returns focus to the trigger.
+  const deleteButton = page.getByRole('button', { name: 'Xóa', exact: true });
+  await deleteButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Xác Nhận Xóa Vai Trò Tùy Chỉnh' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(':focus')).toHaveCount(1);
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    await expect(dialog.locator(':focus')).toHaveCount(1);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(deleteButton).toBeFocused();
 
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -232,5 +265,5 @@ test('surfaces server error banner and recovers on retry', async ({ page }) => {
 
   await expect(page.getByText('Không thể tải danh sách vai trò')).toBeVisible();
   await page.getByRole('button', { name: /Thử lại/i }).click();
-  await expect(page.getByText('Nhân viên kiểm hàng')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nhân viên kiểm hàng' })).toBeVisible();
 });
