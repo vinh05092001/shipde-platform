@@ -227,3 +227,7 @@ git diff --check
 ## Residual limitations
 
 Cases cannot be closed or valued (A1, A2, B); A2 lists and shows them and B shows them on the returns tab. B2 finds a return by its exact waybill (no partial search or list); B's browser suites run only in CI and B2 adds no browser suite. The evidence snapshot is attachment ids; their bytes and hashes stay in FEAT-COM-06. The HTTP + PostgreSQL suite was not executed locally.
+
+## One read per repeated return lookup (2026-12-09)
+
+"Xem trường hợp" sent a second list GET when the same return was submitted twice before React re-rendered. The issue step now remembers the value whose read is in flight and ignores a repeat for that value until the read settles; a different value still starts a read. `apps/web/e2e/return-issue.interactions.spec.ts` clicks twice and presses Enter during one held read and asserts exactly one list request.
