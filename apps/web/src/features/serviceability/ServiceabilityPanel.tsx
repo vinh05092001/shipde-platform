@@ -94,6 +94,24 @@ interface Feedback {
   correlationId: string | null;
 }
 
+type DraftField = keyof ServiceabilityFormDraft;
+
+const FIELD_IDS: Record<DraftField, string> = {
+  originProvince: 'origin-province',
+  originDistrict: 'origin-district',
+  originWard: 'origin-ward',
+  destProvince: 'dest-province',
+  destDistrict: 'dest-district',
+  destWard: 'dest-ward',
+  weightG: 'parcel-weight',
+  lengthCm: 'parcel-length',
+  widthCm: 'parcel-width',
+  heightCm: 'parcel-height',
+  codVnd: 'parcel-cod',
+  goods: `goods-${GOODS_CATEGORIES[0]}`,
+};
+const ERROR_ID = 'serviceability-form-error';
+
 export function ServiceabilityPanel({
   token,
   onSessionInvalid,
@@ -104,6 +122,8 @@ export function ServiceabilityPanel({
   const [draft, setDraft] = useState<ServiceabilityFormDraft>(INITIAL_DRAFT);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  /** Set by a rejected submit: from then on the fields behind the message are marked. */
+  const [attempted, setAttempted] = useState(false);
   const [output, setOutput] = useState<{
     result: ServiceabilityResultData;
     correlationId: string | null;
@@ -115,6 +135,9 @@ export function ServiceabilityPanel({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const built = buildServiceabilityInput(draft);
+  const invalid = attempted && !built.ok ? built.fields : [];
+  const markProps = (key: DraftField) =>
+    invalid.includes(key) ? ({ 'aria-invalid': true, 'aria-describedby': ERROR_ID } as const) : {};
 
   function toggleGoods(category: GoodsCategory) {
     setDraft((prev) => {
@@ -128,7 +151,13 @@ export function ServiceabilityPanel({
 
   async function handleCheck(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current || !built.ok) return;
+    if (submittingRef.current) return;
+    if (!built.ok) {
+      setAttempted(true);
+      document.getElementById(FIELD_IDS[built.fields[0]])?.focus();
+      return;
+    }
+    setAttempted(false);
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -242,6 +271,7 @@ export function ServiceabilityPanel({
                   value={draft.originProvince}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, originProvince: e.target.value })}
+                  {...markProps('originProvince')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -255,6 +285,7 @@ export function ServiceabilityPanel({
                   value={draft.originDistrict}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, originDistrict: e.target.value })}
+                  {...markProps('originDistrict')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -268,6 +299,7 @@ export function ServiceabilityPanel({
                   value={draft.originWard}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, originWard: e.target.value })}
+                  {...markProps('originWard')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -287,6 +319,7 @@ export function ServiceabilityPanel({
                   value={draft.destProvince}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, destProvince: e.target.value })}
+                  {...markProps('destProvince')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -300,6 +333,7 @@ export function ServiceabilityPanel({
                   value={draft.destDistrict}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, destDistrict: e.target.value })}
+                  {...markProps('destDistrict')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -313,6 +347,7 @@ export function ServiceabilityPanel({
                   value={draft.destWard}
                   disabled={submitting}
                   onChange={(e) => setDraft({ ...draft, destWard: e.target.value })}
+                  {...markProps('destWard')}
                   className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
                 />
               </div>
@@ -334,6 +369,7 @@ export function ServiceabilityPanel({
               value={draft.weightG}
               disabled={submitting}
               onChange={(e) => setDraft({ ...draft, weightG: e.target.value })}
+              {...markProps('weightG')}
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm tabular-nums"
             />
           </div>
@@ -350,6 +386,7 @@ export function ServiceabilityPanel({
               value={draft.lengthCm}
               disabled={submitting}
               onChange={(e) => setDraft({ ...draft, lengthCm: e.target.value })}
+              {...markProps('lengthCm')}
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm tabular-nums"
             />
           </div>
@@ -366,6 +403,7 @@ export function ServiceabilityPanel({
               value={draft.widthCm}
               disabled={submitting}
               onChange={(e) => setDraft({ ...draft, widthCm: e.target.value })}
+              {...markProps('widthCm')}
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm tabular-nums"
             />
           </div>
@@ -382,6 +420,7 @@ export function ServiceabilityPanel({
               value={draft.heightCm}
               disabled={submitting}
               onChange={(e) => setDraft({ ...draft, heightCm: e.target.value })}
+              {...markProps('heightCm')}
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm tabular-nums"
             />
           </div>
@@ -398,6 +437,7 @@ export function ServiceabilityPanel({
               value={draft.codVnd}
               disabled={submitting}
               onChange={(e) => setDraft({ ...draft, codVnd: e.target.value })}
+              {...markProps('codVnd')}
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm tabular-nums"
             />
           </div>
@@ -414,7 +454,9 @@ export function ServiceabilityPanel({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-(--border-subtle) px-2.5 py-1.5 text-xs font-medium"
                 >
                   <input
+                    id={`goods-${category}`}
                     type="checkbox"
+                    {...markProps('goods')}
                     checked={checked}
                     disabled={submitting}
                     onChange={() => toggleGoods(category)}
@@ -427,7 +469,7 @@ export function ServiceabilityPanel({
         </fieldset>
 
         {!built.ok && (
-          <p role="alert" className="text-xs text-(--status-risk-text)">
+          <p id={ERROR_ID} role="alert" className="text-xs text-(--status-risk-text)">
             {built.error}
           </p>
         )}
@@ -436,7 +478,7 @@ export function ServiceabilityPanel({
           <button
             type="submit"
             className="btn-primary"
-            disabled={submitting || !built.ok}
+            disabled={submitting}
             aria-busy={submitting}
           >
             {submitting ? 'Đang kiểm tra hãng…' : 'Kiểm tra khả năng phục vụ'}

@@ -135,3 +135,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 The rule seed is unverified and coarse (carrier level, three goods restrictions); A2 replaces it. With no adapter bound, production never returns AVAILABLE, which is correct under BR-AVL-01 but means the endpoint only filters and explains until A3. The HTTP spec has not run outside the isolated gate.
+
+## Field error verification
+
+On `/shipping-options/serviceability`, "Kiểm tra khả năng phục vụ" is no longer disabled by invalid input, because a disabled button left keyboard and pointer users with no response. A rejected submit still sends nothing. It marks the fields behind the `role="alert"` message `aria-invalid`, ties them to it through `aria-describedby` and moves focus to the first one: the origin or destination province, the weight, the missing or invalid dimensions, COD, or the goods checkboxes. `buildServiceabilityInput` also returns those field names; its messages and rules are unchanged. Fixing the input clears the marks. `apps/web/e2e/serviceability.interactions.spec.ts` covers an empty origin province and partial dimensions (which are still blocked before submission, AC-AVL-01-15). Both cases failed on the original build and the spec passed 4/4 after the fix. Typecheck, Biome and Oxlint on the changed files and `bun test ./src/tests/serviceability.test.ts` passed. Every changed path is in the Slice B Allowed paths.
