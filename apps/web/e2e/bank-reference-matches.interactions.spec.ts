@@ -177,3 +177,32 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('marks and focuses the rejected field on an invalid submit, then clears the mark', async ({
+  page,
+}) => {
+  let apiCalls = 0;
+  await serve(
+    page,
+    () => {
+      apiCalls += 1;
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const runImport = page.getByLabel('Mã bản nhập sao kê ngân hàng (UUID)');
+  await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
+  await expect(runImport).toHaveAttribute('aria-invalid', 'true');
+  await expect(runImport).toHaveAttribute('aria-describedby', 'bnk01-run-error');
+  await expect(runImport).toBeFocused();
+  await runImport.fill(IMPORT_ID);
+  await expect(runImport).not.toHaveAttribute('aria-invalid', 'true');
+
+  const listImport = page.getByLabel('Mã bản nhập sao kê (import_id)');
+  await page.getByRole('button', { name: 'Tải danh sách liên kết' }).click();
+  await expect(listImport).toHaveAttribute('aria-invalid', 'true');
+  await expect(listImport).toHaveAttribute('aria-describedby', 'bnk01-list-error');
+  await expect(listImport).toBeFocused();
+  expect(apiCalls).toBe(0);
+});
