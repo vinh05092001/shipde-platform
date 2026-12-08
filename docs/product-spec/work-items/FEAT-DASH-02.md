@@ -212,3 +212,7 @@ git -c safe.directory=* diff --check
 ## Residual limitations
 
 SLA is not measured until shipments store a promised delivery time (Slice A2). Figures stay empty in production until shipment creation and tracking features store shipments and statuses. The HTTP + PostgreSQL suite was not executed locally.
+
+## URL date window verification
+
+The `/reports` date window now lives in the page address. An accepted window adds `?from=…&to=…` as a history entry, Back and Forward restore the inputs and send the matching report request, and reload or a shared link opens that window with one request. A missing, impossible, reversed or over-92-day window in the address falls back to the default 30 days. Unrelated query parameters are kept. "Xóa bộ lọc" appears while a window is set and returns to the default. Rejected drafts stay local and never enter the address. Chromium reproduced the lost window on the base (Apply left the address unchanged and a filtered link opened the default window) and passed all 11 carrier-performance interactions after the fix. Unit tests for the URL reader and writer, the screen tests and the web typecheck passed.
