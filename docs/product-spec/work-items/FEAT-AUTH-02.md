@@ -149,3 +149,7 @@ Platform operators are real users authenticated through the normal login/session
     Cached:    0 cached, 1 total
       Time:    2.026s
     ```
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1302): Emitted `Cache-Control: private, no-store` at origin on all GET/POST responses in `/api/admin/shops` route bridge with acceptance assertions in `admin-shops.test.ts`.
