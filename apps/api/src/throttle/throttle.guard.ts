@@ -5,7 +5,7 @@ import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { type QuotaBucket, RateLimitService } from '../auth/rate-limit.service';
 import { resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
-import { extractClientIp } from '../utils/ip.util';
+import { extractClientIp, ipRateLimitKey } from '../utils/ip.util';
 import {
   DEFAULT_THROTTLE_POLICY,
   THROTTLE_BUCKET,
@@ -16,7 +16,7 @@ import {
   type ThrottleRule,
 } from './throttle.policy';
 
-interface Identity {
+export interface Identity {
   ip: string;
   userId?: string;
   merchantId?: string;
@@ -56,8 +56,8 @@ export class ThrottleGuard implements CanActivate {
     const identity = this.identify(req);
     const now = Date.now();
     const quota = [
-      ...this.buckets('default', this.policy.default, identity, now),
-      ...(bucket ? this.buckets(bucket, this.policy.buckets[bucket], identity, now) : []),
+      ...throttleBuckets('default', this.policy.default, identity, now),
+      ...(bucket ? throttleBuckets(bucket, this.policy.buckets[bucket], identity, now) : []),
     ];
     const result = await this.limits.consumeQuota(quota, now);
     const res = context.switchToHttp().getResponse<Response>();
@@ -93,7 +93,8 @@ export class ThrottleGuard implements CanActivate {
   }
 
   private identify(req: Request): Identity {
-    const identity: Identity = { ip: extractClientIp(req) };
+    // IPv6 clients are keyed by their /64, which one subscriber usually controls (review P2-3).
+    const identity: Identity = { ip: ipRateLimitKey(extractClientIp(req)) };
     const header = req.headers.authorization;
     if (typeof header !== 'string' || !header.startsWith('Bearer v1.')) return identity;
     try {
@@ -109,34 +110,6 @@ export class ThrottleGuard implements CanActivate {
     return identity;
   }
 
-  private buckets(
-    name: string,
-    rules: ThrottleRule[],
-    identity: Identity,
-    now: number
-  ): QuotaBucket[] {
-    const out: QuotaBucket[] = [];
-    for (const rule of rules) {
-      let subject: string | undefined;
-      if (rule.scope === 'ip') subject = identity.userId ? undefined : `ip:${identity.ip}`;
-      else if (rule.scope === 'user')
-        subject = identity.userId ? `user:${identity.userId}` : `ip:${identity.ip}`;
-      else subject = identity.merchantId ? `tenant:${identity.merchantId}` : undefined;
-      // Default anonymous traffic is covered by its ip rule; route rules always apply.
-      if (!subject || (name === 'default' && rule.scope === 'user' && !identity.userId)) continue;
-
-      const windowMs = rule.windowSeconds * 1000;
-      const shifted = now + (rule.offsetMs ?? 0);
-      const windowStart = Math.floor(shifted / windowMs);
-      out.push({
-        key: `throttle:${name}:${rule.scope}:${rule.windowSeconds}:${subject}:${windowStart}`,
-        limit: rule.limit,
-        ttlMs: (windowStart + 1) * windowMs - shifted,
-      });
-    }
-    return out;
-  }
-
   private logOutage(now: number) {
     if (now - this.lastOutageLog < 30_000) return;
     this.lastOutageLog = now;
@@ -148,4 +121,36 @@ export class ThrottleGuard implements CanActivate {
       })
     );
   }
+}
+
+/** Fixed-window counters for `rules` and `identity`; shared with the export quota in ExportsService. */
+export function throttleBuckets(
+  name: string,
+  rules: ThrottleRule[],
+  identity: Identity,
+  now: number
+): QuotaBucket[] {
+  const out: QuotaBucket[] = [];
+  for (const rule of rules) {
+    let subject: string | undefined;
+    // The default ip rule is for anonymous traffic only; a route ip rule (auth) always applies,
+    // so a signed-in caller cannot bypass the per-IP auth budget (review P2-1).
+    if (rule.scope === 'ip')
+      subject = identity.userId && name === 'default' ? undefined : `ip:${identity.ip}`;
+    else if (rule.scope === 'user')
+      subject = identity.userId ? `user:${identity.userId}` : `ip:${identity.ip}`;
+    else subject = identity.merchantId ? `tenant:${identity.merchantId}` : undefined;
+    // Default anonymous traffic is covered by its ip rule; route rules always apply.
+    if (!subject || (name === 'default' && rule.scope === 'user' && !identity.userId)) continue;
+
+    const windowMs = rule.windowSeconds * 1000;
+    const shifted = now + (rule.offsetMs ?? 0);
+    const windowStart = Math.floor(shifted / windowMs);
+    out.push({
+      key: `throttle:${name}:${rule.scope}:${rule.windowSeconds}:${subject}:${windowStart}`,
+      limit: rule.limit,
+      ttlMs: (windowStart + 1) * windowMs - shifted,
+    });
+  }
+  return out;
 }

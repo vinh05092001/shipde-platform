@@ -25,6 +25,11 @@ export interface ThrottlePolicy {
   buckets: Record<ThrottleBucketName, ThrottleRule[]>;
   /** Buckets that deny with 503 when Redis is configured but unusable. Others fail open with a log. */
   failClosed: ThrottleBucketName[];
+  /**
+   * Daily export quota per shop. Counted by ExportsService only after the export is authorized, so
+   * an unauthorized member or a revoked session cannot use up the shop's quota (review P2-2).
+   */
+  exportTenantDaily: ThrottleRule;
 }
 
 const VN_DAY_OFFSET_MS = 7 * 3600_000;
@@ -40,27 +45,38 @@ export const DEFAULT_THROTTLE_POLICY: ThrottlePolicy = {
     auth: [{ scope: 'ip', limit: 30, windowSeconds: 60 }],
     // List, search and tracking reads.
     list: [{ scope: 'user', limit: 60, windowSeconds: 60 }],
-    // Export creation: per user per hour, plus a daily quota per tenant.
-    export: [
-      { scope: 'user', limit: 10, windowSeconds: 3600 },
-      { scope: 'tenant', limit: 50, windowSeconds: 86_400, offsetMs: VN_DAY_OFFSET_MS },
-    ],
+    // Export creation: per user per hour (the daily shop quota is exportTenantDaily).
+    export: [{ scope: 'user', limit: 10, windowSeconds: 3600 }],
     // Platform admin aggregate reads (overview, finance).
     admin: [{ scope: 'user', limit: 20, windowSeconds: 60 }],
   },
   failClosed: ['auth', 'export'],
+  exportTenantDaily: {
+    scope: 'tenant',
+    limit: 50,
+    windowSeconds: 86_400,
+    offsetMs: VN_DAY_OFFSET_MS,
+  },
 };
 
 /**
  * Test runs share one loopback client and one fixture user across hundreds of requests, so an app
  * configured with NODE_ENV=test multiplies every budget. Specs of the throttle itself inject
- * DEFAULT_THROTTLE_POLICY explicitly. Production runs with NODE_ENV=production (infra/prod/README.md).
+ * DEFAULT_THROTTLE_POLICY explicitly. Defensive (review P2-6): the multiplier is refused whenever
+ * the process itself runs with NODE_ENV=production or a production-only setting is present
+ * (CARRIER_MODE=live), whatever the injected config says.
  */
-export function resolveThrottlePolicy(nodeEnv: string | undefined): ThrottlePolicy {
-  if (nodeEnv !== 'test') return DEFAULT_THROTTLE_POLICY;
+export function resolveThrottlePolicy(
+  config: { NODE_ENV?: string; CARRIER_MODE?: string } | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): ThrottlePolicy {
+  const productionSignal =
+    env.NODE_ENV === 'production' || config?.CARRIER_MODE === 'live' || env.CARRIER_MODE === 'live';
+  if (config?.NODE_ENV !== 'test' || productionSignal) return DEFAULT_THROTTLE_POLICY;
   const scale = (rules: ThrottleRule[]) => rules.map((r) => ({ ...r, limit: r.limit * 1000 }));
   return {
     ...DEFAULT_THROTTLE_POLICY,
+    exportTenantDaily: scale([DEFAULT_THROTTLE_POLICY.exportTenantDaily])[0],
     default: scale(DEFAULT_THROTTLE_POLICY.default),
     buckets: Object.fromEntries(
       Object.entries(DEFAULT_THROTTLE_POLICY.buckets).map(([name, rules]) => [name, scale(rules)])

@@ -220,7 +220,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     },
     {
       provide: THROTTLE_POLICY,
-      useFactory: (config: AppConfig) => resolveThrottlePolicy(config.NODE_ENV),
+      useFactory: (config: AppConfig) => resolveThrottlePolicy(config),
       inject: [APP_CONFIG],
     },
     // P0-2: per-user / per-tenant / per-IP budgets ahead of every controller guard.

@@ -1,5 +1,6 @@
 import { Injectable, Optional, Inject } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service';
+import { ipRateLimitKey } from '../utils/ip.util';
 
 /**
  * Exact slot consumed by an atomic consume call. Refunds must target this slot only so a
@@ -426,7 +427,8 @@ export class RateLimitService {
    * unusable this denies (fail closed for auth); without Redis it uses the per-process store.
    */
   async reserveLoginIpAttempt(ip: string): Promise<RateLimitResult> {
-    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    // IPv6 is keyed by its /64 (review P2-3).
+    const safeIp = ip && ip.trim() ? ipRateLimitKey(ip.trim()) : 'unknown';
     const consume = await this.consumeAttemptKey(`ratelimit:login:ip:${safeIp}`, 10, 900);
     if (consume.allowed) return { allowed: true };
     return {

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { validateConfig } from '@shipde/config';
-import { configureTrustedProxies, extractClientIp } from './ip.util';
+import {
+  configureTrustedProxies,
+  extractClientIp,
+  ipRateLimitKey,
+  resetClientIpWarnings,
+  warnIfTrustedProxiesDefaulted,
+} from './ip.util';
 
 function req(peer: string, headers: Record<string, string | string[]> = {}, ip?: string) {
   // `ip` mimics Express `trust proxy` having already believed X-Forwarded-For.
@@ -64,5 +70,43 @@ describe('extractClientIp (P0-1 real client IP)', () => {
       ['10.0.0.0/8', 'fd00::/8']
     );
     assert.throws(() => validateConfig({ ...env, TRUSTED_PROXY_CIDRS: '10.0.0.0/8,evil.example' }));
+  });
+
+  it('keys IPv6 by /64 and leaves IPv4 alone (review P2-3)', () => {
+    assert.equal(ipRateLimitKey('198.51.100.7'), '198.51.100.7');
+    assert.equal(ipRateLimitKey('2001:db8:1:2::1'), '2001:db8:1:2::/64');
+    assert.equal(ipRateLimitKey('2001:0db8:0001:0002:ffff:1:2:3'), '2001:db8:1:2::/64');
+    assert.equal(ipRateLimitKey('::1'), '0:0:0:0::/64');
+    assert.equal(ipRateLimitKey('64:ff9b::192.0.2.1'), '64:ff9b:0:0::/64');
+    assert.notEqual(ipRateLimitKey('2001:db8:1:2::1'), ipRateLimitKey('2001:db8:1:3::1'));
+  });
+
+  it('warns, at most once a minute, when X-Real-IP comes from an untrusted peer (review P2-4)', () => {
+    resetClientIpWarnings();
+    const lines: string[] = [];
+    const warn = (line: string) => lines.push(line);
+    const spoof = req('203.0.113.9', { 'x-real-ip': '198.51.100.2' });
+    assert.equal(extractClientIp(spoof, warn), '203.0.113.9');
+    extractClientIp(spoof, warn);
+    assert.equal(lines.length, 1);
+    assert.doesNotMatch(lines[0], /203\.0\.113\.9|198\.51\.100\.2/, 'no addresses in the log');
+    extractClientIp(req('127.0.0.1', { 'x-real-ip': '198.51.100.2' }), warn);
+    assert.equal(lines.length, 1, 'the trusted path does not warn');
+  });
+
+  it('warns once at startup in production when TRUSTED_PROXY_CIDRS is unset (review P2-4)', () => {
+    const lines: string[] = [];
+    const warn = (line: string) => lines.push(line);
+    assert.equal(warnIfTrustedProxiesDefaulted({ NODE_ENV: 'production' }, warn), true);
+    assert.equal(
+      warnIfTrustedProxiesDefaulted(
+        { NODE_ENV: 'production', TRUSTED_PROXY_CIDRS: '10.0.0.0/8' },
+        warn
+      ),
+      false
+    );
+    assert.equal(warnIfTrustedProxiesDefaulted({ NODE_ENV: 'development' }, warn), false);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /TRUSTED_PROXY_CIDRS/);
   });
 });

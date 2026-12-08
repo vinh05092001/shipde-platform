@@ -72,13 +72,11 @@ const SMALL: ThrottlePolicy = {
   buckets: {
     auth: [{ scope: 'ip', limit: 2, windowSeconds: 60 }],
     list: [{ scope: 'user', limit: 1, windowSeconds: 60 }],
-    export: [
-      { scope: 'user', limit: 5, windowSeconds: 3600 },
-      { scope: 'tenant', limit: 2, windowSeconds: 86_400, offsetMs: 7 * 3600_000 },
-    ],
+    export: [{ scope: 'user', limit: 2, windowSeconds: 3600 }],
     admin: [{ scope: 'user', limit: 1, windowSeconds: 60 }],
   },
   failClosed: ['auth', 'export'],
+  exportTenantDaily: { scope: 'tenant', limit: 2, windowSeconds: 86_400, offsetMs: 7 * 3600_000 },
 };
 
 async function createApp(limits: RateLimitService, policy: ThrottlePolicy = SMALL) {
@@ -178,28 +176,53 @@ describe('global throttle guard (P0-2)', () => {
     assert.equal((await http().get('/api/v1/things/detail').set('authorization', a)).status, 200);
   });
 
-  it('enforces the daily export quota per tenant', async () => {
+  it('limits export creation per user per hour; the shop quota is not counted at the guard', async () => {
     const shop = 'shop-export';
-    assert.equal(
-      (await http().post('/api/v1/things/exports').set('authorization', bearer('e1', shop))).status,
-      201
-    );
-    assert.equal(
-      (await http().post('/api/v1/things/exports').set('authorization', bearer('e2', shop))).status,
-      201
-    );
+    for (const user of ['e1', 'e1']) {
+      const res = await http()
+        .post('/api/v1/things/exports')
+        .set('authorization', bearer(user, shop));
+      assert.equal(res.status, 201);
+    }
     const denied = await http()
       .post('/api/v1/things/exports')
-      .set('authorization', bearer('e3', shop));
+      .set('authorization', bearer('e1', shop));
     assertRateLimited(denied);
-    assert.ok(Number(denied.headers['retry-after']) <= 86_400);
-    assert.ok(Number(denied.headers['retry-after']) > 60, 'daily window, not the minute window');
+    assert.ok(Number(denied.headers['retry-after']) > 60, 'hourly window, not the minute window');
+    // Other members of the shop are not blocked by the guard (shop quota is in ExportsService).
+    for (const user of ['e2', 'e3']) {
+      const res = await http()
+        .post('/api/v1/things/exports')
+        .set('authorization', bearer(user, shop));
+      assert.equal(res.status, 201);
+    }
   });
 
   it('limits auth routes per IP', async () => {
     for (let i = 0; i < 2; i++)
       assert.equal((await http().post('/auth/login').set('x-real-ip', '198.51.100.9')).status, 201);
     assertRateLimited(await http().post('/auth/login').set('x-real-ip', '198.51.100.9'));
+  });
+
+  it('applies the auth per-IP budget to signed-in callers too (review P2-1)', async () => {
+    const ip = '198.51.100.19';
+    const send = (user: string) =>
+      http().post('/auth/login').set('x-real-ip', ip).set('authorization', bearer(user, 'shop-a'));
+    assert.equal((await send('auth-1')).status, 201);
+    assert.equal((await send('auth-2')).status, 201);
+    assertRateLimited(await send('auth-3'));
+  });
+
+  it('keys IPv6 clients by /64 (review P2-3)', async () => {
+    for (let i = 1; i <= 3; i++) {
+      const res = await http().get('/api/v1/things/detail').set('x-real-ip', `2001:db8:1:2::${i}`);
+      assert.equal(res.status, 200);
+    }
+    assertRateLimited(
+      await http().get('/api/v1/things/detail').set('x-real-ip', '2001:db8:1:2:ffff::9')
+    );
+    const other = await http().get('/api/v1/things/detail').set('x-real-ip', '2001:db8:1:3::1');
+    assert.equal(other.status, 200);
   });
 
   it('exempts health probes and carrier webhooks', async () => {
@@ -289,14 +312,32 @@ describe('throttle budgets', () => {
     assert.equal(p.buckets.list[0].limit, 60);
     assert.deepEqual(
       p.buckets.export.map((r) => [r.scope, r.limit, r.windowSeconds]),
-      [
-        ['user', 10, 3600],
-        ['tenant', 50, 86_400],
-      ]
+      [['user', 10, 3600]]
+    );
+    assert.deepEqual(
+      [p.exportTenantDaily.scope, p.exportTenantDaily.limit, p.exportTenantDaily.windowSeconds],
+      ['tenant', 50, 86_400]
     );
     assert.deepEqual(p.failClosed, ['auth', 'export']);
-    assert.equal(resolveThrottlePolicy('production'), p);
-    assert.equal(resolveThrottlePolicy('development'), p);
-    assert.equal(resolveThrottlePolicy('test').default[1].limit, 120_000);
+    const testEnv = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+    assert.equal(resolveThrottlePolicy({ NODE_ENV: 'production' }, testEnv), p);
+    assert.equal(resolveThrottlePolicy({ NODE_ENV: 'development' }, testEnv), p);
+    assert.equal(resolveThrottlePolicy({ NODE_ENV: 'test' }, testEnv).default[1].limit, 120_000);
+  });
+
+  it('refuses the test multiplier when a production signal is present (review P2-6)', () => {
+    const p = DEFAULT_THROTTLE_POLICY;
+    assert.equal(
+      resolveThrottlePolicy({ NODE_ENV: 'test' }, { NODE_ENV: 'production' } as NodeJS.ProcessEnv),
+      p
+    );
+    assert.equal(
+      resolveThrottlePolicy({ NODE_ENV: 'test', CARRIER_MODE: 'live' }, {} as NodeJS.ProcessEnv),
+      p
+    );
+    assert.equal(
+      resolveThrottlePolicy({ NODE_ENV: 'test' }, { CARRIER_MODE: 'live' } as NodeJS.ProcessEnv),
+      p
+    );
   });
 });

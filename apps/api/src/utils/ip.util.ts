@@ -51,11 +51,81 @@ export function normalizeIp(value: unknown): string | undefined {
   return isIP(candidate) ? candidate.toLowerCase() : undefined;
 }
 
+/**
+ * Rate-limit subject for a client address (review P2-3): IPv4 as is, IPv6 reduced to its /64, the
+ * block one subscriber is usually given, so rotating addresses inside it does not reset a bucket.
+ */
+export function ipRateLimitKey(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const parts = (text: string) =>
+    text
+      ? text.split(':').flatMap((part) => {
+          if (!part.includes('.')) return [part];
+          const [a, b, c, d] = part.split('.').map(Number);
+          return [((a << 8) | b).toString(16), ((c << 8) | d).toString(16)];
+        })
+      : [];
+  let hextets: string[];
+  if (ip.includes('::')) {
+    const [head, tail] = ip.split('::');
+    const left = parts(head);
+    const right = parts(tail);
+    hextets = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  } else {
+    hextets = parts(ip);
+  }
+  const prefix = hextets.slice(0, 4).map((h) => Number.parseInt(h || '0', 16).toString(16));
+  return `${prefix.join(':')}::/64`;
+}
+
+type WarnSink = (line: string) => void;
+const defaultWarn: WarnSink = (line) => console.warn(line);
+let lastSpoofWarning = 0;
+
+/** Test hook: resets the rate limiter of the untrusted-header warning. */
+export function resetClientIpWarnings() {
+  lastSpoofWarning = 0;
+}
+
+function warnUntrustedHeader(warn: WarnSink, now = Date.now()) {
+  if (now - lastSpoofWarning < 60_000) return;
+  lastSpoofWarning = now;
+  // No addresses or header values: they are client-controlled and personal data.
+  warn(
+    JSON.stringify({
+      level: 'warn',
+      service: 'api',
+      message:
+        'X-Real-IP received from a peer outside TRUSTED_PROXY_CIDRS; ignored (at most one log per minute)',
+    })
+  );
+}
+
+/**
+ * Startup check (review P2-4): in production an unset TRUSTED_PROXY_CIDRS falls back to loopback,
+ * which is only right when Caddy runs on the API host. Say so once.
+ */
+export function warnIfTrustedProxiesDefaulted(
+  env: NodeJS.ProcessEnv = process.env,
+  warn: WarnSink = defaultWarn
+): boolean {
+  if (env.NODE_ENV !== 'production' || env.TRUSTED_PROXY_CIDRS?.trim()) return false;
+  warn(
+    JSON.stringify({
+      level: 'warn',
+      service: 'api',
+      message:
+        'TRUSTED_PROXY_CIDRS is unset; only loopback proxies are trusted for X-Real-IP. Set it if Caddy is not on this host.',
+    })
+  );
+  return true;
+}
+
 function isTrustedProxy(ip: string): boolean {
   return trustedProxies.check(ip, isIP(ip) === 4 ? 'ipv4' : 'ipv6');
 }
 
-export function extractClientIp(req: Request | any): string {
+export function extractClientIp(req: Request | any, warn: WarnSink = defaultWarn): string {
   const peer = normalizeIp(req?.socket?.remoteAddress ?? req?.connection?.remoteAddress);
   if (peer) {
     if (isTrustedProxy(peer)) {
@@ -63,6 +133,8 @@ export function extractClientIp(req: Request | any): string {
       // Exactly one value; a list means the edge did not overwrite the header.
       const forwarded = typeof header === 'string' ? normalizeIp(header) : undefined;
       if (forwarded) return forwarded;
+    } else if (req.headers?.[CLIENT_IP_HEADER] !== undefined) {
+      warnUntrustedHeader(warn);
     }
     return peer;
   }
