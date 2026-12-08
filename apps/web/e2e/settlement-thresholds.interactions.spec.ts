@@ -185,4 +185,8 @@ test('empty list shows one line and a create action', async ({ page }) => {
   await expect(empty.getByRole('link', { name: 'Tạo bản nháp' })).toBeVisible();
   await expect(page.getByText('corr-empty')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ngưỡng chuyển khoản');
+  // AC-SET-02-13: the account-level BR-MIS-01 notice is always visible, not only inside the toggle.
+  await expect(
+    page.getByRole('note').filter({ hasText: 'Áp dụng theo tài khoản hãng' })
+  ).toBeVisible();
 });

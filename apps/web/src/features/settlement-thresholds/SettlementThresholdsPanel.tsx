@@ -663,10 +663,16 @@ export function SettlementThresholdsPanel() {
     <SessionScreen
       title="Ngưỡng chuyển khoản"
       navigation={
-        <InfoHint
-          label="Cách áp dụng"
-          hint="Kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* AC-SET-02-13: the account-level BR-MIS-01 notice stays visible; details sit in the toggle. */}
+          <p role="note" className="text-meta text-(--text-secondary)">
+            Áp dụng theo tài khoản hãng
+          </p>
+          <InfoHint
+            label="Cách áp dụng"
+            hint="Kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
+          />
+        </div>
       }
     >
       {(token, onSessionInvalid) => (
