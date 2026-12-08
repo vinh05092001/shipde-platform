@@ -55,6 +55,12 @@ Staging acceptance (synthetic identities, no production traffic):
 
 Local fixture: `bun infra/prod/verify-edge.mjs` (with Caddy v2.11.9) checks the overwrite and the trusted `CF-Connecting-IP` path; `bun test ./src/utils/ip.util.unit.spec.ts` and `bun test ./src/auth/client-ip-login.supertest.spec.ts` in `apps/api` check the Nest side.
 
+### API throttle (P0-2)
+
+Nest applies `ThrottleGuard` (`apps/api/src/throttle/`) to every route before its own guards, using the shared Redis. Budgets per fixed window: anonymous 300/min per client IP; signed-in 120/min per user and 600/min per shop; list/search/tracking 60/min per user; export creation 10/hour per user and 50 per Vietnam calendar day per shop; platform admin overview/finance 20/min per admin; `/auth/*` 30/min per IP on top of the BR-AUTH limits. Denials are `429 RATE_LIMITED` with `Retry-After`. `/health/*` and `/api/v1/carrier-webhooks/*` (own 120/min/IP limit) are exempt.
+
+Redis outage choice: `/auth/*`, the password login IP gate and export creation **fail closed** (`503 SERVICE_UNAVAILABLE` / `429`, with `Retry-After`), because an unmetered credential or bulk-export endpoint is the abuse path. Every other route **fails open** and logs `Global throttle Redis unavailable` at most every 30 s, so a Redis outage does not take the console down; per-route limits that already fail closed (invitations, recipient tracking, webhooks, MFA) keep doing so. Alert on that log line.
+
 Recommended edge limits in addition to the API throttle (provider configuration, not shipped): `/auth/*` 20 req/min/IP, `/api/v1/recipient-tracking/*` 60 req/min/IP, `/api/v1/*` 600 req/min/IP, and an IP allowlist for `/api/v1/carrier-webhooks/*`.
 
 ## Configure Cloudflare caching and compression
