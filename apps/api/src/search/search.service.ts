@@ -346,7 +346,7 @@ export class SearchService {
           subtitle: `Ticket: ${clm.carrier_ticket || 'Chưa có'} | Trạng thái: ${clm.status}`,
           code: clm.carrier_ticket || clm.id,
           status: clm.status,
-          url: `/claims/${clm.id}`,
+          url: `/claims/cases/${clm.id}`,
           metadata: {
             case_kind: 'CLAIM',
             claim_type: clm.claim_type,

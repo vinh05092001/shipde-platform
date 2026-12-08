@@ -184,6 +184,12 @@ Any authenticated merchant user can perform unified global search across primary
 
 None
 
+## Claim lookup handoff
+
+- AC-COM-01-32. A user with the resolved claim grant can open the case search by keyboard, search by the carrier's claim code, and open `/claims/cases/{id}` from the tenant-scoped result. The console sends no mutation and forwards no fixture identifier. A user without the grant has no lookup link on the legacy claims view.
+- RED on `ae83aa71249fb58691e472adf8f63dbe1941ac26`. The API unit test found `/claims/{id}` in the claim result. At both browser sizes, the legacy button displayed carrier acceptance and sent no mutation request.
+- GREEN. The API result opens the existing claim page, and a duplicate ticket in another tenant is excluded. Production Chromium at 1440×900 and 390×844 verified the lookup, canonical route and read-only tracking display with synthetic API responses. The denied session did not launch a search.
+
 ## Phase 2 Search presentation evidence · 2026-12-06
 
 Base `78b65590eddf60d0ee40fe0bbc14ec05451601aa`, checkout `20261206-phase2-route-shells`, branch `feat/feat-com-01-search-evidence`. This local follow-up covers AC-COM-01-22 through AC-COM-01-26.

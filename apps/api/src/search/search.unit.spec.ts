@@ -338,6 +338,13 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
             carrier_ticket: 'TICKET-999',
             status: 'SUBMITTED',
           },
+          {
+            id: 'clm-other-shop',
+            merchant_id: TENANT_B,
+            claim_type: 'DAMAGED',
+            carrier_ticket: 'TICKET-999',
+            status: 'SUBMITTED',
+          },
         ],
       });
       const rbac = createMockRbacService(['search:tenant_wide', 'shipment:track_exceptions']);
@@ -353,7 +360,8 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.data.total, 2);
       assert.ok(res.data.items.some((i) => i.code === 'GHTK77129031'));
-      assert.ok(res.data.items.some((i) => i.code === 'TICKET-999'));
+      assert.equal(res.data.items.find((i) => i.code === 'TICKET-999')?.url, '/claims/cases/clm-1');
+      assert.ok(!res.data.items.some((i) => i.id === 'clm-other-shop'));
     });
 
     it('AC-COM-01-05: should search transactions (Discrepancy) for authorized users', async () => {

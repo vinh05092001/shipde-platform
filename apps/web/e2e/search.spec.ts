@@ -71,7 +71,7 @@ function okSearch(query: string, items: SearchResultItem[]): SearchReply {
 async function setupSearchPage(
   page: Page,
   onSearch: (url: URL) => SearchReply,
-  options: { allowedStatuses?: number[]; canAccessRecon?: boolean } = {}
+  options: { allowedStatuses?: number[]; canAccessRecon?: boolean; canAccessClaims?: boolean } = {}
 ) {
   const seen: URL[] = [];
   const problems: string[] = [];
@@ -145,6 +145,7 @@ async function setupSearchPage(
                 is_system: false,
                 permissions: [
                   { code: 'order:view_create' },
+                  ...(options.canAccessClaims ? [{ code: 'claim:verify_submit' }] : []),
                   ...(options.canAccessRecon === false
                     ? []
                     : [{ code: 'reconciliation:view_contract_rates' }]),
@@ -174,15 +175,128 @@ async function setupSearchPage(
       });
     }
 
+    if (
+      request.method() === 'GET' &&
+      options.canAccessClaims &&
+      url.pathname === `/api/v1/claims/${CLAIM_RESULT.id}/tracking-events`
+    ) {
+      return route.fulfill({
+        headers,
+        json: {
+          data: {
+            claim_id: CLAIM_RESULT.id,
+            claim_status: 'SUBMITTED',
+            carrier_reference: null,
+            requested_amount: 150000,
+            accepted_amount: 0,
+            recovered_amount: 0,
+            as_of: '2026-12-07T00:00:00Z',
+            submitted_at: null,
+            days_since_submission: null,
+            last_response_at: null,
+            days_since_last_response: null,
+            accepted_unpaid: null,
+            events: [],
+            events_truncated: false,
+          },
+          meta: { correlation_id: 'corr-claim-tracking-ok' },
+        },
+      });
+    }
+
+    if (
+      request.method() === 'GET' &&
+      options.canAccessClaims &&
+      ['/attachments', '/evidence'].some(
+        (suffix) => url.pathname === `/api/v1/claims/${CLAIM_RESULT.id}${suffix}`
+      )
+    ) {
+      return route.fulfill({
+        status: 403,
+        headers,
+        json: {
+          error: { code: 'FORBIDDEN', message: 'Fixture scoped refusal', retryable: false },
+          meta: { correlation_id: 'corr-claim-forbidden' },
+        },
+      });
+    }
+
     problems.push(`Unexpected API request: ${request.method()} ${url.pathname}`);
     return route.abort();
   });
 
-  await page.goto('/search');
-  await expect(page).toHaveURL(/\/search$/);
+  await page.goto(options.canAccessClaims === undefined ? '/search' : '/?view=claims');
+  if (options.canAccessClaims === undefined) await expect(page).toHaveURL(/\/search$/);
 
   return { seen, problems };
 }
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`claim lookup handoff at ${viewport.width}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const mutations: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.startsWith('/api/v1/claims/')
+      ) {
+        mutations.push(request.method());
+      }
+    });
+    const { seen } = await setupSearchPage(
+      page,
+      (url) => okSearch(url.searchParams.get('q') || '', [CLAIM_RESULT]),
+      { canAccessClaims: true }
+    );
+    await expect(page.getByRole('heading', { name: 'Quản lý hồ sơ khiếu nại hãng' })).toBeVisible();
+    const lookup = page.getByRole('link', { name: 'Tra cứu hồ sơ khiếu nại' });
+    await expect(lookup).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Hãng chấp thuận', exact: true })).toHaveCount(0);
+    await expect(lookup).toHaveAttribute('href', '/search?type=CASE');
+    await lookup.focus();
+    await expect(lookup).toBeFocused();
+    await expect(lookup).toBeInViewport();
+    const box = await lookup.boundingBox();
+    expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    await lookup.screenshot({
+      path: testInfo.outputPath(`claim-lookup-action-${viewport.width}.png`),
+    });
+    await lookup.press('Enter');
+    await expect(page).toHaveURL(/\/search\?type=CASE$/);
+    const search = page.getByTestId('search-input');
+    await expect(search).toHaveValue('');
+    await search.fill(CLAIM_RESULT.code);
+    await expect(page.getByTestId(`search-item-${CLAIM_RESULT.id}`)).toBeVisible();
+    const query = seen.at(-1)?.searchParams;
+    expect(query?.get('type')).toBe('CASE');
+    expect(query?.get('q')).toBe(CLAIM_RESULT.code);
+    await search.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/claims/cases/${CLAIM_RESULT.id}$`));
+    await expect(
+      page.getByRole('heading', { name: 'Khiếu nại', exact: true, level: 1 })
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Theo dõi với hãng' })).toBeVisible();
+    await expect(page.getByTestId('claim-tracking-loaded')).toContainText('150.000');
+    expect(mutations).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`claim-lookup-${viewport.width}.png`) });
+  });
+}
+
+test('claim lookup handoff is denied without the resolved claim grant', async ({ page }) => {
+  const { seen } = await setupSearchPage(
+    page,
+    (url) => okSearch(url.searchParams.get('q') || '', []),
+    {
+      canAccessClaims: false,
+    }
+  );
+  await expect(page.getByText('Không có quyền quản lý khiếu nại', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tra cứu hồ sơ khiếu nại' })).toHaveCount(0);
+  expect(seen).toEqual([]);
+});
 
 async function expectAccessibleAndNoOverflow(page: Page, maxWidth: number) {
   const layout = await page.evaluate(() => ({
