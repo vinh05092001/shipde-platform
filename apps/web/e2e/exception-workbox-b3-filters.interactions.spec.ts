@@ -5,8 +5,8 @@ import { item, list, registerWorkboxHarness, serve } from './exception-workbox-f
 // FEAT-EXC-02 Slice B3: warehouse_id and custom operator assigned_to UUID filter controls on /exceptions.
 registerWorkboxHarness();
 
-const WH_ID = '11111111-1111-4111-8111-111111111111';
-const OTHER_OPERATOR_ID = '99999999-9999-4999-8999-999999999999';
+const WH_ID = 'abcdef01-1111-4111-8111-111111111111';
+const OTHER_OPERATOR_ID = 'abcdef02-9999-4999-8999-999999999999';
 
 test('applies lowercase warehouse_id and custom owner UUID filters, rejects invalid UUIDs locally, and passes axe', async ({
   page,
@@ -26,14 +26,21 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   const countBeforeInvalid = seen.length;
 
+  await page.getByText('Kho, tuổi và số lần giao thất bại', { exact: true }).click();
   await page.getByLabel('Mã kho').fill('WH-NOT-UUID');
+  await page.getByLabel('Người xử lý', { exact: true }).selectOption('OTHER');
+  await page.getByRole('button', { name: 'Áp dụng lọc nâng cao', exact: true }).click();
+  await expect(page.getByLabel('Mã người xử lý')).toBeFocused();
+  await expect(page.getByLabel('Mã người xử lý')).toHaveAccessibleDescription(
+    'Nhập đúng mã định danh người xử lý.'
+  );
+  await page.getByLabel('Mã người xử lý').fill(OTHER_OPERATOR_ID.toUpperCase());
   await page.getByRole('button', { name: 'Áp dụng' }).click();
   await expect(page.getByLabel('Mã kho')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Mã kho')).toBeFocused();
   expect(seen.length).toBe(countBeforeInvalid);
 
   await page.getByLabel('Mã kho').fill(WH_ID.toUpperCase());
-  await page.getByLabel('Người xử lý').selectOption({ label: 'Người xử lý khác' });
-  await page.getByLabel('Mã người xử lý').fill(OTHER_OPERATOR_ID.toUpperCase());
   await page.getByRole('button', { name: 'Áp dụng' }).click();
 
   await expect

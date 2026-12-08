@@ -178,6 +178,7 @@ export function ExceptionWorkbox({
     <div className="space-y-4">
       <FilterControls
         key={formKey}
+        focusAfterClear={formKey > 0}
         filters={filters}
         userId={userId}
         onChange={setFilters}
