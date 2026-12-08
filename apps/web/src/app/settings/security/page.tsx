@@ -29,9 +29,9 @@ export default function SecuritySettingsPage() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [mfaStatus, setMfaStatus] = useState<'NOT_ENROLLED' | 'PENDING' | 'ACTIVE' | 'RESET'>(
-    'NOT_ENROLLED'
-  );
+  const [mfaStatus, setMfaStatus] = useState<
+    'NOT_ENROLLED' | 'PENDING' | 'ACTIVE' | 'RESET' | null
+  >(null);
   const [isRequired, setIsRequired] = useState(false);
   const [codesRemaining, setCodesRemaining] = useState(0);
   const [verifiedAt, setVerifiedAt] = useState<string | null>(null);
@@ -65,15 +65,30 @@ export default function SecuritySettingsPage() {
     setLoading(true);
     setErrorMsg(null);
     const res = await getMfaStatus();
-    setLoading(false);
-    if (res.success && res.data) {
-      setMfaStatus(res.data.status);
+    const status = res.data?.status;
+    if (
+      res.success &&
+      res.data &&
+      (status === 'NOT_ENROLLED' ||
+        status === 'PENDING' ||
+        status === 'ACTIVE' ||
+        status === 'RESET')
+    ) {
+      setMfaStatus(status);
       setIsRequired(res.data.required);
       setCodesRemaining(res.data.recovery_codes_remaining);
       setVerifiedAt(res.data.mfa_verified_at);
     } else {
-      setErrorMsg(res.error || 'Không thể tải trạng thái xác thực hai yếu tố');
+      setMfaStatus(null);
+      setIsRequired(false);
+      setView('STATUS');
+      setPasswordInput('');
+      setTotpCodeInput('');
+      setSetupData(null);
+      setNewRecoveryCodes([]);
+      setSuccessMsg(null);
     }
+    setLoading(false);
   }, [getMfaStatus]);
 
   useEffect(() => {
@@ -240,6 +255,25 @@ export default function SecuritySettingsPage() {
         </div>
 
         {/* Global Alert Messages */}
+        {mfaStatus === null && (
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <p role="alert" className="text-sm text-slate-700">
+              {user
+                ? 'Không thể kiểm tra trạng thái xác thực hai yếu tố. Vui lòng thử lại.'
+                : 'Vui lòng đăng nhập để kiểm tra trạng thái xác thực hai yếu tố.'}
+            </p>
+            {user ? (
+              <button type="button" onClick={loadStatus} className="btn-secondary">
+                Thử lại
+              </button>
+            ) : (
+              <Link href="/" className="btn-primary">
+                Đăng nhập
+              </Link>
+            )}
+          </div>
+        )}
+
         {errorMsg && (
           <div
             role="alert"
@@ -263,7 +297,7 @@ export default function SecuritySettingsPage() {
         )}
 
         {/* VIEW: Status Card */}
-        {view === 'STATUS' && (
+        {view === 'STATUS' && mfaStatus !== null && (
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
             <div className="flex items-start justify-between border-b border-slate-100 pb-5">
               <div>
@@ -322,14 +356,20 @@ export default function SecuritySettingsPage() {
                 </div>
 
                 {codesRemaining <= 2 && codesRemaining > 0 && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
-                    ⚠️ Bạn chỉ còn {codesRemaining} mã dự phòng. Khuyến nghị tạo lại bộ mã mới để
-                    tránh mất quyền truy cập.
+                  <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                    <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                    <span>
+                      Bạn chỉ còn {codesRemaining} mã dự phòng. Khuyến nghị tạo lại bộ mã mới để
+                      tránh mất quyền truy cập.
+                    </span>
                   </div>
                 )}
                 {codesRemaining === 0 && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
-                    🚨 Bạn đã dùng hết mã dự phòng! Vui lòng tạo lại bộ mã mới ngay lập tức.
+                  <div className="flex items-start gap-2 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+                    <ShieldAlert aria-hidden="true" className="size-4 shrink-0" />
+                    <span>
+                      Bạn đã dùng hết mã dự phòng! Vui lòng tạo lại bộ mã mới ngay lập tức.
+                    </span>
                   </div>
                 )}
 
