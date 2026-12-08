@@ -158,9 +158,9 @@ test('applies Vietnam date and carrier filters, then resets the period', async (
   await expect(filters).toBeVisible();
   await filters.getByLabel('Từ ngày').fill('2026-11-01');
   await filters.getByLabel('Đến ngày').fill('2026-11-30');
-  await filters.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
   expect(requests.map((url) => url.search)).toEqual(['']);
-  await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  // Typed dates wait for "Áp dụng bộ lọc"; choosing a carrier applies the form at once.
+  await filters.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
   await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
   expect(requests[1]?.search).toBe('?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST');
   await expect(page).toHaveURL(/\?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST$/);

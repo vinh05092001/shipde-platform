@@ -206,3 +206,7 @@ git -c safe.directory=* diff --check
   - Processing results & six missing states: no `processing_results` table links to `Discrepancy`; six missing states remain owned by `FEAT-MIS-01` (`GET /api/v1/missing-statements`).
 - Money levels on the summary still read `discrepancies` and `claims.recovered_amount` (not bank allocations, `FEAT-BNK-01`), and import line counts include superseded revisions.
 - The HTTP + PostgreSQL supertest suites (`1360-audit-dashboard.txt`, `1361-audit-dashboard-a2.txt`) were type-checked locally and not executed without Docker/PostgreSQL; they run in the isolated CI gate.
+
+## Carrier select verification
+
+The 08/12 UI cross-check reported that choosing a carrier on `/reconciliation/audit-dashboard` sent no request and changed nothing. After #1334 the carrier was applied only by "Áp dụng bộ lọc", so choosing it alone still did nothing. Choosing a carrier now applies the form at once through the existing `carrier_code` parameter of `GET /api/v1/audit-dashboard` (server-side filter, D10) and writes the URL as #1334 does; typed dates still wait for "Áp dụng bộ lọc". `apps/web/e2e/audit-dashboard.interactions.spec.ts` now checks that typed dates send nothing and the carrier choice sends one filtered request, then Back/Forward and "Xóa bộ lọc" (CI Chromium). Web typecheck and targeted lint/format passed locally.

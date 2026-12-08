@@ -279,9 +279,12 @@ export function AuditSummary({
             <select
               className="modern-input"
               value={draft.carrier}
-              onChange={(event) =>
-                setDraft({ ...draft, carrier: event.target.value as SummaryFilters['carrier'] })
-              }
+              onChange={(event) => {
+                // A carrier choice applies the form at once (typed dates wait for the button).
+                const next = { ...draft, carrier: event.target.value as SummaryFilters['carrier'] };
+                setDraft(next);
+                apply({ ...next });
+              }}
             >
               <option value="">Tất cả hãng</option>
               {CARRIERS.map((code) => (
