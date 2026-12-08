@@ -281,6 +281,9 @@ export class AuthService {
     // Record IP registration attempt upfront to bound enumeration probing (BR-AUTH-07)
     await this.rateLimitService.recordRegistrationAttempt(clientIp, undefined, undefined);
 
+    // Hash before the uniqueness check so new and existing identifiers cost the same time.
+    const passwordHash = await hashPassword(dto.password);
+
     // 3. Global Uniqueness Check (BR-AUTH-03)
     const existingUsers = await this.prisma.user.findMany({
       where: {
@@ -303,7 +306,6 @@ export class AuthService {
     }
 
     // 5. Atomic Creation of Merchant and User with Merchant Code Collision Retry (BR-AUTH-01, BR-AUTH-02, BR-AUTH-10)
-    const passwordHash = await hashPassword(dto.password);
     let merchant: { id: string } | null = null;
     let user: {
       id: string;
@@ -407,14 +409,25 @@ export class AuthService {
       ipAddress: this.hashIp(clientIp),
     });
 
+    return this.registrationAccepted(email, phone, correlationId);
+  }
+
+  /**
+   * Leak-scrape P1-2: every accepted registration (new, pending retry, or an identifier that already
+   * has an account) gets this same body, so the response never reveals whether an account exists.
+   * Only the identifiers the caller submitted are echoed back.
+   */
+  private registrationAccepted(
+    email: string | undefined,
+    phone: string | undefined,
+    correlationId: string
+  ) {
     return {
       data: {
-        user_id: user.id,
-        merchant_id: merchant.id,
         status: 'PENDING_VERIFICATION' as const,
-        email: user.email || undefined,
-        phone: user.phone || undefined,
-        message: 'Đăng ký thành công. Vui lòng xác thực tài khoản qua email hoặc số điện thoại.',
+        email,
+        phone,
+        message: 'Đã gửi hướng dẫn xác thực. Vui lòng kiểm tra email hoặc tin nhắn để tiếp tục.',
       },
       meta: {
         correlation_id: correlationId,
@@ -2038,21 +2051,19 @@ export class AuthService {
     );
 
     if (activeConflict) {
-      const conflictField = email && activeConflict.email === email ? 'email' : 'phone';
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'VALIDATION_ERROR',
-        `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký trên hệ thống`,
-        false,
-        'Vui lòng đăng nhập hoặc sử dụng thông tin liên lạc khác',
-        [
-          {
-            field: conflictField,
-            code: 'DUPLICATE',
-            message: `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký`,
-          },
-        ]
-      );
+      // P1-2: no DUPLICATE error. Tell the real owner out of band, answer like a new registration.
+      await this.rateLimitService.recordRegistrationAttempt(undefined, email, phone);
+      await this.notifyExistingAccount(activeConflict, email, phone);
+      await this.logAudit({
+        merchantId: activeConflict.merchant_id,
+        userId: activeConflict.id,
+        actor: this.hashIp(clientIp),
+        action: 'AUTH_REGISTER_EXISTING_ACCOUNT',
+        resource: `user:${activeConflict.id}`,
+        correlationId,
+        ipAddress: this.hashIp(clientIp),
+      });
+      return this.registrationAccepted(email, phone, correlationId);
     }
 
     const pendingAccount = existingUsers.find((u) => u.status === 'pending_verification');
@@ -2081,22 +2092,36 @@ export class AuthService {
         ipAddress: this.hashIp(clientIp),
       });
 
-      return {
-        data: {
-          user_id: pendingAccount.id,
-          merchant_id: pendingAccount.merchant_id,
-          status: 'PENDING_VERIFICATION' as const,
-          email: pendingAccount.email || undefined,
-          phone: pendingAccount.phone || undefined,
-          message: 'Tài khoản đang chờ xác thực. Mã xác thực mới đã được gửi.',
-        },
-        meta: {
-          correlation_id: correlationId,
-        },
-      };
+      return this.registrationAccepted(email, phone, correlationId);
     }
 
     return null;
+  }
+
+  /** Sends "this identifier already has an account" to the owner's matching contact(s) only. */
+  private async notifyExistingAccount(
+    owner: { email: string | null; phone: string | null },
+    email: string | undefined,
+    phone: string | undefined
+  ): Promise<void> {
+    if (!this.deliveryAdapter) return;
+    const link = `${(this.config?.FRONTEND_URL ?? '').replace(/\/$/, '')}/forgot-password`;
+    if (email && owner.email === email) {
+      await this.deliveryAdapter.sendVerification({
+        channel: 'email',
+        recipient: email,
+        purpose: 'account_exists',
+        link,
+      });
+    }
+    if (phone && owner.phone === phone) {
+      await this.deliveryAdapter.sendVerification({
+        channel: 'phone',
+        recipient: phone,
+        purpose: 'account_exists',
+        link,
+      });
+    }
   }
 
   /**

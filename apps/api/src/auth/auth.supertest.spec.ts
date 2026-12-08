@@ -158,8 +158,12 @@ async function runAuthSupertestSuite() {
 
     assert.strictEqual(res1.body.data.status, 'PENDING_VERIFICATION');
     assert.strictEqual(res1.body.data.email, email1);
-    assert.ok(res1.body.data.user_id, 'user_id must be returned');
-    assert.ok(res1.body.data.merchant_id, 'merchant_id must be returned');
+    // P1-2: no account ids in the body, so it cannot differ from an existing-account reply.
+    assert.strictEqual('user_id' in res1.body.data, false);
+    assert.strictEqual('merchant_id' in res1.body.data, false);
+    const user1 = await prisma.user.findFirst({ where: { email: email1 } });
+    const merchant1 = user1?.merchant_id as string;
+    assert.ok(merchant1, 'pending owner and shop must be created');
     assert.ok(res1.body.meta.correlation_id, 'correlation_id must be returned');
 
     // Verify token issued via mock delivery adapter
@@ -189,8 +193,7 @@ async function runAuthSupertestSuite() {
 
     assert.strictEqual(res2.body.data.status, 'PENDING_VERIFICATION');
     assert.strictEqual(res2.body.data.phone, phone2);
-    assert.ok(res2.body.data.user_id);
-    assert.ok(res2.body.data.merchant_id);
+    assert.ok(await prisma.user.findFirst({ where: { phone: phone2 } }));
 
     const sent2 = mockDeliveryAdapter.findMessagesByRecipient(phone2);
     assert.strictEqual(sent2.length, 1, 'Verification SMS must be dispatched');
@@ -241,7 +244,7 @@ async function runAuthSupertestSuite() {
     // -------------------------------------------------------------------------
     // AC-AUTH-02-05: Duplicate already-verified email -> 400 VALIDATION_ERROR
     // -------------------------------------------------------------------------
-    console.log('[TEST 5 / AC-AUTH-02-05] Duplicate already-verified email rejection');
+    console.log('[TEST 5 / AC-AUTH-02-05] Duplicate verified email: generic reply, owner notified');
     const activeEmail5 = `active5.${testSuffix}@shipde.vn`;
     await prisma.user.create({
       data: {
@@ -251,10 +254,12 @@ async function runAuthSupertestSuite() {
         email_verified_at: new Date(),
         full_name: 'Verified User 5',
         role: 'OWNER',
-        merchant_id: res1.body.data.merchant_id,
+        merchant_id: merchant1,
       },
     });
 
+    mockDeliveryAdapter.clear();
+    const usersBefore5 = await prisma.user.count();
     const res5 = await request(app.getHttpServer())
       .post('/auth/register')
       .set('x-forwarded-for', '198.51.100.5')
@@ -266,13 +271,18 @@ async function runAuthSupertestSuite() {
         terms_accepted: true,
         terms_version: '2026.1',
       })
-      .expect(400);
+      .expect(201);
 
-    assert.strictEqual(res5.body.error.code, 'VALIDATION_ERROR');
-    assert.ok(
-      res5.body.error.fields.some((f: any) => f.field === 'email' && f.code === 'DUPLICATE')
+    // Leak-scrape P1-2: same body as a new registration; the real owner gets a notice instead.
+    assert.deepStrictEqual(res5.body.data, { ...res1.body.data, email: activeEmail5 });
+    assert.strictEqual(await prisma.user.count(), usersBefore5, 'no new rows');
+    const notice5 = mockDeliveryAdapter.findMessagesByRecipient(activeEmail5);
+    assert.strictEqual(notice5.length, 1);
+    assert.strictEqual(notice5[0].purpose, 'account_exists');
+    assert.strictEqual(notice5[0].token, undefined);
+    console.log(
+      '  PASS: AC-AUTH-02-05 Duplicate active email answered generically, owner notified'
     );
-    console.log('  PASS: AC-AUTH-02-05 Duplicate active email rejected with field error');
 
     // -------------------------------------------------------------------------
     // AC-AUTH-02-06: Duplicate unverified email (retry) -> Re-issue verification token
@@ -361,7 +371,7 @@ async function runAuthSupertestSuite() {
         status: 'pending_verification',
         full_name: 'Pending User 8',
         role: 'OWNER',
-        merchant_id: res1.body.data.merchant_id,
+        merchant_id: merchant1,
       },
     });
     const expiredToken8 = `expired-token-${testSuffix}`;
@@ -398,7 +408,7 @@ async function runAuthSupertestSuite() {
         status: 'active',
         full_name: 'Pending User 9',
         role: 'OWNER',
-        merchant_id: res1.body.data.merchant_id,
+        merchant_id: merchant1,
       },
     });
     const consumedToken9 = `consumed-token-${testSuffix}`;
@@ -521,7 +531,7 @@ async function runAuthSupertestSuite() {
         status: 'pending_verification',
         full_name: 'Pending User 11',
         role: 'OWNER',
-        merchant_id: res1.body.data.merchant_id,
+        merchant_id: merchant1,
       },
     });
 
@@ -647,7 +657,7 @@ async function runAuthSupertestSuite() {
     // [TEST 16] Duplicate Verified Phone Rejection (BR-AUTH-03)
     // -------------------------------------------------------------------------
     console.log(
-      '[TEST 16 / BR-AUTH-03] Duplicate verified phone rejected with 400 VALIDATION_ERROR'
+      '[TEST 16 / BR-AUTH-03] Duplicate verified phone answered generically (no enumeration)'
     );
     const res16 = await request(app.getHttpServer())
       .post('/auth/register')
@@ -660,12 +670,12 @@ async function runAuthSupertestSuite() {
         terms_accepted: true,
         terms_version: '2026.1',
       })
-      .expect(400);
+      .expect(201);
 
-    assert.strictEqual(res16.body.error.code, 'VALIDATION_ERROR');
-    assert.strictEqual(res16.body.error.fields[0].field, 'phone');
-    assert.strictEqual(res16.body.error.fields[0].code, 'DUPLICATE');
-    console.log('  PASS: Duplicate verified phone rejected with 400 VALIDATION_ERROR');
+    assert.strictEqual(res16.body.data.status, 'PENDING_VERIFICATION');
+    assert.strictEqual(res16.body.data.phone, phone2);
+    assert.strictEqual(JSON.stringify(res16.body).includes('DUPLICATE'), false);
+    console.log('  PASS: Duplicate verified phone answered generically');
 
     // -------------------------------------------------------------------------
     // [TEST 17] Resend Anti-Enumeration & Channel Mismatch (BR-AUTH-08)
@@ -791,7 +801,7 @@ async function runAuthSupertestSuite() {
         status: 'active',
         full_name: 'Unverified User 19c',
         role: 'OWNER',
-        merchant_id: res1.body.data.merchant_id,
+        merchant_id: merchant1,
       },
     });
     let auditLogMessage19c = '';

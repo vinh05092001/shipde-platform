@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
+import { pendingVerificationContact } from './register-outcome';
 import {
   Store,
   Phone,
@@ -140,8 +141,9 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     }
 
     // Success -> Transition to verification pending screen
-    setRegisteredEmail(res.data?.email || email);
-    setRegisteredPhone(res.data?.phone || phone);
+    const contact = pendingVerificationContact(res.data, { email, phone });
+    setRegisteredEmail(contact.email);
+    setRegisteredPhone(contact.phone);
     setResendCooldown(60);
     setStep('PENDING_VERIFICATION');
   };

@@ -748,7 +748,7 @@ paths:
     post:
       tags: [Auth]
       summary: Self-register new merchant and owner user (API-AUTH-REGISTER)
-      description: Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+      description: Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status. The 201 body is identical whether the identifier is new, pending or already registered (no account ids), so the response cannot be used to enumerate accounts; an existing owner is notified out of band instead.
       operationId: register
       security: []
       requestBody:
@@ -15253,17 +15253,11 @@ components:
       properties:
         data:
           type: object
-          required: [user_id, merchant_id, status]
+          required: [status]
           properties:
-            user_id:
-              type: string
-              format: uuid
-            merchant_id:
-              type: string
-              format: uuid
             status:
               type: string
-              enum: [PENDING_VERIFICATION, ACTIVE]
+              enum: [PENDING_VERIFICATION]
             email:
               type: string
             phone:

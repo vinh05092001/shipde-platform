@@ -362,7 +362,7 @@ export interface paths {
     put?: never;
     /**
      * Self-register new merchant and owner user (API-AUTH-REGISTER)
-     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status. The 201 body is identical whether the identifier is new, pending or already registered (no account ids), so the response cannot be used to enumerate accounts; an existing owner is notified out of band instead.
      */
     post: operations['register'];
     delete?: never;
@@ -6405,12 +6405,8 @@ export interface components {
     };
     RegistrationResponse: {
       data: {
-        /** Format: uuid */
-        user_id: string;
-        /** Format: uuid */
-        merchant_id: string;
         /** @enum {string} */
-        status: 'PENDING_VERIFICATION' | 'ACTIVE';
+        status: 'PENDING_VERIFICATION';
         email?: string;
         phone?: string;
         message?: string;
