@@ -86,7 +86,7 @@ function CodDrillDownContent({
     const session = beginLedgerSession(token);
     const tick = reloadTick;
 
-    fetchCodLedgerDrillDown(shipmentId, ctrl.signal)
+    fetchCodLedgerDrillDown(shipmentId, ctrl.signal, token)
       .then((res) => {
         if (tick !== reloadTick || !isCurrentSession(session)) return;
         setView({

@@ -231,9 +231,10 @@ function readEnvelopeMeta(body: unknown): { correlationId: string | null; code: 
 
 export async function fetchCodLedgerDrillDown(
   shipmentId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<{ drillDown: CodDrillDown; correlationId: string }> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new CodDrillDownError('session', null);
 
   const requestId = clientRequestId();

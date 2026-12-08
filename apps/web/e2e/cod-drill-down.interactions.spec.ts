@@ -134,6 +134,30 @@ test('renders SHORT summary, FEAT-COD-01/D5 rule counts, exact vs excluded fuzzy
   expect(a11y.violations).toEqual([]);
 });
 
+test('reload keeps the active screen session token even if localStorage token changes in another tab', async ({
+  page,
+}) => {
+  const authHeaders: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      authHeaders.push(route.request().headers().authorization ?? '');
+      return { status: 200, json: DRILL_DOWN_RESPONSE };
+    },
+    { match: API_MATCH }
+  );
+
+  await expect(page.getByText('GHN123456 · Đơn DH-1001')).toBeVisible();
+  const originalToken = await page.evaluate(() => window.localStorage.getItem('shipde_token'));
+  await page.evaluate(() => {
+    window.localStorage.setItem('shipde_token', 'other-tab-account-token');
+  });
+
+  await page.getByRole('button', { name: 'Tải lại dữ liệu nguồn' }).click();
+  await expect.poll(() => authHeaders.length).toBe(2);
+  expect(authHeaders).toEqual([`Bearer ${originalToken}`, `Bearer ${originalToken}`]);
+});
+
 test('shows safe 403 forbidden panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
