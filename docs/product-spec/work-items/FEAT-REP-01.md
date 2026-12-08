@@ -179,3 +179,7 @@ git diff --check
 ## Residual limitations
 
 Only the COD ledger line (A1) and the settlement batch line (A2) drill down; missing-statement and bank receipt drill-downs are A3. A2 shows fee components as reported and does not re-add them. Rows a carrier reported for the waybill that matching did not link to the shipment are not shown. More than 200 linked rows are flagged as truncated rather than paged. The HTTP + PostgreSQL suite was not executed locally.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (`fix/feat-rep-01-drilldown-bind-session-token`): Bound `fetchCodLedgerDrillDown` to the active `SessionScreen` token instead of re-reading `localStorage` on each call, with Chromium Playwright cross-tab token regression coverage.
