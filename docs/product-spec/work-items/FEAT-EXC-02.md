@@ -226,3 +226,11 @@ The workbox stays empty in production until FEAT-EXC-01 creates cases, and faile
 - Keyboard behavior. Move focus to the first invalid field without issuing a query. On clearing either from the form or the results state, clear drafts and applied filters, return to page one and focus the first select.
 - Contract. Retain the D12 parameters and D16–D19 validation, canonical query order, access checks and existing session scope.
 - Evidence. Chromium passed 50 focused interaction cases across 1440 and 390 pixels, with first-result geometry verified at both widths.
+
+## UI follow-up — Restore applied filters in browser history (2026-12-08)
+
+- Applied filters and pagination are stored on `/exceptions`. Reload, Back and Forward restore the query and control values. Applying or clearing filters resets pagination in the same history entry. Drafts and validation errors stay local.
+- The URL reader only accepts the existing D12 filter keys and ranges. Invalid or duplicate values are excluded from the list request. Session, permissions, response validation and API behavior remain unchanged.
+- Empty filtered results give the operator one clear next action. The existing 390px filter layout and keyboard-scrollable results table remain available.
+- The lower and upper range labels stay visible after values are entered. Urgency and waybill text do not wrap within the scrollable table.
+- Local evidence. The new history assertion failed before the implementation and passed afterward. Chromium passed 25 interaction cases and 8 production-route cases at 1440 and 390 pixels. The production cases verify Axe, Back, Forward, reload and the first post-reload query. The filter unit suite passed 7 cases.

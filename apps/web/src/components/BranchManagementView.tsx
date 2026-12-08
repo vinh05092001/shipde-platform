@@ -9,6 +9,7 @@ import {
 import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
 
 import React, { useState, useMemo } from 'react';
+import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import {
   GitBranch,
   Building2,
@@ -201,6 +202,10 @@ export function BranchManagementView({
     setValidationErrors({});
     setModalError(null);
   };
+
+  const formDialogRef = useDialogFocus(isFormOpen, () => {
+    if (!submitting) handleCloseForm();
+  });
 
   const handleFormFieldChange = (field: keyof BranchFormState, value: any) => {
     setFormState((prev) => ({
@@ -775,6 +780,8 @@ export function BranchManagementView({
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-title"
+          ref={formDialogRef}
+          tabIndex={-1}
         >
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
             {/* Modal Header */}

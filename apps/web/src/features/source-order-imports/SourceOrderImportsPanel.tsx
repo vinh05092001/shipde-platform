@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -16,8 +17,8 @@ import {
 } from './source-order-imports-api';
 
 const NAV_LINKS = [
-  { href: '/orders/ingestions', label: 'Lịch sử nạp đơn OMS' },
-  { href: '/reconciliation/data-sources', label: 'Nguồn dữ liệu đối soát' },
+  { href: '/orders/ingestions?tab=history', label: 'Mở lịch sử' },
+  { href: '/reconciliation/data-sources', label: 'Xem nguồn' },
 ];
 
 const SAMPLE_CSV = [
@@ -55,9 +56,9 @@ function SourceOrderImportsWorkspace({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [fileName, setFileName] = useState('orders-2026-12.csv');
-  const [csvText, setCsvText] = useState(SAMPLE_CSV);
-  const [busyMode, setBusyMode] = useState<'idle' | 'profile' | 'stage'>('idle');
+  const [fileName, setFileName] = useState('orders.csv');
+  const [csvText, setCsvText] = useState('');
+  const [busyMode, setBusyMode] = useState<'idle' | 'file' | 'profile' | 'stage'>('idle');
   const [clientError, setClientError] = useState<string | null>(null);
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
   const [serverError, setServerError] = useState<{
@@ -75,10 +76,23 @@ function SourceOrderImportsWorkspace({
     correlationId: string | null;
   } | null>(null);
 
+  const csvRef = useRef<HTMLTextAreaElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const reduceMotion = useReducedMotion();
+  const [errorField, setErrorField] = useState<'csv' | 'name'>('csv');
+  function resetPreview() {
+    setProfileResult(null);
+    setRevisionResult(null);
+    setClientError(null);
+    setServerError(null);
+  }
+
   async function runProfile() {
     const csvErr = validateSourceOrderCsv(csvText);
     if (csvErr) {
+      setErrorField('csv');
       setClientError(csvErr);
+      csvRef.current?.focus();
       return;
     }
     const session = beginLedgerSession(token);
@@ -111,14 +125,19 @@ function SourceOrderImportsWorkspace({
   }
 
   async function runStage() {
+    if (!profileResult || busyMode !== 'idle') return;
     const nameErr = validateSourceOrderFileName(fileName);
     if (nameErr) {
+      setErrorField('name');
       setClientError(nameErr);
+      nameRef.current?.focus();
       return;
     }
     const csvErr = validateSourceOrderCsv(csvText);
     if (csvErr) {
+      setErrorField('csv');
       setClientError(csvErr);
+      csvRef.current?.focus();
       return;
     }
     const session = beginLedgerSession(token);
@@ -165,15 +184,26 @@ function SourceOrderImportsWorkspace({
   }
 
   const activeProfile = revisionResult?.revision.profile ?? profileResult?.profile ?? null;
-  const activeCid = revisionResult?.correlationId ?? profileResult?.correlationId ?? null;
+  const step = activeProfile ? (activeProfile.blocked ? 2 : 3) : csvText.trim() ? 1 : 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Mẫu chuẩn v1 bắt buộc cột <span className="font-mono">source_order_id</span> và{' '}
-          <span className="font-mono">expected_cod_vnd</span> (số nguyên VND, không làm tròn).
-        </p>
+        <ol aria-label="Các bước nhập" className="flex flex-wrap gap-2 text-sm">
+          {['Chọn tệp', 'Xem trước', 'Sửa lỗi', 'Xác nhận'].map((label, i) => (
+            <li
+              key={label}
+              aria-current={i === step ? 'step' : undefined}
+              className={
+                i === step
+                  ? 'rounded bg-(--primary) px-2 py-1 text-white'
+                  : 'px-2 py-1 text-(--text-secondary)'
+              }
+            >
+              {i + 1}. {label}
+            </li>
+          ))}
+        </ol>
         <div className="flex flex-wrap gap-3 text-sm">
           {NAV_LINKS.map((link) => (
             <Link
@@ -193,7 +223,7 @@ function SourceOrderImportsWorkspace({
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
       >
         <h2 id="source-import-form-heading" className="text-base font-semibold text-slate-900">
-          Kiểm tra chất lượng & lưu phiên bản CSV đơn hàng nguồn
+          Tệp đơn hàng
         </h2>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -202,32 +232,58 @@ function SourceOrderImportsWorkspace({
               htmlFor="source-import-filename"
               className="block text-sm font-medium text-slate-700"
             >
-              Tên tệp CSV (khi lưu phiên bản)
+              Tên tệp CSV
             </label>
             <input
               id="source-import-filename"
               type="text"
+              ref={nameRef}
+              disabled={busyMode !== 'idle'}
+              aria-invalid={!!clientError && errorField === 'name'}
+              aria-describedby={
+                clientError && errorField === 'name' ? 'import-name-error' : undefined
+              }
               value={fileName}
-              onChange={(e) => setFileName(e.target.value)}
+              onChange={(e) => {
+                setFileName(e.target.value);
+                setRevisionResult(null);
+                setClientError(null);
+              }}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
+            {clientError && errorField === 'name' && (
+              <p id="import-name-error" role="alert" className="text-sm text-(--status-risk-text)">
+                {clientError}
+              </p>
+            )}
           </div>
           <div>
             <label
               htmlFor="source-import-filepicker"
               className="block text-sm font-medium text-slate-700"
             >
-              Chọn tệp .csv từ máy (tùy chọn)
+              Chọn tệp CSV
             </label>
             <input
               id="source-import-filepicker"
               type="file"
+              disabled={busyMode !== 'idle'}
               accept=".csv,text/csv"
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
-                setFileName(file.name);
-                setCsvText(await file.text());
+                resetPreview();
+                setCsvText('');
+                setBusyMode('file');
+                try {
+                  setCsvText(await file.text());
+                  setFileName(file.name);
+                } catch {
+                  setErrorField('csv');
+                  setClientError('Không đọc được tệp. Chọn lại tệp CSV.');
+                } finally {
+                  setBusyMode('idle');
+                }
               }}
               className="mt-1 block w-full text-sm text-slate-700"
             />
@@ -236,19 +292,27 @@ function SourceOrderImportsWorkspace({
 
         <div>
           <label htmlFor="source-import-csv" className="block text-sm font-medium text-slate-700">
-            Nội dung CSV (UTF-8, gửi trực tiếp dưới dạng text/csv)
+            Nội dung CSV
           </label>
           <textarea
             id="source-import-csv"
             rows={5}
+            ref={csvRef}
+            disabled={busyMode !== 'idle'}
+            placeholder={SAMPLE_CSV}
+            aria-invalid={!!clientError && errorField === 'csv'}
+            aria-describedby={clientError && errorField === 'csv' ? 'import-csv-error' : undefined}
             value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
+            onChange={(e) => {
+              resetPreview();
+              setCsvText(e.target.value);
+            }}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
           />
         </div>
 
-        {clientError ? (
-          <p role="alert" className="text-sm font-medium text-rose-700">
+        {clientError && errorField === 'csv' ? (
+          <p id="import-csv-error" role="alert" className="text-sm font-medium text-rose-700">
             {clientError}
           </p>
         ) : null}
@@ -260,15 +324,15 @@ function SourceOrderImportsWorkspace({
             onClick={() => void runProfile()}
             className="rounded-lg border border-slate-900 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
           >
-            {busyMode === 'profile' ? 'Đang kiểm tra...' : 'Kiểm tra chất lượng (không lưu)'}
+            {busyMode === 'profile' ? 'Đang kiểm tra...' : 'Xem trước'}
           </button>
           <button
             type="button"
-            disabled={busyMode !== 'idle'}
+            disabled={busyMode !== 'idle' || !profileResult || !!revisionResult}
             onClick={() => void runStage()}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            {busyMode === 'stage' ? 'Đang lưu phiên bản...' : 'Lưu phiên bản nhập (Stage)'}
+            {busyMode === 'stage' ? 'Đang lưu phiên bản...' : 'Lưu phiên bản'}
           </button>
         </div>
       </section>
@@ -293,19 +357,20 @@ function SourceOrderImportsWorkspace({
         >
           <h2 id="source-import-revision-heading" className="font-semibold">
             {revisionResult.replayed
-              ? `Tệp trùng SHA-256 đã lưu ở phiên bản #${revisionResult.revision.revision} (${revisionResult.revision.status})`
-              : `Đã lưu phiên bản #${revisionResult.revision.revision} — ${revisionResult.revision.status} (${revisionResult.revision.file_name})`}
+              ? `Tệp đã lưu ở phiên bản #${revisionResult.revision.revision}`
+              : `Đã lưu phiên bản #${revisionResult.revision.revision} · ${revisionResult.revision.file_name}`}
+            {revisionResult.revision.status === 'BLOCKED' ? ' · Bị chặn' : ''}
           </h2>
-          <p className="mt-1 text-xs">
-            Mã phiên bản: <span className="font-mono">{revisionResult.revision.id}</span> · Quy tắc
-            ánh xạ v{revisionResult.revision.mapping_version} / chuẩn hóa v
-            {revisionResult.revision.normalization_version}
-          </p>
         </section>
       ) : null}
 
       {activeProfile ? (
-        <div className="space-y-6">
+        <motion.div
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
+          className="min-w-0 space-y-6"
+        >
           {/* Summary KPI cards */}
           <section
             aria-labelledby="source-import-summary-heading"
@@ -324,17 +389,14 @@ function SourceOrderImportsWorkspace({
                       : 'bg-emerald-100 text-emerald-800'
                   }`}
                 >
-                  {activeProfile.blocked ? 'BLOCKED (Có dòng lỗi)' : 'Hợp lệ (Không bị chặn)'}
+                  {activeProfile.blocked ? 'Cần sửa lỗi' : 'Hợp lệ'}
                 </span>
-              </p>
-              <p className="mt-1 font-mono text-xs text-slate-600">
-                SHA-256: {activeProfile.file_sha256.slice(0, 12)}… ({activeProfile.file_bytes} B)
               </p>
             </div>
 
             <div>
-              <p className="text-xs uppercase text-slate-500">Tổng COD dự kiến</p>
-              <p className="mt-1 text-xl font-bold text-slate-900">
+              <p className="text-xs uppercase text-slate-500">Tổng COD</p>
+              <p className="mt-1 text-3xl tabular-nums font-bold text-slate-900">
                 {formatVnd(activeProfile.expected_cod_total_vnd)}
               </p>
               <p className="mt-1 text-xs text-slate-600">Mẫu v{activeProfile.template_version}</p>
@@ -352,9 +414,10 @@ function SourceOrderImportsWorkspace({
             </div>
 
             <div>
-              <p className="text-xs uppercase text-slate-500">Tổng vấn đề phát hiện</p>
-              <p className="mt-1 text-xl font-bold text-slate-900">{activeProfile.issue_count}</p>
-              {activeCid ? <CorrelationId value={activeCid} /> : null}
+              <p className="text-xs uppercase text-slate-500">Vấn đề</p>
+              <p className="mt-1 text-3xl tabular-nums font-bold text-slate-900">
+                {activeProfile.issue_count}
+              </p>
             </div>
           </section>
 
@@ -369,7 +432,7 @@ function SourceOrderImportsWorkspace({
             >
               Độ đầy đủ từng trường chuẩn
             </h2>
-            <div className="mt-3 overflow-x-auto">
+            <div className="mt-3 max-w-full overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -427,7 +490,7 @@ function SourceOrderImportsWorkspace({
               </ul>
             </section>
           ) : null}
-        </div>
+        </motion.div>
       ) : null}
     </div>
   );
@@ -435,10 +498,7 @@ function SourceOrderImportsWorkspace({
 
 export function SourceOrderImportsPanel() {
   return (
-    <SessionScreen
-      title="Nhập và đánh giá tệp đơn hàng nguồn"
-      intro="Kiểm tra độ đầy đủ từng trường chuẩn, tổng COD dự kiến theo số nguyên VND và lưu phiên bản CSV đơn hàng nguồn cho đối soát."
-    >
+    <SessionScreen title="Nhập đơn CSV">
       {(token, onSessionInvalid) => (
         <SourceOrderImportsWorkspace token={token} onSessionInvalid={onSessionInvalid} />
       )}
