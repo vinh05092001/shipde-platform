@@ -218,3 +218,11 @@ git diff --check
 ## Residual limitations
 
 The workbox stays empty in production until FEAT-EXC-01 creates cases, and failed attempts stay 0 until FEAT-TRK-01 ingestion writes shipment events. A carrier that reports one failed attempt under two raw statuses at the same instant counts twice (one row per distinct raw status and instant). The warehouse filter and an owner other than oneself have no screen control until Slice B3. Attempts and return risk do not yet affect the order (D2). The HTTP + PostgreSQL suite was not executed locally. Slice B is proven against stubbed routes only; the 401 status-line path is driven by an in-page fetch stub that holds the body back, and the superseded-request 403/401 path is driven by holding the stubbed route before its headers. A stale access check (`/me`, `/roles`) follows the same code path as the list; only its per-request ids have a unit test (stubbed fetch), not an interaction test.
+
+## UI follow-up — Clarify delivery exception filters (2026-12-08)
+
+- Scope. Delivery exceptions filter controls and the existing interaction coverage for FEAT-EXC-02.
+- Acceptance. Group immediate selects and staged fields. Keep COD visible in the advanced row, with further numeric ranges in a disclosure at compact widths.
+- Keyboard behavior. Move focus to the first invalid field without issuing a query. On clearing either from the form or the results state, clear drafts and applied filters, return to page one and focus the first select.
+- Contract. Retain the D12 parameters and D16–D19 validation, canonical query order, access checks and existing session scope.
+- Evidence. Chromium passed 50 focused interaction cases across 1440 and 390 pixels, with first-result geometry verified at both widths.
