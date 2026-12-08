@@ -153,4 +153,3 @@ Platform operators are real users authenticated through the normal login/session
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1302): Emitted `Cache-Control: private, no-store` at origin on all GET/POST responses in `/api/admin/shops` route bridge with acceptance assertions in `admin-shops.test.ts`.
-
