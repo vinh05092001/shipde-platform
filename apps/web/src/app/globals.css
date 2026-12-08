@@ -147,8 +147,8 @@ th {
 .auth-form-pane {
   background-color: #f6f5f2;
   background-image:
-    radial-gradient(560px circle at 92% 8%, rgba(194, 65, 12, 0.07), transparent 60%),
-    radial-gradient(480px circle at 8% 92%, rgba(15, 23, 42, 0.04), transparent 55%);
+    radial-gradient(560px circle at 95% 10%, rgba(194, 65, 12, 0.09), transparent 64%),
+    linear-gradient(165deg, #faf8f5, #f1eee9);
 }
 
 /* Card Primitive */
