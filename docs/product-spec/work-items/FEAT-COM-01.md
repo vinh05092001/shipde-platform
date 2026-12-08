@@ -236,3 +236,11 @@ bash "$heavy" bun run build &&
 - Rescue queue. Sort cases by deadline, apply the strict under-four-hours boundary, and show case actions only for a visible selected case. Label the fixture assignee explicitly.
 - Evidence. Chromium fixtures compare branch scope and evidence requests, shipment list and CSV, midnight boundaries, and rescue selection and keyboard behavior at 1440 and 390 pixels.
 - Limits. This slice covers the legacy console and its current data sources. Each server-side API keeps its own existing authorization.
+
+## UI follow-up — Shop console navigation failure (2026-12-08)
+
+- Task. Keep shop operations available only after the shell resolves the session's grants.
+- Layout. Keep the shell recovery and account menu in place. Hide the console toolbar and sample dashboard when grants are unavailable.
+- Visual treatment. Use the existing text and spacing tokens for the sample data notice.
+- States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants.
+- Controls. Remove the role simulation picker from the authenticated console. Keep the shell's “Thử lại” and “Đăng xuất” actions.

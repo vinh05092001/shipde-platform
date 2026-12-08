@@ -6,13 +6,12 @@ import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
-import { ActiveRole, UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
+import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
 import {
   MASTER_SHIPMENTS,
   MASTER_EXCEPTIONS,
   MASTER_DISCREPANCIES,
   MASTER_CLAIMS,
-  getUnifiedMetrics,
   type UnifiedShipment,
 } from '@/services/unifiedDataStore';
 
@@ -31,21 +30,7 @@ import { CreateOrderModal } from '@/components/CreateOrderModal';
 import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 
-import {
-  Package,
-  LayoutDashboard,
-  TrendingUp,
-  AlertTriangle,
-  DollarSign,
-  RotateCcw,
-  FileText,
-  Database,
-  Search,
-  Settings,
-  ShieldCheck,
-  Key,
-  X,
-} from 'lucide-react';
+import { Search, Settings, ShieldCheck, X } from 'lucide-react';
 
 export interface SearchActivationActions {
   setActiveTab: (tab: string) => void;
@@ -118,7 +103,7 @@ export function handleSearchResultActivation(
 }
 
 export default function ShipDeConsoleApp() {
-  const { user, isAuthenticated, isHydrating, switchRole } = useAuth();
+  const { user, isAuthenticated, isHydrating } = useAuth();
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
   const searchParams = useSearchParams();
@@ -181,8 +166,12 @@ export default function ShipDeConsoleApp() {
       ? sessionCreatedShipments.items
       : [];
 
+  const shellPermissions = React.useContext(ShellPermissions);
+  const noConsoleAccess = shellPermissions?.length === 0;
+
   // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
   useEffect(() => {
+    if (noConsoleAccess) return;
     const handleKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
         if (document.querySelector('dialog[open], [role="dialog"]')) return;
@@ -192,10 +181,9 @@ export default function ShipDeConsoleApp() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [noConsoleAccess]);
 
   const currentRole = user?.role || 'OWNER';
-  const shellPermissions = React.useContext(ShellPermissions);
   const hasServerPerms = shellPermissions && shellPermissions.length > 0;
   const canViewTab = (required: string[]): boolean =>
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
@@ -237,95 +225,6 @@ export default function ShipDeConsoleApp() {
     }
     return null;
   })();
-  const metrics = getUnifiedMetrics();
-
-  // Role-based Navigation Tabs (Max 4-5 items per role)
-  const getTabsForRole = (role: string) => {
-    switch (role) {
-      case 'OPS_CSKH':
-        return [
-          { id: 'dashboard', label: 'Tổng Quan CSKH', icon: LayoutDashboard },
-          {
-            id: 'exceptions',
-            label: 'Hộp Việc Cứu Đơn',
-            icon: AlertTriangle,
-            count: metrics.openExceptionsCount,
-            countType: 'risk',
-          },
-          { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
-          {
-            id: 'claims',
-            label: 'Khiếu Nại Giao Hàng',
-            icon: FileText,
-            count: metrics.urgentClaimsCount,
-            countType: 'warn',
-          },
-        ];
-      case 'ACCOUNTANT':
-        return [
-          { id: 'dashboard', label: 'Tổng Quan Đối Soát', icon: LayoutDashboard },
-          {
-            id: 'reconciliation',
-            label: 'Đối Soát COD & Cước',
-            icon: DollarSign,
-            count: metrics.openDiscrepanciesCount,
-            countType: 'risk',
-          },
-          { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
-          { id: 'three_ledgers', label: 'Báo Cáo Ba Sổ', icon: TrendingUp },
-          {
-            id: 'claims',
-            label: 'Hồ Sơ Bồi Thường',
-            icon: FileText,
-            count: metrics.urgentClaimsCount,
-            countType: 'warn',
-          },
-        ];
-      case 'WAREHOUSE':
-        return [
-          { id: 'returns', label: 'Tiếp Nhận Hàng Hoàn', icon: RotateCcw },
-          { id: 'shipments', label: 'Tra Cứu Vận Đơn Kho', icon: Package },
-          { id: 'claims', label: 'Báo Cáo Hàng Hư Hỏng', icon: FileText },
-        ];
-      case 'BACKOFFICE':
-        return [
-          { id: 'settings', label: 'Tích Hợp & Cổng Hãng', icon: Key },
-          { id: 'admin_matrix', label: 'Ma Trận Năng Lực Hãng', icon: Settings },
-          { id: 'admin_unmapped', label: 'Hàng Chờ Trạng Thái Lạ', icon: Database },
-        ];
-      case 'OWNER':
-      default:
-        return [
-          { id: 'dashboard', label: 'Bàn Điều Khiển & 3 Sổ', icon: LayoutDashboard },
-          { id: 'shipments', label: 'Quản Lý Vận Đơn', icon: Package },
-          {
-            id: 'exceptions',
-            label: 'Hộp Việc Cứu Đơn',
-            icon: AlertTriangle,
-            count: metrics.openExceptionsCount,
-            countType: 'risk',
-          },
-          {
-            id: 'reconciliation',
-            label: 'Đối Soát COD & Cước',
-            icon: DollarSign,
-            count: metrics.openDiscrepanciesCount,
-            countType: 'risk',
-          },
-          { id: 'returns', label: 'Quản Lý Nhập Hoàn', icon: RotateCcw },
-        ];
-    }
-  };
-
-  const handleRoleChange = (newRole: any) => {
-    switchRole(newRole);
-    const newTabs = getTabsForRole(newRole);
-    if (!newTabs.some((t) => t.id === activeTab)) {
-      setActiveTab(newTabs[0]?.id || 'dashboard');
-    }
-    showToast(`Đã chuyển vai trò: ${newRole}`);
-  };
-
   // During the single-tick localStorage restore, render nothing rather than a
   // login skeleton that could sit on screen while the user is not signed in.
   // BRAIN.md rule 4: a screen must never stay in a loading frame when the
@@ -339,6 +238,9 @@ export default function ShipDeConsoleApp() {
     }
     return <LoginView onSwitchToRegister={() => setAuthMode('REGISTER')} />;
   }
+
+  // The shell owns recovery when navigation is unavailable or has no grants.
+  if (noConsoleAccess) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
@@ -408,22 +310,6 @@ export default function ShipDeConsoleApp() {
                   <span>Cài đặt cửa hàng</span>
                 </button>
               )}
-
-              {/* Existing role preview changes display only; shell permissions come from the server. */}
-              <label className="flex items-center gap-2 text-xs">
-                <span className="sr-only">Chuyển Vai Trò Vận Hành</span>
-                <select
-                  aria-label="Chuyển Vai Trò Vận Hành"
-                  value={currentRole}
-                  onChange={(event) => handleRoleChange(event.target.value)}
-                  className="modern-input h-9 py-0 px-3 w-auto min-w-44 text-xs font-medium"
-                >
-                  <option value="OWNER">Chủ Shop (Owner)</option>
-                  <option value="OPS_CSKH">CSKH / Vận hành</option>
-                  <option value="ACCOUNTANT">Kế toán đối soát</option>
-                  <option value="WAREHOUSE">Thủ kho quét hoàn</option>
-                </select>
-              </label>
             </div>
           </div>
         </section>
@@ -440,6 +326,12 @@ export default function ShipDeConsoleApp() {
             </div>
           ) : (
             <>
+              {activeTab === 'dashboard' && (
+                <p className="mb-3 text-sm text-(--text-secondary)">
+                  Bảng tổng quan này hiển thị số liệu minh họa.
+                </p>
+              )}
+
               {activeTab === 'dashboard' && (
                 <ControlTowerTab
                   role={user?.role || 'OWNER'}
