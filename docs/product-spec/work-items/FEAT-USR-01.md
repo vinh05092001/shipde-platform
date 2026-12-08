@@ -237,3 +237,8 @@ The coordinator passed API source and spec typechecking, the API build, and all 
 - Acceptance. Keep names and visible roles beside compact actions on mobile. Label the permission button with the target name and preserve the desktop table and saved-column choices.
 - Evidence. Four production Chromium and seven list interaction tests passed. The old build failed the text occlusion hit test at 390 px. The fixed build opened the named employee's permission dialog.
 - Verification limits. Production build tested against synthetic API responses. There is no permission policy change.
+
+## Mobile permission editor test fixture — 2026-12-08
+
+- The authorized 390 px test recognizes the exact authenticated requests for the first page of active branches and warehouses when the permission editor uses those directories. The authorized desktop test and both access-denied tests still reject unexpected requests.
+- Verification. The four production Chromium cases passed against the main build and the staff management build, including the existing invitation and Axe AA assertions.
