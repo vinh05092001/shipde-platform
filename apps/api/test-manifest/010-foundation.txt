@@ -2,3 +2,4 @@
 bun src/api.test.ts
 bun src/api.supertest.spec.ts
 bun test ./src/cors.supertest.spec.ts
+bun test ./src/errors/global-exception.filter.supertest.spec.ts
