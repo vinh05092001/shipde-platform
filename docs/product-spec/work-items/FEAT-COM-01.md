@@ -224,3 +224,4 @@ bash "$heavy" bun run build &&
 
 - `2026-12-08` (PR #1300): Added spreadsheet formula injection neutralization (`sanitizeCsvFormula`, `escapeCsvCell`, `buildShipmentsCsv`) to `ShipmentListTab.tsx` CSV export with unit tests.
 - `2026-12-08` (`fix/feat-com-01-isolate-session-shipments`): Stopped mutating module-level `MASTER_SHIPMENTS` in `CreateOrderModal.tsx` and isolated session-created shipments in React state cleared on logout/account switch, preventing cross-account PII leakage in the same browser tab.
+- `2026-12-08` (`fix/feat-com-01-robots-noindex`): Added `apps/web/public/robots.txt` (`Disallow: /`) and global `X-Robots-Tag: noindex, nofollow` in `apps/web/next.config.mjs` to block search/AI crawler indexing.
