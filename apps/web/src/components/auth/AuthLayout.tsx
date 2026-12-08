@@ -73,11 +73,11 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
           </div>
           <div className="overflow-hidden rounded-2xl border border-(--border-subtle) bg-white text-slate-900 shadow-sm">
             <MotionConfig reducedMotion="user">
-              {/* Each step fades in over 200 ms (ease-out); reduced motion keeps only the fade. */}
+              {/* Move the step without fading actionable text below its contrast threshold. */}
               <motion.div
                 key={title}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: 6 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.2, ease: 'easeOut' }}
                 className="space-y-5 p-5 sm:space-y-6 sm:p-9"
               >
