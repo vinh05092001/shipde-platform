@@ -159,7 +159,7 @@ export function ExceptionWorkboxTable({
             <span className={DUE_BADGE[selected.due_state].className}>
               {DUE_BADGE[selected.due_state].label}
             </span>
-            <dl className="grid grid-cols-[auto_1fr] gap-3 text-sm [&>dd]:text-right">
+            <dl className="grid grid-cols-2 gap-3 text-sm [&>dd]:text-right">
               <dt>Hạn xử lý</dt>
               <dd>{formatDateTime(selected.deadline_at)}</dd>
               <dt>Loại ngoại lệ</dt>

@@ -593,7 +593,7 @@ export const ShipmentListTab: React.FC<Props> = ({
         )}
         {paginatedShipments.length > 0 ? (
           <div className="overflow-x-auto" role="region" aria-label="Bảng vận đơn" tabIndex={0}>
-            <table className="modern-table min-w-[75rem]">
+            <table className="modern-table min-w-300">
               <thead>
                 <tr>
                   <th className="sticky left-0 z-10 bg-(--bg-subtle)">

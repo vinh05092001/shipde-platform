@@ -34,7 +34,7 @@ export function Sheet({
       ref={ref}
       className={
         variant === 'detail'
-          ? 'shell-modal m-0 ml-auto h-dvh w-sm max-w-[94vw]'
+          ? 'shell-modal m-0 ml-auto h-dvh w-sm max-w-full'
           : 'shell-modal shell-modal-' + variant
       }
       aria-label={title}
