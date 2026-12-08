@@ -141,6 +141,11 @@ test('role, status, sort, page size and search send canonical params from page 1
   await expect(
     page.getByRole('status').filter({ hasText: 'Nhập tên, email hoặc số điện thoại để tìm.' })
   ).toBeVisible();
+  await expect(page.getByTestId('user-search-input')).toHaveAccessibleDescription(
+    'Nhập tên, email hoặc số điện thoại để tìm.'
+  );
+  await page.getByTestId('user-search-clear').click();
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
   expect(h.lists).toHaveLength(6);
 
   // Over-limit search (>100 code points) fails closed on the client without issuing a request.
@@ -148,6 +153,7 @@ test('role, status, sort, page size and search send canonical params from page 1
   await page.getByTestId('user-search-submit').click();
   await expect(page.getByTestId('user-search-error')).toContainText('100 ký tự');
   await expect(page.getByTestId('user-search-input')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('user-search-input')).toHaveAccessibleDescription(/100 ký tự/);
   await expect(page.getByTestId('user-search-hint')).toBeEmpty();
   expect(h.lists).toHaveLength(6);
 
@@ -157,6 +163,19 @@ test('role, status, sort, page size and search send canonical params from page 1
   await page.getByTestId('user-search-submit').click();
   await expect(page.getByTestId('users-empty-state')).toBeVisible();
   await expect(page.getByTestId('users-clear-filters')).toBeVisible();
+
+  await page.getByTestId('user-search-input').fill('   ');
+  await page.getByTestId('user-search-submit').click();
+  await expect
+    .poll(() => h.lists.at(-1))
+    .toEqual({
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
+    });
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
 
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 45));
   await page.getByTestId('users-clear-filters').click();
@@ -186,6 +205,13 @@ test('role, status, sort, page size and search send canonical params from page 1
       role: 'OPS_CSKH',
       status: 'PENDING_VERIFICATION',
       search: 'Hoa',
+    },
+    {
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
     },
     { page: '1', limit: '50', sort: '-full_name' },
   ]);
@@ -350,3 +376,114 @@ test('403 locks on status line and closes edit modal; superseded 403 drops; 401 
   await expect(page).toHaveURL(`${ORIGIN}/`);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
+
+test('staff scope options load from the shop directory and restore the selection after wildcard', async ({
+  page,
+}) => {
+  await open(page);
+  const branchId = '40000000-0000-4000-8000-000000000001';
+  const merchantId = '40000000-0000-4000-8000-000000000002';
+  await page.route(ORIGIN + '/api/v1/branches?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('status')).toBe('ACTIVE');
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    return reply(route, 200, {
+      success: true,
+      data: {
+        can_edit: true,
+        branches: [
+          {
+            id: branchId,
+            merchant_id: merchantId,
+            code: 'BR-TEST',
+            name: 'Chi nhánh kiểm thử',
+            address: null,
+            phone: null,
+            is_default: false,
+            status: 'ACTIVE',
+            created_at: '2026-12-01T08:00:00Z',
+            updated_at: '2026-12-01T08:00:00Z',
+          },
+        ],
+      },
+      meta: { page: 1, limit: 100, total: 1, correlation_id: 'scope-branches' },
+    });
+  });
+  await page.route(ORIGIN + '/api/v1/warehouses?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('status')).toBe('active');
+    return reply(route, 200, {
+      success: true,
+      data: [],
+      meta: { page: 1, limit: 100, total: 0, correlation_id: 'scope-warehouses' },
+    });
+  });
+
+  await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
+  const branch = page.getByRole('checkbox', { name: 'Chi nhánh kiểm thử (BR-TEST)' });
+  await expect(branch).toBeVisible();
+  await branch.check();
+  await expect(branch).toBeChecked();
+  await expect(page.getByText('Không có kho để cấp quyền.')).toBeVisible();
+  await expect(page.getByText('Kho Vận Tân Bình (HCM)', { exact: true })).toHaveCount(0);
+  const allBranches = page.getByTestId('store-scope-wildcard');
+  await allBranches.check();
+  await expect(branch).toHaveCount(0);
+  await allBranches.uncheck();
+  await expect(branch).toBeChecked();
+});
+
+for (const grants of [['BR-GRANTED'], ['*']]) {
+  test(`delegated manager can grant ${grants[0]} without directory access`, async ({ page }) => {
+    const customRoleId = '40000000-0000-4000-8000-000000000099';
+    h.listHandler = (route, query) => {
+      const body = pageFor(query, 2);
+      body.data[1].store_scopes = [];
+      body.data[1].warehouse_scopes = [];
+      return reply(route, 200, body);
+    };
+    await page.evaluate(() => {
+      const user = JSON.parse(localStorage.getItem('shipde_user')!);
+      localStorage.setItem('shipde_user', JSON.stringify({ ...user, role: 'OPS_CSKH' }));
+    });
+    await page.route(ORIGIN + '/api/v1/me', (route) =>
+      reply(route, 200, {
+        data: { role: 'OPS_CSKH', custom_role_id: customRoleId, store_scopes: grants },
+      })
+    );
+    await page.route(ORIGIN + '/api/v1/roles', (route) =>
+      reply(route, 200, {
+        data: {
+          roles: [
+            {
+              id: customRoleId,
+              code: null,
+              is_system: false,
+              permissions: [{ code: 'iam:manage_users' }],
+            },
+          ],
+        },
+      })
+    );
+    allow(page, 403);
+    await page.route(ORIGIN + '/api/v1/branches?*', (route) =>
+      reply(route, 403, { error: { code: 'FORBIDDEN' } })
+    );
+    await open(page);
+    await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
+    const allBranches = page.getByTestId('store-scope-wildcard');
+    if (grants[0] === '*') {
+      await allBranches.check();
+    } else {
+      await expect(allBranches).toBeDisabled();
+      await page.getByRole('checkbox', { name: 'BR-GRANTED', exact: true }).check();
+      await expect(page.getByRole('checkbox', { name: 'store_01', exact: true })).toHaveCount(0);
+    }
+    await page.getByTestId('save-scopes-submit-btn').click();
+    await expect(page.getByTestId('scope-edit-modal')).toHaveCount(0);
+    const body = h.writes.find((write) =>
+      write.startsWith('PATCH ' + LIST + '/' + userId(2) + '/scopes ')
+    );
+    expect(JSON.parse(body!.slice(body!.indexOf('{'))).store_scopes).toEqual(grants);
+  });
+}

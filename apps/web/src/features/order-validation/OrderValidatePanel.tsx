@@ -53,6 +53,9 @@ export function OrderValidatePanel({
   const [draft, setDraft] = useState<OrderValidateDraft>(INITIAL_DRAFT);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  // Event audit 08/12 (P2): an empty order code is caught here instead of posting an empty form.
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<{
     validation: OrderValidation;
     correlationId: string | null;
@@ -67,6 +70,13 @@ export function OrderValidatePanel({
   async function handleValidate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submittingRef.current || roleDenied) return;
+    if (!draft.sourceOrderCode.trim()) {
+      setResult(null);
+      setCodeError('Nhập mã đơn hàng nguồn.');
+      codeRef.current?.focus();
+      return;
+    }
+    setCodeError(null);
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -170,14 +180,29 @@ export function OrderValidatePanel({
               Mã đơn hàng nguồn
             </label>
             <input
+              ref={codeRef}
               id="val-order-code"
               type="text"
               value={draft.sourceOrderCode}
               disabled={submitting}
-              onChange={(e) => setDraft({ ...draft, sourceOrderCode: e.target.value })}
+              aria-invalid={codeError ? true : undefined}
+              aria-describedby={codeError ? 'val-order-code-error' : undefined}
+              onChange={(e) => {
+                setDraft({ ...draft, sourceOrderCode: e.target.value });
+                if (e.target.value.trim()) setCodeError(null);
+              }}
               placeholder="VD: DH-2026-0001"
               className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
             />
+            {codeError && (
+              <p
+                id="val-order-code-error"
+                role="alert"
+                className="text-sm text-(--status-risk-text)"
+              >
+                {codeError}
+              </p>
+            )}
           </div>
           <div className="space-y-1">
             <label htmlFor="val-warehouse" className="block text-xs font-semibold">

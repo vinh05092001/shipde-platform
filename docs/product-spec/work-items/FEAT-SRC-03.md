@@ -163,3 +163,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 Since A2, `createOrder` requires the acknowledgement; a client can still skip the validate call, and create does not repeat its warnings. Every client of `POST /orders` must now send `prohibited_goods_acknowledged: true` (the SCR-ORD-02 form of FEAT-SRC-01 Slice B and Slice B here). The similar-order warning reaches only callers with `pii:unmask` (D13). The acknowledgement is a shop declaration, not a goods classifier.
+
+## Empty order code verification
+
+The panel used to post a fully empty form to `/orders/validate`. An empty source order code now shows "Nhập mã đơn hàng nguồn." under the field (`role=alert`, `aria-invalid`, `aria-describedby`), moves focus to the field and sends nothing. Other fields still go to the server, so it returns every remaining issue in one answer. A new Chromium case asserts the inline error, focus and accessible description, zero requests, then one request after a code is typed. The denial and 401 cases now type a code first, and the 401 case answers the sign-out session revoke.
