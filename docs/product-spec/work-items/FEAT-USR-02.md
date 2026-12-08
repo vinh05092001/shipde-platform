@@ -252,3 +252,7 @@ Every acceptance requirement is proven by automated integration and unit test su
 2. **Two-Person Approval on Last Owner Transfer:** When transferring ownership or demoting an owner in a multi-owner shop, does the operation require two-person rule / maker-checker confirmation? Currently enforced via sole-owner check only; formal multi-owner transfer workflow is pending product specification.
 
 Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria passed against a dedicated loopback PostgreSQL database with 146 migrations. API build and source/spec typechecks passed. Sixteen focused locking and grant unit tests passed.
+
+### UI wave: settings and staff screens (2026-12-08)
+
+The staff list (SCR-USR-01) now sits inside the shared settings layout, which has a left sub-menu built from server-granted shell targets and shows the current shop and role. The header reads "Nhân viên" with "Mời nhân viên" and the export button in one row. The forbidden state is one line. Three sub-tabs that showed placeholder data and are not backed by any API were removed: branch cards with a local-only "Thêm chi nhánh" form, the hard-coded permission matrix, and fake device sessions with a local-only revoke. Real equivalents are /settings/branches, the matrix on /settings/roles and /sessions. The suspend, activate and deactivate confirm dialogs are now labelled dialogs that keep focus, close on Escape and return focus to the row action. No API or contract change. Notes are in docs/ai-audit/ui-settings-users-20261208.md.

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import { deleteSession, requestSessions } from './session-api';
 import {
   ShieldCheck,
@@ -518,6 +519,7 @@ export function SessionsTab({
   const [revokingId, setRevokingId] = useState<string | null>(initialRevokingId ?? null);
   const revokingIdRef = useRef<string | null>(initialRevokingId ?? null);
   const [revokeAllOpen, setRevokeAllOpen] = useState(initialRevokeAllOpen ?? false);
+  const revokeAllDialogRef = useDialogFocus(revokeAllOpen, () => setRevokeAllOpen(false));
   const [revokeAllLoading, setRevokeAllLoading] = useState(initialRevokeAllLoading ?? false);
   const revokeAllLoadingRef = useRef<boolean>(initialRevokeAllLoading ?? false);
   const [revokeAllIncludeCurrent, setRevokeAllIncludeCurrent] = useState(false);
@@ -648,15 +650,10 @@ export function SessionsTab({
     <div className="space-y-6" data-testid="sessions-manager">
       {/* Header bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Radio className="w-5 h-5 text-emerald-600" />
-            Quản Lý Phiên Đăng Nhập & Thiết Bị
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Kiểm soát các phiên truy cập trên máy tính, điện thoại và thu hồi phiên từ xa an toàn.
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <Radio className="w-5 h-5 text-emerald-600" aria-hidden="true" />
+          Phiên đăng nhập
+        </h1>
 
         {remoteActiveSessions.length > 0 && (
           <button
@@ -981,7 +978,11 @@ export function SessionsTab({
           data-testid="revoke-all-dialog"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div
+            ref={revokeAllDialogRef}
+            tabIndex={-1}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 space-y-5 animate-in fade-in zoom-in-95 duration-150"
+          >
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
