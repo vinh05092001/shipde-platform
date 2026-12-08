@@ -163,10 +163,42 @@ test('applies Vietnam date and carrier filters, then resets the period', async (
   await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
   await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
   expect(requests[1]?.search).toBe('?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST');
+  await expect(page).toHaveURL(/\?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST$/);
+  await page.goBack();
+  await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('');
+  await expect(filters.getByLabel('Hãng vận chuyển')).toHaveValue('');
+  await page.goForward();
+  await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-11-01');
+  await expect(filters.getByLabel('Đến ngày')).toHaveValue('2026-11-30');
+  await expect(filters.getByLabel('Hãng vận chuyển')).toHaveValue('VIETTEL_POST');
   await filters.getByRole('button', { name: 'Xóa bộ lọc' }).click();
   await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
   await expect(filters.getByLabel('Từ ngày')).toHaveValue('');
-  expect(requests[2]?.search).toBe('');
+  await expect(page).toHaveURL(new RegExp(`${options.at}$`));
+  expect(requests.map((url) => url.search)).toEqual([
+    '',
+    '?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST',
+    '',
+    '?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST',
+    '',
+  ]);
+});
+
+test('opens a filter URL with one scoped summary request and ignores unrelated query parameters', async ({
+  page,
+}) => {
+  const requests = await serve(page, () => reply(dashboard()), {
+    ...options,
+    at: `${options.at}?merchant_id=other-shop&from=2026-11-01&to=2026-02-29&carrier_code=GHN`,
+  });
+  const filters = page.getByRole('form', { name: 'Lọc số liệu đối soát' });
+  await expect(page.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-11-01');
+  await expect(filters.getByLabel('Đến ngày')).toHaveValue('');
+  await expect(filters.getByLabel('Hãng vận chuyển')).toHaveValue('GHN');
+  expect(requests.map((url) => url.search)).toEqual(['?from=2026-11-01&carrier_code=GHN']);
 });
 
 test('a rejected window preserves the draft and suppresses totals until it is corrected', async ({
@@ -188,6 +220,7 @@ test('a rejected window preserves the draft and suppresses totals until it is co
   await filters.getByLabel('Đến ngày').fill('2026-11-30');
   await filters.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
   await expect(page.getByRole('heading', { name: 'Không áp dụng được bộ lọc' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${options.at}$`));
   await expect(amount).toHaveCount(0);
   await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-12-01');
   await filters.getByLabel('Từ ngày').fill('2026-11-01');
