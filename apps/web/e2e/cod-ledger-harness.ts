@@ -198,7 +198,7 @@ export function registerLedgerHarness(app = LEDGER_APP) {
 export async function serve(
   page: Page,
   answer: (url: URL, route: Route) => unknown,
-  options: { list?: string; at?: string; match?: RegExp } = {}
+  options: { list?: string; at?: string; match?: RegExp; permissions?: string[] } = {}
 ) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
@@ -213,7 +213,9 @@ export async function serve(
               id: 'r1',
               code: 'ACCOUNTANT',
               is_system: true,
-              permissions: [{ code: 'reconciliation:run_review_audit' }],
+              permissions: (options.permissions ?? ['reconciliation:run_review_audit']).map(
+                (code) => ({ code })
+              ),
             },
           ],
         },
