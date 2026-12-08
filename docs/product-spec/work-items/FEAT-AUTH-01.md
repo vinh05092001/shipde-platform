@@ -227,3 +227,8 @@ pnpm test:integration
 
 - BR-AUTH-06 follow-up. Use the existing cryptographic integer generator for the six-digit phone code on registration and resend. Keep the API, verification token expiry, invalidation and digest storage behavior.
 - Evidence. Source check found two non-cryptographic producers before the patch and confirmed both now use the same bounded cryptographic generator as phone login.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1299): Guarded `verifyEmail` and `verifyPhone` inside the Prisma transaction to reject `suspended`/`disabled` accounts with 403 and only promote `pending_verification` to `active`, with 8 unit tests.
+
