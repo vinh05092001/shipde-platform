@@ -23,6 +23,8 @@ interface Props {
   shopId: string | null;
   shopName: string;
   onOpenCatalog: (carrierCode: string) => void;
+  /** Codes in the live catalog; a capability link shows only for these (null while unknown). */
+  catalogCodes?: readonly string[] | null;
   /** Bumped by the page when a request from a closed dialog settles; the list then reloads. */
   revision: number;
   /** Owned by the page, so it still reaches the mounted panel after a tab switch. */
@@ -40,6 +42,7 @@ interface Props {
 /** FEAT-CAR-02 Slice B: the SCR-CAR-01 Accounts tab on the A1 list and connect API. */
 export function CarrierAccountsPanel(props: Props) {
   const { hydrating, token, shopId, shopName, onOpenCatalog, onSignIn, revision } = props;
+  const catalogCodes = props.catalogCodes ?? [];
   const [state, setState] = useState<ListState>({ phase: 'loading' });
   const [page, setPage] = useState(1);
   const [reading, setReading] = useState(false);
@@ -194,14 +197,16 @@ export function CarrierAccountsPanel(props: Props) {
                   <p className="text-sm font-semibold text-(--text-primary)">{name}</p>
                   <p className="text-sm text-(--text-muted)">{status}</p>
                 </div>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => onOpenCatalog(code)}
-                  aria-label={`Xem khả năng của ${name}`}
-                >
-                  Xem khả năng
-                </button>
+                {catalogCodes.includes(code) && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => onOpenCatalog(code)}
+                    aria-label={`Xem khả năng của ${name}`}
+                  >
+                    Xem khả năng
+                  </button>
+                )}
               </li>
             ))}
           </ul>

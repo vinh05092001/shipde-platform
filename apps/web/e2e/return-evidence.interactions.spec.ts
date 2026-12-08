@@ -31,9 +31,17 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   expect(axe.violations).toEqual([]);
   await submit(page);
   await expect(page.getByText('Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.')).toBeVisible();
+  // Event audit 08/12: the rejected field is invalid, described by the message and focused.
+  const ref = page.getByTestId('evidence-ref');
+  await expect(ref).toHaveAttribute('aria-invalid', 'true');
+  await expect(ref).toHaveAccessibleDescription('Nhập mã vận đơn hoặc mã hồ sơ hàng hoàn.');
+  await expect(ref).toBeFocused();
   await page.getByTestId('evidence-ref').fill('GHN123456');
   await submit(page);
   await expect(page.getByText('Chọn tệp PNG, JPEG, WebP hoặc PDF.')).toBeVisible();
+  await expect(ref).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('evidence-file')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('evidence-file')).toBeFocused();
   await fill(page, 'GHN123456', 'hop-rach.jpg');
   await submit(page);
   await expect(page.getByText(/Chỉ nhận PNG, JPEG, WebP hoặc PDF/)).toBeVisible();

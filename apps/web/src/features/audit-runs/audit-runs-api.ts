@@ -573,7 +573,7 @@ export async function createShipmentAuditRun(
       headers: {
         Authorization: `Bearer ${token}`,
         'Idempotency-Key': idempotencyKey,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -617,7 +617,7 @@ export async function fetchAuditRun(
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,

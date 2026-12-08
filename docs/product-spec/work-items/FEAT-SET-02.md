@@ -254,3 +254,7 @@ The late-evidence P1 remains open. A late 300,000 VND delivery changed a 200,000
 When late eligible delivery evidence enters a locked cutoff, or a restatement changes the membership of a locked cutoff, the reader returns `DATA_INCOMPLETE` for the affected cutoff and its successors. The next finalization persists the earliest affected cutoff under the account lock and suspends further carry progression. The record identifies the merchant and carrier account. Locked amounts and evidence remain immutable. Resolving a held cutoff requires the separately governed recovery workflow.
 
 An isolated PostgreSQL 16.9 run applied 144 migrations and passed all 74 tests across 15 settlement-threshold and missing-statement files. The regressions cover a late qualifying delivery and a restatement of a locked member, including the affected cutoff, its successor and preservation of stored amounts.
+
+### UI wave and CORS header fix (2026-12-08)
+
+The settlement-thresholds screen failed for every role because the web client sent `X-Request-Id`, which the API CORS allowlist rejects. It now sends the allowed `X-Correlation-Id`, which the correlation middleware already reads. The same change covers 13 other feature clients. A unit test (`apps/web/src/tests/cors-request-headers.test.ts`) parses the allowlist and fails on any disallowed header. The interaction spec asserts the headers that are sent. The screen copy is shorter, and the account-level BR-MIS-01 notice (AC-SET-02-13) stays as a one-line note. Pull request #1322.

@@ -58,9 +58,34 @@ for (const width of [1440, 390]) {
   });
 }
 
+const catalogList = (codes: string[]) => ({
+  catalog_revision: 'CATALOG-2026-10-31',
+  data: codes.map((code) => ({ id: code, code, name: code, is_active: true })),
+});
+
+test('capability links open only carriers the live catalog lists', async ({ page }) => {
+  // An unseeded live revision lists no carriers, so no link may lead to a detail 404.
+  await mount(page);
+  const guidance = page.getByRole('group', { name: 'Kết nối với hãng khác' });
+  await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+  await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
+  await expect(guidance.getByRole('button', { name: /^Xem khả năng của/ })).toHaveCount(0);
+  // With GHTK published, only GHTK gets the link.
+  await page.route('**/carrier-catalog/carriers', (route) =>
+    route.fulfill({ json: catalogList(['GHN', 'GHTK']) })
+  );
+  await mount(page);
+  await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+  await expect(guidance.getByRole('button', { name: 'Xem khả năng của GHTK' })).toBeVisible();
+  await expect(guidance.getByRole('button', { name: /^Xem khả năng của/ })).toHaveCount(1);
+});
+
 test('other carriers show their available setup paths without collecting credentials', async ({
   page,
 }) => {
+  await page.route('**/carrier-catalog/carriers', (route) =>
+    route.fulfill({ json: catalogList(['GHN', 'GHTK', 'VIETTEL_POST', 'JT']) })
+  );
   await mount(page);
   const guidance = page.getByRole('group', { name: 'Kết nối với hãng khác' });
   await guidance.getByText('Kết nối với hãng khác', { exact: true }).focus();

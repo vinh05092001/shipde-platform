@@ -8,6 +8,7 @@ import {
   checkUserScope,
   ScopeCheckError,
   type ScopeCheckFailure,
+  type ScopeCheckField,
   validateScopeCheckForm,
 } from './scope-check-api';
 
@@ -60,6 +61,16 @@ export function ScopeCheckPanel({
   const [warehouseId, setWarehouseId] = useState('');
   const [carrierAccountId, setCarrierAccountId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<ScopeCheckField | null>(null);
+  const fieldRefs = {
+    storeId: useRef<HTMLInputElement>(null),
+    warehouseId: useRef<HTMLInputElement>(null),
+    carrierAccountId: useRef<HTMLInputElement>(null),
+  };
+  const invalidProps = (field: ScopeCheckField) =>
+    errorField === field
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'scope-check-form-error' }
+      : {};
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CheckScopeResult | null>(null);
   const [failure, setFailure] = useState<{
@@ -74,11 +85,14 @@ export function ScopeCheckPanel({
     const validation = validateScopeCheckForm({ storeId, warehouseId, carrierAccountId });
     if (!validation.ok) {
       setFormError(validation.message);
+      setErrorField(validation.field);
+      fieldRefs[validation.field].current?.focus();
       setResult(null);
       setFailure(null);
       return;
     }
     setFormError(null);
+    setErrorField(null);
     setFailure(null);
     setResult(null);
     setSubmitting(true);
@@ -115,6 +129,7 @@ export function ScopeCheckPanel({
     setWarehouseId('');
     setCarrierAccountId('');
     setFormError(null);
+    setErrorField(null);
     setResult(null);
     setFailure(null);
     setSubmitting(false);
@@ -147,6 +162,8 @@ export function ScopeCheckPanel({
               Mã chi nhánh / cửa hàng
             </label>
             <input
+              ref={fieldRefs.storeId}
+              {...invalidProps('storeId')}
               id="scope-store-id"
               name="store_id"
               type="text"
@@ -162,6 +179,8 @@ export function ScopeCheckPanel({
               Mã kho hàng
             </label>
             <input
+              ref={fieldRefs.warehouseId}
+              {...invalidProps('warehouseId')}
               id="scope-warehouse-id"
               name="warehouse_id"
               type="text"
@@ -177,6 +196,8 @@ export function ScopeCheckPanel({
               Mã tài khoản vận chuyển
             </label>
             <input
+              ref={fieldRefs.carrierAccountId}
+              {...invalidProps('carrierAccountId')}
               id="scope-carrier-account-id"
               name="carrier_account_id"
               type="text"
@@ -190,6 +211,7 @@ export function ScopeCheckPanel({
 
         {formError && (
           <p
+            id="scope-check-form-error"
             role="alert"
             data-testid="scope-check-form-error"
             className="rounded border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"

@@ -127,15 +127,23 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
   const [returnId, setReturnId] = useState('');
   const [issueType, setIssueType] = useState<IssueType>('DAMAGED');
   const [invalid, setInvalid] = useState(false);
+  const pending = useRef<string | null>(null);
+  const listLoading = !!view?.loading;
+  useEffect(() => {
+    if (!listLoading) pending.current = null;
+  }, [listLoading]);
   const frozen = open.command;
   const loaded = view && !view.loading && view.list ? view.returnId : null;
 
   const onLoad = (event: React.FormEvent) => {
     event.preventDefault();
     const value = returnId.trim();
+    // A read for this same value is still in flight: a repeated submit sends no second GET.
+    if (value !== '' && pending.current === value) return;
     // D12, D20: a UUID loads that return; a waybill is looked up first; anything else is never sent.
     const waybill = !isUuid(value) && isWaybillInput(value);
     setInvalid(!isUuid(value) && !waybill);
+    if (isUuid(value) || waybill) pending.current = value;
     if (isUuid(value)) load(value);
     else if (waybill) find(value);
   };
@@ -293,11 +301,12 @@ export function ReturnIssuePanel() {
   }
   return (
     <section data-testid="issue-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2 className="text-base font-semibold">Trường hợp thiếu, sai hoặc hư hỏng hàng hoàn</h2>
-      <p className="text-(--text-secondary)">
-        Mở một trường hợp cho hàng hoàn đã nhận về kho. Hệ thống ghi một chênh lệch cho vận đơn và
-        giữ lại các ảnh bằng chứng đã tải, làm căn cứ đối soát và khiếu nại hãng vận chuyển.
-      </p>
+      <h2
+        className="text-base font-semibold"
+        title="Ghi chênh lệch cho vận đơn, giữ ảnh bằng chứng làm căn cứ đối soát và khiếu nại hãng."
+      >
+        Hoàn thiếu / hỏng
+      </h2>
       <IssueStep key={token} token={token} onSessionEnded={onSessionEnded} />
     </section>
   );

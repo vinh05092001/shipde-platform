@@ -56,7 +56,13 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [selected, setSelected] = useState<CarrierFallbackItem['capability'] | null>(null);
-  const live = useRef({ request: 0, token, abort: null as AbortController | null });
+  const live = useRef({
+    request: 0,
+    token,
+    abort: null as AbortController | null,
+    // A read already in flight for this token: a repeated activation never starts a second one.
+    pending: false,
+  });
   const stepsHeading = useRef<HTMLHeadingElement>(null);
   const id = UUID.test(account.id) ? account.id : null;
   const carrier = typeof account.carrier_code === 'string' ? account.carrier_code : '';
@@ -69,6 +75,8 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
   const load = useCallback(async () => {
     if (!id) return;
     const ref = live.current;
+    if (ref.pending && ref.token === token) return;
+    ref.pending = true;
     ref.abort?.abort();
     const abort = new AbortController();
     const request = ++ref.request;
@@ -84,6 +92,7 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
     // getFallback finishes a 403 body read even after close, so its code fills the same lock.
     if (result && !result.ok && result.kind === 'forbidden' && result.correlationId)
       fillFallbackLock(owner, id, result.correlationId);
+    if (request === ref.request) ref.pending = false;
     if (!result || request !== ref.request || ref.token !== owner) return;
     setState(
       result.ok
@@ -98,6 +107,7 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
     return () => {
       // A token change or unmount drops every answer still in flight.
       ref.request += 1;
+      ref.pending = false;
       ref.abort?.abort();
     };
   }, [token]);
@@ -108,6 +118,7 @@ export function FallbackChecklistAction({ account, token, onSignIn }: Props) {
 
   const close = () => {
     live.current.request += 1;
+    live.current.pending = false;
     live.current.abort?.abort();
     setOpen(false);
     setState({ phase: 'idle' });

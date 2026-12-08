@@ -108,3 +108,31 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('shows only the links the role can open (event audit 08/12)', async ({ page }) => {
+  await serve(page, () => undefined, {
+    match: API_MATCH,
+    permissions: ['iam:shop_config', 'order:view_create'],
+  });
+  await expect(page.getByRole('link', { name: 'Tạo đơn hàng' })).toHaveAttribute(
+    'href',
+    '/orders/new'
+  );
+  await expect(page.getByRole('link', { name: 'Tài khoản hãng vận chuyển' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Năng lực hãng vận chuyển' })).toHaveCount(0);
+});
+
+test('a role with carrier access also sees the carrier links', async ({ page }) => {
+  await serve(page, () => undefined, {
+    match: API_MATCH,
+    permissions: ['iam:connect_observe_token', 'order:view_create'],
+  });
+  await expect(page.getByRole('link', { name: 'Tài khoản hãng vận chuyển' })).toHaveAttribute(
+    'href',
+    '/settings/carriers'
+  );
+  await expect(page.getByRole('link', { name: 'Năng lực hãng vận chuyển' })).toHaveAttribute(
+    'href',
+    '/settings/carriers/capabilities'
+  );
+});
