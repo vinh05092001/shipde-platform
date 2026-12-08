@@ -14,7 +14,7 @@
 | Reuse Decision  | `IN_REPO` |
 | Risk            | `MEDIUM` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*`, `apps/web/e2e/sessions.responsive.spec.ts` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/e2e/sessions.responsive.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-auth-06-sessions` |
 | Pull Request    | [#446](https://github.com/vinh05092001/shipde-platform/pull/446) |
@@ -123,6 +123,7 @@ Affected UI surfaces (e.g. `UserManagementTab` remote sessions subtab and `/sess
 | `AC-SESS-19` | Request sent without Authorization header | Request to any `/api/v1/sessions` endpoint (Unauthenticated) | 401 `UNAUTHENTICATED` canonical error | Supertest integration test |
 | `AC-SESS-20` | Audit logging fails during revocation | `DELETE /api/v1/sessions/:sessionId` (Error rollback) | Transaction rolls back; 500 error returned; session remains `ACTIVE` in database | Supertest integration test + DB check |
 | `AC-SESS-21` | Security inspection of API responses and logs | Audit logs, API responses, error envelopes | Zero raw tokens or SHA-256 hashes returned; client IP stored as HMAC-SHA256 hash | Supertest assertion + `pnpm security:secrets` |
+| `AC-SESS-22` | An authenticated user activates Đăng xuất in the account menu | Use the existing session API to revoke only the active session marked `is_current`, with a bounded request and one attempt at a time | Clear local authentication for the same session even when server revocation is unconfirmed, show recovery guidance in that case, and leave a replacement login untouched | Chromium with synthetic sessions |
 
 ## Verification commands
 
@@ -169,6 +170,7 @@ Exit code: 1 (Negative test cleanly caught deliberate violation)
 - `apps/api/src/session/session.controller.ts:1` — session listing, heartbeat, revoke, and logout endpoints.
 - `apps/web/src/components/sessions/SessionsTab.tsx:733` — session management tab and unauthenticated login recovery link (`next/link`).
 - `apps/web/src/app/sessions/page.tsx:1` — `/sessions` route wrapper.
+- `apps/web/src/components/shell/AppShell.tsx` and `apps/web/src/components/sessions/session-api.ts` — explicit logout discovers the current session with a fresh list and shares the existing single-session DELETE transport. Passive session cleanup still uses the existing local logout.
 
 ## Verify & RED
 
@@ -179,6 +181,8 @@ Exit code: 1 (Negative test cleanly caught deliberate violation)
 The session-expired action opens the canonical sign-in page. Leaving a stale tab preserves a newer stored login. The recovery control uses the primary button contrast and a visible focus indicator. The confirmation dialog close button has an accessible name.
 
 Production-build Chromium with synthetic sessions passed 10 serial cases. The recovery and sign-in screens were captured at 1440 and 390, with Axe passing for the recovery alert and confirmation controls. Keyboard activation, refusal, request retry, and stale-tab handling passed.
+
+AC-SESS-22 follow-up: the original shell failed the browser case for pending server revocation. On the updated production build, Chromium passed current-only revocation, local sign-out and a dismissible 390px warning on network failure, and preservation of a replacement login while lookup was pending. The existing notification center shop-switch case also passed. These browser cases use synthetic responses.
 
 
 ## Open questions
