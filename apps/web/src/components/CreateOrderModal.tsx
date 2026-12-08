@@ -17,7 +17,7 @@ import {
   Store,
 } from 'lucide-react';
 import { Money, AutomationBadge } from './ui/OperationalComponents';
-import { MASTER_SHIPMENTS, UnifiedShipment } from '@/services/unifiedDataStore';
+import type { UnifiedShipment } from '@/services/unifiedDataStore';
 
 interface Props {
   isOpen: boolean;
@@ -152,9 +152,6 @@ export const CreateOrderModal: React.FC<Props> = ({ isOpen, onClose, onOrderCrea
         },
       ],
     };
-
-    // Prepend to Master Shipments
-    MASTER_SHIPMENTS.unshift(newShipment);
 
     setTimeout(() => {
       setLoading(false);

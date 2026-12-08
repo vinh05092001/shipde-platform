@@ -34,6 +34,7 @@ interface Props {
   selectedOrderId?: string | null;
   selectedOrderCode?: string | null;
   onClearSelection?: () => void;
+  sessionShipments?: UnifiedShipment[];
 }
 
 export function sanitizeCsvFormula(str: string): string {
@@ -79,8 +80,9 @@ export const ShipmentListTab: React.FC<Props> = ({
   selectedOrderId,
   selectedOrderCode,
   onClearSelection,
+  sessionShipments = [],
 }) => {
-  const [shipments, setShipments] = useState<UnifiedShipment[]>(MASTER_SHIPMENTS);
+  const [shipments, setShipments] = useState<UnifiedShipment[]>(() => [...MASTER_SHIPMENTS]);
   const [loading, setLoading] = useState(false);
 
   // Cursor Pagination State
@@ -167,7 +169,9 @@ export const ShipmentListTab: React.FC<Props> = ({
   };
 
   // Filter Pipeline
-  const filtered = shipments.filter((s) => {
+  const allShipments =
+    sessionShipments.length > 0 ? [...sessionShipments, ...shipments] : shipments;
+  const filtered = allShipments.filter((s) => {
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
       const matchTracking = s.tracking_code.toLowerCase().includes(term);
