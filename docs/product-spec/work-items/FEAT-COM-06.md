@@ -607,3 +607,7 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 | `docs/product-spec/work-items/FEAT-COM-06.md` | 199 | Scope, decisions and verification |
 | `packages/contracts/src/index.ts` | 2087 | Exports the list response type |
 | `packages/contracts/src/openapi.ts` | 6802 | Generated API types |
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (`fix/feat-com-06-commit-scope-recheck`): Re-validated actor permissions and warehouse/branch scope inside the commit transaction for `RETURN` and `CLAIM` attachment uploads (matching `STATEMENT`/`DISCREPANCY`), ensuring mid-upload revocation rolls back and deletes the uploaded object, with unit test coverage in `upload.unit.spec.ts` and `claim-upload.unit.spec.ts`.

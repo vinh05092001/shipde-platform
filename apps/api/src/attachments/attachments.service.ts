@@ -18,7 +18,7 @@ import {
 } from './attachments.dto';
 import { maskAttachmentAuditObject, writeAttachmentAudit } from './upload-audit';
 import { returnScopes, resolveReturnScope } from './return-scope';
-import { resolveClaimUploadScope } from './claim-scope';
+import { resolveClaimUploadScope, resolveClaimUploadScopeInTx } from './claim-scope';
 import { formatAttachment } from './upload-result';
 import { canonicalEntityId } from './read-query';
 import { discrepancyUploadScope } from './discrepancy-upload-scope';
@@ -221,6 +221,33 @@ export class AttachmentsService {
         if (entityType === 'STATEMENT' || entityType === 'DISCREPANCY') {
           await this.rbacService.lockAndAuthorizeActor(tx, actor, []);
           const current = await resolveScopedEvidence(tx, this.rbacService, actor, dto);
+          if (
+            current.warehouse_id !== scope.warehouse_id ||
+            current.branch_id !== scope.branch_id
+          ) {
+            throw new CanonicalApiException(
+              403,
+              'SCOPE_FORBIDDEN',
+              'Phạm vi bằng chứng đã thay đổi.'
+            );
+          }
+        } else if (entityType === 'RETURN') {
+          const currentScopes = await returnScopes(tx, this.rbacService, actor);
+          const current = await resolveReturnScope(tx, actor, dto, currentScopes, {
+            exactId: opts.exactId === true,
+          });
+          if (
+            current.warehouse_id !== scope.warehouse_id ||
+            current.branch_id !== scope.branch_id
+          ) {
+            throw new CanonicalApiException(
+              403,
+              'SCOPE_FORBIDDEN',
+              'Phạm vi bằng chứng đã thay đổi.'
+            );
+          }
+        } else if (entityType === 'CLAIM') {
+          const current = await resolveClaimUploadScopeInTx(tx, this.rbacService, actor, dto);
           if (
             current.warehouse_id !== scope.warehouse_id ||
             current.branch_id !== scope.branch_id
