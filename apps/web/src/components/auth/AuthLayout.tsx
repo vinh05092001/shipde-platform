@@ -1,11 +1,12 @@
 'use client';
 
 import React from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import { ClipboardCheck, PackageSearch, Truck } from 'lucide-react';
 
 interface AuthLayoutProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
@@ -71,15 +72,24 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             <Brand />
           </div>
           <div className="overflow-hidden rounded-2xl border border-(--border-subtle) bg-white text-slate-900 shadow-sm">
-            <div className="space-y-5 p-5 sm:space-y-6 sm:p-9">
-              <div className="space-y-2">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                  {title}
-                </h1>
-                <p className="text-sm leading-relaxed text-slate-600">{subtitle}</p>
-              </div>
-              {children}
-            </div>
+            <MotionConfig reducedMotion="user">
+              {/* Each step fades in over 200 ms (ease-out); reduced motion keeps only the fade. */}
+              <motion.div
+                key={title}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                className="space-y-5 p-5 sm:space-y-6 sm:p-9"
+              >
+                <div className="space-y-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                    {title}
+                  </h1>
+                  {subtitle && <p className="text-sm leading-relaxed text-slate-600">{subtitle}</p>}
+                </div>
+                {children}
+              </motion.div>
+            </MotionConfig>
             {footer && (
               <div className="border-t border-slate-200 bg-slate-50 px-5 py-3 text-center text-sm text-slate-600 sm:px-9">
                 {footer}

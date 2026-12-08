@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
+import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
 import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
 import {
   MASTER_SHIPMENTS,
@@ -123,7 +124,16 @@ export default function ShipDeConsoleApp() {
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
+  const router = useRouter();
   const currentRole = user?.role || 'OWNER';
+  const platformAdmin = isAuthenticated && String(user?.role) === 'PLATFORM_ADMIN';
+
+  // A sign-in on this route opens the role's first page. Platform Admin has no shop
+  // console here, so it always moves to the admin area instead of a 403 navigation.
+  useEffect(() => {
+    if (isHydrating || !isAuthenticated) return;
+    if (takeSignIn() || platformAdmin) router.replace(landingPathForRole(user?.role));
+  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, router]);
   const targets = React.useContext(ShellTargets);
   const metrics = getUnifiedMetrics();
 
@@ -339,7 +349,7 @@ export default function ShipDeConsoleApp() {
   }
 
   // The shell owns recovery when navigation is unavailable or has no grants.
-  if (noConsoleAccess) return null;
+  if (noConsoleAccess || platformAdmin) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
