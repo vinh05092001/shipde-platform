@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { AuditDashboard } from '@shipde/contracts';
 import {
   CorrelationId,
@@ -15,7 +16,14 @@ import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
 import { SHIPMENT_STATUS_LABEL } from '@/features/exceptions/labels';
 import { AuditDrillDown } from './AuditDrillDown';
-import { loadSummary, MONEY_LABELS, MONEY_LEVELS, type SummaryFilters } from './summary-api';
+import {
+  loadSummary,
+  MONEY_LABELS,
+  MONEY_LEVELS,
+  readSummaryFilters,
+  summaryFilterParams,
+  type SummaryFilters,
+} from './summary-api';
 
 const UNFILTERED: SummaryFilters = { from: '', to: '', carrier: '' };
 
@@ -185,15 +193,42 @@ export function AuditSummary({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [filters, setFilters] = useState(UNFILTERED);
-  const [draft, setDraft] = useState(UNFILTERED);
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState(() => readSummaryFilters(searchParams?.toString() ?? ''));
+  const [draft, setDraft] = useState(filters);
   const [showFindings, setShowFindings] = useState(false);
+  const pendingHistory = useRef<SummaryFilters | null>(null);
   const { loading, data, failure } = useSessionRequest(
     token,
     filters,
     loadSummary,
     onSessionInvalid
   );
+
+  useEffect(() => {
+    const restore = () => {
+      const next = readSummaryFilters(window.location.search);
+      pendingHistory.current = null;
+      setDraft(next);
+      setFilters(next);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
+  useEffect(() => {
+    // Keep rejected filters editable locally. Only a successful submission becomes history.
+    if (!data || pendingHistory.current !== filters) return;
+    pendingHistory.current = null;
+    const url = new URL(window.location.href);
+    url.search = summaryFilterParams(filters, url.search).toString();
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+  }, [data, filters]);
+
+  const apply = (next: SummaryFilters) => {
+    pendingHistory.current = next;
+    setFilters(next);
+  };
   if (failure?.error.kind === 'forbidden') {
     return (
       <ForbiddenPanel
@@ -214,7 +249,7 @@ export function AuditSummary({
         className="modern-card space-y-3 p-4 sm:p-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!loading) setFilters({ ...draft });
+          if (!loading) apply({ ...draft });
         }}
       >
         <p id="audit-filter-help" className="text-sm text-(--text-secondary)">
@@ -265,7 +300,7 @@ export function AuditSummary({
             disabled={!canReset}
             onClick={() => {
               setDraft(UNFILTERED);
-              if (filters.from || filters.to || filters.carrier) setFilters({ ...UNFILTERED });
+              if (filters.from || filters.to || filters.carrier) apply({ ...UNFILTERED });
             }}
           >
             Xóa bộ lọc
