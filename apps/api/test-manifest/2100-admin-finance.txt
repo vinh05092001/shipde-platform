@@ -1,0 +1,2 @@
+bun test ./src/admin-finance/preview.unit.spec.ts
+bun test --timeout 30000 ./src/admin-finance/preview.supertest.spec.ts

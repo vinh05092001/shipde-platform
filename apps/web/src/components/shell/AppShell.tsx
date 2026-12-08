@@ -553,10 +553,23 @@ export function AppShell({
     const load = async () => {
       try {
         const options = { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal };
-        const [profileResponse, rolesResponse] = await Promise.all([
-          fetch(api + '/api/v1/me', options),
-          fetch(api + '/api/v1/roles', options),
-        ]);
+        const profileResponse = await fetch(api + '/api/v1/me', options);
+        const profile: ShellProfile | undefined = profileResponse.ok
+          ? (await profileResponse.json()).data
+          : undefined;
+        if (profile?.role === 'PLATFORM_ADMIN') {
+          // Only an active, shopless platform session gets the platform menu; the API still decides.
+          const platformSession =
+            profile.merchant_id === null && profile.status?.trim().toLowerCase() === 'active';
+          if (!abort.signal.aborted)
+            setNavigation({
+              token,
+              permissions: [],
+              targets: platformSession ? getNavigation([], profile.role) : [],
+            });
+          return;
+        }
+        const rolesResponse = await fetch(api + '/api/v1/roles', options);
         if (!profileResponse.ok || !rolesResponse.ok) {
           if (!abort.signal.aborted)
             setNavigation({
@@ -571,7 +584,6 @@ export function AppShell({
             });
           return;
         }
-        const profile = (await profileResponse.json()).data as ShellProfile;
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         const permissions = resolveRolePermissions(profile, roles);

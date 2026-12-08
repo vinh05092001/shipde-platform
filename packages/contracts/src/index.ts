@@ -388,6 +388,7 @@ export interface QueueSmokePayload {
 
 // --- Session Management Contracts (FEAT-AUTH-06) ---
 import { components } from './openapi';
+export type AdminOverview = components['schemas']['AdminOverview'];
 import type { operations } from './openapi';
 
 export const SessionStatus = {

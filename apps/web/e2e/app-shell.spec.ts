@@ -1,6 +1,7 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { created } from './return-evidence-fixtures';
+import { dashboardOk } from './role-dashboard-harness';
 
 // UI contract fixtures only: no live API or authorization claims are made by this suite.
 const permissions = [
@@ -9,20 +10,20 @@ const permissions = [
   'iam:shop_config',
   'iam:connect_observe_token',
 ];
-async function session(page: Page, grants = permissions, status = 200) {
-  await page.addInitScript(() => {
+async function session(page: Page, grants = permissions, status = 200, role = 'OWNER') {
+  await page.addInitScript((role) => {
     localStorage.setItem(
       'shipde_user',
-      JSON.stringify({ id: 'shell-user', full_name: 'Shell Test', role: 'OWNER' })
+      JSON.stringify({ id: 'shell-user', full_name: 'Shell Test', role })
     );
     localStorage.setItem(
       'shipde_merchant',
       JSON.stringify({ id: 'shell-shop', name: 'Shell Test Shop' })
     );
     localStorage.setItem('shipde_token', 'shell-ui-fixture');
-  });
+  }, role);
   await page.route('**/api/v1/me', (route) =>
-    route.fulfill({ json: { data: { role: 'OWNER', custom_role_id: 'shell-role' } } })
+    route.fulfill({ json: { data: { role, custom_role_id: 'shell-role' } } })
   );
   await page.route('**/api/v1/roles', (route) =>
     route.fulfill({
@@ -48,6 +49,41 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path });
   await info.attach(name, { path, contentType: 'image/png' });
 }
+
+// FEAT-COM-01 overview entry: the signed-in root opens the scoped /dashboard per tenant
+// role (grants mirror apps/api/src/rbac/rbac.constants.ts); signed-out stays at /.
+const overviewRoles: Record<string, string[]> = {
+  OWNER: ['order:view', 'shipment:track_exceptions', 'shipment:receive_return'],
+  OPS_CSKH: ['order:view', 'shipment:track_exceptions'],
+  WAREHOUSE: ['order:view', 'shipment:track_exceptions', 'shipment:receive_return'],
+  ACCOUNTANT: ['order:view'],
+};
+for (const [role, grants] of Object.entries(overviewRoles)) {
+  for (const width of [1440, 390]) {
+    test(`${role} signed-in root opens /dashboard at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+      await session(page, grants, 200, role);
+      const report = dashboardOk({
+        scope: role === 'OWNER' ? 'SHOP' : 'GRANTED',
+        exceptions: grants.includes('shipment:track_exceptions') ? undefined : null,
+        returns: grants.includes('shipment:receive_return') ? undefined : null,
+      });
+      await page.route('**/api/v1/reports/dashboard', (route) =>
+        route.fulfill({ json: report.json })
+      );
+      await page.goto('/');
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
+      await screenshot(page, info, `overview-entry-${role}-${width}`);
+    });
+  }
+}
+
+test('signed-out root stays at / and shows sign-in', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+});
 
 const currentSessionId = '11111111-1111-4111-8111-111111111111';
 const remoteSessionId = '22222222-2222-4222-8222-222222222222';
