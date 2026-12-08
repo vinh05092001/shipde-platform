@@ -130,6 +130,8 @@ for (const viewport of VIEWPORTS) {
       await expect(
         page.getByText('Mật khẩu chưa đạt đủ các điều kiện bên dưới.', { exact: true })
       ).toBeVisible();
+      await expect.soft(nameInput).toBeFocused();
+      await expect(nameInput).toHaveAccessibleDescription('Nhập họ tên của bạn.');
       expect(acceptRequests).toHaveLength(0);
 
       await captureEvidence(page, testInfo, `invite-validation-${viewport.name}`);
@@ -148,7 +150,8 @@ for (const viewport of VIEWPORTS) {
       // Server error keeps form input intact and alert can be dismissed by accessible name.
       await confirmInput.fill(credential);
       await activateButton.click();
-      await expect(page.getByText('Vui lòng thử lại.', { exact: true })).toBeVisible();
+      const submitAlert = page.getByRole('alert').filter({ hasText: 'Vui lòng thử lại.' });
+      await expect.soft(submitAlert).toBeFocused();
       await expect(nameInput).toHaveValue('Người dùng mẫu');
       await page.getByRole('button', { name: 'Đóng thông báo lỗi', exact: true }).click();
       await expect(page.getByText('Vui lòng thử lại.', { exact: true })).toHaveCount(0);

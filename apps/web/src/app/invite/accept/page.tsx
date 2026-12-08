@@ -155,6 +155,16 @@ function AcceptInvitationContent() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [success, setSuccess] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const submitAlertRef = useRef<HTMLDivElement>(null);
+  const focusSubmitError = useRef(false);
+
+  useEffect(() => {
+    if (submitting || !focusSubmitError.current) return;
+    focusSubmitError.current = false;
+    const invalidField = formRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]');
+    (invalidField ?? submitAlertRef.current)?.focus();
+  });
 
   const verifyToken = useCallback(async (tok: string) => {
     setVerifying(true);
@@ -230,6 +240,7 @@ function AcceptInvitationContent() {
     }
 
     if (Object.keys(clientErrors).length > 0) {
+      focusSubmitError.current = true;
       setFieldErrors(clientErrors);
       setSubmitting(false);
       return;
@@ -262,6 +273,7 @@ function AcceptInvitationContent() {
 
       setSuccess(true);
     } catch (err: any) {
+      focusSubmitError.current = true;
       setSubmitError(err.message || 'Lỗi kết nối máy chủ');
     } finally {
       setSubmitting(false);
@@ -392,8 +404,15 @@ function AcceptInvitationContent() {
 
               {submitError && (
                 <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div className="flex-1 font-medium">{submitError}</div>
+                  <AlertCircle aria-hidden="true" className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div
+                    ref={submitAlertRef}
+                    role="alert"
+                    tabIndex={-1}
+                    className="flex-1 font-medium"
+                  >
+                    {submitError}
+                  </div>
                   <button
                     type="button"
                     aria-label="Đóng thông báo lỗi"
@@ -405,7 +424,7 @@ function AcceptInvitationContent() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+              <form ref={formRef} onSubmit={handleSubmit} className="space-y-4 text-sm">
                 <div>
                   <label
                     htmlFor="accept-name"

@@ -3,7 +3,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
-import { Mail, Phone, Lock, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import {
+  Mail,
+  Phone,
+  Lock,
+  AlertCircle as StatusAlertIcon,
+  CheckCircle2,
+  Loader2,
+} from 'lucide-react';
 
 interface Props {
   onBackToLogin: () => void;
@@ -110,7 +117,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
             role="alert"
             className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-semibold text-amber-900"
           >
-            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>
               Quá nhiều yêu cầu.{' '}
               {rateLimitRetryAfter ? `Thử lại sau ${rateLimitRetryAfter} giây.` : 'Có thể thử lại.'}
@@ -176,7 +183,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
               role="alert"
               className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-semibold text-rose-800"
             >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
           )}

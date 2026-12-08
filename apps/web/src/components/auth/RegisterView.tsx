@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
 import {
@@ -11,7 +11,7 @@ import {
   ArrowRight,
   User,
   CheckCircle2,
-  AlertTriangle,
+  AlertTriangle as StatusAlertIcon,
   Clock,
   RefreshCw,
   KeyRound,
@@ -50,6 +50,15 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusInvalidField = useRef(false);
+
+  useEffect(() => {
+    if (loading || verifyLoading || !focusInvalidField.current) return;
+    focusInvalidField.current = false;
+    formRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+  });
 
   // Countdown timer for resend cooldown
   useEffect(() => {
@@ -83,6 +92,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     setFieldErrors({});
 
     if (!termsAccepted) {
+      focusInvalidField.current = true;
       setFieldErrors({
         terms_accepted: 'Đánh dấu đồng ý điều khoản để tiếp tục.',
       });
@@ -121,6 +131,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
         res.fields.forEach((f) => {
           errMap[f.field] = f.message;
         });
+        focusInvalidField.current = true;
         setFieldErrors(errMap);
       } else {
         setGeneralError(res.error || 'Chưa đăng ký được. Kiểm tra thông tin rồi thử lại.');
@@ -137,7 +148,9 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    setResendError(null);
     if (!verificationCode.trim()) {
+      focusInvalidField.current = true;
       setVerifyError('Nhập mã trong email hoặc tin nhắn.');
       return;
     }
@@ -158,6 +171,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     if (res.success) {
       setStep('VERIFIED_SUCCESS');
     } else {
+      focusInvalidField.current = true;
       setVerifyError(
         res.error ||
           res.nextAction ||
@@ -177,10 +191,11 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
       setResendMessage(
         `Đã gửi lại mã xác thực tới ${channel === 'email' ? 'email' : 'số điện thoại'}.`
       );
-      setVerifyError(null);
+      setResendError(null);
     } else {
-      setVerifyError(res.error || 'Chưa gửi lại được mã. Đợi giây lát rồi thử lại.');
+      setResendError(res.error || 'Chưa gửi lại được mã. Đợi giây lát rồi thử lại.');
     }
+    setVerifyError(null);
   };
 
   const maskIdentifier = (val: string): string => {
@@ -232,7 +247,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
           {duplicateIdentifier && (
             <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs space-y-2">
               <div className="flex items-center gap-2 font-bold text-amber-800">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <StatusAlertIcon className="w-4 h-4 shrink-0" />
                 <span>{duplicateIdentifier}</span>
               </div>
               <button
@@ -268,7 +283,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
             </div>
           )}
 
-          <form onSubmit={handleRegister} className="space-y-4 text-sm">
+          <form ref={formRef} onSubmit={handleRegister} className="space-y-4 text-sm">
             {/* Merchant Name */}
             <div>
               <label
@@ -508,14 +523,18 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
             </div>
           )}
 
-          {verifyError && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{verifyError}</span>
+          {(verifyError || resendError) && (
+            <div
+              id={verifyError ? 'register-verification-error' : undefined}
+              role="alert"
+              className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2"
+            >
+              <StatusAlertIcon aria-hidden="true" className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{verifyError || resendError}</span>
             </div>
           )}
 
-          <form onSubmit={handleVerify} className="space-y-4 text-sm">
+          <form ref={formRef} onSubmit={handleVerify} className="space-y-4 text-sm">
             <div>
               <label
                 htmlFor="register-verification-code"
@@ -530,6 +549,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                 />
                 <input
                   id="register-verification-code"
+                  aria-invalid={Boolean(verifyError)}
+                  aria-describedby={verifyError ? 'register-verification-error' : undefined}
                   autoComplete="one-time-code"
                   autoFocus
                   type="text"
@@ -537,6 +558,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                   onChange={(e) => {
                     setVerificationCode(e.target.value);
                     if (verifyError) setVerifyError(null);
+                    if (resendError) setResendError(null);
                   }}
                   placeholder={registeredPhone ? '123456' : 'Mã trong email'}
                   className="modern-input w-full pl-10 h-11 text-sm font-mono font-medium"
