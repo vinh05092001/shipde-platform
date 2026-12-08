@@ -255,7 +255,7 @@ Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria pass
 
 ### Staff management UI — 2026-12-08
 
-- The header groups the staff title, export and invitation actions. The forbidden state is a single line. The staff page removes local-only branch management, sample role matrix and mock device sessions from its tabs. Those functions have existing dedicated routes.
+- The header groups the staff title, export and invitation actions. The staff page keeps the established invitation action and access-denied heading. The invitation form continues to use the existing flow. The staff page removes local-only branch management, sample role matrix and mock device sessions from its tabs. Those functions have existing dedicated routes.
 - The scope editor lists active branches and warehouses returned by the session-authorized APIs. It uses the actor's grantable identifiers and retains assignments missing from the displayed pages. Toggling a wildcard on and back off restores the prior selection. Failed directory reads show an inline recovery action.
 - The suspend, activate and deactivate confirmation dialogs have a programmatic name, retain keyboard focus and return it to the opener. API and authorization policy stay unchanged.
 - Focused Chromium coverage exercises the existing list filters and writes, and opening the scope editor with real contract-shaped directory data.

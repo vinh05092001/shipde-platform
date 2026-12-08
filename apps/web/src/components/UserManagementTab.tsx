@@ -83,7 +83,7 @@ const USER_COLUMN_DATE = new Intl.DateTimeFormat('vi-VN', {
 });
 
 export const USERS_EMPTY_STATE_TEXT = 'Chưa có nhân viên nào trong cửa hàng';
-export const USERS_FORBIDDEN_TEXT = 'Bạn không có quyền quản lý nhân viên';
+export const USERS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
 export const USERS_RETRY_LABEL = 'Thử lại';
 export const USERS_SCOPE_SUCCESS_TOAST = 'Đã cập nhật phạm vi quyền hạn thành công';
 export const USER_SUSPEND_SUCCESS_TOAST = 'Đã tạm dừng người dùng thành công';
@@ -228,7 +228,7 @@ export interface UserManagementTabProps {
   initialFieldErrors?: Record<string, string>;
   initialActiveSubTab?: 'members' | 'invitations';
   initialSubTab?: 'members' | 'invitations';
-  /** Extra header actions rendered before "Mời nhân viên" (e.g. the user export launcher). */
+  /** Extra header actions rendered before the invitation action (e.g. the user export launcher). */
   headerActions?: React.ReactNode;
 }
 
@@ -759,7 +759,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             title={isUsersForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Mời nhân viên</span>
+            <span>+ Mời Thành Viên Mới</span>
           </button>
         </div>
       </div>

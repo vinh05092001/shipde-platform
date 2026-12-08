@@ -165,7 +165,7 @@ async function runUsersPageStatesTest() {
     'Forbidden state must render forbidden callout container'
   );
   assert.ok(
-    forbiddenHtml.includes('Bạn không có quyền quản lý nhân viên'),
+    forbiddenHtml.includes('403 — Không Có Quyền Truy Cập'),
     'Forbidden state must render the one-line forbidden message'
   );
   assert.ok(
