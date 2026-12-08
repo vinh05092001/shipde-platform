@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { GlobalSearchModal, GlobalSearchContent } from '@/components/GlobalSearchModal';
 import SearchPage, { SearchPageContent } from '@/app/search/page';
 import { ShipmentListTab } from '@/components/ShipmentListTab';
+import { MASTER_SHIPMENTS } from '@/services/unifiedDataStore';
 import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
 import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ClaimCasesTab } from '@/components/ClaimCasesTab';
@@ -454,12 +455,18 @@ async function runGlobalSearchTestSuite() {
     'ShipmentListTab must never fabricate a selected row for missing order'
   );
 
-  // Recovery: clearing selected order restores authorized shipment list
+  // Recovery: an available shipment within the default creation window remains visible.
+  const recentShipment = {
+    ...MASTER_SHIPMENTS[0],
+    created_at: new Date().toISOString(),
+    order_code: 'ORD_RECOVERY_CURRENT',
+  };
   const recoveredOrderTabHtml = renderToStaticMarkup(
     React.createElement(ShipmentListTab, {
       onOpenTrackingModal: () => {},
       selectedOrderId: null,
       selectedOrderCode: null,
+      sessionShipments: [recentShipment],
     })
   );
   assert.ok(
@@ -467,7 +474,7 @@ async function runGlobalSearchTestSuite() {
     'ShipmentListTab must not show not-found alert after recovery'
   );
   assert.ok(
-    recoveredOrderTabHtml.includes('ORD_ANAN_1042'),
+    recoveredOrderTabHtml.includes('ORD_RECOVERY_CURRENT'),
     'ShipmentListTab must restore authorized shipment list after recovery'
   );
   console.log('   ✅ Order activation & missing-order recovery verified');

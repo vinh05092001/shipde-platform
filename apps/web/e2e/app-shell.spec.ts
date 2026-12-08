@@ -1,5 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { created } from './return-evidence-fixtures';
 
 // UI contract fixtures only: no live API or authorization claims are made by this suite.
 const permissions = [
@@ -173,6 +174,68 @@ test('Control Tower hides manual order creation when the signed-in owner lacks t
   await expect(page.getByRole('link', { name: 'Tạo đơn thủ công' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Tạo đơn hàng/ })).toHaveCount(0);
 });
+
+for (const width of [1440, 390]) {
+  test(`returns toolbar keeps the session scope and evidence filter at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    const problems: string[] = [];
+    page.on('pageerror', (error) => problems.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') problems.push(message.text());
+    });
+    await page.route('**/api/v1/**', (route) => {
+      problems.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+      return route.abort();
+    });
+    await session(page, ['shipment:receive_return']);
+    const evidence = created({ merchant_id: 'shell-shop' }).data;
+    const queries: Record<string, string>[] = [];
+    await page.route('**/api/v1/attachments?**', (route) => {
+      const request = route.request();
+      expect(request.method()).toBe('GET');
+      expect(request.headers().authorization).toBe('Bearer shell-ui-fixture');
+      const params = new URL(request.url()).searchParams;
+      queries.push(Object.fromEntries(params));
+      const data =
+        !params.has('entity_id') || params.get('entity_id') === evidence.entity_id
+          ? [evidence]
+          : [];
+      return route.fulfill({
+        json: {
+          success: true,
+          data,
+          meta: { correlation_id: 'shell-evidence', page: 1, page_size: 20, total: data.length },
+        },
+      });
+    });
+
+    await page.goto('/?view=returns');
+    const toolbar = page.getByRole('region', { name: 'Thao tác vận hành' });
+    const panel = page.getByTestId('evidence-read-panel');
+    const defaultQuery = { entity_type: 'RETURN', page: '1', page_size: '20' };
+    await expect(panel.getByTestId('evidence-list-summary')).toContainText('1 / 1');
+    expect(queries.length).toBeGreaterThan(0);
+    for (const initial of queries) expect(initial).toEqual(defaultQuery);
+    queries.length = 0;
+    await expect(toolbar.getByRole('button', { name: 'Tìm vận đơn và đơn hàng' })).toBeVisible();
+    await expect(
+      toolbar.getByRole('button', { name: /Toàn Hệ Thống|Kho Vận Tân Bình/ })
+    ).toHaveCount(0);
+    await screenshot(page, info, `returns-scope-${width}`);
+
+    await panel.getByLabel('Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn').fill('RET-OTHER');
+    await panel.getByRole('button', { name: 'Tra cứu', exact: true }).click();
+    await expect(panel.getByTestId('evidence-list-empty')).toContainText(
+      'Không có bằng chứng nào khớp'
+    );
+    await panel.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+    await expect(panel.getByTestId('evidence-list-summary')).toContainText('1 / 1');
+    expect(queries).toEqual([{ ...defaultQuery, entity_id: 'RET-OTHER' }, defaultQuery]);
+    expect(problems).toEqual([]);
+  });
+}
 
 const importsPath = '/settings/imports';
 const importsLabel = 'Nhập dữ liệu';

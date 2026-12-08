@@ -42,9 +42,7 @@ import {
   Database,
   Search,
   Settings,
-  ChevronDown,
   ShieldCheck,
-  Store,
   Key,
   X,
 } from 'lucide-react';
@@ -120,7 +118,7 @@ export function handleSearchResultActivation(
 }
 
 export default function ShipDeConsoleApp() {
-  const { user, merchant, isAuthenticated, isHydrating, switchRole } = useAuth();
+  const { user, isAuthenticated, isHydrating, switchRole } = useAuth();
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
   const searchParams = useSearchParams();
@@ -160,19 +158,6 @@ export default function ShipDeConsoleApp() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [selectedStore, setSelectedStore] = useState<string>('ALL');
-  const [storeMenuOpen, setStoreMenuOpen] = useState(false);
-
-  const STORES_LIST = [
-    { id: 'ALL', name: 'Toàn Hệ Thống (Tất cả 4 chi nhánh)', code: 'ALL' },
-    { id: 'store_01', name: 'Chi Nhánh Quận 3 (Trụ Sở Chính)', code: 'HCM-Q3' },
-    { id: 'store_02', name: 'Kho Vận Tân Bình', code: 'HCM-TB' },
-    { id: 'store_03', name: 'Chi Nhánh Hà Nội (Cầu Giấy)', code: 'HN-CG' },
-    { id: 'store_04', name: 'Chi Nhánh Đà Nẵng (Hải Châu)', code: 'DN-HC' },
-  ];
-
-  const currentStoreObj = STORES_LIST.find((s) => s.id === selectedStore) || STORES_LIST[0];
-
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
@@ -379,50 +364,7 @@ export default function ShipDeConsoleApp() {
           aria-label="Thao tác vận hành"
           className="border-b border-(--border-subtle) bg-(--bg-card)"
         >
-          <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            {/* Store / Branch Scope Selector */}
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setStoreMenuOpen(!storeMenuOpen)}
-                  className="h-9 flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-slate-50 hover:bg-slate-100 px-3 rounded-lg border border-slate-200 transition cursor-pointer"
-                >
-                  <Store className="w-3.5 h-3.5 text-(--primary)" />
-                  <span className="truncate max-w-52">{currentStoreObj.name}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                </button>
-
-                {storeMenuOpen && (
-                  <div className="absolute left-0 mt-1.5 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
-                    <div className="px-2.5 py-1.5 border-b border-slate-100 font-bold text-[11px] text-slate-400 uppercase tracking-wider">
-                      Phạm vi chi nhánh / kho xuất hàng:
-                    </div>
-                    {STORES_LIST.map((store) => (
-                      <button
-                        key={store.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedStore(store.id);
-                          setStoreMenuOpen(false);
-                          showToast(`Đã chuyển phạm vi: ${store.name}`);
-                        }}
-                        className={`w-full text-left px-3 py-2 rounded-lg transition flex items-center justify-between ${
-                          selectedStore === store.id
-                            ? 'bg-[#FFF5F0] text-[#c23807] font-bold'
-                            : 'hover:bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        <span className="truncate">{store.name}</span>
-                        <span className="font-mono text-xs text-slate-400">{store.code}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Top Operational Status & Actions */}
+          <div className="max-w-[1600px] mx-auto px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               {/* Existing entity search: Ctrl/Cmd+Shift+K */}
               <button
