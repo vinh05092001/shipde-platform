@@ -231,4 +231,3 @@ pnpm test:integration
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1299): Guarded `verifyEmail` and `verifyPhone` inside the Prisma transaction to reject `suspended`/`disabled` accounts with 403 and only promote `pending_verification` to `active`, with 8 unit tests.
-
