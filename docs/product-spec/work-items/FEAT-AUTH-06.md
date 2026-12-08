@@ -194,4 +194,3 @@ AC-SESS-22 follow-up: the original shell failed the browser case for pending ser
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1301): Added `@Header('Cache-Control', 'private, no-store')` directly on all four `SessionController` origin endpoints with unit test coverage.
-
