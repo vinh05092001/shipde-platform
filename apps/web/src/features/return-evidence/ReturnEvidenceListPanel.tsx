@@ -723,6 +723,12 @@ function ReadWorkspace({
   } = useReturnEvidenceRead(token, onSignedOut, canQuarantine);
 
   const feedbackRef = useRef<HTMLDivElement | null>(null);
+  // Event audit 08/12 (P2): a rejected filter is marked invalid and focused on every submit.
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const [filterSubmits, setFilterSubmits] = useState(0);
+  useEffect(() => {
+    if (filterSubmits > 0 && filterProblem) filterInputRef.current?.focus();
+  }, [filterSubmits, filterProblem]);
   const desktopSelectAllRef = useRef<HTMLInputElement | null>(null);
   const mobileSelectAllRef = useRef<HTMLInputElement | null>(null);
 
@@ -755,6 +761,7 @@ function ReadWorkspace({
     event.preventDefault();
     if (deleteState.deleting) return;
     applyFilter();
+    setFilterSubmits((n) => n + 1);
   };
 
   return (
@@ -779,7 +786,10 @@ function ReadWorkspace({
             Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn
           </span>
           <input
+            ref={filterInputRef}
             type="text"
+            aria-invalid={filterProblem ? true : undefined}
+            aria-describedby={filterProblem ? 'evidence-filter-error' : undefined}
             className="modern-input w-full font-mono"
             data-testid="evidence-filter-input"
             disabled={deleteState.deleting}
@@ -823,7 +833,12 @@ function ReadWorkspace({
       </form>
 
       {filterProblem && (
-        <p role="alert" data-testid="evidence-filter-error" className="text-(--status-risk-text)">
+        <p
+          id="evidence-filter-error"
+          role="alert"
+          data-testid="evidence-filter-error"
+          className="text-(--status-risk-text)"
+        >
           {FILTER_PROBLEM_TEXT[filterProblem]}
         </p>
       )}
