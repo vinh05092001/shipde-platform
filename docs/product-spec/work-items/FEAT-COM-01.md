@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*`, tracking code copy slice: `apps/web/e2e/tracking-code-copy.interactions.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -267,3 +267,7 @@ bash "$heavy" bun run build &&
 - Keep command dialog actions inside the viewport, including the retry action after an uncertain import response. The dialog scrolls internally if its content exceeds the available height.
 - Chromium confirmed that the command palette extended to 242 px in a 220 px viewport before the fix. On the production build, the palette stays inside the viewport and opens the selected destination when clicked. Three AppShell navigation and focus tests passed.
 - AC-COM-04-10f also passed at 1280×720 and 1280×600 with the compiled production CSS and stubbed API responses. The test reconciles the initial 500 response, then clicks retry and verifies the promoted result.
+
+## Tracking code copy verification
+
+"Sao chép mã" now waits for the clipboard write. It announces "Đã sao chép" through a polite live region, or "Chưa sao chép được" when the browser refuses the write. The button is named with its code, and the copy icon also shows on keyboard focus. Chromium failed both cases on the base and passed 2/2 after the fix. Typecheck and targeted lint passed.
