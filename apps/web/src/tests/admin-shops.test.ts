@@ -68,6 +68,11 @@ async function runAdminShopsFrontendSuite() {
   });
   const unauthGetRes = await GET(unauthGetReq);
   assert.strictEqual(unauthGetRes.status, 403, 'Signed-out GET must return 403 Forbidden');
+  assert.strictEqual(
+    unauthGetRes.headers.get('cache-control'),
+    'private, no-store',
+    'GET /api/admin/shops must emit Cache-Control: private, no-store at origin'
+  );
   const unauthGetJson = await unauthGetRes.json();
   assert.strictEqual(unauthGetJson?.error?.code, 'FORBIDDEN');
 
@@ -78,6 +83,11 @@ async function runAdminShopsFrontendSuite() {
   });
   const unauthPostRes = await POST(unauthPostReq);
   assert.strictEqual(unauthPostRes.status, 403, 'Signed-out POST must return 403 Forbidden');
+  assert.strictEqual(
+    unauthPostRes.headers.get('cache-control'),
+    'private, no-store',
+    'POST /api/admin/shops must emit Cache-Control: private, no-store at origin'
+  );
   const unauthPostJson = await unauthPostRes.json();
   assert.strictEqual(unauthPostJson?.error?.code, 'FORBIDDEN');
   console.log('✅ AC-ADMIN-15: Signed-out requests rejected with 403 Forbidden');

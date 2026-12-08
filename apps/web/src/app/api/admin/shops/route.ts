@@ -129,17 +129,23 @@ export function verifyAdminAuthorization(req: NextRequest, isMutation = false): 
   return { authorized: true, statusCode: 200, token: rawToken, message: 'OK' };
 }
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
+
+function noStoreJson(body: unknown, status: number) {
+  return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
+}
+
 export async function GET(req: NextRequest) {
   const auth = verifyAdminAuthorization(req);
   if (!auth.authorized) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: {
           code: 'FORBIDDEN',
           message: auth.message,
         },
       },
-      { status: auth.statusCode }
+      auth.statusCode
     );
   }
 
@@ -163,43 +169,43 @@ export async function GET(req: NextRequest) {
     });
 
     const data = await res.json().catch(() => ({}));
-    return NextResponse.json(data, { status: res.status });
+    return noStoreJson(data, res.status);
   } catch (err: any) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: {
           code: 'UPSTREAM_ERROR',
           message: err?.message || 'Không thể kết nối đến máy chủ quản trị',
         },
       },
-      { status: 502 }
+      502
     );
   }
 }
 
 function createShopUpstreamError(status: number) {
-  return NextResponse.json(
+  return noStoreJson(
     {
       error: {
         code: 'UPSTREAM_ERROR',
         message: 'Không thể xác nhận kết quả khởi tạo cửa hàng.',
       },
     },
-    { status }
+    status
   );
 }
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdminAuthorization(req, true);
   if (!auth.authorized) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: {
           code: 'FORBIDDEN',
           message: auth.message,
         },
       },
-      { status: auth.statusCode }
+      auth.statusCode
     );
   }
 
@@ -221,18 +227,18 @@ export async function POST(req: NextRequest) {
 
     const data = await res.json().catch(() => ({}));
     if (res.status === 503 && data?.error?.code === 'DELIVERY_FAILED') {
-      return NextResponse.json(
+      return noStoreJson(
         {
           error: {
             code: 'DELIVERY_FAILED',
             message: 'Đã ghi nhận cửa hàng nhưng chưa gửi được liên kết thiết lập mật khẩu.',
           },
         },
-        { status: 503 }
+        503
       );
     }
     if (res.status >= 500) return createShopUpstreamError(res.status);
-    return NextResponse.json(data, { status: res.status });
+    return noStoreJson(data, res.status);
   } catch {
     return createShopUpstreamError(502);
   }
