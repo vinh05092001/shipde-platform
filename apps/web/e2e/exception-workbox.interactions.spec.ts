@@ -293,6 +293,7 @@ test('a dispatcher opens a case, restores focus and keeps filters through histor
   await serve(page, { list: () => list([item(1)]) });
   const carrier = page.getByLabel('Hãng vận chuyển');
   const type = page.getByLabel('Loại ngoại lệ');
+  await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   await carrier.selectOption('GHN');
   await expect(page.getByTestId('exception-table')).toBeVisible();
   await type.selectOption('DELIVERY_FAIL');
@@ -306,11 +307,56 @@ test('a dispatcher opens a case, restores focus and keeps filters through histor
   );
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
+  // Let the cleared list answer before Back, so no request is superseded mid-flight.
+  const cleared = page.waitForResponse((r) => r.url().endsWith('/exceptions?page=1&page_size=50'));
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).first().click();
   await expect(page).not.toHaveURL(/carrier_code=/);
+  await cleared;
   await expect(page.getByTestId('exception-table')).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId('exception-table')).toBeVisible();
   await expect(carrier).toHaveValue('GHN');
   await expect(type).toHaveValue('DELIVERY_FAIL');
+});
+
+test('the case drawer links each next step; refresh and the filter toggle act', async ({
+  page,
+}) => {
+  const stuck = item(2, { exception_type: 'STUCK_IN_TRANSIT' });
+  const seen = await serve(page, { list: () => list([item(1), stuck]) });
+  const row = page.getByTestId(`exception-row-${item(1).id}`);
+  await expect(row).toBeVisible();
+
+  await row.getByRole('button', { name: item(1).tracking_code }).click();
+  const detail = page.getByRole('dialog', { name: 'Chi tiết ngoại lệ' });
+  await expect(row).toHaveClass(/primary-subtle/);
+  await expect(detail).toContainText('1.250.000 ₫');
+  await expect(detail.getByRole('link', { name: 'Phân công' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/assignment`
+  );
+  await expect(detail.getByRole('link', { name: 'Yêu cầu giao lại' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/redelivery`
+  );
+  await detail.getByRole('button', { name: /Đóng/ }).click();
+  await expect(detail).toBeHidden();
+  await expect(row).not.toHaveClass(/primary-subtle/);
+
+  // Redelivery is offered only for a failed delivery.
+  await page.getByRole('button', { name: stuck.tracking_code }).click();
+  await expect(detail.getByRole('link', { name: 'Phân công' })).toBeVisible();
+  await expect(detail.getByRole('link', { name: 'Yêu cầu giao lại' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const before = seen.length;
+  await page.getByRole('button', { name: 'Làm mới', exact: true }).click();
+  await expect.poll(() => seen.length).toBe(before + 1);
+  await expect(row).toBeVisible();
+
+  const toggle = page.getByRole('button', { name: /^Bộ lọc/ });
+  const expanded = await toggle.getAttribute('aria-expanded');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', expanded === 'true' ? 'false' : 'true');
+  await expect(page.getByLabel('Loại ngoại lệ')).toBeVisible({ visible: expanded !== 'true' });
 });

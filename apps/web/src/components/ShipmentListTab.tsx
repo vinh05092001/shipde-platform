@@ -339,7 +339,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             type="button"
             onClick={() => setToast(null)}
             aria-label="Đóng thông báo"
-            className="font-bold text-slate-400 hover:text-white"
+            className="text-(--text-secondary) hover:text-(--text-primary)"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -350,7 +350,9 @@ export const ShipmentListTab: React.FC<Props> = ({
         <header className="flex flex-wrap items-center gap-2">
           <Package aria-hidden="true" size={22} className="text-(--primary)" />
           <h1 className="text-2xl font-bold">Vận đơn</h1>
-          <span className="text-xs text-(--text-secondary)">Dữ liệu mẫu và trong phiên</span>
+          <span className="badge-info text-xs" title="Dữ liệu mẫu và đơn tạo trong phiên">
+            Dữ liệu mẫu
+          </span>
           {/* Time Range Selector */}
           <div>
             <select

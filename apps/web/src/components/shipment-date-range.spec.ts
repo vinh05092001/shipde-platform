@@ -226,3 +226,87 @@ test('warehouse and period persist from a direct link, clear together and return
   await expect(dateControl(page)).toHaveValue('7d');
   await expect(warehouse).toHaveValue('store_03');
 });
+
+test('every list control changes the visible rows, the URL or the selection', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-08-16T17:00:00Z') });
+  await page.goto(new URL('/shipments?period=90d', url).href, { waitUntil: 'domcontentloaded' });
+  const rows = visibleCodes(page);
+  await expect(rows).toHaveText(codes(MASTER_SHIPMENTS.slice(0, 20)));
+  // This role has no create-order navigation target, so no create button is offered.
+  await expect(page.getByRole('button', { name: 'Tạo vận đơn' })).toHaveCount(0);
+
+  // Refresh re-reads the clock: the check time moves only when the button is pressed.
+  const checked = page.locator('header time');
+  const shown = await checked.textContent();
+  await page.clock.fastForward('02:00');
+  await expect(checked).toHaveText(shown!);
+  await page.getByRole('button', { name: 'Làm mới danh sách' }).click();
+  await expect(checked).not.toHaveText(shown!);
+
+  // Status, match and open-case filters each narrow the rows and land in the URL.
+  const failed = MASTER_SHIPMENTS.filter((row) => row.status === 'delivery_fail');
+  await page
+    .getByRole('combobox', { name: 'Trạng thái', exact: true })
+    .selectOption('delivery_fail');
+  await expect(page).toHaveURL(/status=delivery_fail/);
+  await expect(rows).toHaveText(codes(failed.slice(0, 20)));
+  await page.getByRole('button', { name: 'Lọc thêm' }).click();
+  await page.getByRole('combobox', { name: 'Ghép mã' }).selectOption('matched_exact');
+  await expect(page).toHaveURL(/match=matched_exact/);
+  const exact = failed.filter((row) => row.match_status === 'matched_exact');
+  await expect(rows).toHaveText(codes(exact.slice(0, 20)));
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('ALL');
+  await expect(page).not.toHaveURL(/status=/);
+  await page.getByLabel('Hồ sơ mở').check();
+  await expect(page).toHaveURL(/open=1/);
+  const open = MASTER_SHIPMENTS.filter(
+    (row) =>
+      row.match_status === 'matched_exact' &&
+      (row.has_open_exception || row.has_open_discrepancy || row.has_open_claim)
+  );
+  await expect(rows).toHaveText(codes(open.slice(0, 20)));
+  await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).first().click();
+  await expect(page).not.toHaveURL(/match=|open=|period=/);
+
+  // Search narrows to one shipment; its clear button restores the page.
+  await page.getByRole('combobox', { name: 'Khoảng ngày tạo vận đơn' }).selectOption('90d');
+  const search = page.getByRole('textbox', { name: 'Tìm vận đơn' });
+  await search.fill(MASTER_SHIPMENTS[0].tracking_code);
+  const term = MASTER_SHIPMENTS[0].tracking_code.toLowerCase();
+  const found = MASTER_SHIPMENTS.filter(
+    (row) =>
+      row.tracking_code.toLowerCase().includes(term) || row.order_code.toLowerCase().includes(term)
+  );
+  expect(found.length).toBeLessThan(20);
+  await expect(rows).toHaveText(codes(found));
+  await page.getByRole('button', { name: 'Xóa tìm kiếm' }).click();
+  await expect(search).toHaveValue('');
+  await expect(rows).toHaveText(codes(MASTER_SHIPMENTS.slice(0, 20)));
+
+  // Selecting the page shows the bulk bar; paging or a new page size clears the selection.
+  const all = page.getByRole('checkbox', { name: 'Chọn cả trang' });
+  const bulk = page.getByRole('region', { name: 'Thao tác hàng loạt' });
+  await all.check();
+  await expect(bulk).toContainText('Đã chọn 20');
+  await expect(page.locator('tbody tr[data-selected="true"]')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Trang Sau' }).click();
+  await expect(bulk).toBeHidden();
+  await expect(rows).toHaveText(codes(MASTER_SHIPMENTS.slice(20, 40)));
+  await all.check();
+  await page.getByRole('button', { name: 'Trang Trước' }).click();
+  await expect(bulk).toBeHidden();
+  await all.check();
+  await page.getByRole('combobox', { name: 'Dòng mỗi trang' }).selectOption('50');
+  await expect(bulk).toBeHidden();
+  await expect(rows).toHaveCount(Math.min(50, MASTER_SHIPMENTS.length));
+  await all.uncheck();
+
+  // Export reports its count in a toast that can be dismissed.
+  const done = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Xuất CSV' }).click();
+  await done;
+  const toast = page.getByRole('status').filter({ hasText: 'Đã xuất' });
+  await expect(toast).toContainText(`Đã xuất ${MASTER_SHIPMENTS.length} vận đơn.`);
+  await toast.getByRole('button', { name: 'Đóng thông báo' }).click();
+  await expect(toast).toBeHidden();
+});
