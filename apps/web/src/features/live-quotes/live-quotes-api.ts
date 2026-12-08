@@ -119,6 +119,24 @@ function parseIntField(raw: string, min: number, max: number): number | null {
   return n;
 }
 
+const DIM_FIELDS: LiveQuoteField[] = ['lengthCm', 'widthCm', 'heightCm'];
+
+/** Form fields a rejected payload can name, in form order (the first one gets focus). */
+export type LiveQuoteField =
+  | 'originProvince'
+  | 'originDistrict'
+  | 'originWard'
+  | 'destProvince'
+  | 'destDistrict'
+  | 'destWard'
+  | 'weightGram'
+  | 'declaredValueVnd'
+  | 'codAmountVnd'
+  | 'lengthCm'
+  | 'widthCm'
+  | 'heightCm'
+  | 'serviceCodes';
+
 export function buildLiveQuotePayload(form: {
   originProvince: string;
   originDistrict: string;
@@ -134,7 +152,7 @@ export function buildLiveQuotePayload(form: {
   codAmountVnd: string;
   serviceCodes?: string;
   accountIds?: string[];
-}): { payload: LiveQuotePayload } | { error: string } {
+}): { payload: LiveQuotePayload } | { error: string; fields: LiveQuoteField[] } {
   const origin: LiveQuoteAddress = {
     province_code: form.originProvince.trim(),
     district_code: form.originDistrict.trim(),
@@ -145,30 +163,39 @@ export function buildLiveQuotePayload(form: {
     district_code: form.destDistrict.trim(),
     ward_code: form.destWard.trim(),
   };
-  for (const code of [
-    origin.province_code,
-    origin.district_code,
-    origin.ward_code,
-    destination.province_code,
-    destination.district_code,
-    destination.ward_code,
-  ]) {
-    if (!GSO_CODE_RE.test(code)) {
-      return { error: 'Vui lòng nhập đầy đủ mã Tỉnh/Quận/Phường hợp lệ cho nơi gửi và nơi nhận.' };
-    }
+  const codes: [LiveQuoteField, string][] = [
+    ['originProvince', origin.province_code],
+    ['originDistrict', origin.district_code],
+    ['originWard', origin.ward_code],
+    ['destProvince', destination.province_code],
+    ['destDistrict', destination.district_code],
+    ['destWard', destination.ward_code],
+  ];
+  const badCodes = codes.filter(([, code]) => !GSO_CODE_RE.test(code)).map(([field]) => field);
+  if (badCodes.length > 0) {
+    return {
+      error: 'Vui lòng nhập đầy đủ mã Tỉnh/Quận/Phường hợp lệ cho nơi gửi và nơi nhận.',
+      fields: badCodes,
+    };
   }
 
   const weight = parseIntField(form.weightGram, 1, 1_000_000);
   if (weight === null) {
-    return { error: 'Khối lượng kiện hàng phải là số nguyên từ 1 đến 1.000.000 gram.' };
+    return {
+      error: 'Khối lượng kiện hàng phải là số nguyên từ 1 đến 1.000.000 gram.',
+      fields: ['weightGram'],
+    };
   }
   const declared = parseIntField(form.declaredValueVnd, 0, 1_000_000_000_000);
   if (declared === null) {
-    return { error: 'Giá trị khai báo phải là số nguyên VND không âm.' };
+    return {
+      error: 'Giá trị khai báo phải là số nguyên VND không âm.',
+      fields: ['declaredValueVnd'],
+    };
   }
   const cod = parseIntField(form.codAmountVnd, 0, 1_000_000_000_000);
   if (cod === null) {
-    return { error: 'Tiền thu hộ COD phải là số nguyên VND không âm.' };
+    return { error: 'Tiền thu hộ COD phải là số nguyên VND không âm.', fields: ['codAmountVnd'] };
   }
 
   const dims = [form.lengthCm.trim(), form.widthCm.trim(), form.heightCm.trim()];
@@ -179,13 +206,19 @@ export function buildLiveQuotePayload(form: {
   };
   if (filledDims.length > 0) {
     if (filledDims.length !== 3) {
-      return { error: 'Kích thước Dài / Rộng / Cao phải nhập đủ cả 3 chiều hoặc để trống cả 3.' };
+      return {
+        error: 'Kích thước Dài / Rộng / Cao phải nhập đủ cả 3 chiều hoặc để trống cả 3.',
+        fields: DIM_FIELDS.filter((_, i) => dims[i].length === 0),
+      };
     }
     const l = parseIntField(dims[0], 1, 1000);
     const w = parseIntField(dims[1], 1, 1000);
     const h = parseIntField(dims[2], 1, 1000);
     if (l === null || w === null || h === null) {
-      return { error: 'Mỗi chiều kích thước phải là số nguyên từ 1 đến 1.000 cm.' };
+      return {
+        error: 'Mỗi chiều kích thước phải là số nguyên từ 1 đến 1.000 cm.',
+        fields: DIM_FIELDS.filter((_, i) => [l, w, h][i] === null),
+      };
     }
     parcel.length_cm = l;
     parcel.width_cm = w;
@@ -205,14 +238,17 @@ export function buildLiveQuotePayload(form: {
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
     if (list.length > 20 || list.some((s) => !SERVICE_CODE_RE.test(s))) {
-      return { error: 'Mã dịch vụ chỉ gồm chữ, số, dấu gạch ngang/dưới (tối đa 20 mã).' };
+      return {
+        error: 'Mã dịch vụ chỉ gồm chữ, số, dấu gạch ngang/dưới (tối đa 20 mã).',
+        fields: ['serviceCodes'],
+      };
     }
     if (list.length > 0) payload.service_codes = list;
   }
 
   if (form.accountIds && form.accountIds.length > 0) {
     if (form.accountIds.some((id) => !isUuid(id))) {
-      return { error: 'Danh sách mã tài khoản hãng phải gồm các UUID hợp lệ.' };
+      return { error: 'Danh sách mã tài khoản hãng phải gồm các UUID hợp lệ.', fields: [] };
     }
     payload.account_ids = form.accountIds;
   }

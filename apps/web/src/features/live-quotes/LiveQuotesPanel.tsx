@@ -14,6 +14,7 @@ import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/Sessio
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
   buildLiveQuotePayload,
+  type LiveQuoteField,
   type LiveQuoteDataView,
   LiveQuoteError,
   type LiveQuotePayload,
@@ -84,6 +85,31 @@ function LiveQuotesContent({
   const [serviceCodes, setServiceCodes] = useState('');
 
   const [formError, setFormError] = useState<string | null>(null);
+  // Fields named by the last rejected submit; each mark clears once its value changes.
+  const [rejected, setRejected] = useState<{ fields: LiveQuoteField[]; values: string[] } | null>(
+    null
+  );
+  const current: Record<LiveQuoteField, string> = {
+    originProvince,
+    originDistrict,
+    originWard,
+    destProvince,
+    destDistrict,
+    destWard,
+    weightGram,
+    declaredValueVnd,
+    codAmountVnd,
+    lengthCm,
+    widthCm,
+    heightCm,
+    serviceCodes,
+  };
+  const fieldMarks = (key: LiveQuoteField) => {
+    const at = rejected ? rejected.fields.indexOf(key) : -1;
+    return rejected && at >= 0 && rejected.values[at] === current[key]
+      ? { 'aria-invalid': true as const, 'aria-describedby': FORM_ERROR_ID }
+      : { 'aria-invalid': undefined, 'aria-describedby': undefined };
+  };
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
   const [retryingAccountId, setRetryingAccountId] = useState<string | null>(null);
   const [retryErrors, setRetryErrors] = useState<Record<string, AccountRetryError>>({});
@@ -175,7 +201,8 @@ function LiveQuotesContent({
     (e?: React.FormEvent) => {
       if (e) e.preventDefault();
       setFormError(null);
-      const built = buildLiveQuotePayload({
+      setRejected(null);
+      const form = {
         originProvince,
         originDistrict,
         originWard,
@@ -189,9 +216,13 @@ function LiveQuotesContent({
         declaredValueVnd,
         codAmountVnd,
         serviceCodes,
-      });
+      };
+      const built = buildLiveQuotePayload(form);
       if ('error' in built) {
         setFormError(built.error);
+        setRejected({ fields: built.fields, values: built.fields.map((key) => form[key]) });
+        const first = built.fields[0];
+        if (first) document.getElementById(FIELD_IDS[first])?.focus();
         return;
       }
       lastPayloadRef.current = built.payload;
@@ -336,6 +367,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-orig-prov"
+                    {...fieldMarks('originProvince')}
                     type="text"
                     value={originProvince}
                     onChange={(e) => setOriginProvince(e.target.value)}
@@ -348,6 +380,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-orig-dist"
+                    {...fieldMarks('originDistrict')}
                     type="text"
                     value={originDistrict}
                     onChange={(e) => setOriginDistrict(e.target.value)}
@@ -360,6 +393,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-orig-ward"
+                    {...fieldMarks('originWard')}
                     type="text"
                     value={originWard}
                     onChange={(e) => setOriginWard(e.target.value)}
@@ -380,6 +414,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-dest-prov"
+                    {...fieldMarks('destProvince')}
                     type="text"
                     value={destProvince}
                     onChange={(e) => setDestProvince(e.target.value)}
@@ -392,6 +427,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-dest-dist"
+                    {...fieldMarks('destDistrict')}
                     type="text"
                     value={destDistrict}
                     onChange={(e) => setDestDistrict(e.target.value)}
@@ -404,6 +440,7 @@ function LiveQuotesContent({
                   </label>
                   <input
                     id="lq-dest-ward"
+                    {...fieldMarks('destWard')}
                     type="text"
                     value={destWard}
                     onChange={(e) => setDestWard(e.target.value)}
@@ -424,6 +461,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-weight"
+                {...fieldMarks('weightGram')}
                 type="text"
                 inputMode="numeric"
                 value={weightGram}
@@ -440,6 +478,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-declared"
+                {...fieldMarks('declaredValueVnd')}
                 type="text"
                 inputMode="numeric"
                 value={declaredValueVnd}
@@ -453,6 +492,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-cod"
+                {...fieldMarks('codAmountVnd')}
                 type="text"
                 inputMode="numeric"
                 value={codAmountVnd}
@@ -469,6 +509,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-length"
+                {...fieldMarks('lengthCm')}
                 type="text"
                 inputMode="numeric"
                 value={lengthCm}
@@ -485,6 +526,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-width"
+                {...fieldMarks('widthCm')}
                 type="text"
                 inputMode="numeric"
                 value={widthCm}
@@ -501,6 +543,7 @@ function LiveQuotesContent({
               </label>
               <input
                 id="lq-height"
+                {...fieldMarks('heightCm')}
                 type="text"
                 inputMode="numeric"
                 value={heightCm}
@@ -519,6 +562,7 @@ function LiveQuotesContent({
             </label>
             <input
               id="lq-services"
+              {...fieldMarks('serviceCodes')}
               type="text"
               value={serviceCodes}
               onChange={(e) => setServiceCodes(e.target.value)}
@@ -528,7 +572,11 @@ function LiveQuotesContent({
           </div>
 
           {formError ? (
-            <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+            <p
+              id={FORM_ERROR_ID}
+              role="alert"
+              className="text-sm font-medium text-(--status-risk-text)"
+            >
               {formError}
             </p>
           ) : null}
@@ -714,6 +762,24 @@ function LiveQuotesContent({
     </div>
   );
 }
+
+const FIELD_IDS: Record<LiveQuoteField, string> = {
+  originProvince: 'lq-orig-prov',
+  originDistrict: 'lq-orig-dist',
+  originWard: 'lq-orig-ward',
+  destProvince: 'lq-dest-prov',
+  destDistrict: 'lq-dest-dist',
+  destWard: 'lq-dest-ward',
+  weightGram: 'lq-weight',
+  declaredValueVnd: 'lq-declared',
+  codAmountVnd: 'lq-cod',
+  lengthCm: 'lq-length',
+  widthCm: 'lq-width',
+  heightCm: 'lq-height',
+  serviceCodes: 'lq-services',
+};
+
+const FORM_ERROR_ID = 'lq-form-error';
 
 export function LiveQuotesPanel() {
   return (
