@@ -20,7 +20,8 @@ export function SessionScreen({
   children,
 }: {
   title: string;
-  intro: string;
+  /** Optional one-line subtitle; the UI wave drops explanatory paragraphs under titles. */
+  intro?: string;
   navigation?: React.ReactNode;
   children: (token: string, onSessionInvalid: SessionInvalid) => React.ReactNode;
 }) {
@@ -39,7 +40,7 @@ export function SessionScreen({
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       <header>
         <h1 className="text-2xl font-bold">{title}</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">{intro}</p>
+        {intro ? <p className="mt-1 text-sm text-(--text-secondary)">{intro}</p> : null}
       </header>
       {navigation}
       {ended?.stale ? (
