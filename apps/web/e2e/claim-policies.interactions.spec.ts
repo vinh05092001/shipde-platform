@@ -3,6 +3,8 @@ import { test, expect } from '@playwright/test';
 import {
   ORIGIN,
   LIST,
+  allow,
+  failure,
   list,
   policy,
   problems,
@@ -112,6 +114,83 @@ test('filters send carrier and category; filtered empty state clears filters', a
   await expect(page.getByTestId('policy-table')).toBeVisible();
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
   await expect.poll(() => seen.at(-1)?.searchParams.has('carrier_code')).toBe(false);
+});
+
+test('filters are kept in the URL and restored by Back and Forward', async ({ page }) => {
+  const seen = await serve(page, () => list([policy(1)]));
+  const table = page.getByTestId('policy-table');
+  const carrier = page.getByLabel('Hãng vận chuyển');
+  const category = page.getByLabel('Loại khiếu nại');
+  await expect(table).toBeVisible();
+  await carrier.selectOption('GHN');
+  await expect(page).toHaveURL(/\?carrier_code=GHN$/);
+  await expect(table).toBeVisible();
+  await category.selectOption('DAMAGED');
+  await expect(page).toHaveURL(/\?carrier_code=GHN&claim_category=DAMAGED$/);
+  await expect(table).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\?carrier_code=GHN$/);
+  await expect(category).toHaveValue('');
+  await expect(carrier).toHaveValue('GHN');
+  await expect(table).toBeVisible();
+  await page.goForward();
+  await expect(category).toHaveValue('DAMAGED');
+  await expect(table).toBeVisible();
+  await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
+  await expect(page).toHaveURL(new RegExp(`${ORIGIN}/$`));
+  await expect(carrier).toHaveValue('');
+  expect(
+    seen.map((url) => [
+      url.searchParams.get('carrier_code'),
+      url.searchParams.get('claim_category'),
+    ])
+  ).toEqual([
+    [null, null],
+    ['GHN', null],
+    ['GHN', 'DAMAGED'],
+    ['GHN', null],
+    ['GHN', 'DAMAGED'],
+    [null, null],
+  ]);
+  for (const url of seen) expect(url.searchParams.get('page')).toBe('1');
+});
+
+test('a filtered URL opens filtered, ignoring unknown values and keeping other parameters', async ({
+  page,
+}) => {
+  const seen = await serve(
+    page,
+    () => list([policy(1)]),
+    '/reconciliation/rates/claims?merchant_id=other-shop&carrier_code=VTP&claim_category=LOST'
+  );
+  await expect(page.getByTestId('policy-table')).toBeVisible();
+  await expect(page.getByLabel('Hãng vận chuyển')).toHaveValue('');
+  await expect(page.getByLabel('Loại khiếu nại')).toHaveValue('LOST');
+  expect(seen.map((url) => url.searchParams.get('claim_category'))).toEqual(['LOST']);
+  expect(seen[0].searchParams.has('carrier_code')).toBe(false);
+  expect(seen[0].searchParams.has('merchant_id')).toBe(false);
+  await page.getByLabel('Hãng vận chuyển').selectOption('JT');
+  await expect(page).toHaveURL(
+    /\/reconciliation\/rates\/claims\?merchant_id=other-shop&claim_category=LOST&carrier_code=JT$/
+  );
+});
+
+test('a filter answered only after a retry is still written to the URL', async ({ page }) => {
+  allow(page, 503);
+  let ghn = 0;
+  await serve(page, (url) => {
+    if (url.searchParams.get('carrier_code') !== 'GHN') return list([policy(1)]);
+    ghn += 1;
+    return ghn === 1 ? failure(503, 'SERVICE_UNAVAILABLE') : list([policy(1)]);
+  });
+  await expect(page.getByTestId('policy-table')).toBeVisible();
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  const panel = page.getByTestId('state-error');
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${ORIGIN}/$`));
+  await panel.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('policy-table')).toBeVisible();
+  await expect(page).toHaveURL(/\?carrier_code=GHN$/);
 });
 
 test('paging moves by page and recovers from an empty page', async ({ page }) => {

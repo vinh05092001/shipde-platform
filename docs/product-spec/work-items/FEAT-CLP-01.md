@@ -257,3 +257,7 @@ Drafts cannot be edited or deleted. A3 resolves the effective version but FEAT-C
 Merge note (2026-12-03, A2 merged with main after B1 #740): the B1 decoder and screen now read the A2 `ClaimPolicy` shape (D21); review actions on the screen are a later slice.
 
 Cross-module follow-up: `RbacService.lockAndAuthorizeActor` throws 401 SESSION_INVALID without `next_action: "LOGIN"`; this module's filter adds it (D7), but the shared RBAC exception should carry it for every caller.
+
+## Filter URL verification
+
+The 08/12 UI cross-check found the "Hãng vận chuyển" and "Loại khiếu nại" filters on `/reconciliation/rates` and `/reconciliation/rates/claims` lost on reload, Back and Forward. Both already filtered server-side (`carrier_code`, `claim_category` on `GET /api/v1/policies/claims`). They are now read from the same URL parameters (unknown values open as "all"); an answered change, including one answered after "Thử lại", is pushed to history with other parameters kept; Back/Forward restore it on page 1; the existing "Xoá bộ lọc" clears them. `/reconciliation/rates` now carries its query string to `/reconciliation/rates/claims`. `apps/web/e2e/claim-policies.interactions.spec.ts` covers these cases in CI Chromium; `claim-policies-harness.ts` gained the `next/navigation` stub the other harnesses use and an optional mount address. Web typecheck and targeted lint/format passed locally; `bun test src/tests/claim-policies-*.test.ts` gives 336 pass and the same 9 owner-epoch failures as unchanged main under local Bun.
