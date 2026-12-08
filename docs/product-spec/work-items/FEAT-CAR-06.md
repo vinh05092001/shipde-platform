@@ -240,3 +240,7 @@ Supertest `capability-a2.supertest.spec.ts` with an injected `DATABASE_URL`: wri
 - Slice B is proven against stubbed API responses, not a live-API browser journey (D10.6). Owner: E2E journey suite. Risk: low; the decoder rejects any answer outside the closed contract.
 - Supertests were written but not executed by the author; the isolated gate result is pending.
 - Pre-existing cross-module limitation: `RbacService.getActorPermissions` on main maps every error while reading the user or custom role, including an unexpected `TypeError`, to a retryable `503 SERVICE_UNAVAILABLE`. The list calls it inside its transaction, so such a programming error answers 503 rather than 500. This module's own mapping is connectivity-only and preserves HttpExceptions as thrown. Owner: RBAC (FEAT-RBAC-01 follow-up) to narrow that catch to connectivity errors for every caller. Risk: low; a client retries a request that fails again, with a correlation ID.
+
+### Capability error response follow-up (2026-12-08)
+
+Unstructured HTTP exceptions return a fixed Vietnamese message and retain their HTTP status and correlation ID. Canonical guard errors continue to pass through. The focused unit test reproduces the previous diagnostic disclosure and checks the safe 4xx and 5xx responses plus a canonical guard error.

@@ -100,3 +100,48 @@ test('AC-CAR-06-04 invalid evidence is rejected naming only the field', () => {
     );
   }
 });
+
+test('capability errors keep status and never echo unexpected exception text', async () => {
+  const { HttpException } = await import('@nestjs/common');
+  const { CarrierCapabilitiesExceptionFilter } = await import(
+    './carrier-capabilities-exception.filter'
+  );
+  let status: number;
+  let body: { error: unknown; meta: { correlation_id: string } };
+  const response = {
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json(payload: typeof body) {
+      body = payload;
+    },
+  };
+  const host = {
+    switchToHttp: () => ({
+      getRequest: () => ({ correlationId: 'fixture-correlation' }),
+      getResponse: () => response,
+    }),
+  };
+  const filter = new CarrierCapabilitiesExceptionFilter();
+  const run = (exception: unknown) => {
+    filter.catch(exception, host as never);
+    return { status, body };
+  };
+  assert.deepEqual(run(new HttpException('private diagnostic', 404)), {
+    status: 404,
+    body: {
+      error: { code: 'HTTP_ERROR', message: 'Yêu cầu không được xử lý', retryable: false },
+      meta: { correlation_id: 'fixture-correlation' },
+    },
+  });
+  const unexpected = run(new HttpException('private diagnostic', 503));
+  assert.equal(unexpected.status, 503);
+  assert.deepEqual(unexpected.body.error, {
+    code: 'INTERNAL_ERROR',
+    message: 'Đã có lỗi ngoài dự kiến; hãy thử lại sau',
+    retryable: true,
+  });
+  const known = { code: 'FORBIDDEN', message: 'Không có quyền', retryable: false };
+  assert.deepEqual(run(new HttpException({ error: known }, 403)).body.error, known);
+});
