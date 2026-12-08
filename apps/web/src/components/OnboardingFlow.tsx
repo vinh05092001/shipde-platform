@@ -560,7 +560,7 @@ export function OnboardingFlow({
                 title="Cập nhật lại trạng thái thực tế từ hệ thống"
               >
                 <RefreshCw
-                  className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                  className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
                   aria-hidden="true"
                 />
               </button>
@@ -599,9 +599,9 @@ export function OnboardingFlow({
               aria-label="Tiến độ thiết lập ban đầu"
             >
               <motion.div
-                className="h-full rounded-full bg-(--primary)"
+                className="h-full w-full origin-left rounded-full bg-(--primary)"
                 initial={false}
-                animate={{ width: `${progressPercentage}%` }}
+                animate={{ scaleX: progressPercentage / 100 }}
                 transition={{ duration: reduced ? 0 : 0.2, ease: 'easeOut' }}
               />
             </div>
