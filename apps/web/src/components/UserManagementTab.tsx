@@ -1855,8 +1855,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   kind="branch"
                   token={token}
                   selected={editStoreScopes}
-                  actorScopes={user?.store_scopes ?? []}
-                  isOwner={user?.role === 'OWNER'}
+                  actorScopes={bulk.scopeGrants.store_scopes}
                   onChange={setEditStoreScopes}
                 />
                 {fieldErrors.store_scopes && (
@@ -1872,8 +1871,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   kind="warehouse"
                   token={token}
                   selected={editWarehouseScopes}
-                  actorScopes={user?.warehouse_scopes ?? []}
-                  isOwner={user?.role === 'OWNER'}
+                  actorScopes={bulk.scopeGrants.warehouse_scopes}
                   onChange={setEditWarehouseScopes}
                 />
                 {fieldErrors.warehouse_scopes && (

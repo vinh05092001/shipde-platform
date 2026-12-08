@@ -396,3 +396,58 @@ test('staff scope options load from the shop directory and restore the selection
   await allBranches.uncheck();
   await expect(branch).toBeChecked();
 });
+
+for (const grants of [['BR-GRANTED'], ['*']]) {
+  test(`delegated manager can grant ${grants[0]} without directory access`, async ({ page }) => {
+    const customRoleId = '40000000-0000-4000-8000-000000000099';
+    h.listHandler = (route, query) => {
+      const body = pageFor(query, 2);
+      body.data[1].store_scopes = [];
+      body.data[1].warehouse_scopes = [];
+      return reply(route, 200, body);
+    };
+    await page.evaluate(() => {
+      const user = JSON.parse(localStorage.getItem('shipde_user')!);
+      localStorage.setItem('shipde_user', JSON.stringify({ ...user, role: 'OPS_CSKH' }));
+    });
+    await page.route(ORIGIN + '/api/v1/me', (route) =>
+      reply(route, 200, {
+        data: { role: 'OPS_CSKH', custom_role_id: customRoleId, store_scopes: grants },
+      })
+    );
+    await page.route(ORIGIN + '/api/v1/roles', (route) =>
+      reply(route, 200, {
+        data: {
+          roles: [
+            {
+              id: customRoleId,
+              code: null,
+              is_system: false,
+              permissions: [{ code: 'iam:manage_users' }],
+            },
+          ],
+        },
+      })
+    );
+    allow(page, 403);
+    await page.route(ORIGIN + '/api/v1/branches?*', (route) =>
+      reply(route, 403, { error: { code: 'FORBIDDEN' } })
+    );
+    await open(page);
+    await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
+    const allBranches = page.getByTestId('store-scope-wildcard');
+    if (grants[0] === '*') {
+      await allBranches.check();
+    } else {
+      await expect(allBranches).toBeDisabled();
+      await page.getByRole('checkbox', { name: 'BR-GRANTED', exact: true }).check();
+      await expect(page.getByRole('checkbox', { name: 'store_01', exact: true })).toHaveCount(0);
+    }
+    await page.getByTestId('save-scopes-submit-btn').click();
+    await expect(page.getByTestId('scope-edit-modal')).toHaveCount(0);
+    const body = h.writes.find((write) =>
+      write.startsWith('PATCH ' + LIST + '/' + userId(2) + '/scopes ')
+    );
+    expect(JSON.parse(body!.slice(body!.indexOf('{'))).store_scopes).toEqual(grants);
+  });
+}

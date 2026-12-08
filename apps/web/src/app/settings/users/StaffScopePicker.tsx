@@ -15,10 +15,16 @@ import {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const LIMIT = 100;
 type ScopeKind = 'branch' | 'warehouse';
-type ScopeOption = { id: string; code: string; name: string };
-type ScopeView = { kind: 'loading' | 'error' } | { kind: 'ready'; options: ScopeOption[] };
+type ScopeOption = { id: string; code: string; name?: string };
+type ScopeView =
+  | { kind: 'loading' | 'error' | 'directory-denied' }
+  | { kind: 'ready'; options: ScopeOption[] };
 
-async function loadOptions(kind: ScopeKind, token: string, signal: AbortSignal) {
+async function loadOptions(
+  kind: ScopeKind,
+  token: string,
+  signal: AbortSignal
+): Promise<ScopeView> {
   const options = new Map<string, ScopeOption>();
   let lastPage = 1;
   for (let page = 1; page <= lastPage; page += 1) {
@@ -29,6 +35,7 @@ async function loadOptions(kind: ScopeKind, token: string, signal: AbortSignal) 
       headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
       signal,
     });
+    if (kind === 'branch' && response.status === 403) return { kind: 'directory-denied' };
     if (!response.ok) throw new Error('Scope list unavailable');
     const body: unknown = await response.json();
     const result =
@@ -37,15 +44,14 @@ async function loadOptions(kind: ScopeKind, token: string, signal: AbortSignal) 
     if (page === 1) lastPage = Math.ceil(result.total / LIMIT);
     for (const { id, code, name } of result.rows) options.set(id, { id, code, name });
   }
-  return Array.from(options.values());
+  return { kind: 'ready', options: Array.from(options.values()) };
 }
 
 type StaffScopePickerProps = {
   kind: ScopeKind;
   token: string | null;
   selected: string[];
-  actorScopes: string[];
-  isOwner: boolean;
+  actorScopes: readonly string[];
   onChange: (scopes: string[]) => void;
 };
 
@@ -54,16 +60,24 @@ export function StaffScopePicker({
   token,
   selected,
   actorScopes,
-  isOwner,
   onChange,
 }: StaffScopePickerProps) {
   const [view, setView] = useState<ScopeView>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const beforeWildcard = useRef<string[]>([]);
   const hasWildcard = selected.includes('*');
-  const canGrantAll = isOwner || actorScopes.includes('*');
+  const canGrantAll = actorScopes.includes('*');
   const field = kind === 'branch' ? 'chi nhánh' : 'kho';
-  const options = view.kind === 'ready' ? view.options : [];
+  // Managing staff scopes and reading the branch directory are independent permissions.
+  const options =
+    view.kind === 'ready'
+      ? view.options
+      : view.kind === 'directory-denied'
+        ? Array.from(new Set(actorScopes))
+            .filter((scope) => scope !== '*')
+            .map((scope) => ({ id: scope, code: scope, name: undefined }))
+        : [];
+  const hasOptions = view.kind === 'ready' || view.kind === 'directory-denied';
   const selectable = options.flatMap((option) => {
     const grant = canGrantAll
       ? option.id
@@ -79,8 +93,8 @@ export function StaffScopePicker({
     if (!token) return;
     const controller = new AbortController();
     void loadOptions(kind, token, controller.signal).then(
-      (options) => {
-        if (!controller.signal.aborted) setView({ kind: 'ready', options });
+      (result) => {
+        if (!controller.signal.aborted) setView(result);
       },
       () => {
         if (!controller.signal.aborted) setView({ kind: 'error' });
@@ -97,7 +111,7 @@ export function StaffScopePicker({
           type="checkbox"
           data-testid={kind === 'branch' ? 'store-scope-wildcard' : 'warehouse-scope-wildcard'}
           checked={hasWildcard}
-          disabled={!token || !canGrantAll || view.kind !== 'ready'}
+          disabled={!token || !canGrantAll || !hasOptions}
           onChange={(event) => {
             if (event.target.checked) {
               beforeWildcard.current = selected;
@@ -112,6 +126,9 @@ export function StaffScopePicker({
 
       {token && view.kind === 'loading' && <p role="status">Đang tải {field}…</p>}
       {!token && <p>Chưa có phiên để tải {field}.</p>}
+      {token && view.kind === 'directory-denied' && (
+        <p role="status">Chỉ hiện phạm vi bạn có thể cấp từ quyền hiện tại.</p>
+      )}
       {token && view.kind === 'error' && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="status">Không tải được danh sách {field}.</p>
@@ -130,7 +147,7 @@ export function StaffScopePicker({
 
       {!hasWildcard && (
         <div className="max-h-40 space-y-2 overflow-y-auto">
-          {view.kind === 'ready' && selectable.length === 0 && (
+          {selectable.length === 0 && (view.kind === 'ready' || (hasOptions && !canGrantAll)) && (
             <p>Không có {field} để cấp quyền.</p>
           )}
           {selectable.map(({ id, code, name, grant }) => (
@@ -146,7 +163,7 @@ export function StaffScopePicker({
                   )
                 }
               />
-              {name} ({code})
+              {name ? `${name} (${code})` : code}
             </label>
           ))}
           {unlisted.length > 0 && (
