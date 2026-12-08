@@ -76,7 +76,7 @@ export function NewSourceOrder() {
           role="status"
           aria-label="Đang tải kho gửi"
           aria-busy="true"
-          className="modern-card h-[75vh] max-w-4xl bg-(--bg-subtle)"
+          className="modern-card min-h-96 max-w-4xl bg-(--bg-subtle) sm:min-h-144"
         />
       ) : warehouses.length === 0 ? (
         <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">

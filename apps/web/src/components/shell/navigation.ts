@@ -487,6 +487,33 @@ const targets: NavTarget[] = [
     audience: 'PLATFORM_ADMIN',
   },
   {
+    id: 'admin-catalog',
+    label: 'Danh mục hãng vận chuyển',
+    href: '/admin/catalog',
+    group: 'Quản trị Ship Dễ',
+    icon: Route,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
+    id: 'admin-jobs',
+    label: 'Hàng đợi xử lý nền',
+    href: '/admin/jobs',
+    group: 'Quản trị Ship Dễ',
+    icon: MailWarning,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
+    id: 'admin-finance',
+    label: 'Tài chính',
+    href: '/admin/finance',
+    group: 'Quản trị Ship Dễ',
+    icon: Banknote,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
     id: 'notification-deliveries',
     label: 'Hàng đợi thông báo',
     href: '/admin/jobs/notification-deliveries',
@@ -520,6 +547,7 @@ export interface RoleConfiguration {
 export interface ShellProfile {
   role: string;
   merchant_id?: string | null;
+  status?: string;
   custom_role_id?: string | null;
 }
 export function resolveRolePermissions(
