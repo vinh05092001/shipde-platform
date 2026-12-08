@@ -44,18 +44,17 @@ export const RECIPIENT: TextSpec[] = [
   {
     path: 'address.line1',
     label: 'Số nhà, đường',
-    hint: 'Địa chỉ được lưu đúng như nhập.',
     wide: true,
   },
 ];
 export const PARCEL: TextSpec[] = [
   numeric('parcels[0].weight_gram', 'Khối lượng (gram)'),
-  numeric('parcels[0].declared_value_vnd', 'Giá trị khai báo (VND)'),
+  numeric('parcels[0].declared_value_vnd', 'Khai giá (VND)'),
   numeric('parcels[0].length_cm', 'Dài (cm)'),
   numeric('parcels[0].width_cm', 'Rộng (cm)'),
   numeric('parcels[0].height_cm', 'Cao (cm)'),
 ];
-export const COD = numeric('expected_cod_vnd', 'Tiền thu hộ COD (VND)');
+export const COD = numeric('expected_cod_vnd', 'COD (VND)');
 
 /**
  * Whole numbers only. A dot, comma or space is a thousand separator only between full groups of

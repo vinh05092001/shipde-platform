@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
 import {
   createSourceOrder,
@@ -22,6 +22,8 @@ import {
   COD,
   emptyItem,
   FEE_PAYER_LABELS,
+  formatVnd,
+  whole,
   initialValues,
   PARCEL,
   RECIPIENT,
@@ -68,6 +70,15 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusPending = useRef(false);
+  useEffect(() => {
+    if (!focusPending.current || saving) return;
+    focusPending.current = false;
+    formRef.current
+      ?.querySelector<HTMLElement>('[aria-invalid="true"], [data-focus-error]')
+      ?.focus();
+  }, [errors, saving]);
   const draftSnapshot = JSON.stringify([values, items, address.draft]);
   const [pristine] = useState(draftSnapshot);
   const leave = useLeaveGuard(draftSnapshot !== pristine);
@@ -129,10 +140,14 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
     });
   };
 
+  const itemCount = items.filter((item) => item.name.trim()).length;
+  const cod = whole(value('expected_cod_vnd'));
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving || checkingAddress) return;
     const built = buildInput(values, items, address);
+    focusPending.current = !built.input || !!recheck;
     setErrors(recheck ? { ...built.errors, 'address.canonical': recheck } : built.errors);
     setFailure(null);
     if (!built.input || recheck) return;
@@ -150,6 +165,7 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
         // Discard a rejected reference version and its candidates, keeping the typed address.
         if (address.resolution.status === 'CONFIRMED') setPickerKey((key) => key + 1);
       }
+      focusPending.current = true;
       setErrors(fieldErrorsFor(error));
       setFailure(error);
     } finally {
@@ -158,14 +174,19 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
   };
 
   return (
-    <form noValidate onSubmit={submit} aria-label="Tạo đơn nguồn thủ công" className="max-w-4xl">
+    <form
+      ref={formRef}
+      noValidate
+      onSubmit={submit}
+      aria-label="Tạo đơn nguồn thủ công"
+      className="modern-card max-w-4xl p-4 sm:p-6"
+    >
       {/* Locked while saving, so returned field errors always describe the inputs that were sent. */}
       <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
-        <Section title="Nguồn đơn">
+        <Section title="1 · Người nhận">
           {text({
             path: 'source_order_code',
             label: 'Mã đơn nguồn',
-            hint: 'Nguồn: nhập tay. Mã là duy nhất trong cửa hàng.',
           })}
           {select(
             'warehouse_id',
@@ -173,14 +194,13 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
             warehouses.map((w) => [w.id, `${w.code} · ${w.name}`]),
             'Chọn kho gửi'
           )}
-        </Section>
-        <Section title="Người nhận và địa chỉ">
+
           {RECIPIENT.map(text)}
           <div className="min-w-0 sm:col-span-2">
             <AddressNormalizeField
               key={pickerKey}
               idPrefix="recipient"
-              legend="Địa chỉ hành chính người nhận"
+              legend="Địa chỉ nhận"
               initialDraft={address.draft}
               requireAllLevels
               preview={previewOrderAddress}
@@ -193,11 +213,25 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
               onResolutionChange={addressChanged}
             />
             {errors['address.canonical'] && (
-              <p role="alert" className="mt-2 text-sm text-[var(--status-risk-text)]">
+              <p
+                tabIndex={-1}
+                data-focus-error
+                role="alert"
+                className="mt-2 text-sm text-[var(--status-risk-text)]"
+              >
                 {errors['address.canonical']}
               </p>
             )}
           </div>
+        </Section>
+        <Section title="2 · Kiện hàng">
+          {PARCEL.map(text)}
+          <p
+            id={DIMS_MESSAGE_ID}
+            className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-[var(--status-risk-text)]' : 'text-[var(--text-muted)]'}`}
+          >
+            {errors['parcels[0]'] ?? null}
+          </p>
         </Section>
         <ItemsFieldset
           items={items}
@@ -228,29 +262,10 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
             {errors.prohibited_goods_acknowledged}
           </p>
         )}
-        <Section title="Kiện hàng">
-          {PARCEL.map(text)}
-          <p
-            id={DIMS_MESSAGE_ID}
-            className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-[var(--status-risk-text)]' : 'text-[var(--text-muted)]'}`}
-          >
-            {errors['parcels[0]'] ?? 'Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba.'}
-          </p>
-        </Section>
-        <Section title="Thu hộ, phí và ghi chú">
+        <Section title="3 · COD">
           {text(COD)}
-          {select(
-            'fee_payer',
-            'Bên trả phí vận chuyển',
-            Object.entries(FEE_PAYER_LABELS),
-            'Chọn bên trả phí'
-          )}
-          <Field
-            className="sm:col-span-2"
-            path="note"
-            label="Ghi chú giao hàng"
-            error={errors.note}
-          >
+          {select('fee_payer', 'Bên trả phí', Object.entries(FEE_PAYER_LABELS), 'Chọn bên trả phí')}
+          <Field className="sm:col-span-2" path="note" label="Ghi chú" error={errors.note}>
             {(control) => (
               <textarea
                 {...control}
@@ -265,14 +280,23 @@ export function SourceOrderForm({ warehouses, onCreated }: Props) {
       </fieldset>
       <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-col gap-3">
         <SubmitFeedback failure={failure} errors={errors} />
-        <button
-          type="submit"
-          className="btn-primary self-start"
-          disabled={saving || checkingAddress}
-          aria-busy={saving}
-        >
-          {saving ? 'Đang lưu…' : 'Lưu đơn'}
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-semibold">4 · Gửi</h2>
+            <p data-testid="order-summary" className="break-words text-sm text-(--text-secondary)">
+              {value('source_order_code') || 'Đơn mới'} · {itemCount} mặt hàng · COD{' '}
+              {cod === null ? '—' : formatVnd(cod)}
+            </p>
+          </div>
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={saving || checkingAddress}
+            aria-busy={saving}
+          >
+            {saving ? 'Đang lưu…' : 'Lưu đơn'}
+          </button>
+        </div>
       </div>
       <Sheet open={!!leave.destination} title="Đơn chưa được lưu" onOpenChange={leave.stay}>
         <div className="space-y-4 p-4">
