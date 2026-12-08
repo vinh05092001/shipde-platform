@@ -408,7 +408,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   return (
     <AuthLayout
       title="Đăng Nhập Ship Dễ"
-      subtitle="Quản lý vận đơn, xử lý đơn gặp sự cố và đối soát COD tự động."
+      subtitle="Dùng email hoặc số điện thoại đã đăng ký."
       footer={
         <>
           Chưa có tài khoản?{' '}
@@ -484,6 +484,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
           {errorMsg && (
             <div
               className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              role="alert"
               data-testid="login-error"
             >
               <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
@@ -494,6 +495,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
           {infoMsg && (
             <div
               className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-start gap-2"
+              role="status"
               data-testid="login-info"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
@@ -568,13 +570,14 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                       autoComplete="current-password"
                       aria-invalid={Boolean(fieldError?.password)}
                       aria-describedby={fieldError?.password ? 'login-password-error' : undefined}
-                      className="modern-input pl-10 pr-10 h-11 text-sm font-medium"
+                      className="modern-input pl-10 pr-14 h-11 text-sm font-medium"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                      className="absolute right-3.5 top-3.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+                      aria-controls="login-password"
+                      className="absolute inset-y-0 right-0 grid min-w-11 place-items-center rounded-r-xl text-slate-600 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
                     >
                       {showPassword ? (
                         <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -609,7 +612,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="btn-primary w-full justify-center text-sm h-11 font-bold"
+                  className="btn-primary h-12 w-full justify-center text-sm font-bold"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
