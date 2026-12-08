@@ -293,3 +293,7 @@ A3 verification on Windows (2026-12-06), based on `5f88824bcc87a2eec8d66b8a975ab
 ## Field error verification
 
 On `/admin/catalog/drafts`, a rejected draft code in "Tạo bản nháp từ bản live" and a rejected draft code, row id or value in "Lưu chỉnh sửa dòng nháp" now mark that field `aria-invalid`, tie it to the `role="alert"` message through `aria-describedby` and move focus to it. Editing the field clears the mark. Nothing is sent. `apps/web/e2e/admin-catalog-drafts.interactions.spec.ts` covers an empty draft code and an invalid row id. Typecheck and targeted lint and format passed.
+
+## Bounded admin reads verification
+
+Security review finding P1-d: the platform overview and the finance usage preview each start their transaction with `SET LOCAL statement_timeout = '5s'`, so a slow cross-shop aggregate ends the statement instead of holding a pooled connection. The finance shop filter uses `status IN ('active','ACTIVE')` instead of `lower(status)` so it can use an index. `apps/api/src/admin-finance/admin-query-bounds.unit.spec.ts` checks both timeouts run first and the filter no longer wraps the column. The per-admin throttle bucket from the same finding ships with the global API throttle (P0-2). Unit tests, API typecheck and targeted format passed.
