@@ -185,4 +185,3 @@ The HTTP + PostgreSQL suite and the migration were not executed locally. A1 link
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1303): Added WAI-ARIA roving `tabIndex` and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation to `ManualMatchQueuePanel.tsx` queue mode tabs with Chromium Playwright coverage.
-
