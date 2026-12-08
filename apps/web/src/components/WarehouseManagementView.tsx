@@ -3,6 +3,7 @@
 import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
 
 import React, { useState, useMemo } from 'react';
+import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import {
   AddressNormalizeField,
   type AddressDraft,
@@ -311,6 +312,10 @@ export function WarehouseManagementView({
     setValidationErrors({});
     setModalError(null);
   };
+
+  const formDialogRef = useDialogFocus(isFormOpen, () => {
+    if (!submitting) handleCloseForm();
+  });
 
   const handleFormFieldChange = <K extends keyof WarehouseFormState>(
     field: K,
@@ -1019,6 +1024,8 @@ export function WarehouseManagementView({
           role="dialog"
           aria-modal="true"
           aria-labelledby="warehouse-modal-title"
+          ref={formDialogRef}
+          tabIndex={-1}
           data-testid="warehouse-modal"
           className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto"
         >
