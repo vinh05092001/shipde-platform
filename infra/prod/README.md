@@ -55,6 +55,7 @@ Do not commit secret values or live credentials into this directory or into envi
 ### API and Worker runtime variables (`packages/config/src/index.ts`)
 
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
+- `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification, OTP and the registration "account exists" notice. Only `stub` (default) is implemented and it delivers nothing, so the API **refuses to start with `NODE_ENV=production`** until a real provider is added and selected here. This is a release blocker by design.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
   - `DATABASE_URL`
   - `REDIS_PASSWORD` (when Redis authentication is enabled)
