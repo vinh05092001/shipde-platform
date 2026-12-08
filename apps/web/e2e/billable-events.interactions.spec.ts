@@ -96,3 +96,30 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('empty submit marks and focuses the statement field without calling the API', async ({
+  page,
+}) => {
+  let calls = 0;
+  await serve(
+    page,
+    () => {
+      calls += 1;
+      return { status: 500, json: {} };
+    },
+    { match: API_MATCH }
+  );
+
+  const field = page.getByLabel(/Mã bảng kê HVC/);
+  await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
+  await expect(page.locator('#billable-statement-id-error')).toHaveText(
+    'Vui lòng nhập mã bảng kê HVC (UUID).'
+  );
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAttribute('aria-describedby', 'billable-statement-id-error');
+  await expect(field).toBeFocused();
+  expect(calls).toBe(0);
+
+  await field.fill(STATEMENT_ID);
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+});
